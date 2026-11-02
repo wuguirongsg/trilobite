@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-02 10:35] FIX 顶部进化指示器改为按项目绑定的纯 DNA 动画：未绑定对话不再回落进程级 TLB_VAULT_PATH（开发态下即仓库根，导致草稿对话首调工具就点亮），改为返回空串不评估；UI 去掉外框/背景/可见文案，只留 9 段双螺旋，阶段文案仅保留 aria-label/title。pytest 9 passed、vitest 指示器 4 passed、tsc 通过；前端全量仅 ProjectSwitcher 失败（node localStorage 缺失，与本改动无关）。d2bb14f，0.4.4→0.4.5；UI 可见效果需重建 dist，真机未验证
+
 [2026-11-02 10:03] VERIFY B报错/重复派单审计：not_found系模型拼错A/B证据引用且未回传纠错；最新2同名任务正文实为多行输入/data-root修复，却都挂旧对账节点，口头验收d622仍ready。临时3 passed复现跨轮completed待验收可再建task及正文/节点错配；同run失败重试仅建1条。修复planned，未改运行代码/真实目标/features，保留TUI在途变更 → ../../docs/testing/2026-11-02-companion-workflow-consistency-audit.md
 
 [2026-11-01 23:15] FIX B复审取消固定轮数/第三轮read-budget硬失败：新来源页可继续，重复无新增先反馈再正常等待，最近六页+引用哈希索引；有效未完成/旧审计/批中回执接续，控制与原文变更拒绝复用，执行隔离不变。917672d，专项34/组合375 passed、8既有Rust桥跳过；需重载sidecar原生验证，未恢复真实目标/features不变 → ../../docs/testing/2026-11-01-companion-review-budget-audit.md
