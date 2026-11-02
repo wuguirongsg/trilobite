@@ -31,6 +31,15 @@ class SessionError(RuntimeError):
     """会话文件不可用（id 非法、内容损坏等）。"""
 
 
+def session_root(data_root: Path) -> Path:
+    """``<数据根>/tui/sessions``——:class:`SessionStore` 的 root 是「sessions 目录本身」。
+
+    单独抽成函数，避免调用方把数据根直接传给 ``SessionStore``（那会把会话写到
+    ``<根>/<id>.json``，与 ``<根>/tui/sessions/<id>.json`` 两处分裂）。
+    """
+    return Path(data_root) / "tui" / "sessions"
+
+
 @dataclass
 class SessionMeta:
     id: str
@@ -106,7 +115,7 @@ class SessionStore:
     """``<数据根>/tui/sessions/`` 下的会话读写。"""
 
     def __init__(self, root: Path | None = None) -> None:
-        self._root = Path(root) if root is not None else default_data_root() / "tui" / "sessions"
+        self._root = Path(root) if root is not None else session_root(default_data_root())
 
     @property
     def root(self) -> Path:

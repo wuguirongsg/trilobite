@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import __version__
 from .instance import InstanceNotFound, default_data_root, discover
-from .sessions import SessionError, SessionStore
+from .sessions import SessionError, SessionStore, session_root
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,7 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     data_root = Path(args.data_root) if args.data_root else default_data_root()
-    store = SessionStore()
+    # ``--data-root`` 必须同时决定会话落盘位置，否则 TUI 会一边连 X 的实例、
+    # 一边把会话写进默认数据根（``SessionStore`` 的 root 是 sessions 目录本身）。
+    store = SessionStore(session_root(data_root))
 
     if args.list_sessions:
         metas = store.list()
