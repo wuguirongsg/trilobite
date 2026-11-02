@@ -69,7 +69,7 @@ function RenameInput({
         }
       }}
       onBlur={(event) => finish(event.currentTarget.value)}
-      className="w-full rounded-md border border-primary/45 bg-surface px-1.5 py-0.5 text-sm text-on-surface outline-none"
+      className="w-full rounded-md border border-primary/45 bg-surface px-1.5 py-0.5 text-base text-on-surface outline-none"
       aria-label="new name"
     />
   );
@@ -129,7 +129,7 @@ function TreeNode({
       <div>
         <button
           type="button"
-          className={`flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-sm hover:bg-surface-container transition-colors ${
+          className={`flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-base hover:bg-surface-container transition-colors ${
             entry.ignored ? "text-on-surface-variant opacity-70" : "text-on-surface"
           }`}
           style={{ paddingLeft: 8 + depth * 12 }}
@@ -140,7 +140,7 @@ function TreeNode({
           onContextMenu={(event) => onContextMenu(event, entry)}
         >
           <ChevronDown
-            size={13}
+            size={15}
             className={`flex-shrink-0 text-on-surface-variant/50 transition-transform ${expanded ? "" : "-rotate-90"}`}
           />
           <FileKindIcon name={entry.name} folder opened={expanded} />
@@ -182,7 +182,7 @@ function TreeNode({
   return (
     <button
       type="button"
-      className={`flex items-center justify-between w-full px-2 py-1 rounded-md text-left text-sm transition-all ${
+      className={`flex items-center justify-between w-full px-2 py-1 rounded-md text-left text-base transition-all ${
         selected
           ? "bg-primary/10 text-primary font-medium border border-primary/30 glow-green-sm my-0.5"
           : entry.ignored

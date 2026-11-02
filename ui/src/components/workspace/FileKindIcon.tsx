@@ -16,9 +16,9 @@ export function FileKindIcon({
       src={materialIconUrl(id)}
       alt=""
       draggable={false}
-      width={16}
-      height={16}
-      className="size-4 flex-shrink-0 object-contain select-none"
+      width={20}
+      height={20}
+      className="size-5 flex-shrink-0 object-contain select-none"
     />
   );
 }
