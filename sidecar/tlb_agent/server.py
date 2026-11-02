@@ -70,6 +70,9 @@ from tlb_agent.voice.service import get_voice_service
 logger = logging.getLogger(__name__)
 
 
+_BACKGROUND_TASKS: set = set()
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     try:
@@ -98,6 +101,15 @@ async def _lifespan(_app: FastAPI):
         get_capture_service().start()
     except Exception:
         logger.warning("memory event capture disabled", exc_info=True)
+    try:
+        from tlb_agent.memory.daily_digest import DailyDigestService
+
+        # 惰性补跑：不要求应用常驻，启动时把落后的日期补齐即可。
+        task = asyncio.create_task(asyncio.to_thread(DailyDigestService().run_if_due))
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
+    except Exception:
+        logger.warning("memory digest kickoff skipped", exc_info=True)
     yield
     from tlb_agent.memory.event_capture import reset_capture_service
 
@@ -1026,6 +1038,76 @@ async def refresh_event_memory_overview(background: BackgroundTasks, project_id:
 
     background.add_task(run)
     return {"state": "scheduled", "scope": scope_key}
+
+@app.get("/memory/core")
+async def long_term_memory_core() -> dict:
+    """常驻层两块 Markdown（REQ-165）：正文、字符预算与 token 估算。"""
+    from tlb_agent.memory.core_store import get_store
+
+    return get_store().status()
+
+
+@app.put("/memory/core")
+async def write_long_term_memory_core(payload: dict) -> dict:
+    """整文件写入某一块；超预算返回 409，由调用方整合后重试。"""
+    from tlb_agent.memory.core_store import CoreMemoryOverBudget, get_store
+
+    kind = str(payload.get("kind") or "").strip()
+    text = payload.get("text")
+    if not isinstance(text, str):
+        raise HTTPException(status_code=400, detail="text_required")
+    try:
+        return get_store().write(kind, text)
+    except CoreMemoryOverBudget as exc:
+        raise HTTPException(status_code=409, detail={
+            "code": exc.code, "kind": exc.kind, "chars": exc.chars, "budget": exc.budget,
+        }) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/memory/daily")
+async def long_term_memory_daily() -> dict:
+    """日级归档列表；不返回正文，避免一次拉全量。"""
+    from tlb_agent.memory.core_store import get_store
+
+    days = get_store().list_days()
+    return {"days": days, "count": len(days), "latest": days[0] if days else None}
+
+
+@app.get("/memory/daily/{day}")
+async def long_term_memory_daily_entry(day: str) -> dict:
+    """某一天的归档正文。"""
+    from tlb_agent.memory.core_store import get_store
+
+    try:
+        text = get_store().read_day(day)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid_day") from exc
+    if text is None:
+        raise HTTPException(status_code=404, detail="memory_day_not_found")
+    return {"day": day, "text": text, "chars": len(text)}
+
+
+@app.post("/memory/digest")
+async def run_memory_digest(background: BackgroundTasks, days: str = Query("")) -> dict:
+    """补跑每日归纳；后台执行，不阻塞请求。"""
+    from tlb_agent.memory.daily_digest import DailyDigestService
+
+    targets = [item.strip() for item in (days or "").split(",") if item.strip()]
+
+    def run() -> None:
+        service = DailyDigestService()
+        try:
+            if targets:
+                asyncio.run(service.run(days=targets))
+            else:
+                service.run_if_due()
+        except Exception:  # noqa: BLE001 - 后台失败只记录
+            logger.exception("memory digest failed")
+
+    background.add_task(run)
+    return {"state": "scheduled", "days": targets or "due"}
 
 
 @app.get("/memory/events")
