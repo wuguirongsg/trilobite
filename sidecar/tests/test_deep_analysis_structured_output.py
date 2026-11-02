@@ -208,6 +208,49 @@ def test_unsupported_tool_calling_is_cached_for_later_steps() -> None:
     assert second_result.value.summary == "第二次"
 
 
+def test_timeout_is_counted_once_and_does_not_poison_provider_capabilities() -> None:
+    capabilities = StructuredOutputCapabilities()
+    llm = _CompatLlm(asyncio.TimeoutError(), AIMessage(content='{"summary":"不能静默重试","assumptions":[]}'))
+    with pytest.raises(StructuredOutputError) as captured:
+        asyncio.run(invoke_structured_compat(llm, _Answer, [HumanMessage(content='分析')], capabilities=capabilities))
+    assert captured.value.model_calls == 1 and captured.value.provider_attempts == 1
+    assert captured.value.retryable
+    assert capabilities.function_calling is None and llm.raw_messages is None
+
+
+def test_native_and_json_fallback_share_one_total_deadline() -> None:
+    class SlowNative:
+        async def ainvoke(self, messages):
+            await asyncio.sleep(0.06)
+            return AIMessage(content='missing required schema tool')
+    class Llm:
+        def bind_tools(self, *_args, **_kwargs): return SlowNative()
+        async def ainvoke(self, messages):
+            await asyncio.sleep(0.06)
+            return AIMessage(content='{"summary":"would only fit a second fresh deadline","assumptions":[]}')
+    with pytest.raises(StructuredOutputError, match='timeout') as captured:
+        asyncio.run(invoke_structured_compat(Llm(), _Answer, [], timeout_seconds=0.10))
+    assert captured.value.model_calls == 2 and captured.value.provider_attempts == 2
+
+
+def test_tool_argument_stream_activity_does_not_trigger_idle_fallback() -> None:
+    from langchain_core.messages import AIMessageChunk
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    class ToolStream:
+        async def astream(self, _messages):
+            for index, text in enumerate(['{"summary":', '"ok",', '"assumptions":[]', '}']):
+                await asyncio.sleep(0.015)
+                yield AIMessageChunk(content='', tool_call_chunks=[{'name':'_Answer' if index == 0 else None,
+                    'args':text,'id':'c' if index == 0 else None,'index':0}])
+        async def ainvoke(self, _messages):
+            raise AssertionError('active tool arguments are not a stalled stream')
+    activities=[]
+    result=asyncio.run(invoke_bound_with_thought(ToolStream(), [], timeout_seconds=1,
+        chunk_idle_timeout=0.04, on_activity=lambda: activities.append(1)))
+    assert result.tool_calls[0]['args']=={'summary':'ok','assumptions':[]}
+    assert activities==[1]
+
+
 def test_invoke_bound_with_thought_streams_reasoning_deltas() -> None:
     from langchain_core.messages import AIMessageChunk
 

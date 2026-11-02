@@ -601,3 +601,73 @@ def test_quoted_credentials_are_redacted_in_audit_and_source_reads(env):
                        'messages':[{'content':'Authorization: Bearer '+secret}]})
     assert secret not in json.dumps(value)
     assert '[REDACTED]' in json.dumps(value)
+
+
+def test_review_keeps_active_contract_and_indexes_retired_nodes_and_checkpoint(env):
+    from tlb_agent.core.companion_review_context import review_context
+    ledger = WorkLedger(env.runtime.store)
+    ledger.append(env.goal['goal_id'], env.goal['phase_id'], summary='接续当前进度',
+        data={'details': 'ORIGINAL_CHECKPOINT' * 500}, request_key='compact', checkpoint_revision=0)
+    retired = env.runtime.store.add_plan(env.goal['goal_id'], env.goal['version'],
+        [{'key':'retired', 'title':'旧方案', 'success_signal':'RETIRED_CRITERIA' * 100}], [], '原方案', set())[-1]
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_goal_nodes SET status='cancelled',reason=? WHERE node_id=?",
+            ('RETIRED_REASON' * 100, retired['node_id']))
+    payload = env.runtime.context_payload(env.goal, env.node, [])
+    before = json.dumps(payload, ensure_ascii=False)
+    context = review_context(payload)
+    assert json.dumps(payload, ensure_ascii=False) == before  # never mutate the authoritative snapshot
+    assert context['goal'] == payload['goal']
+    assert context['action_policy'] == payload['action_policy']
+    assert context['current_node']['success_signal'] == env.node['success_signal']
+    assert context['working_procedure']['procedure'] == payload['working_procedure']['procedure']
+    assert 'ORIGINAL_CHECKPOINT' not in str(context)
+    assert 'RETIRED_CRITERIA' not in str(context) and 'RETIRED_REASON' not in str(context)
+    assert len(json.dumps(context, ensure_ascii=False)) < len(before)
+    source = env.runtime.context_reviews.source(env.goal['goal_id'], env.goal['phase_id'], 'node:'+retired['node_id'])
+    assert 'RETIRED_CRITERIA' in source['content'] and 'RETIRED_REASON' in source['content']
+    checkpoint = context['work_ledger']['checkpoint']['reference']
+    assert 'ORIGINAL_CHECKPOINT' in env.runtime.context_reviews.source(env.goal['goal_id'], env.goal['phase_id'], checkpoint)['content']
+
+
+def test_node_source_cannot_cross_goal_scope(env):
+    other = env.runtime.store.save_user(start_enabled=True, statement='另一个目标', success_signal='独立数据')
+    node = env.runtime.store.add_plan(other['goal_id'], other['version'],
+        [{'key':'foreign','title':'其他节点','success_signal':'不可跨域读取'}], [], '另一计划', set())[0]
+    with pytest.raises(ValueError, match='review_source_not_found'):
+        env.runtime.context_reviews.source(env.goal['goal_id'], env.goal['phase_id'], 'node:'+node['node_id'])
+
+
+@pytest.mark.parametrize('timeout', [False, True])
+def test_review_records_structured_attempt_lifecycle_and_resets_context(env, monkeypatch, timeout):
+    from langchain_core.messages import AIMessageChunk
+    from tlb_agent.core.companion_review_context import current_review_event_sink
+    from tlb_agent.deep_analysis.structured_output import StructuredOutputError
+    class Model:
+        def bind_tools(self, *_args, **_kwargs): return self
+        async def astream(self, _messages):
+            yield AIMessageChunk(content='', additional_kwargs={'reasoning_content':'PRIVATE_THOUGHT'})
+            if timeout:
+                raise asyncio.TimeoutError()
+            yield AIMessageChunk(content='', tool_call_chunks=[{'name':'NextTaskReview', 'index':0, 'id':'c',
+                'args':json.dumps({'action':'wait','reason':'等待资料','wake_condition':'收到新资料'})}])
+        async def ainvoke(self, _messages):
+            raise asyncio.TimeoutError()
+    monkeypatch.setattr(companion_autonomy, 'get_llm', lambda **_: Model())
+    store = env.runtime.context_reviews
+    review_id = store.start(SimpleNamespace(run_id='diagnostic-test'), env.goal, 'next_task', store.snapshot(env.goal))
+    req = ChatRequest(messages=[], session_id=env.cid, llm_override={'provider':'test','model':'test'})
+    req._run_llm_config = {'provider':'test','model':'test'}
+    async def invoke():
+        return await store.invoke_model(review_id, req, NextTaskReview, '核验', {}, companion_autonomy._structured)
+    if timeout:
+        with pytest.raises(StructuredOutputError, match='timeout'): asyncio.run(invoke())
+    else:
+        assert asyncio.run(invoke()).action == 'wait'
+    assert current_review_event_sink() is None
+    events = store.read(env.goal['goal_id'], env.goal['phase_id'], review_id)['events']
+    audit = [json.loads(e['body_json']) for e in events if e['kind'] == 'model_progress']
+    names = [e['event'] for e in audit]
+    assert names == ['llm.attempt.start','llm.first_activity', 'llm.attempt.error' if timeout else 'llm.attempt.done']
+    assert audit[-1]['duration_ms'] >= 0
+    assert 'PRIVATE_THOUGHT' not in json.dumps(events)

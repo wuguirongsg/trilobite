@@ -147,7 +147,7 @@ def _is_non_fallback_error(exc: Exception) -> bool:
 
 def _is_capability_unsupported_error(exc: Exception) -> bool:
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return True
+        return False
     text = str(exc).lower()
     markers = (
         "tool_choice",
@@ -234,6 +234,7 @@ async def invoke_bound_with_thought(
     timeout_seconds: float | None,
     on_thought: Callable[[str], None] | None = None,
     chunk_idle_timeout: float = _DEFAULT_CHUNK_IDLE_TIMEOUT_SECONDS,
+    on_activity: Callable[[], None] | None = None,
 ) -> Any:
     """Invoke a chat model, streaming thought deltas when astream is available.
 
@@ -266,8 +267,13 @@ async def invoke_bound_with_thought(
             effective_idle = min(chunk_idle_timeout, timeout_seconds)
 
         try:
-            stream = _astream_message_with_thought(bound, messages)
+            stream = _astream_message_with_thought(bound, messages, emit_activity=True)
+            activity_reported = False
             async for event in _stream_with_idle_timeout(stream, effective_idle):
+                if event['type'] == '__activity__' and not activity_reported:
+                    activity_reported = True
+                    if on_activity:
+                        on_activity()
                 if event["type"] == "thought":
                     text = str(event.get("content") or "")
                     if text:
@@ -355,6 +361,11 @@ async def invoke_structured_compat(
         )
 
     runtime_capabilities = capabilities or StructuredOutputCapabilities()
+    deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
+
+    def remaining_timeout():
+        return max(0.0, deadline - time.monotonic()) if deadline is not None else None
+
     calls = 0
     provider_attempts = 0
     last_error: Exception | None = None
@@ -371,7 +382,7 @@ async def invoke_structured_compat(
         native_started = time.monotonic()
         native_call_counted = False
         timeout_fields = (
-            {"timeout_seconds": round(timeout_seconds, 3)}
+            {"timeout_seconds": round(remaining_timeout(), 3)}
             if timeout_seconds is not None
             else {}
         )
@@ -390,8 +401,10 @@ async def invoke_structured_compat(
             native = await invoke_bound_with_thought(
                 bound,
                 messages,
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=remaining_timeout(),
                 on_thought=lambda text: _emit_thought(event_sink, context, text),
+                on_activity=lambda: _emit_event(event_sink, 'llm.first_activity', context, mode='function_calling',
+                    attempt=1, duration_ms=round((time.monotonic()-native_started)*1000, 1)),
             )
             calls += 1
             native_call_counted = True
@@ -452,6 +465,9 @@ async def invoke_structured_compat(
                     provider_attempts=provider_attempts,
                     retryable=False,
                 ) from exc
+            if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+                raise StructuredOutputError(_error_message(exc), model_calls=calls,
+                    provider_attempts=provider_attempts, retryable=True) from exc
 
     if calls >= max_model_calls:
         _emit_event(
@@ -482,7 +498,7 @@ async def invoke_structured_compat(
     while calls < max_model_calls:
         raw_started = time.monotonic()
         timeout_fields = (
-            {"timeout_seconds": round(timeout_seconds, 3)}
+            {"timeout_seconds": round(remaining_timeout(), 3)}
             if timeout_seconds is not None
             else {}
         )
@@ -501,8 +517,10 @@ async def invoke_structured_compat(
             raw = await invoke_bound_with_thought(
                 llm,
                 list(messages) + [HumanMessage(content=_json_instruction(schema))],
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=remaining_timeout(),
                 on_thought=lambda text: _emit_thought(event_sink, context, text),
+                on_activity=lambda: _emit_event(event_sink, 'llm.first_activity', context, mode='prompted_json',
+                    attempt=provider_attempts, duration_ms=round((time.monotonic()-raw_started)*1000, 1)),
             )
             value = _coerce_schema(raw, schema)
             _emit_event(
@@ -555,6 +573,9 @@ async def invoke_structured_compat(
                     provider_attempts=provider_attempts,
                     retryable=False,
                 ) from exc
+            if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+                raise StructuredOutputError(_error_message(exc), model_calls=calls,
+                    provider_attempts=provider_attempts, retryable=True) from exc
 
     raise StructuredOutputError(
         _error_message(last_error or ValueError("模型未返回可解析的 JSON object")),

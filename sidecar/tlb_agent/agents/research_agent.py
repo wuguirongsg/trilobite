@@ -1896,7 +1896,7 @@ def _debug_raw_chunk(source: str, aggregate) -> None:
     )
 
 
-async def _astream_message_with_thought(llm, messages):
+async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = False):
     """Stream one chat-model invocation, then yield the accumulated AIMessage."""
     aggregate = None
     splitter = _ThinkTagSplitter()
@@ -1926,6 +1926,9 @@ async def _astream_message_with_thought(llm, messages):
             yield {"type": "commentary", "content": payload.describe()}
             continue
         chunk = payload
+        if emit_activity:
+            # Tool arguments and empty role frames are transport activity too.
+            yield {"type": "__activity__"}
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
             yield {"type": "thought", "content": reasoning, "source": "model_reasoning"}

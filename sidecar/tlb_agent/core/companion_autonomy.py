@@ -113,10 +113,12 @@ async def _structured(session_id: str, config: dict | None, schema: type[BaseMod
     token = bind_llm_session(session_id)
     override = bind_llm_override(config)
     try:
+        from tlb_agent.core.companion_review_context import current_review_event_sink
         result = await invoke_structured_compat(
             get_llm(purpose="default", session_id=session_id), schema,
             [SystemMessage(content=system), HumanMessage(content=json.dumps(payload, ensure_ascii=False))],
             max_model_calls=2, timeout_seconds=120,
+            event_sink=current_review_event_sink(), event_context={'operation': 'companion_review'},
         )
         return schema.model_validate(result.value)
     finally:
