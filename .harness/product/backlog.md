@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-02] [用户·DESIGN/proposed] 评审Claude伙伴长跑缺陷分析：建议优先tick/认知解耦、独立监督与合法等待、每目标错误分类和模型计量，再预算/逐项核验/结论沉淀；纠正await/shield/记忆接线及已修复约束的表述。暂缓直接分库、剥离B工具和扩大并发；持久job按目标需要推进。仅源码评审，不修改运行代码、真实目标、Sprint/features，原Claude文档不改。见 `.harness/registry/decisions/2026-11-02-companion-assessment-review.md`。
+
 - [2026-11-02] [用户·VERIFY/FIX/implemented，原生待验] B两次首次复审约362秒失败：TimeoutError误判function calling不支持且不计预算，随后JSON再试两次，各120秒。修为超时计次/不换格式重试/共享总期限；工具参数流心跳避免误判空闲；复审保留当前契约、退役节点/检查点改索引并支持按域node原文回读，增加结构化阶段审计。594 passed/8既有Host桥跳过；需重载sidecar真实模型验证，不恢复已暂停目标，features不变。见 `docs/testing/2026-11-02-companion-structured-timeout.md`。
 
 - [2026-11-02] [用户·BUILD/FIX/experimental] 已修复B读取错误纠正、complete/replan持久验收与当前节点约束、completed待验收拒绝隐式重派/核验失败显式退回、跨轮稳定任务身份/父尝试及原子派单；有效历史A回执版本核对后可用于验收。新增B用户/自驱及A任务实际内容标题、Host刷新与改名保护、修订失效/后台缓存/失败回落、详情完整目标与尝试信息。401后端（含8实际桥）/54前端/25Host及TS/UI构建通过。代码已提交，需完整加载Host/sidecar/UI作真实模型闭环；标题feature保持false，旧状态不自动改绑，不恢复真实目标。见 `docs/testing/2026-11-02-companion-workflow-and-titles.md`。
