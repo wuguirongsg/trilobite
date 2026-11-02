@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-02] [用户·VERIFY/confirmed] 14:16/14:20两笔新B复审在单次120秒期限失败，首片段7.4/19.9秒已到、无旧三次格式重试；正文65,329/64,238字符，不能仅归因长度（176,740字符状态复审33.8秒成功）。确认压缩只覆盖next_task，TaskReview/DispatchReview/决策仍全payload（曾231,552字符）；ReAct历史摘要也不压单条大payload。需统一全复审装配/计量/按需读，补末次活动诊断并区分空闲和总期限。仅只读核对与无网络替身，不改运行代码/真实目标/features。见 `docs/testing/2026-11-02-companion-structured-timeout.md` 14:36节。
+
 - [2026-11-02] [用户·DESIGN/proposed] 评审Claude伙伴长跑缺陷分析：建议优先tick/认知解耦、独立监督与合法等待、每目标错误分类和模型计量，再预算/逐项核验/结论沉淀；纠正await/shield/记忆接线及已修复约束的表述。暂缓直接分库、剥离B工具和扩大并发；持久job按目标需要推进。仅源码评审，不修改运行代码、真实目标、Sprint/features，原Claude文档不改。见 `.harness/registry/decisions/2026-11-02-companion-assessment-review.md`。
 
 - [2026-11-02] [用户·VERIFY/FIX/implemented，原生待验] B两次首次复审约362秒失败：TimeoutError误判function calling不支持且不计预算，随后JSON再试两次，各120秒。修为超时计次/不换格式重试/共享总期限；工具参数流心跳避免误判空闲；复审保留当前契约、退役节点/检查点改索引并支持按域node原文回读，增加结构化阶段审计。594 passed/8既有Host桥跳过；需重载sidecar真实模型验证，不恢复已暂停目标，features不变。见 `docs/testing/2026-11-02-companion-structured-timeout.md`。

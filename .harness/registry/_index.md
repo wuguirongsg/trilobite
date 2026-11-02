@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-02 14:36] VERIFY B新超时：上次修复已生效，两笔单次调用120秒失败、首片段7.4/19.9秒已到，正文6.4–6.5万字符；确认next_task以外复审仍全payload达17.6–23.2万，历史摘要不能压单条大输入。长度是风险但非已证供应商根因，缺末次流活动诊断。只读真实记录/无网络替身复现；未改运行代码/真实目标/features → ../../docs/testing/2026-11-02-companion-structured-timeout.md
+
 [2026-11-02 12:36] DECISION（proposed）评审Claude伙伴长跑建议：优先调度解耦/独立监督/合法等待、错误分类与计量；逐项核验与结论沉淀后续，分库/扩大并发/B去工具暂缓。源码纠正await≠事件循环阻塞、shield≠不能停止、业务记忆已有共享接线、部分硬门已修。不改原文/运行代码/真实状态/Sprint/features → decisions/2026-11-02-companion-assessment-review.md
 
 [2026-11-02 12:30] FIX B structured output timeout：真实两笔约362秒，修Timeout误判能力/免计数再试、跨格式共享120秒、工具参数流空闲误判；复审保留当前契约并索引退役节点/检查点，增加按域node原文与结构化阶段审计。594 passed/8既有Host桥跳过；需重载sidecar真实模型验证，未恢复真实目标/features不变，保留TUI在途修改 → ../../docs/testing/2026-11-02-companion-structured-timeout.md
