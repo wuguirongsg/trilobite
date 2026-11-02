@@ -51,10 +51,8 @@ def is_self_source_workspace(source_root: str, workspace_root: str) -> bool:
 
 def resolve_evolution_workspace(
     *,
-    source_root: str,
     bound_workspace: str | None,
     is_project_bound: bool,
-    fallback_vault: str,
 ) -> str:
     """Decide which workspace path should drive the self-evolution verdict.
 
@@ -65,13 +63,14 @@ def resolve_evolution_workspace(
     Rules:
       - A bound conversation only ever evaluates its own project workspace.
         This is what stops a TuiCode chat from lighting up the DNA animation.
-      - An unbound conversation falls back to the process vault, which for the
-        default (self-source) project is the repo itself; anything else is not
-        self-source and therefore yields no evolution.
+      - An unbound conversation is never self-evolution. Falling back to the
+        process vault used to light the animation up in dev/source mode, where
+        the vault *is* the repo, so every drafts chat looked like evolution.
+        The indicator is a per-project signal: no bound project, no animation.
     """
-    if is_project_bound:
-        return bound_workspace or ""
-    return fallback_vault
+    if not is_project_bound:
+        return ""
+    return bound_workspace or ""
 
 
 class EvolutionLifecycle:

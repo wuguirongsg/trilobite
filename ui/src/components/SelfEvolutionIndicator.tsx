@@ -26,6 +26,8 @@ export function selectSelfEvolutionPhase(state: SelfEvolutionState): EvolutionPh
   return state.runsById[activeRunId].evolution?.phase ?? null;
 }
 
+/** 顶部只显示双螺旋动画：不加外框、不渲染可见文案。
+ *  `label` 仅用于 aria-label / title，让动画对读屏与悬停仍可解释。 */
 export default function SelfEvolutionIndicator({ label }: { label: string }) {
   return (
     <div
@@ -44,7 +46,6 @@ export default function SelfEvolutionIndicator({ label }: { label: string }) {
           />
         ))}
       </span>
-      <span className="self-evolution-label">{label}</span>
     </div>
   );
 }

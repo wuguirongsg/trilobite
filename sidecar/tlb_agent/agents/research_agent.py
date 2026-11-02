@@ -2589,10 +2589,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         else await asyncio.to_thread(_bound_project_workspace, authoritative_scope)
     )
     evolution_workspace = resolve_evolution_workspace(
-        source_root=settings.tlb_source_root,
         bound_workspace=bound_workspace,
         is_project_bound=is_project_bound,
-        fallback_vault=vault_path,
     )
     self_source_workspace = is_self_source_workspace(
         settings.tlb_source_root, evolution_workspace

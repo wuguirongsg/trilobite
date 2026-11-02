@@ -120,10 +120,8 @@ def test_bound_project_workspace_drives_verdict_not_process_vault(tmp_path: Path
     tuicode.mkdir()
 
     workspace = resolve_evolution_workspace(
-        source_root=str(source),
         bound_workspace=str(tuicode),
         is_project_bound=True,
-        fallback_vault=str(source),
     )
     assert workspace == str(tuicode)
     assert not is_self_source_workspace(str(source), workspace)
@@ -132,20 +130,24 @@ def test_bound_project_workspace_drives_verdict_not_process_vault(tmp_path: Path
 
 def test_bound_self_project_still_lights_up(tmp_path: Path):
     workspace = resolve_evolution_workspace(
-        source_root=str(tmp_path),
         bound_workspace=str(tmp_path),
         is_project_bound=True,
-        fallback_vault="/somewhere/else",
     )
     assert is_self_source_workspace(str(tmp_path), workspace)
     assert EvolutionLifecycle(str(tmp_path), workspace).tool_started("read_file", {"path": "x.py"})["phase"] == "modifying"
 
 
-def test_unbound_conversation_falls_back_to_vault(tmp_path: Path):
+def test_unbound_conversation_never_lights_up(tmp_path: Path):
+    """未绑定项目 = 没有自我进化态。
+
+    回归：早先未绑定对话会回落到进程级 vault，而开发态下 vault 就是
+    trilobite 仓库本身，于是任何草稿对话一调用工具就点亮 DNA 动画。
+    进化指示器是按项目的信号：没有绑定项目就不评估、不点亮。
+    """
     workspace = resolve_evolution_workspace(
-        source_root=str(tmp_path),
         bound_workspace=None,
         is_project_bound=False,
-        fallback_vault=str(tmp_path),
     )
-    assert workspace == str(tmp_path)
+    assert workspace == ""
+    assert EvolutionLifecycle(str(tmp_path), workspace).tool_started("read_file", {"path": "x.py"}) is None
+

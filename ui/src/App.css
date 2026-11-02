@@ -262,21 +262,13 @@ select.border:focus {
   text-overflow: ellipsis;
 }
 
+/* 只保留双螺旋动画本身：无外框、无背景、无可见文字。
+   语义仍由 aria-label / title 承载（label 来自 i18n 阶段文案）。 */
 .self-evolution-indicator {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  justify-content: center;
   height: 28px;
-  padding: 0 11px 0 9px;
-  border: 1px solid color-mix(in srgb, var(--ink-primary) 36%, transparent);
-  border-radius: 999px;
-  background:
-    radial-gradient(circle at 28% 50%, color-mix(in srgb, var(--ink-primary) 14%, transparent), transparent 52%),
-    color-mix(in srgb, var(--ink-surface-container-low) 90%, transparent);
-  box-shadow:
-    0 0 14px color-mix(in srgb, var(--ink-primary) 10%, transparent),
-    inset 0 0 10px color-mix(in srgb, var(--ink-secondary) 5%, transparent);
 }
 
 .self-evolution-dna {
@@ -326,15 +318,6 @@ select.border:focus {
   bottom: -1px;
   color: var(--ink-secondary);
   background: var(--ink-secondary);
-}
-
-.self-evolution-label {
-  color: color-mix(in srgb, var(--ink-primary) 86%, var(--ink-on-surface));
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
 }
 
 @keyframes self-evolution-rung-spin {
