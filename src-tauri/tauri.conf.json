@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Trilobite",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "identifier": "com.trilobite.agent",
   "build": {
     "beforeDevCommand": "pnpm --filter ui dev",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "SAS",
+        "title": "Trilobite",
         "width": 1200,
         "height": 800,
         "minWidth": 960,
@@ -24,7 +24,7 @@
       },
       {
         "label": "quick-capture",
-        "title": "快速录入 — SAS",
+        "title": "快速录入 — Trilobite",
         "url": "quick-capture.html",
         "width": 500,
         "height": 340,
@@ -37,7 +37,7 @@
       },
       {
         "label": "companion-control",
-        "title": "伙伴智能体 — SAS",
+        "title": "伙伴智能体 — Trilobite",
         "url": "companion.html",
         "width": 1180,
         "height": 780,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * SAS（Super Agent System）版本真源工具。
+ * Trilobite（系统定位：Super Agent System / 超级智能体系统）版本真源工具。
  *
  * 真源：仓库根目录 version.json
  *   { "architecture": 0, "product": 4, "iteration": 2 }  ->  完整版本 0.4.2
@@ -207,7 +207,7 @@ function nextVersion(current, options) {
   return { ...current, iteration: current.iteration + 1 };
 }
 
-const HELP = `SAS 版本工具
+const HELP = `Trilobite 版本工具
 
   node scripts/version.mjs show                     显示真源与完整版本
   node scripts/version.mjs sync                     把真源同步到所有派生位置

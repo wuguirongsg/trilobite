@@ -2506,18 +2506,18 @@
       "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     },
     {
-      "id": "feat-sas-brand-visible",
+      "id": "feat-brand-sa-suffix",
       "priority": "P1",
-      "description": "界面可见层品牌由 Trilobite 更名 SAS（Super Agent System / 超级智能体）：标题栏徽标、设置关于页、页面标题、宿主窗口与菜单显示名",
-      "acceptance": "标题栏显示 SAS 与「SA <真实版本>」；设置-关于显示 SAS / Super Agent System 与去笔记化文案；zh-CN/en-US about 键集合一致；页面 title 与宿主窗口/菜单显示名更新；tsc 与 UI 生产构建通过；内部标识（crate 名、identifier、数据目录）未改。",
+      "description": "界面徽标后缀由 OS 改为 SA（项目名仍是 Trilobite，系统全称 Super Agent System / 超级智能体系统）：标题栏徽标、设置关于页、页面标题、宿主窗口与菜单显示名",
+      "acceptance": "标题栏显示「Trilobite」+「SA <真实版本>」；设置-关于显示 Trilobite、Super Agent System 与超级智能体系统定位及去笔记化文案；zh-CN/en-US about 键集合一致；页面 title 与宿主窗口/菜单显示名为 Trilobite；产品名、crate 名、identifier、数据目录保持 Trilobite 不变；tsc 与 UI 生产构建通过。",
       "depends_on": [
         "feat-version-source-of-truth"
       ],
       "passes": false,
       "implementation_status": "implemented",
       "plan": "docs/architecture/versioning.md",
-      "evidence": "docs/testing/2026-11-02-sas-brand-and-version.md",
-      "note": "代码与程序化验证完成（tsc、vite build、i18n 键对齐）；真机窗口目视与 productName/Dock 名迁移未做，passes 保持 false"
+      "evidence": "docs/testing/2026-11-02-brand-sa-and-version.md",
+      "note": "0.4.3 首轮误把品牌名改成 SAS；0.4.6 按用户澄清还原为 Trilobite、只保留 SA 后缀。程序化验证完成（tsc、vite build、i18n 键对齐），真机窗口目视未做，passes 保持 false"
     },
     {
       "id": "feat-version-source-of-truth",
@@ -2528,7 +2528,7 @@
       "passes": false,
       "implementation_status": "implemented",
       "plan": "docs/architecture/versioning.md",
-      "evidence": "docs/testing/2026-11-02-sas-brand-and-version.md",
+      "evidence": "docs/testing/2026-11-02-brand-sa-and-version.md",
       "note": "脚本、单测、构建均通过；关于页真机显示与 CI 接入尚未核实，passes 保持 false"
     },
     {

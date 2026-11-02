@@ -1,6 +1,6 @@
 # 版本号管理（implemented）
 
-SAS（Super Agent System）的版本号是三段式 `架构.产品.迭代`，例如 `0.4.3`。
+Trilobite（系统全称 Super Agent System / 超级智能体系统）的版本号是三段式 `架构.产品.迭代`，例如 `0.4.3`。
 唯一真源是仓库根目录的 `version.json`，其余位置全部由脚本派生，不允许手改。
 
 ## 三段含义与改动权限
@@ -62,7 +62,7 @@ pnpm test:version           # 版本工具与解析器的单元测试
 
 ## 界面展示
 
-- 顶部标题栏：`SAS` + `SA <完整版本>`（例如 `SA 0.4.3`），来自 `ui/src/generated/version.ts`，不再硬编码。
+- 顶部标题栏：`Trilobite` + `SA <完整版本>`（例如 `Trilobite SA 0.4.3`），来自 `ui/src/generated/version.ts`，不再硬编码。
 - 设置 → 关于：显示完整版本 `v0.4.3` 与三段分解 `架构 0 · 产品 4 · 迭代 3`，并标注正式版/预览版。
 - 版本不再依赖运行时 `getVersion()`，因此浏览器调试环境或非 Tauri 宿主里也不会显示「版本未知」。
 

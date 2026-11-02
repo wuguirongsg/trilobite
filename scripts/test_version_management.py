@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behaviour tests for scripts/version.mjs (the SAS version source of truth).
+"""Behaviour tests for scripts/version.mjs (the Trilobite version source of truth).
 
 These run the real Node script against a throwaway repository skeleton, so the
 sync/check/bump contract is verified without touching the working tree.
@@ -44,7 +44,7 @@ class VersionScriptTests(unittest.TestCase):
         tauri = self.root / "src-tauri"
         tauri.mkdir()
         (tauri / "tauri.conf.json").write_text(
-            json.dumps({"productName": "SAS", "version": "0.1.0"}, indent=2) + "\n", encoding="utf-8"
+            json.dumps({"productName": "Trilobite", "version": "0.1.0"}, indent=2) + "\n", encoding="utf-8"
         )
         (tauri / "Cargo.toml").write_text(
             '[package]\nname = "tlb-tauri"\nversion = "0.1.0"\nedition = "2021"\n\n'

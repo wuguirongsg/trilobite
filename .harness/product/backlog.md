@@ -484,9 +484,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 - [2026-09-29] [VERIFY·菜单重规划] **快速录入的入口收敛待决**：应用菜单项已移除（其 `Ctrl+Shift+Space` 快捷键随之消失），现仅托盘菜单可打开该窗口；是否彻底下线该功能（窗口/命令/前端监听）需用户决定。见 `docs/design/2026-09-29-app-menu-rework.md`。
 
-- [2026-09-29] [VERIFY·菜单重规划] **标题栏品牌徽标版本号硬编码**（**2026-11-02 已解决**）：`ui/src/components/AppTitleBar.tsx:286` 固定显示 `OS 0.4.2`，而设置-关于页用 `getVersion()` 读真实版本（`tauri.conf.json` 为 `0.1.0`），属虚假状态展示；建议改为读取真实版本或移除该徽标。本次未改。→ 已改为 `SAS` + `SA <version>`，版本来自编译期常量（真源 `version.json`，见 `docs/architecture/versioning.md`）。
+- [2026-09-29] [VERIFY·菜单重规划] **标题栏品牌徽标版本号硬编码**（**2026-11-02 已解决**）：`ui/src/components/AppTitleBar.tsx:286` 固定显示 `OS 0.4.2`，而设置-关于页用 `getVersion()` 读真实版本（`tauri.conf.json` 为 `0.1.0`），属虚假状态展示；建议改为读取真实版本或移除该徽标。本次未改。→ 已改为 `Trilobite` + `SA <version>`（项目名不变，仅后缀 `OS` → `SA`），版本来自编译期常量（真源 `version.json`，见 `docs/architecture/versioning.md`）。
 
-- [2026-11-02] [用户·BUILD] **发行标识迁移（planned，待用户确认）**：界面可见层已更名 SAS，但 `tauri.conf.json` 的 `productName`、macOS `.app` 名称（`scripts/package_macos_app.py` 的 `APP_NAME`）、`src-tauri/src/main.rs` 的进程名仍是 Trilobite，因此 Dock / 安装包名仍显示旧名。迁移需同步打包脚本并处理已安装应用替换（同一 bundle identifier 与数据目录不变）；crate 名、identifier、`~/.trilobite*` 数据目录建议长期保留。未执行。
+- [2026-11-02] [用户·BUILD] **品牌命名口径（已明确）**：项目名保持 **Trilobite** 不变，界面徽标为「Trilobite + `SA` + 完整版本」（原后缀 `OS` 改为 `SA`）；系统全称/定位是 **Super Agent System（超级智能体系统 / 超级智能体）**，用于描述"这是什么系统"，不作为产品名替换 Trilobite。因此 `tauri.conf.json` 的 `productName`、macOS `.app` 名称（`scripts/package_macos_app.py` 的 `APP_NAME`）、`src-tauri/src/main.rs` 进程名、crate 名、bundle identifier 与 `~/.trilobite*` 数据目录**继续使用 Trilobite，不属于待迁移项**。若后续希望 Dock / 安装包名也带 `SA` 后缀，需单独确认后再改打包脚本并处理已安装应用替换。
 
 - [2026-11-02] [VERIFY] **`.harness/VERSION`（0.5.4）与产品版本无关**：该文件是 harness 模板版本，未被任何脚本引用，因此未纳入 `version.json` 真源；排查"版本号对不上"时不要与产品版本混为一谈。如后续需要，可单独定义为模板契约版本。
 

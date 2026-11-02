@@ -110,7 +110,7 @@
     "minimize": "最小化",
     "maximize": "最大化 / 还原",
     "hide_window": "隐藏到托盘",
-    "about": "关于 SAS"
+    "about": "关于 Trilobite"
   },
   "topbar": {
     "breadcrumb_root": "Workspace",
@@ -1289,7 +1289,7 @@
     "about": {
       "section_title": "关于",
       "eyebrow": "超级智能体系统 · Super Agent System",
-      "tagline": "持续感知、核对证据，在你授权的范围内研究与改写工作区，并把任务推进到可核对的结果。SAS 是通用超级智能体，不是笔记产品。",
+      "tagline": "持续感知、核对证据，在你授权的范围内研究与改写工作区，并把任务推进到可核对的结果。Trilobite 是通用超级智能体，不是笔记产品。",
       "version": "版本",
       "version_unavailable": "版本未知",
       "version_parts_label": "版本构成",

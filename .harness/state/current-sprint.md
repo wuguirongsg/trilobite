@@ -6,7 +6,7 @@
 
 **当前阶段（2026-11-01 PLAN → BUILD）**：用户已授权拆分并开始实施事件记忆与总体记忆。计划见 `docs/design/2026-11-01-event-memory-plan.md`；按M01事件账本/回读→M02持续记录→M03检索→M04概览/上下文→M05设置→M06历史回填逐项推进。默认BUILD，本次先完成M01。总体约1000–2000字，历史仅供参考、按需查细节、不影响无关操作；所有验收以features.json为准。
 
-**SAS 品牌与版本管理（2026-11-02 BUILD）**：用户要求把产品定位更名为 SAS（Super Agent System / 超级智能体），顶部徽标 OS → SA，并把写死且互相矛盾的版本号改为可自管理机制。已交付：根 `version.json` 三段真源（架构 0 / 产品 4 / 迭代 3）、`scripts/version.mjs` 的 show/sync/check/bump 与派生同步（两份 package.json、tauri.conf.json、Cargo.toml、pyproject.toml、`ui/src/generated/version.ts`）、`release_version.py` 真源优先、标题栏「SAS + SA 0.4.3」与关于页三段分解改读编译期常量、可见层品牌文案与窗口/菜单标题改为 SAS。证据：18 项版本单测、tsc、`vite build` 通过，i18n zh/en 键一致；`feat-sas-brand-visible` 与 `feat-version-source-of-truth` 因真机目视与 productName/Dock 迁移未做，passes 保持 false，见 `docs/testing/2026-11-02-sas-brand-and-version.md`。内部标识（crate 名、identifier、数据目录）未改。
+**品牌后缀与版本管理（2026-11-02 BUILD）**：用户口径是「项目名保持 Trilobite，界面徽标后缀 `OS` → `SA`；**Super Agent System / 超级智能体系统** 只是系统定位描述，不替换产品名」。已交付：根 `version.json` 三段真源（架构 0 / 产品 4 / 迭代 6）、`scripts/version.mjs` 的 show/sync/check/bump 与派生同步（两份 package.json、tauri.conf.json、Cargo.toml、pyproject.toml、`ui/src/generated/version.ts`）、`release_version.py` 真源优先、标题栏「Trilobite SA <版本>」与关于页三段分解改读编译期常量（不再显示「版本未知」）、页面/窗口/菜单显示名统一 Trilobite。首轮曾误把品牌名整体改成 SAS，0.4.6 已按澄清还原。证据：18 项版本单测、tsc、`vitest`、`vite build`、`cargo check` 通过，i18n zh/en 键一致；`feat-brand-sa-suffix` 与 `feat-version-source-of-truth` 因真机目视未做，passes 保持 false，见 `docs/testing/2026-11-02-brand-sa-and-version.md`。内部标识（产品名、crate 名、identifier、数据目录）保持 Trilobite 不变。
 
 **M01交付（基础模块）**：新增SQLite事件账本、原子批次/版本冲突/幂等、来源/角色/未知时间/范围、只读普通对话/B-A/旧记忆原文回查及删除墓碑；29新增/61组合通过。M01已验收，应用自动记录、向量检索、概览上下文、设置和真实回填仍planned，下一步M02。证据 `docs/testing/2026-11-01-event-memory-m01.md`；未操作真实数据或目标。
 

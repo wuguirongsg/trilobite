@@ -110,7 +110,7 @@
     "minimize": "Minimize",
     "maximize": "Maximize / Restore",
     "hide_window": "Hide to tray",
-    "about": "About SAS"
+    "about": "About Trilobite"
   },
   "topbar": {
     "breadcrumb_root": "Workspace",
@@ -1289,7 +1289,7 @@
     "about": {
       "section_title": "About",
       "eyebrow": "Super Agent System",
-      "tagline": "Senses continuously, checks evidence, and researches or rewrites the workspace within the bounds you authorize, carrying work through to verifiable results. SAS is a general super agent, not a notes product.",
+      "tagline": "Senses continuously, checks evidence, and researches or rewrites the workspace within the bounds you authorize, carrying work through to verifiable results. Trilobite is a general super agent, not a notes product.",
       "version": "Version",
       "version_unavailable": "Version unavailable",
       "version_parts_label": "Version parts",
