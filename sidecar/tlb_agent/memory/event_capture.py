@@ -1104,20 +1104,14 @@ def get_capture_service() -> CaptureService:
     with _service_lock:
         if _service is None:
             index = None
-            overview = None
             try:
                 from .event_index import EventMemoryIndex
 
                 index = EventMemoryIndex.get()
             except Exception:  # noqa: BLE001 - 索引不可用不影响捕获入库
                 logger.warning("memory event index unavailable", exc_info=True)
-            try:
-                from .overview import MemoryOverviewService
-
-                overview = MemoryOverviewService.get()
-            except Exception:  # noqa: BLE001 - 概览不可用不影响捕获入库
-                logger.warning("memory overview unavailable", exc_info=True)
-            _service = CaptureService(index=index, overview=overview)
+            # 事件概览已不再进入上下文（REQ-166）：不再后台生成，省掉无用的模型调用。
+            _service = CaptureService(index=index, overview=None)
         return _service
 
 

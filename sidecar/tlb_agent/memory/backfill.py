@@ -432,15 +432,7 @@ class BackfillService:
             EventMemoryIndex.get(self.root).sync()
         except Exception:  # noqa: BLE001 - 索引失败不改变回填结论
             logger.warning("backfill index sync failed", exc_info=True)
-        try:
-            from .overview import MemoryOverviewService
-
-            service = MemoryOverviewService.get(self.root)
-            scopes = [scope_key] if scope_key else [""]
-            for key in scopes:
-                service.generate(key, force=True)
-        except Exception:  # noqa: BLE001
-            logger.warning("backfill overview generation failed", exc_info=True)
+        # 事件概览不再进入上下文（REQ-166），回填后不再生成，避免无用的模型调用。
 
     async def run_until_stop(self, *, scope_key: str = "", budget: int = 4,
                              max_seconds: float = 3600.0) -> dict:
