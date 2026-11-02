@@ -179,8 +179,11 @@ function fallbackTitle(messages: Message[], defaultTitle: string): string {
 
 const titleRequests = new Set<string>();
 
-async function requestGeneratedTitle(id: string, messages: Message[]) {
+export async function requestGeneratedTitle(id: string, messages: Message[], replaceLegacyFallback = false) {
   if (titleRequests.has(id)) return;
+  const original = _indexCache.find((conv) => conv.id === id);
+  if (!original || (original.titleGenerated && !replaceLegacyFallback)) return;
+  const expectedTitle = original.title;
   const history = messages
     .filter((m) => m.role === "user" || m.role === "assistant")
     .map((m) => ({ role: m.role, content: m.content }));
@@ -192,8 +195,9 @@ async function requestGeneratedTitle(id: string, messages: Message[]) {
     const response = await postSidecar(port, "/chat/title", { messages: history });
     if (!response.ok) return;
     const data = (await response.json()) as { title?: unknown };
-    if (typeof data.title === "string") {
-      await updateConvTitle(id, data.title);
+    if (typeof data.title === "string" && data.title.trim() && data.title.trim() !== "新对话") {
+      const latest = _indexCache.find((conv) => conv.id === id);
+      if (latest?.title === expectedTitle) await updateConvTitle(id, data.title, expectedTitle);
     }
   } catch {
     // 标题生成是体验增强，失败时保留 saveConv 写入的 fallback 标题。
@@ -257,11 +261,11 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
  * 重命名会话。返回是否真的写成功：调用方（如伙伴工作台）需要在失败时告诉用户，
  * 而不是像自动命名那样静默回落。
  */
-export async function updateConvTitle(id: string, title: string): Promise<boolean> {
+export async function updateConvTitle(id: string, title: string, expectedTitle?: string): Promise<boolean> {
   const cleanTitle = title.trim();
   if (!cleanTitle) return false;
   try {
-    await invokeConversation("update_conv_title", { id, title: cleanTitle });
+    await invokeConversation("update_conv_title", { id, title: cleanTitle, ...(expectedTitle == null ? {} : { expectedTitle }) });
     await refreshConvIndex();
     return true;
   } catch (e) {

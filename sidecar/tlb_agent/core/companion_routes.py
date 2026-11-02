@@ -317,7 +317,7 @@ def list_a_replies(
 
 
 @router.get("/tasks")
-def list_tasks(
+async def list_tasks(
     conversation_id: str,
     x_tlb_host_token: str | None = Header(None),
 ) -> dict:
@@ -332,11 +332,13 @@ def list_tasks(
                     'JOIN companion_goal_task_links l ON l.task_id=t.task_id '
                     'LEFT JOIN companion_task_origins o ON o.task_id=t.task_id WHERE l.goal_id=? '
                     'ORDER BY t.created_at DESC LIMIT 50', (goal['goal_id'],)).fetchall()
-            return {'tasks': [dict(r) for r in rows]}
-        tasks = get_companion_message_store().recent_tasks(conversation_id, limit=50)
+            tasks = [dict(r) for r in rows]
+        else:
+            tasks = get_companion_message_store().recent_tasks(conversation_id, limit=50)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"tasks": tasks}
+    from tlb_agent.core.companion_titles import task_titles
+    return {"tasks": task_titles(store, tasks)}
 
 
 @router.get("/runs")

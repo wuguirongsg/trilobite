@@ -22,6 +22,28 @@ fn goal_conversation_id(goal_id: &str) -> String {
     format!("companion:b:goal:{:.32}", format!("{:x}", Sha256::digest(goal_id.as_bytes())))
 }
 
+fn refresh_goal_title(entry: &mut ConvMetaEntry, seed: &str) -> bool {
+    let refresh = (entry.title_generated != Some(true)
+        || entry.auto_title_source.as_deref().is_some_and(|source| source != seed))
+        && (entry.title != seed || entry.title_generated == Some(true));
+    if refresh {
+        entry.title = seed.to_owned();
+        entry.title_generated = Some(false);
+        entry.auto_title_source = None;
+    }
+    refresh
+}
+
+fn replace_title(entry: &mut ConvMetaEntry, title: String, expected: Option<String>) -> bool {
+    if expected.as_ref().is_some_and(|old| old != &entry.title) {
+        return false;
+    }
+    entry.title = title;
+    entry.title_generated = Some(true);
+    entry.auto_title_source = expected;
+    true
+}
+
 pub fn ensure_goal_conversation(state: &AppState, goal_id: &str, title: &str) -> Result<ConvMetaEntry, String> {
     if goal_id.trim().is_empty() || goal_id.len() > 128 || title.trim().is_empty() || title.chars().count() > 4000 {
         return Err("invalid goal conversation".into());
@@ -34,8 +56,8 @@ pub fn ensure_goal_conversation(state: &AppState, goal_id: &str, title: &str) ->
     let existed = index.iter().any(|entry| entry.id == id);
     let pos = ensure_entry(&mut index, &id, now_ms(), ConversationOwner::Companion)?;
     let title: String = title.chars().take(120).collect();
-    if !existed || index[pos].title != title || index[pos].project_binding.is_some() || is_archived(&index[pos]) {
-        index[pos].title = title;
+    let refresh_title = refresh_goal_title(&mut index[pos], &title);
+    if !existed || refresh_title || index[pos].project_binding.is_some() || is_archived(&index[pos]) {
         index[pos].project_binding = None;
         index[pos].project_focus = None;
         index[pos].status = None;
@@ -175,6 +197,9 @@ pub struct ConvMetaEntry {
     pub updated_at: i64,
     #[serde(rename = "titleGenerated", skip_serializing_if = "Option::is_none")]
     pub title_generated: Option<bool>,
+    /// Seed used for an automatic title; absent on manual renames.
+    #[serde(rename = "autoTitleSource", default, skip_serializing_if = "Option::is_none")]
+    pub auto_title_source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compressed: Option<bool>,
     #[serde(rename = "projectBinding", skip_serializing_if = "Option::is_none")]
@@ -879,6 +904,7 @@ fn ensure_entry(
             created_at: now,
             updated_at: now,
             title_generated: Some(false),
+            auto_title_source: None,
             compressed: None,
             project_binding: None,
             project_focus: None,
@@ -1006,6 +1032,7 @@ pub fn save_conv(
         created_at,
         updated_at,
         title_generated,
+        auto_title_source: index.iter().find(|c| c.id == id).and_then(|c| c.auto_title_source.clone()),
         compressed,
         project_binding,
         project_focus,
@@ -1412,6 +1439,7 @@ pub fn update_conv_title(
     id: String,
     title: String,
     owner: Option<ConversationOwner>,
+    expected_title: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let _guard = history_lock();
@@ -1419,8 +1447,9 @@ pub fn update_conv_title(
     let mut index = read_index(&dir);
     let owner = requested_owner(owner, &id)?;
     if let Some(entry) = index.iter_mut().find(|c| c.id == id && entry_belongs_to(c, owner)) {
-        entry.title = title;
-        entry.title_generated = Some(true);
+        if !replace_title(entry, title, expected_title) {
+            return Ok(());
+        }
     }
     write_index(&dir, &index)
 }
@@ -1540,6 +1569,37 @@ mod tests {
     }
 
     #[test]
+    fn automatic_goal_title_survives_refresh_and_changes_with_its_seed() {
+        let mut entries = Vec::new();
+        let id = goal_conversation_id("title-goal");
+        let pos = ensure_entry(&mut entries, &id, 1, ConversationOwner::Companion).unwrap();
+        let entry = &mut entries[pos];
+        assert!(refresh_goal_title(entry, "实现终端客户端并核验所有交互"));
+        let seed = entry.title.clone();
+        assert!(replace_title(entry, "终端客户端开发".into(), Some(seed)));
+        let saved: ConvMetaEntry = serde_json::from_str(&serde_json::to_string(entry).unwrap()).unwrap();
+        *entry = saved;
+        assert!(!refresh_goal_title(entry, "实现终端客户端并核验所有交互"));
+        assert_eq!(entry.title, "终端客户端开发");
+        assert!(refresh_goal_title(entry, "改为研究另一个目标"));
+        assert_eq!(entry.title_generated, Some(false));
+        assert_eq!(entry.title, "改为研究另一个目标");
+    }
+
+    #[test]
+    fn late_automatic_title_cannot_overwrite_manual_rename() {
+        let mut entries = Vec::new();
+        let pos = ensure_entry(&mut entries, "companion:b:title", 1, ConversationOwner::Companion).unwrap();
+        let entry = &mut entries[pos];
+        let original = entry.title.clone();
+        assert!(replace_title(entry, "我的研究".into(), None));
+        assert!(!replace_title(entry, "迟到的自动标题".into(), Some(original)));
+        assert!(!refresh_goal_title(entry, "目标原文"));
+        assert_eq!(entry.title, "我的研究");
+        assert!(entry.auto_title_source.is_none());
+    }
+
+    #[test]
     fn voice_registration_is_independent_idempotent_and_project_bound() {
         let root = temp_dir();
         let conn = crate::commands::projects::open_trilobite_db(&root).unwrap();
@@ -1587,6 +1647,7 @@ mod tests {
             created_at: 1,
             updated_at,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: None,
             project_focus: None,
@@ -1777,6 +1838,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: None,
             project_focus: None,
@@ -1818,6 +1880,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: Some(ConversationProjectBinding {
                 vault_id: "v1".into(),
@@ -1850,6 +1913,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: None,
             project_focus: None,
@@ -1875,6 +1939,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: Some(ConversationProjectBinding {
                 vault_id: "v1".into(),
@@ -1904,6 +1969,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: Some(ConversationProjectBinding {
                 vault_id: "v1".into(),
@@ -1953,6 +2019,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: None,
+            auto_title_source: None,
             compressed: None,
             project_binding: Some(ConversationProjectBinding {
                 vault_id: "v1".into(),
@@ -1993,6 +2060,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             title_generated: Some(false),
+            auto_title_source: None,
             compressed: None,
             project_binding: Some(ConversationProjectBinding {
                 vault_id: "v1".into(),
@@ -2028,6 +2096,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             title_generated: Some(true),
+            auto_title_source: None,
             compressed: None,
             project_binding: binding,
             project_focus: focus,

@@ -26,6 +26,11 @@ export interface CompanionTask {
   project_id: string | null;
   binding_version: number | null;
   objective: string;
+  title?: string;
+  title_generated?: boolean;
+  attempt?: number;
+  previous_task_id?: string | null;
+  retry_reason?: string;
   success_signal: string;
   revision: number;
   status: string;

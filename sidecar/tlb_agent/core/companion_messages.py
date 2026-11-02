@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS companion_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_companion_messages_stream
     ON companion_messages(conversation_id, thread_id, seq);
+CREATE INDEX IF NOT EXISTS idx_companion_messages_task_instruction
+    ON companion_messages(task_id, sender, channel, task_revision, seq);
 CREATE TABLE IF NOT EXISTS companion_cursors (
     thread_id TEXT NOT NULL,
     recipient TEXT NOT NULL,

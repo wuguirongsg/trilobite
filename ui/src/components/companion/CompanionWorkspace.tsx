@@ -27,6 +27,7 @@ import "./companionWorkspace.css";
 import { describeDesireState } from "./companionStatusText";
 import { CompanionGoalPanel } from "./CompanionGoalPanel";
 import { companionReportText } from "./companionReport";
+import { generateCompanionTitles, invalidateCompanionTitle } from "./companionTitles";
 import {
   COMPANION_PANES_KEY, clampSidebarWidth, parsePaneWidths, savePaneWidths,
   type CompanionPaneWidths,
@@ -154,7 +155,7 @@ function sameTasks(previous: CompanionTask[], next: CompanionTask[]): boolean {
   return previous.every((task, index) => {
     const other = next[index];
     return task.task_id === other.task_id && task.status === other.status
-      && task.revision === other.revision && task.objective === other.objective
+      && task.revision === other.revision && task.objective === other.objective && task.title === other.title && task.attempt === other.attempt
       && task.project_id === other.project_id && task.success_signal === other.success_signal;
   });
 }
@@ -462,8 +463,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     const refresh = async () => {
       try {
         const next = await getCompanionDesire(isGoalConversation ? conversationId : COMPANION_HOME_ID);
-        const goalIds = next.goal_agenda?.goals.filter((g) => g.status !== "proposed").map((g) => g.conversation_id).filter(Boolean) ?? [];
-        if (goalIds.some((id) => !getConvIndexSync().some((c) => c.id === id))) await refreshConvIndex();
+        const needsIndexRefresh = next.goal_agenda?.goals.filter((g) => g.status !== "proposed" && g.conversation_id).some((goal) => {
+          const meta = getConvIndexSync().find((entry) => entry.id === goal.conversation_id);
+          const seed = [...goal.statement].slice(0, 120).join("");
+          return !meta || (meta.autoTitleSource ? meta.autoTitleSource !== seed : !meta.titleGenerated && meta.title !== seed);
+        });
+        if (needsIndexRefresh) await refreshConvIndex();
         if (active) {
           setDesire((previous) => (sameDesire(previous, next) ? previous : next));
           setDesireLoadError("");
@@ -485,6 +490,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     const interval = window.setInterval(() => void refresh(), POLL_MS);
     return () => { active = false; window.clearInterval(interval); };
   }, [conversationId, outdatedHost]);
+
+  useEffect(() => {
+    let active = true;
+    void generateCompanionTitles(index, desire?.goal_agenda?.goals ?? [], () => active);
+    return () => { active = false; };
+  }, [index, desire?.goal_agenda?.revision]);
 
   /** 拖拽分栏：pointer 监听挂在 window 上，指针移出窗口也能正常收尾（对齐 AgentPanel 的做法）。 */
   function startPaneResize(event: ReactPointerEvent<HTMLDivElement>) {
@@ -849,8 +860,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       }
       setDrafts((previous) => ({ ...previous, [conversationId]: "" }));
       sendAttempt.current = null;
-      if (current?.title === "新对话") void updateConvTitle(conversationId, content.slice(0, 30));
-      else void refreshConvIndex();
+      invalidateCompanionTitle(conversationId);
+      void refreshConvIndex();
     } catch (cause) {
       setError(`发送失败，可重试：${errorText(cause)}`);
     } finally {
@@ -992,7 +1003,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
               <select aria-label="选择 A 任务" value={selectedTaskId ?? ""}
                 onChange={(event) => openFloatTask(event.target.value || undefined)}>
                 {!tasks.some((task) => task.task_id === selectedTaskId) && <option value="">选择 A 任务（{tasks.length}）</option>}
-                {tasks.map((task) => <option key={task.task_id} value={task.task_id}>{task.objective}</option>)}
+                {tasks.map((task) => <option key={task.task_id} value={task.task_id}>{task.title || task.objective}{(task.attempt ?? 1) > 1 ? ` · 第${task.attempt}次尝试` : ""}</option>)}
               </select>
               <ChevronDown size={13} aria-hidden="true" />
             </label>}
@@ -1139,12 +1150,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           onClick={aFloat.thumbnail ? () => setFloatThumbnail(false) : undefined}>
           <div className="companion-workspace__a-float-canvas" style={floatCanvasStyle}>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
-          {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.objective}</button>)}</div>}
+          {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.title || task.objective}</button>)}</div>}
           <div className={`companion-workspace__task-summary ${taskBriefOpen ? "is-open" : ""}`}>
             {/* 单行任务条：状态 + 目标摘要一行高，完整目标与字段收进展开区（REQ-142）。 */}
             <div className="companion-workspace__task-bar">
               <span className="companion-workspace__task-status" role="status">{TASK_STATUS[selectedTask.status] ?? selectedTask.status}</span>
-              <span className="companion-workspace__task-bar-line" title={selectedTask.objective}>{selectedTask.objective}</span>
+              <span className="companion-workspace__task-bar-line" title={selectedTask.objective}>{selectedTask.title || selectedTask.objective}</span>
               {["queued", "running", "waiting_for_b", "waiting_for_user"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label="停止 A/B 任务"><Pause size={13} />停止</button>}
               {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
@@ -1157,7 +1168,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
               </button>
             </div>
             {taskBriefOpen && <div className="companion-workspace__task-brief" id="companion-task-brief">
-              <h2>{selectedTask.objective}</h2>
+              <h2>{selectedTask.title || selectedTask.objective}</h2>
+              <p><strong>任务目标</strong>{selectedTask.objective}</p>
+              {(selectedTask.attempt ?? 1) > 1 && <p><strong>执行尝试</strong>第 {selectedTask.attempt} 次 · {selectedTask.retry_reason || "核对后重试"}</p>}
               <p><strong>来源</strong>{selectedTask.goal_source === "user" ? "用户长期目标" : selectedTask.goal_source === "default" ? "系统默认目标" : selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
               <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
               <p><strong>完成信号</strong>{selectedTask.success_signal}</p>

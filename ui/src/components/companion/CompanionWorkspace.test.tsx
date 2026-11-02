@@ -7,6 +7,8 @@ import type { ConvMeta } from "../agent/types";
 import type { CompanionDesire, CompanionMessage, CompanionRun, CompanionRunEvent, CompanionTask } from "./companionMessagesClient";
 import { unresolvedAuthEvents } from "./CompanionRunTrace";
 
+vi.mock("./companionTitles", () => ({ generateCompanionTitles: vi.fn(), invalidateCompanionTitle: vi.fn() }));
+
 vi.hoisted(() => {
   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({
     matches: false, addEventListener: () => {}, removeEventListener: () => {},
@@ -220,6 +222,21 @@ describe("CompanionWorkspace", () => {
     act(() => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("shows generated task titles while retaining the full contract and retry relationship", async () => {
+    mocks.listTasks.mockImplementation(async (id: string): Promise<CompanionTask[]> => id === "companion:b:one" ? [{
+      task_id: "task-1", conversation_id: id, project_id: null, binding_version: null,
+      objective: "检查测试并按完整验收标准提交证据", title: "终端输入回归核验", title_generated: true,
+      success_signal: "提供测试结果", revision: 1, status: "queued", created_at: 1,
+      attempt: 2, previous_task_id: "older-attempt", retry_reason: "已修复环境配置",
+    }] : []);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    expect(container.querySelector("select[aria-label='选择 A 任务'] option")?.textContent).toBe("终端输入回归核验 · 第2次尝试");
+    await act(async () => container.querySelector<HTMLButtonElement>("[aria-controls='companion-task-brief']")!.click());
+    expect(container.querySelector("#companion-task-pane h2")?.textContent).toBe("终端输入回归核验");
+    expect(container.querySelector("#companion-task-pane")?.textContent).toContain("检查测试并按完整验收标准提交证据");
+    expect(container.querySelector("#companion-task-pane")?.textContent).toContain("已修复环境配置");
   });
 
   it("keeps B conversations and task messages scoped to the selected conversation", async () => {

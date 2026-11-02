@@ -30,6 +30,7 @@ export interface ConvMeta {
   createdAt: number;
   updatedAt: number;
   titleGenerated?: boolean;
+  autoTitleSource?: string;
   compressed?: boolean;
   /** 生命周期状态：缺省即活跃；`archived` 表示已归档（仍保留、仍可检索）。 */
   status?: string | null;
