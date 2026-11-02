@@ -14,9 +14,11 @@ from tlb_agent.core.companion_goal_phases import current_execution, validate_exe
 
 
 class DispatchArgs(BaseModel):
+    node_id: str = Field(default='', max_length=128, description='Exact current_node.node_id. Omitted binds to the current node. A different step requires persisted completion/replanning and a later scheduler turn, never just different message text.')
     message: str = Field(min_length=1, max_length=16000, description='Complete B-to-A instruction for the current node; include scope, constraints and required evidence.')
     project_id: str | None = Field(default=None, max_length=128, description='Confirmed registered project ID; omitted uses the current switched project or the planned node project.')
     recovery_verified: bool = Field(default=False, description='Only true after real tools reconciled prior uncertain effects; it grants no additional permission.')
+    retry_reason: str = Field(default='', max_length=1000, description='Required only to create a replacement for a failed/blocked attempt; explain the diagnosed cause and correction after reconciling actual effects. Completed A results require acceptance first, not redispatch.')
 
 
 def build_companion_task_tools(session_id: str) -> list:
@@ -153,7 +155,8 @@ def build_companion_task_tools(session_id: str) -> list:
     if execution and owner and channel and (channel.goal_id, channel.phase_id, channel.node_id, channel.run_id) == (
             execution.goal_id, execution.phase_id, execution.node_id, execution.run_id) and channel.db_path.resolve() == path.resolve():
         @tool(args_schema=DispatchArgs)
-        async def companion_task_dispatch(message: str, project_id: str | None = None, recovery_verified: bool = False) -> str:
+        async def companion_task_dispatch(message: str, project_id: str | None = None, recovery_verified: bool = False,
+                                          node_id: str = '', retry_reason: str = '') -> str:
             """Send the CURRENT planned task to independent A immediately. Call alone,
             as soon as investigation confirms an executable task, before implementing
             it yourself. Returns a durable task/message receipt without waiting for A.
@@ -164,10 +167,12 @@ def build_companion_task_tools(session_id: str) -> list:
             """
             if not message.strip():
                 raise ValueError('task_message_required')
+            if node_id and node_id != channel.node_id:
+                raise ValueError('goal_dispatch_node_mismatch: 只能投递current_node；请先持久验收当前节点或重排计划，再由调度器选择下一节点。')
             from tlb_agent.core import workspace_context
             selected = workspace_context.current()
             pid = project_id or (selected.project_id if selected and selected.bound else None)
-            return json.dumps(await channel.post(message.strip(), pid, recovery_verified), ensure_ascii=False)
+            return json.dumps(await channel.post(message.strip(), pid, recovery_verified, retry_reason), ensure_ascii=False)
 
         tools.append(companion_task_dispatch)
     return tools

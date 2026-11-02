@@ -150,6 +150,45 @@ def test_wait_does_not_start_business_tools_or_repoll_on_every_tick(env,monkeypa
     assert env.messages.recent_tasks(env.cid)==[]
 
 
+def test_reviewer_persists_a_acceptance_before_scheduler_selects_next_node(env,monkeypatch):
+    env.runtime.store.begin(env.goal['goal_id'],env.goal['version'],env.node['node_id'],'initial')
+    env.messages.create_task(task_id='finished-a',conversation_id=env.cid,objective=env.node['title'],
+        success_signal=env.node['success_signal'],project_id=None,binding_version=None,
+        origin='desire',desire_id=env.goal['goal_id'],goal_source='user')
+    env.runtime.store.link_task(env.goal,env.node['node_id'],'finished-a')
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id='finished-a'")
+    env.supervisor._store.create_run(ChatRunRecord('a-proof',env.cid,'a:result:r1','completed',time.time(),
+        lane_kind='companion_a',lane_id='finished-a',task_id='finished-a'))
+    env.supervisor._store.append_event('a-proof',{'type':'tool_end','name':'shell_exec','ok':True,'output':'真实测试通过'})
+    env.runtime.store.add_plan(env.goal['goal_id'],env.goal['version'],[{'key':'next','title':'下一项工作',
+        'success_signal':'下一项证据','depends_on':[env.node['node_id']]}],[],'后续节点',set())
+    env.runtime.reconcile()
+    async def model(_sid,_cfg,schema,_guide,payload):
+        assert schema is NextTaskReview
+        return NextTaskReview(action='complete',node_id=env.node['node_id'],reason='当前节点真实证据已满足验收',
+            evidence_refs=['a-run:a-proof:tool:1'])
+    async def forbidden(*_):
+        raise AssertionError('acceptance must not implement or redispatch the completed task')
+        yield
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    monkeypatch.setattr(companion_goal_runtime,'observe_chat',forbidden)
+    actual=run(env)
+    assert actual.status=='completed'
+    nodes=env.runtime.store.nodes(env.goal['goal_id'])
+    assert next(n for n in nodes if n['node_id']==env.node['node_id'])['status']=='completed'
+    assert env.runtime.store.ready_node(env.goal['goal_id'])['title']=='下一项工作'
+    assert len(env.messages.recent_tasks(env.cid))==1
+
+
+def test_reviewer_cannot_claim_acceptance_for_another_node(env,monkeypatch):
+    async def model(*_):
+        return NextTaskReview(action='complete',node_id='another-node',reason='错误绑定',evidence_refs=['user-goal:x:v1'])
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status=='completed'
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']!='completed'
+
+
 @pytest.mark.parametrize('change',['pause','phase','policy','procedure','user_message','node'])
 def test_change_during_review_invalidates_handoff_before_execution(env,monkeypatch,change):
     async def model(*_):

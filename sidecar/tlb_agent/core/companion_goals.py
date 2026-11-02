@@ -546,8 +546,9 @@ class CompanionGoalStore:
                          "created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?,?,?)",
                          (node["goal_id"], node_id, kind, reason[:4000], json.dumps(refs), run_id, time.time(), node["phase_id"], procedure_id))
 
-    def link_task(self, goal: dict, node_id: str, task_id: str) -> None:
-        with self.connect() as conn:
+    def link_task(self, goal: dict, node_id: str, task_id: str, *, _conn=None) -> None:
+        from contextlib import nullcontext
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
             procedure = conn.execute('SELECT procedure_id FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
                                      'ORDER BY revision DESC LIMIT 1', (goal['goal_id'], goal['phase_id'])).fetchone()
             conn.execute("INSERT OR IGNORE INTO companion_goal_task_links(task_id,goal_id,node_id,goal_version,created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?)",

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tlb_agent.core.companion_goal_phases import validate_execution
 from tlb_agent.core.observability import redact_value
+from tlb_agent.core.companion_goal_runtime import GoalStep
 
 Reference = Annotated[str, Field(min_length=1, max_length=300)]
 ShortText = Annotated[str, Field(min_length=1, max_length=700)]
@@ -44,6 +45,8 @@ REVIEW_CONTEXT_GUIDE = (
     '避免反复读取相同来源和offset；没有新增信息时调整调查方式，已有信息足够就交接，不必读完所有历史。缺少现场事实时，'
     '把具体核查任务交给执行轮，不虚构已检查。不能改写主目标、扩大范围、恢复用户暂停或增权。'
     'execute仅输出明确task、success_signal、必要facts（带evidence_refs）和unknowns。'
+    '每轮围绕current_node；当前节点已达标时用complete并引用真实工具证据，系统持久验收后再调度下一节点。'
+    '需要新增或替换工作时用replan和steps形成对应节点；不能仅在派单正文中换成另一节点或声称已经验收。'
     '任务可为调查/拆解、及时交A、验收或小型直接工作，不能在复审里先完成实现。'
     'wait只用于真实等待，写明wake_condition和next_check_seconds，不为了每次唤醒制造新任务。'
     '不要输出隐藏思维过程或复述调查日志，最终只交接可执行任务和必要事实。'
@@ -68,7 +71,9 @@ class ReviewFact(BaseModel):
 
 
 class NextTaskReview(BaseModel):
-    action: Literal['inspect', 'execute', 'wait']
+    action: Literal['inspect', 'execute', 'wait', 'complete', 'replan']
+    node_id: str = Field(default='', max_length=128, description='Exact current_node.node_id; never select another node by changing the task text.')
+    steps: list[GoalStep] = Field(default_factory=list, max_length=8)
     task: str = Field(default='', max_length=3000)
     success_signal: str = Field(default='', max_length=1500)
     facts: list[ReviewFact] = Field(default_factory=list, max_length=6)
@@ -87,6 +92,10 @@ class NextTaskReview(BaseModel):
             raise ValueError('review_read_required')
         if self.action == 'wait' and not self.wake_condition.strip():
             raise ValueError('review_wait_condition_required')
+        if self.action == 'complete' and not (self.evidence_refs or self.facts):
+            raise ValueError('review_completion_evidence_required')
+        if self.action == 'replan' and not self.steps:
+            raise ValueError('review_plan_required')
         if self.action != 'inspect' and self.read_requests:
             raise ValueError('review_final_must_not_request_reads')
         return self
@@ -349,6 +358,7 @@ class ContextReviewStore:
             context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': ''}
             self.event(review_id, 'inspection_checkpoint', checkpoint)
             stalled = False
+            wrong_node = False
             while True:
                 self.assert_current(goal, snapshot)
                 self.event(review_id, 'model_request', {'format': 'langchain_messages_not_http_body',
@@ -359,6 +369,16 @@ class ContextReviewStore:
                 result = NextTaskReview.model_validate(result)
                 self.event(review_id, 'model_result', result.model_dump())
                 self.assert_current(goal, snapshot)
+                if result.node_id and result.node_id != (node or {}).get('node_id'):
+                    context['decision_feedback'] = '节点身份不匹配。本轮只能验收/处理current_node；先持久验收，下一节点由调度器选择。不能用正文替代状态变更。'
+                    if not wrong_node:
+                        wrong_node = True
+                        continue
+                    result = NextTaskReview(action='wait', reason='复审连续引用其他节点，已保留调查，等待按当前节点重新核对。',
+                        wake_condition='当前节点证据更新或登记复查时间到期')
+                wrong_node = False
+                context.pop('decision_feedback', None)
+                result.node_id = (node or {}).get('node_id') or ''
                 if result.action == 'inspect':
                     progress = False
                     for read in result.read_requests:

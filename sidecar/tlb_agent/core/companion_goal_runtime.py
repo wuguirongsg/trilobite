@@ -85,6 +85,7 @@ class GoalCycleDecision(BaseModel):
     project_id: str | None = Field(default=None, max_length=128)
     message_a: str = Field(default="", max_length=16000)
     recovery_verified: bool = False
+    retry_reason: str = Field(default='', max_length=1000, description='Only for a failed/blocked prior A attempt after current tools reconciled effects; not a way to bypass pending acceptance or user pauses.')
     next_check_seconds: int | None = Field(default=None, ge=60, le=2592000)
     reuse_description: str = Field(default='', max_length=1000, description='Only on whole-goal/round completion: when this verified method is useful for other goals, describe its applicability')
     management: ManagerDecision | None = None
@@ -135,6 +136,8 @@ GOAL_GUIDE = (
     "没有当前子任务时，先调查并用plan形成有验收标准的任务，不先实现整个目标。"
     "有可执行子任务而项目/证据刚确认时，立即单独调用companion_task_dispatch投递消息，"
     "不要先完成编码再决定是否派发。投递成功结束本轮，A异步执行，用户仍可与你交流。"
+    "companion_task_dispatch只投递current_node；已完成须先用complete持久验收，下一节点由调度器选择。"
+    "新工作先plan/replan形成对应节点，不能只换派单正文继续挂旧节点。失败重试须retry_reason并核对实际副作用。"
     "可用 companion_task_status 只读查询本目标 A 的当前任务/运行状态和最近公开进展；查询不会停止 A。"
     "需要改变同一A任务的执行方向时，可用 companion_task_revise 发送完整替代消息；不改变主目标或授权。"
     "resume_brief是当前唤醒原因、任务状态、暂停来源、最近复审及其他目标状态摘要。每轮先复审计划是否仍有效，"
@@ -275,7 +278,7 @@ class CompanionGoalRuntime:
         if node is None or self.procedures.current(goal['goal_id'], goal['phase_id']) is None:
             return None
 
-        async def send(message, project_id, recovery_verified):
+        async def send(message, project_id, recovery_verified, retry_reason=''):
             from tlb_agent.core.companion_goal_phases import validate_execution
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             validate_execution()
@@ -297,7 +300,7 @@ class CompanionGoalRuntime:
                 raise ValueError('goal_task_already_active: 先查询进展；调整现有任务用companion_task_revise')
             decision = GoalCycleDecision(action='delegate_a', reason='B已明确子任务，及时投递A执行',
                 public_update=f"已向 A 投递任务：{node['title']}。A 独立执行后由 B 核验，你可以继续与 B 对话。",
-                project_id=pid, message_a=message, recovery_verified=recovery_verified)
+                project_id=pid, message_a=message, recovery_verified=recovery_verified, retry_reason=retry_reason)
             await self.apply(req, goal, node, observations, {**payload, 'current_tools': tools}, decision)
             validate_execution()
             with self.store.connect() as conn:
@@ -753,11 +756,12 @@ class CompanionGoalRuntime:
                 if k not in {'snapshot', 'covered_evidence', 'covered_message_rowid'}},
                 'evidence': payload['evidence'] + [{'evidence_id': ref, 'source': 'review_reference'}
                     for ref in handoff['evidence_refs'] if ref not in known]}
-            if handoff['action'] == 'wait':
+            if handoff['action'] in {'wait', 'complete', 'replan'}:
                 await self.apply(req, goal, node, observations, {**payload, 'current_tools': []}, GoalCycleDecision(
-                    action='wait', reason=handoff['reason'], public_update=handoff['reason'],
+                    action=handoff['action'], reason=handoff['reason'], public_update=handoff['reason'],
+                    steps=handoff.get('steps', []),
                     evidence_refs=handoff['evidence_refs'], next_check_seconds=handoff['next_check_seconds']))
-                yield {'type': 'companion_goal_cycle', 'goal_id': goal['goal_id'], 'action': 'wait'}
+                yield {'type': 'companion_goal_cycle', 'goal_id': goal['goal_id'], 'action': handoff['action']}
                 yield {'type': 'done'}
                 return
             req.messages = [ChatMessage(role='user', content=json.dumps(execution_context(payload, handoff), ensure_ascii=False))]
@@ -930,6 +934,8 @@ class CompanionGoalRuntime:
         elif decision.action == "delegate_a":
             if node is None:
                 raise ValueError("decomposition_required_before_execution")
+            from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+            dispatch_policy = GoalPolicyStore(self.store.db_path).get(goal['goal_id'])
             pid = host_client.normalize_project_id(decision.project_id or node["project_id"])
             if node["project_id"] and pid != node["project_id"]:
                 raise ValueError("node_project_required_or_mismatch")
@@ -938,6 +944,14 @@ class CompanionGoalRuntime:
                 if _a_task_requires_project(node['title'], node['success_signal']):
                     raise ValueError('node_project_required_or_mismatch')
             previous = self.task(node["task_id"]) if node["task_id"] else None
+            if previous and previous['status'] == 'completed':
+                raise ValueError('goal_task_requires_acceptance: A已交回结果，先complete持久验收当前节点；新工作必须属于下一节点，不能重派。')
+            if previous and previous['status'] in {'queued', 'running', 'pausing', 'awaiting_auth', 'paused'}:
+                raise ValueError('goal_task_already_active: 查询、修订或恢复已有任务，不能建立替代任务。')
+            retrying = previous and previous['status'] in {'blocked', 'interrupted'}
+            if retrying and not (decision.retry_reason.strip() and decision.recovery_verified
+                                  and any(t.get('ok') is True for t in payload['current_tools'])):
+                raise ValueError('goal_retry_requires_diagnosis: 先用工具核对失败原因/副作用，再填写retry_reason和recovery_verified。')
             uncertain = "中断" in node["reason"] or "interrupted" in node["reason"] or payload["goal"]["stage"] == "reconcile" \
                 or any("副作用" in e.get("content", "") for e in payload["evidence"])
             if uncertain and not (decision.recovery_verified and any(t["ok"] for t in payload["current_tools"])):
@@ -947,13 +961,18 @@ class CompanionGoalRuntime:
                 previous_current = not previous or task_procedure_current(conn, previous['task_id'])
             continuing = previous and previous_current and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
                 previous['conversation_id'], previous["task_id"]) in {"progress", "question"}
+            if previous and not continuing and not retrying:
+                raise ValueError('goal_task_requires_review: 先验收或修订已有任务，不隐式建立另一任务。')
             if continuing:
                 if previous["project_id"] != pid or self.controller.messages.count_a_turns(previous["task_id"]) >= 6:
                     raise ValueError("task_project_mismatch_or_dialogue_budget_exhausted")
                 task_id = previous["task_id"]
                 grant = {"projectId": previous["project_id"], "version": previous["binding_version"]}
             else:
-                task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, req.turn_id).hex}"
+                identity = f"{goal['goal_id']}:{goal['phase_id']}:{goal['work_round']}:{node['node_id']}:{procedure_id}"
+                if previous:
+                    identity += f":after:{previous['task_id']}:r{previous['revision']}"
+                task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, identity).hex}"
                 grant = await asyncio.to_thread(host_client.issue_companion_task_scope, req.session_id, task_id, pid) if pid else {'projectId': None, 'version': None}
             from tlb_agent.core.companion_goal_phases import validate_execution
             validate_execution()
@@ -962,16 +981,52 @@ class CompanionGoalRuntime:
             if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
                 self.store.finish_node(node["node_id"], "evaluating", "用户停止或目标变化，未派发 A", [], run_id=req.run_id)
                 return
-            if not continuing:
-                self.controller.messages.create_task(task_id=task_id, conversation_id=req.session_id,
-                    objective=node["title"], success_signal=node["success_signal"], project_id=grant["projectId"],
-                    binding_version=grant["version"], origin="desire", desire_id=goal["goal_id"], goal_source=goal["source"])
-            self.store.link_task(goal, node["node_id"], task_id)
             parent = previous['conversation_id'] if continuing else req.session_id
-            self.controller.messages.append_agent(conversation_id=parent, task_id=task_id,
-                channel="a_b", sender="agent_b", kind="task", content=decision.message_a, idempotency_key=f"goal:{req.run_id}")
-            if continuing:
-                self.controller.messages.set_task_status(parent, task_id, "queued", allowed=("waiting_for_user",))
+            # Task contract, node pointer and instruction are one durable effect.
+            # Recheck after the Host grant await, under the same write lock.
+            with self.controller.messages._connect() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                live_goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (goal['goal_id'],)).fetchone()
+                live_node = conn.execute('SELECT * FROM companion_goal_nodes WHERE node_id=?', (node['node_id'],)).fetchone()
+                live_method = conn.execute('SELECT procedure_id FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
+                    'ORDER BY revision DESC LIMIT 1', (goal['goal_id'], goal['phase_id'])).fetchone()
+                live_policy = conn.execute('SELECT version FROM companion_goal_policies WHERE goal_id=?', (goal['goal_id'],)).fetchone()
+                live_control = conn.execute("SELECT enabled,control_version FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
+                if (live_goal['status'] != 'active' or live_goal['version'] != goal['version']
+                        or live_goal['phase_id'] != goal['phase_id'] or live_goal['work_round'] != goal['work_round']
+                        or live_node['status'] != 'running' or live_node['task_id'] != node['task_id']
+                        or live_node['goal_id'] != goal['goal_id'] or live_node['work_round'] != goal['work_round']
+                        or live_node['project_id'] != node['project_id']
+                        or live_node['phase_id'] != goal['phase_id'] or live_node['title'] != node['title']
+                        or live_node['success_signal'] != node['success_signal']
+                        or (live_method[0] if live_method else None) != procedure_id
+                        or (live_policy[0] if live_policy else 1) != payload.get('action_policy', dispatch_policy)['version']
+                        or (live_control and (not live_control[0] or (getattr(req, '_companion_control_version', None) is not None
+                            and live_control[1] != req._companion_control_version)))):
+                    raise ValueError('goal_control_changed')
+                if previous:
+                    live_task = conn.execute('SELECT status,revision FROM companion_tasks WHERE task_id=?', (previous['task_id'],)).fetchone()
+                    if (live_task['status'], live_task['revision']) != (previous['status'], previous['revision']):
+                        raise ValueError('goal_task_changed_before_dispatch')
+                if not continuing:
+                    self.controller.messages.create_task(task_id=task_id, conversation_id=req.session_id,
+                        objective=node['title'], success_signal=node['success_signal'], project_id=grant['projectId'],
+                        binding_version=grant['version'], origin='desire', desire_id=goal['goal_id'],
+                        goal_source=goal['source'], _conn=conn)
+                    attempt = conn.execute('SELECT COALESCE(MAX(attempt),0)+1 FROM companion_task_attempts '
+                        'WHERE node_id=? AND work_round=?', (node['node_id'], goal['work_round'])).fetchone()[0]
+                    # Legacy attempts have links but no attempt metadata yet.
+                    attempt = max(attempt, conn.execute('SELECT COUNT(*)+1 FROM companion_goal_task_links WHERE node_id=?',
+                        (node['node_id'],)).fetchone()[0])
+                    conn.execute('INSERT INTO companion_task_attempts VALUES (?,?,?,?,?,?)',
+                        (task_id, node['node_id'], goal['work_round'], attempt,
+                         previous['task_id'] if previous else None, decision.retry_reason))
+                self.store.link_task(goal, node['node_id'], task_id, _conn=conn)
+                self.controller.messages.append_agent(conversation_id=parent, task_id=task_id,
+                    channel='a_b', sender='agent_b', kind='task', content=decision.message_a,
+                    idempotency_key=f'goal:{req.run_id}' if continuing else f'goal-task:{task_id}:r1', _conn=conn)
+                if continuing:
+                    conn.execute("UPDATE companion_tasks SET status='queued' WHERE task_id=? AND status='waiting_for_user'", (task_id,))
             from tlb_agent.core.companion_a import get_companion_a_processor
             get_companion_a_processor().kick(task_id)
             self.store.defer(goal["goal_id"], "等待 A 执行；其他目标可继续", phase_id=goal["phase_id"], delay=delay, stage="execute")

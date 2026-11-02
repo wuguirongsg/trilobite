@@ -153,7 +153,9 @@ def test_project_free_research_delegation_uses_a_lane_without_requesting_project
     monkeypatch.setattr('tlb_agent.core.chat_run_supervisor.prepare_run_llm', config)
     async def execute():
         chat_admission.reset()
-        await runtime.apply(req(goal, 'delegate'), goal, node, [], payload('delegate'), GoalCycleDecision(
+        request = req(goal, 'delegate')
+        active = runtime.store.begin(goal['goal_id'], goal['version'], node['node_id'], request.run_id)
+        await runtime.apply(request, active, node, [], payload('delegate'), GoalCycleDecision(
             action='delegate_a', reason='交给A查证', public_update='A研究中', message_a='核对公开文献'))
         task = ctrl.messages.recent_tasks(conversation_id(goal['goal_id']))[0]
         link = runtime.store.task_link(task['task_id'])

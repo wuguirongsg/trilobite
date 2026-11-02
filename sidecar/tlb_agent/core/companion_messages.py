@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -88,6 +88,17 @@ CREATE TABLE IF NOT EXISTS companion_a_dispatch (
 CREATE TABLE IF NOT EXISTS companion_task_revisions (
     task_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS companion_task_attempts (
+    task_id TEXT PRIMARY KEY REFERENCES companion_tasks(task_id),
+    node_id TEXT NOT NULL, work_round INTEGER NOT NULL, attempt INTEGER NOT NULL,
+    previous_task_id TEXT, reason TEXT NOT NULL,
+    UNIQUE(node_id, work_round, attempt)
+);
+CREATE TABLE IF NOT EXISTS companion_task_titles (
+    task_id TEXT PRIMARY KEY REFERENCES companion_tasks(task_id),
+    source_hash TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+    retry_after REAL NOT NULL DEFAULT 0, updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS companion_task_controls (
     task_id TEXT NOT NULL, revision INTEGER NOT NULL, actor TEXT NOT NULL,
     operation TEXT NOT NULL, reason TEXT NOT NULL, wake_condition TEXT NOT NULL,
@@ -146,6 +157,7 @@ class CompanionMessageStore:
         success_signal: str, project_id: str | None, binding_version: int | None,
         origin: Literal["user", "desire"] = "user", desire_id: str | None = None,
         goal_source: str = "",
+        _conn=None,
     ) -> dict[str, Any]:
         """Called by the future B scheduler, never from a public request body."""
         conversation_id = _conversation_id(conversation_id)
@@ -160,8 +172,9 @@ class CompanionMessageStore:
             raise ValueError("desire_id_required")
         if origin == "user" and desire_id is not None:
             raise ValueError("invalid_task_origin")
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with (nullcontext(_conn) if _conn is not None else self._connect()) as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
                 "SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)
             ).fetchone()
@@ -640,6 +653,7 @@ class CompanionMessageStore:
         idempotency_key: str, expected_revision: int | None = None,
         project_id: str | None = None, binding_version: int | None = None,
         produced_revision: int | None = None,
+        _conn=None,
     ) -> dict[str, Any]:
         """Internal A/B scheduler entry; not exposed as a client HTTP route."""
         return self._append(
@@ -648,6 +662,7 @@ class CompanionMessageStore:
             idempotency_key=idempotency_key, expected_revision=expected_revision,
             project_id=project_id, binding_version=binding_version,
             produced_revision=produced_revision,
+            _conn=_conn,
         )
 
     def _append(
@@ -656,6 +671,7 @@ class CompanionMessageStore:
         idempotency_key: str, project_id: str | None = None,
         binding_version: int | None = None, expected_revision: int | None = None,
         produced_revision: int | None = None,
+        _conn=None,
     ) -> dict[str, Any]:
         conversation_id = _conversation_id(conversation_id)
         content = _text(content, "content")
@@ -672,8 +688,9 @@ class CompanionMessageStore:
             f"{conversation_id}:user-b" if channel == "user_b"
             else f"companion-task:{task_id}"
         )
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with (nullcontext(_conn) if _conn is not None else self._connect()) as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
                 "SELECT * FROM companion_messages WHERE conversation_id = ? "
                 "AND channel = ? AND sender = ? AND idempotency_key = ?",

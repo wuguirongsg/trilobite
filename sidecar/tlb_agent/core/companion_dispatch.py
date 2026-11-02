@@ -23,20 +23,20 @@ class DispatchChannel:
     arguments: tuple | None = None
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
-    async def post(self, message: str, project_id: str | None, recovery_verified: bool) -> dict:
+    async def post(self, message: str, project_id: str | None, recovery_verified: bool, retry_reason: str = '') -> dict:
         validate_execution()
         scope = current_execution()
         if scope is None or scope.task_id or (scope.goal_id, scope.phase_id, scope.node_id, scope.run_id) != (
                 self.goal_id, self.phase_id, self.node_id, self.run_id) or Path(scope.db_path).resolve() != self.db_path.resolve():
             raise ValueError('goal_dispatch_scope_required')
-        arguments = (message, project_id, recovery_verified)
+        arguments = (message, project_id, recovery_verified, retry_reason)
         async with self._lock:
             validate_execution()
             if self.receipt is not None:
                 if self.arguments != arguments:
                     raise ValueError('goal_round_already_handed_off')
                 return self.receipt
-            receipt = await self.send(message, project_id, recovery_verified)
+            receipt = await self.send(message, project_id, recovery_verified, retry_reason) if retry_reason else await self.send(message, project_id, recovery_verified)
             self.arguments, self.receipt = arguments, receipt
             return receipt
 
