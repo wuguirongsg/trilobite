@@ -210,6 +210,35 @@ def test_forged_fact_reference_cannot_be_promoted_into_a_handoff(env,monkeypatch
     assert env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]['status']=='failed'
 
 
+@pytest.mark.parametrize('bad',['a-run:missing:tool:4064','a-run:broken','a-run:missing:tool:abc'])
+def test_invalid_inspection_reference_is_reported_and_can_be_corrected(env,monkeypatch,bad):
+    reference=old_receipt(env)
+    calls=[]
+    async def model(_sid,_cfg,schema,_guide,payload):
+        calls.append(json.loads(json.dumps(payload)))
+        if len(calls)==1:
+            return NextTaskReview(action='inspect',reason='回读来源',read_requests=[ReviewRead(reference=bad)])
+        if len(calls)==2:
+            assert payload['read_results'][0]['error'] in {'review_source_not_found','review_source_invalid'}
+            return NextTaskReview(action='inspect',reason='改用目录中的正确引用',read_requests=[ReviewRead(reference=reference)])
+        assert any('RAW_TOOL_SENTINEL' in r['content'] for r in payload['read_results'])
+        return NextTaskReview(action='wait',reason='已取得旧证据，等待现场资料',wake_condition='现场资料')
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status=='completed' and len(calls)==3
+
+
+def test_failed_source_lookup_cannot_be_reused_as_a_final_fact(env,monkeypatch):
+    calls=[]
+    async def model(*_):
+        calls.append(1)
+        if len(calls)==1:
+            return NextTaskReview(action='inspect',reason='读不存在的来源',
+                read_requests=[ReviewRead(reference='a-run:missing:tool:1')])
+        return execute(facts=[ReviewFact(statement='伪造事实',evidence_refs=['a-run:missing:tool:1'])])
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status=='failed'
+
+
 def test_cancelled_review_keeps_audit_and_does_not_execute(env,monkeypatch):
     async def model(*_):raise asyncio.CancelledError()
     monkeypatch.setattr(companion_autonomy,'_structured',model)

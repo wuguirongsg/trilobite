@@ -190,13 +190,19 @@ class ContextReviewStore:
                     'WHERE g.goal_id=? AND g.phase_id=? AND m.message_id=?', (gid, phase, mid)).fetchone()
                 value = dict(row) if row else None
             elif reference.startswith('history:'):
-                before = int(reference.split(':', 1)[1])
+                cursor = reference.split(':', 1)[1]
+                if not cursor.isdecimal():
+                    raise ValueError('review_source_invalid')
+                before = int(cursor)
                 items = [dict(r) for r in conn.execute('SELECT m.rowid AS rowid,m.* FROM companion_messages m JOIN companion_goal_messages g ON g.message_id=m.message_id '
                     'WHERE g.goal_id=? AND g.phase_id=? AND m.rowid<? ORDER BY m.rowid DESC LIMIT 8', (gid, phase, before))]
                 value = {'messages': items, 'next_reference': f"history:{min(r['rowid'] for r in items)}" if items else None}
             elif reference.startswith(('a-run:', 'goal-run:')):
-                prefix, rid, marker, number = reference.split(':')
-                if marker != 'tool' or int(number) < 1:
+                parts = reference.split(':')
+                if len(parts) != 4:
+                    raise ValueError('review_source_invalid')
+                prefix, rid, marker, number = parts
+                if marker != 'tool' or not number.isdecimal() or int(number) < 1:
                     raise ValueError('review_source_invalid')
                 owned = conn.execute('SELECT 1 FROM companion_goal_runs WHERE run_id=? AND goal_id=? AND phase_id=?', (rid, gid, phase)).fetchone() if prefix == 'goal-run' else conn.execute(
                     'SELECT 1 FROM chat_runs r JOIN companion_goal_task_links l ON l.task_id=r.task_id WHERE r.run_id=? AND l.goal_id=? AND l.phase_id=?', (rid, gid, phase)).fetchone()
@@ -357,7 +363,14 @@ class ContextReviewStore:
                     progress = False
                     for read in result.read_requests:
                         self.event(review_id, 'read_request', read.model_dump())
-                        receipt = self.source(goal['goal_id'], goal['phase_id'], read.reference, read.offset)
+                        try:
+                            receipt = self.source(goal['goal_id'], goal['phase_id'], read.reference, read.offset)
+                        except ValueError as exc:
+                            if str(exc) not in {'review_source_not_found', 'review_source_invalid', 'work_entry_not_found'}:
+                                raise
+                            receipt = {'reference': read.reference, 'offset': read.offset, 'content': '',
+                                'total_chars': 0, 'next_offset': None, 'error': str(exc),
+                                'hint': '来源未核实。请精确复制evidence_catalog中的引用，不拼接其他run的序号；不能据此声称已核验。'}
                         self.assert_current(goal, snapshot)
                         source = self.inspected_source(receipt)
                         key = (read.reference, read.offset)
@@ -366,7 +379,8 @@ class ContextReviewStore:
                             pages[key] = source
                         context['read_results'] = ([r for r in context['read_results']
                             if (r['reference'], r['offset']) != key] + [receipt])[-6:]
-                        known.add(read.reference)
+                        if not receipt.get('error'):
+                            known.add(read.reference)
                         self.event(review_id, 'read_result', receipt)
                     self.event(review_id, 'inspection_checkpoint', {'scope': checkpoint['scope'],
                         'inspected_sources': list(pages.values()), 'read_results': context['read_results']})
