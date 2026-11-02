@@ -15,7 +15,8 @@ export function companionTitleInput(meta: ConvMeta, rows: CompanionMessage[], go
     .map((row) => ({ role: row.sender === "user" ? "user" : "assistant", content: row.content }));
   const firstUser = history.find((row) => row.role === "user");
   // Older B windows marked the first 30 characters as generated; recognize that exact fallback only.
-  const legacyFallback = !meta.autoTitleSource && Boolean(firstUser && meta.title === firstUser.content.slice(0, 30));
+  const legacyFallback = !meta.autoTitleSource && Boolean((firstUser && meta.title === firstUser.content.slice(0, 30))
+    || (goal && meta.title === [...goal.statement].slice(0, 120).join("")));
   if (meta.titleGenerated && !legacyFallback) return null;
   if (goal) return { messages: [{ role: "user", content: goal.statement } as Message, ...history.slice(-6)], legacyFallback };
   return firstUser ? { messages: history.slice(0, 8), legacyFallback } : null;

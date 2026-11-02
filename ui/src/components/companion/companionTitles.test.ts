@@ -23,6 +23,9 @@ describe("companion content titles", () => {
     const input = companionTitleInput(meta(), [row("agent_b", "发现恢复状态异常", "current")], goal);
     expect(input?.messages[0]).toEqual({ role: "user", content: goal.statement });
     expect(input?.messages[1].content).toBe("发现恢复状态异常");
+    const oldHostFallback = companionTitleInput(meta({ title: goal.statement, titleGenerated: true }), [], goal);
+    expect(oldHostFallback?.legacyFallback).toBe(true);
+    expect(oldHostFallback?.messages[0].content).toBe(goal.statement);
   });
 
   it("preserves manual titles and recognizes the old exact first-message fallback", () => {
