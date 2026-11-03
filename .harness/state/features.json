@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与独立双A；原有待验项保留",
+  "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
   "_updated": "2026-11-03",
   "features": [
     {
@@ -2601,14 +2601,15 @@
       "id": "feat-companion-parallel-nodes",
       "priority": "P1",
       "description": "同目标独立任务双A并行与结果验收汇合",
-      "acceptance": "全局容量仍2，多就绪分支分别派发；资源冲突程序校验、同工作区写互斥；重复乱序/部分成功/停止修订/重启和原生双任务验证通过。",
+      "acceptance": "每目标并发运行上限默认6且设置可调整并持久化，B在上限内自主选择实际并发量；多就绪分支逐项幂等派发与独立验收汇合。容量原子校验、旧全局2限制不再隐式阻塞，共享服务容量与跨目标公平调度保留；资源冲突程序校验、同工作区写互斥。默认6及1至6/高于默认合法值、并发抢位、设置调低不取消在途/调高补位、重复乱序/部分成功/停止修订/重启和原生多任务验证通过。",
       "depends_on": [
         "feat-companion-purpose-context"
       ],
       "passes": false,
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
-      "plan_task": "R04"
+      "plan_task": "R04",
+      "note": "2026-11-03用户确认范围扩为同目标多A并行与资源准入，默认每目标6且设置可调；description按登记规则保留初始双A名称，验收以本次修订为准。仅设计更新，运行代码未改。"
     }
   ]
 }
