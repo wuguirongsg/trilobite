@@ -179,7 +179,8 @@ def test_default_waits_without_main_evidence_and_user_goals_are_fair(tmp_path, m
     async def cycle(goal, node, observations):
         seen.append(goal["goal_id"])
         runtime.store.begin(goal["goal_id"], goal["version"], None, f"test-cycle:{len(seen)}")
-    monkeypatch.setattr(runtime, "cycle", cycle)
+    # tick submits through submit_cycle; cycle keeps wait-for-completion semantics.
+    monkeypatch.setattr(runtime, "submit_cycle", cycle)
     asyncio.run(controller.tick())
     assert seen == []
     one, two = user_goal(runtime.store), user_goal(runtime.store, "第二个目标")
@@ -294,7 +295,7 @@ def test_failed_scope_grant_becomes_b_diagnostic_with_bounded_retry(runtime_env,
     assert controller.messages.recent_tasks(HOME_CONVERSATION_ID) == []
     called = []
     async def no_cycle(*_): called.append(True)
-    monkeypatch.setattr(runtime, "cycle", no_cycle)
+    monkeypatch.setattr(runtime, "submit_cycle", no_cycle)
     asyncio.run(runtime.tick())
     assert not called
 
@@ -400,9 +401,12 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
     async def exercise():
         chat_admission.reset()
         await controller.tick()
-        assert supervisor.active_runs() == []
         runs = supervisor.companion_runs(goal_conversation(goal["goal_id"]), "b")
-        assert len(runs) == 1 and runs[0].status == "completed"
+        assert len(runs) == 1
+        # tick no longer blocks on the cycle; wait for the run it submitted.
+        await supervisor.wait_for_run(runs[0].run_id)
+        assert supervisor.active_runs() == []
+        assert supervisor.get_run(runs[0].run_id).status == "completed"
         events = supervisor.events_after(runs[0].run_id)
         assert any(e["type"] == "tool_end" for e in events)
         assert any(e["type"] == "companion_goal_cycle" for e in events)
@@ -447,7 +451,10 @@ def test_enabling_default_replays_recent_main_metadata_into_a_visible_real_b_run
         chat_admission.reset()
         await controller.tick()
         runs = supervisor.companion_runs(goal_conversation(DEFAULT_GOAL_ID), "b")
-        assert len(runs) == 1 and runs[0].status == "completed"
+        assert len(runs) == 1
+        # tick no longer blocks on the cycle; wait for the run it submitted.
+        await supervisor.wait_for_run(runs[0].run_id)
+        assert supervisor.get_run(runs[0].run_id).status == "completed"
         assert runtime.store.goal(DEFAULT_GOAL_ID)["cycle_no"] == 1
         messages = controller.messages.messages_after(goal_conversation(DEFAULT_GOAL_ID), thread_id=f"{goal_conversation(DEFAULT_GOAL_ID)}:user-b")
         assert any("已分析近期主运行记录" in m["content"] for m in messages)
@@ -546,3 +553,83 @@ def test_unbound_chat_can_set_a_long_term_project_goal_before_project_selection(
     events = asyncio.run(run())
     assert not any(e["type"] == "project_selection_required" for e in events)
     assert any(g["status"] == "proposed" for g in CompanionGoalStore(messages.db_path).snapshot()["goals"])
+
+def test_submit_cycle_returns_without_waiting_and_blocks_a_second_run(runtime_env, monkeypatch):
+    """The tick must not hold the timer while a cycle runs."""
+    controller, runtime = runtime_env
+    goal = user_goal(runtime.store)
+    started = []
+
+    class FakeSupervisor:
+        async def start_companion_lane(self, req, **_):
+            started.append(req.run_id)
+            return SimpleNamespace(kind="admitted", run=SimpleNamespace(run_id=req.run_id))
+
+        async def wait_for_run(self, run_id):
+            return SimpleNamespace(status="running")
+
+        def get_run(self, run_id):
+            return SimpleNamespace(status="running")
+
+    monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: FakeSupervisor())
+    monkeypatch.setattr(host_client, "ensure_companion_goal_conversation",
+                        lambda gid, _: {"id": goal_conversation(gid)})
+    monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {"binding": None})
+
+    async def exercise():
+        run_id = await runtime.submit_cycle(goal, None, [])
+        assert run_id == started[0]
+        # Submitting returned before the run finished, so the goal carries the marker.
+        assert runtime.store.goal(goal["goal_id"])["inflight_run_id"] == run_id
+        # A second submit for the same goal must be refused while the first is in flight.
+        assert await runtime.submit_cycle(goal, None, []) is None
+        assert len(started) == 1
+
+    asyncio.run(exercise())
+
+
+def test_settling_a_completed_run_keeps_the_wait_the_run_chose(runtime_env, monkeypatch):
+    """Settlement releases the marker; it must not re-schedule the goal immediately."""
+    controller, runtime = runtime_env
+    goal = user_goal(runtime.store)
+    runtime.store.add_plan(goal["goal_id"], 1, [step(project_id="p1")], [], "拆分", set())
+    node = runtime.store.nodes(goal["goal_id"])[0]
+    runtime.store.begin(goal["goal_id"], goal["version"], node["node_id"], "run-done")
+    assert runtime.store.note_pending_run(goal["goal_id"], goal["version"], "run-done")
+    runtime.store.defer(goal["goal_id"], "等新的主运行证据", phase_id=goal["phase_id"], delay=300, stage="wait")
+    before = runtime.store.goal(goal["goal_id"])
+
+    class FakeSupervisor:
+        def get_run(self, run_id):
+            return SimpleNamespace(status="completed")
+
+    monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: FakeSupervisor())
+    runtime.settle_finished_runs()
+
+    after = runtime.store.goal(goal["goal_id"])
+    assert after["inflight_run_id"] is None
+    assert after["next_wake_at"] == before["next_wake_at"]
+    assert after["stage"] == "wait"
+
+
+def test_settling_a_failed_run_applies_node_backoff_and_releases_the_marker(runtime_env, monkeypatch):
+    controller, runtime = runtime_env
+    goal = user_goal(runtime.store)
+    runtime.store.add_plan(goal["goal_id"], 1, [step(project_id="p1")], [], "拆分", set())
+    node = runtime.store.nodes(goal["goal_id"])[0]
+    runtime.store.begin(goal["goal_id"], goal["version"], node["node_id"], "run-broken")
+    assert runtime.store.note_pending_run(goal["goal_id"], goal["version"], "run-broken")
+
+    class FakeSupervisor:
+        def get_run(self, run_id):
+            return SimpleNamespace(status="interrupted")
+
+    monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: FakeSupervisor())
+    runtime.settle_finished_runs()
+
+    settled = runtime.store.goal(goal["goal_id"])
+    assert settled["inflight_run_id"] is None
+    failed = next(n for n in runtime.store.nodes(goal["goal_id"]) if n["node_id"] == node["node_id"])
+    assert failed["status"] == "waiting"
+    assert failed["attempts"] == 1
+    assert failed["next_wake_at"] is not None

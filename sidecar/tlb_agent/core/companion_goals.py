@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS companion_goals (
  next_wake_at REAL, last_scheduled_at REAL NOT NULL DEFAULT 0,
  source_message_id TEXT UNIQUE, replaces_goal_id TEXT, replaces_version INTEGER,
  last_run_id TEXT,
+ inflight_run_id TEXT,
  failures INTEGER NOT NULL DEFAULT 0,
  created_at REAL NOT NULL, updated_at REAL NOT NULL
 );
@@ -95,6 +96,10 @@ class CompanionGoalStore:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN last_run_id TEXT")
             if "failures" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+            # Distinct from last_run_id: that one feeds evidence assembly and must
+            # keep pointing at the most recent run even after it finished.
+            if "inflight_run_id" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
+                conn.execute("ALTER TABLE companion_goals ADD COLUMN inflight_run_id TEXT")
             conn.execute('BEGIN IMMEDIATE')
             columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_goal_nodes)")}
             if 'executor' not in columns:
@@ -515,6 +520,45 @@ class CompanionGoalStore:
                     run_id, phase_id=phase_id, run_id=run_id)
             self.event(conn, goal_id, "cycle_started", {"node_id": node_id, "phase_id": phase_id})
         return self.goal(goal_id)
+
+    def note_pending_run(self, goal_id: str, version: int, run_id: str) -> bool:
+        """Record an admitted run before it starts executing.
+
+        The scheduler submits a cognitive cycle and returns immediately, so the
+        goal must already carry its in-flight run id — otherwise the next tick
+        would admit a second cycle for the same goal while the first is queued.
+        Returns False when the goal already carries a different in-flight run.
+        """
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT inflight_run_id FROM companion_goals WHERE goal_id=? AND version=?",
+                               (goal_id, version)).fetchone()
+            if row is None:
+                return False
+            current = row["inflight_run_id"]
+            if current and current != run_id:
+                return False
+            if current == run_id:
+                return True
+            return conn.execute("UPDATE companion_goals SET inflight_run_id=?, updated_at=? "
+                                "WHERE goal_id=? AND version=? AND (inflight_run_id IS NULL OR inflight_run_id=?)",
+                                (run_id, time.time(), goal_id, version, run_id)).rowcount == 1
+
+    def clear_pending_run(self, goal_id: str, run_id: str | None = None) -> bool:
+        """Release the in-flight marker once the run reached a terminal status."""
+        with self.connect() as conn:
+            sql = "UPDATE companion_goals SET inflight_run_id=NULL, updated_at=? WHERE goal_id=? AND inflight_run_id IS NOT NULL"
+            args: list = [time.time(), goal_id]
+            if run_id:
+                sql += " AND inflight_run_id=?"
+                args.append(run_id)
+            return conn.execute(sql, args).rowcount == 1
+
+    def goals_with_pending_run(self) -> list[dict]:
+        """Active goals still pointing at a run; used to settle runs the tick did not await."""
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT * FROM companion_goals WHERE inflight_run_id IS NOT NULL AND status='active'")]
 
     def defer(self, goal_id: str, reason: str, *, delay: float | None = None,
               observation_seq: int | None = None, stage: str = "wait", phase_id: str | None = None) -> None:

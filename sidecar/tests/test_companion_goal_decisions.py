@@ -410,7 +410,7 @@ def test_b_pending_releases_round_and_other_goals_still_run(setup, monkeypatch):
     executed = []
     async def cycle(g,n,obs):
         executed.append(g['goal_id'])
-    monkeypatch.setattr(controller.goal_runtime,'cycle',cycle)
+    monkeypatch.setattr(controller.goal_runtime,'submit_cycle',cycle)
     asyncio.run(controller.goal_runtime.tick())
     assert executed == [other['goal_id']]
 

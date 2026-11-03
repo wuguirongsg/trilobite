@@ -67,7 +67,7 @@ def test_periodic_completion_preserves_goal_and_records_rounds_then_wakes_after_
     restarted = CompanionAutonomyController(CompanionDesireStore(runtime.store.db_path), ctrl.messages)
     seen = []
     async def cycle(g, n, observations): seen.append((g['goal_id'], g['work_round']))
-    monkeypatch.setattr(restarted.goal_runtime, 'cycle', cycle)
+    monkeypatch.setattr(restarted.goal_runtime, 'submit_cycle', cycle)
     asyncio.run(restarted.goal_runtime.tick())
     assert seen == [(goal['goal_id'], 1)]
     notes = WorkLedger(runtime.store).context(goal['goal_id'], goal['phase_id'])['recent']

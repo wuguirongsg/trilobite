@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 import uuid
 from contextlib import aclosing
@@ -20,6 +21,9 @@ from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import file_execution_guide
 from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE, VERIFICATION_GUIDE
 from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
+
+
+logger = logging.getLogger(__name__)
 
 
 def _evidence_output(output):
@@ -193,6 +197,7 @@ class CompanionGoalRuntime:
         self.reviews = ReviewStore(self.store, controller.messages)
         from tlb_agent.core.companion_review_context import ContextReviewStore
         self.context_reviews = ContextReviewStore(self.store)
+        self._settle_tasks: set[asyncio.Task] = set()
 
     def task(self, task_id: str) -> dict:
         with self.store.connect() as conn:
@@ -364,6 +369,7 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
         GoalDecisionStore(self.store.db_path).refresh()
         self.reconcile()
+        self.settle_finished_runs()
         if not self.controller.desires.state()["enabled"]:
             return
         self.procedures.announce_pending(self.controller.messages)
@@ -387,6 +393,8 @@ class CompanionGoalRuntime:
             active_projects = {r[0] for r in conn.execute("SELECT project_id FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth') AND project_id IS NOT NULL")}
         for goal in self.store.due_goals():
             if goal["stage"] in {'awaiting_decision', 'user_paused'}:
+                continue
+            if goal.get("inflight_run_id") and self._run_in_flight(goal["inflight_run_id"]):
                 continue
             nodes = self.store.nodes(goal["goal_id"])
             node = self.store.ready_node(goal["goal_id"])
@@ -436,7 +444,7 @@ class CompanionGoalRuntime:
             return
         for goal in ranked[:1]:
             node, observations = work[goal['goal_id']]
-            await self.cycle(goal, node, observations)
+            await self.submit_cycle(goal, node, observations)
             return  # One B cognitive cycle per timer tick. User chat has its own inbox.
 
     def evidence(self, goal: dict, node: dict | None, observations: list[dict]) -> list[dict]:
@@ -547,29 +555,109 @@ class CompanionGoalRuntime:
         return item
 
     async def cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> None:
+        """Submit a cognitive cycle and wait for it (direct callers and tests)."""
+        run_id = await self.submit_cycle(goal, node, observations)
+        if run_id is None:
+            return
+        try:
+            finished = await get_chat_supervisor().wait_for_run(run_id)
+        finally:
+            self.store.clear_pending_run(goal["goal_id"], run_id)
+        if finished is None or finished.status != "completed":
+            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
+
+    async def submit_cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> str | None:
+        """Submit a cognitive cycle without waiting; the tick settles it afterwards.
+
+        Waiting here is what starved the timer: a 20-minute cognitive cycle held
+        the only wake consumer, so every other goal's due check and every A
+        receipt sat until it finished. The tick now submits and returns, and
+        either the run watcher or the next tick settles the outcome.
+        """
         cid = goal_conversation(goal['goal_id'])
         await asyncio.to_thread(host_client.ensure_companion_goal_conversation, goal['goal_id'], goal['statement'])
         scope_data = await asyncio.to_thread(host_client.get_companion_project_scope, cid)
         binding = scope_data.get("binding") or {}
         scope = (binding.get("projectId"), binding.get("bindingVersion"))
         payload = self.context_payload(goal, node, observations)
-        req = ChatRequest(session_id=cid, run_id=str(uuid.uuid4()),
+        run_id = str(uuid.uuid4())
+        # Claim the in-flight slot before admitting the run. The claim is atomic,
+        # so two ticks cannot both create a run for the same goal; admitting
+        # first and refusing the loser would leave an orphan run executing.
+        if not self.store.note_pending_run(goal["goal_id"], goal["version"], run_id):
+            return None
+        req = ChatRequest(session_id=cid, run_id=run_id,
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
                           messages=[ChatMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
                           plugin_prompts=[GOAL_GUIDE, file_execution_guide(goal, payload['action_policy'])])
         req._companion_control_version = self.controller.desires.state()['control_version']
         if payload['working_procedure'] is None:
             req.plugin_prompts.append(PREPARATION_GUIDE)
-        result = await get_chat_supervisor().start_companion_lane(
-            req, role="b", expected_scope=scope,
-            runner=lambda active: self.run_reviewed_cycle(active, goal, node, observations, payload))
+        try:
+            result = await get_chat_supervisor().start_companion_lane(
+                req, role="b", expected_scope=scope,
+                runner=lambda active: self.run_reviewed_cycle(active, goal, node, observations, payload))
+        except BaseException:
+            self.store.clear_pending_run(goal["goal_id"], run_id)
+            raise
         if result.kind == "busy":
-            return
+            self.store.clear_pending_run(goal["goal_id"], run_id)
+            return None
         if result.run is None:
+            self.store.clear_pending_run(goal["goal_id"], run_id)
             raise RuntimeError("goal_run_not_created")
-        finished = await get_chat_supervisor().wait_for_run(result.run.run_id)
-        if finished is None or finished.status != "completed":
-            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=result.run.run_id)
+        self._watch_run(run_id)
+        return run_id
+
+    def _watch_run(self, run_id: str) -> None:
+        """Wake the tick as soon as this run ends, instead of waiting inside it."""
+        task = asyncio.create_task(self._settle_when_done(run_id))
+        self._settle_tasks.add(task)
+        task.add_done_callback(self._settle_tasks.discard)
+
+    async def _settle_when_done(self, run_id: str) -> None:
+        try:
+            await get_chat_supervisor().wait_for_run(run_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("goal run watcher failed: %s", run_id)
+        finally:
+            # Waking unconditionally is the point: settlement reads the run's
+            # stored status, so a lost watcher only costs one tick of delay.
+            self.controller.wake()
+
+    def _run_in_flight(self, run_id: str) -> bool:
+        from tlb_agent.core.chat_run_supervisor import ACTIVE_STATUSES
+        record = get_chat_supervisor().get_run(run_id)
+        return record is not None and record.status in ACTIVE_STATUSES
+
+    def settle_finished_runs(self) -> None:
+        """Close out runs that ended while no tick was awaiting them.
+
+        Covers both paths: the watcher woke the tick, and a restart where the
+        watcher task is gone but ``last_run_id`` survives in the goal row.
+        """
+        from tlb_agent.core.chat_run_supervisor import ACTIVE_STATUSES
+        supervisor = get_chat_supervisor()
+        for goal in self.store.goals_with_pending_run():
+            run_id = goal.get("inflight_run_id")
+            record = supervisor.get_run(run_id) if run_id else None
+            if record is not None and record.status in ACTIVE_STATUSES:
+                continue
+            if not self.store.clear_pending_run(goal["goal_id"], run_id):
+                continue
+            if record is not None and record.status == "completed":
+                # The run already decided what comes next (defer / finish_node).
+                # Re-scheduling here would overwrite the wait it just set and
+                # re-run the goal immediately, so only release the marker.
+                current = self.store.goal(goal["goal_id"])
+                if current["stage"] == "running" and current.get("next_wake_at") is None:
+                    self.store.defer(goal["goal_id"], "B 轮次已完成，进入下一步",
+                                     phase_id=goal["phase_id"], delay=0)
+                continue
+            node = next((n for n in self.store.nodes(goal["goal_id"]) if n["status"] == "running"), None)
+            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
 
     def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None) -> None:
         if self.store.goal(goal["goal_id"])["phase_id"] != goal["phase_id"]:

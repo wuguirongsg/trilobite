@@ -27,7 +27,7 @@ def install_cycle(monkeypatch, ctrl, seen):
         ctrl.goal_runtime.store.begin(goal['goal_id'], goal['version'], None, run_id,
                                        scheduling_reason=goal.get('schedule_reason'))
         ctrl.goal_runtime.store.defer(goal['goal_id'], '仍有可执行工作', delay=0, stage='execute')
-    monkeypatch.setattr(ctrl.goal_runtime, 'cycle', cycle)
+    monkeypatch.setattr(ctrl.goal_runtime, 'submit_cycle', cycle)
 
 
 def test_b_three_user_turns_then_default_persists_across_restart(monkeypatch, tmp_path):
@@ -116,7 +116,7 @@ def test_busy_b_admission_and_pending_user_control_do_not_spend_quota(monkeypatc
     ctrl.messages.append_user(conversation_id=HOME_CONVERSATION_ID, content='停止一下，先回答我的问题',
                               idempotency_key='user-control', project_id=None, binding_version=None)
     async def forbidden(*a): raise AssertionError('user inbox takes next slot')
-    monkeypatch.setattr(ctrl.goal_runtime, 'cycle', forbidden)
+    monkeypatch.setattr(ctrl.goal_runtime, 'submit_cycle', forbidden)
     asyncio.run(ctrl.tick())
     assert store.snapshot()['scheduling']['lanes']['b']['dispatch_seq'] == 0
 

@@ -80,7 +80,7 @@ def test_enabled_default_gets_past_empty_evidence_gate_without_waiting_for_new_c
         seen.append(observations)
         controller.goal_runtime.store.defer(goal["goal_id"], "已审查，等待新证据", phase_id=goal["phase_id"],
                                            observation_seq=observations[-1]["seq"])
-    monkeypatch.setattr(controller.goal_runtime, "cycle", cycle)
+    monkeypatch.setattr(controller.goal_runtime, "submit_cycle", cycle)
     async def exercise():
         await controller.tick()
         assert not seen and not controller.goal_runtime.store.observations()

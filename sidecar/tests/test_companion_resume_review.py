@@ -480,7 +480,7 @@ def test_scheduler_monitors_own_busy_project_once_and_then_waits(env, monkeypatc
         req._run_llm_config = {'provider': 'test', 'model': 'test'}
         payload = {'goal': goal, 'current_node': node, 'evidence': env.runtime.evidence(goal, node, [])}
         return [e async for e in env.runtime.run_cycle(req, goal, node, [], payload)]
-    monkeypatch.setattr(env.runtime, 'cycle', cycle)
+    monkeypatch.setattr(env.runtime, 'submit_cycle', cycle)
     async def ticks():
         await env.runtime.tick()
         assert len(env.reviews) == 1

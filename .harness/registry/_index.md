@@ -1,8 +1,14 @@
 # 决策索引
 
+[2026-11-02 22:20] FIX[2026-11-02 22:53] FIX（implemented）agent 对话内图片可点击全屏预览：新增 `ImageLightbox`（portal、object-contain、双击切 1:1、Esc/点击背景关闭；刻意不复用 DiagramLightbox，避免图片未加载时 fit 失败导致内容常驻不可见），`AttachmentChip` 缩略图可点击放大，`MarkdownContent` 用事件委托让正文图片同样可放；新增 vitest 4 项 + agent 既有 237 项、tsc、UI 生产构建（含 version:check）通过，0.4.7→0.4.8；真机目视待重建 UI 后确认
+
+（implemented）工作区左侧文件树字号放大：文件名 text-sm→text-base（14→16px）、文件/文件夹 Material 图标 16→20px、展开箭头 13→15px；仅改 FileTree/FileKindIcon 展示层，不动行为。tsc+vite build（含 version:check）通过，0.4.6→0.4.7；真机目视待重建 UI 后确认
+
 [2026-11-02 15:13] DECISION（proposed）A/B使用体验反馈：功能证据/交互可用性/用户主观偏好分开，建议独立试用实际界面、记录摩擦和时序、原版新版同任务对照、少量用户反馈校准；先TUI三场景，不把模型评分当人感受，不先加常驻C或剥B工具。仅设计，不改运行代码/真实目标/Sprint/features，不采集实际行为 → decisions/2026-11-02-companion-experience-feedback.md
 
 [2026-11-02 15:06] FIX 全B复审统一估算输入预算/持久原文读取，原生类型决策/检查点接续/权限等版本失效/重复无新增正常等待；状态17.7万→4.2万、决策23.2万→2.8万字符（离线）。B总300秒/空闲35秒，补流末次活动/累计量/供应商usage诊断。608组合+8实际桥、最后防护56通过；f192d7f，重载sidecar后真实模型待验，不恢复目标/features不变 → ../../docs/testing/2026-11-02-companion-review-input-budget.md
+[2026-11-02] DESIGN（proposed）用 DSH Super-agent 五模块对齐 A/B：判断现状不是"缺架构"而是"两套执行模型并存"——对话面（CompanionBProcessor per-conv worker + A 完成 kick B）已是订阅直通，目标面（tick 内 await cycle）仍是同步串行。修正四处事实：唤醒本就是 wake_event（缺陷是信号被 await 饿死非轮询慢）、A→B 已直通、start_companion_lane 已异步却被 wait_for_run 同步化、失败退避已是节点级。P0 三项：统一执行模型/可观察状态与统一等待/装配 Spill；与既有评审分歧仅两处（等待模型应早于 Watchdog、Spill 应从 P1 提到 P0）。不采纳云端存算分离、投机执行、淡化 Session、Router 降级模型、剥 B 工具、立即分库与扩并发。仅源码直读核对，未运行测试/启动目标/改 features → decisions/2026-11-02-companion-superagent-alignment.md
+
 
 [2026-11-02 14:36] VERIFY B新超时：上次修复已生效，两笔单次调用120秒失败、首片段7.4/19.9秒已到，正文6.4–6.5万字符；确认next_task以外复审仍全payload达17.6–23.2万，历史摘要不能压单条大输入。长度是风险但非已证供应商根因，缺末次流活动诊断。只读真实记录/无网络替身复现；未改运行代码/真实目标/features → ../../docs/testing/2026-11-02-companion-structured-timeout.md
 

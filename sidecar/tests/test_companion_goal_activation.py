@@ -56,7 +56,7 @@ def test_create_is_stopped_and_starting_one_preserves_other_stops_and_restart(en
     seen = []
     async def cycle(goal, node, observations):
         seen.append(goal['goal_id'])
-    monkeypatch.setattr(ctrl.goal_runtime, 'cycle', cycle)
+    monkeypatch.setattr(ctrl.goal_runtime, 'submit_cycle', cycle)
     for _ in range(3): asyncio.run(ctrl.tick())
     assert seen == [roots[0]['goal_id']] * 3
     restarted = CompanionGoalStore(store.db_path)
