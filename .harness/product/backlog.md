@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-03] [用户·VERIFY→FIX/implemented，真实模型待验] TUI目标21:11的review_source_not_found：B最终结果将已读取引用的复审UUID中48a6写成4257，最终校验直接抛错使整轮失败；21:13曾重试，21:19取消后目标暂停。已改为拒绝当前决定/反馈准确引用供纠正，连续无进展保存等待、不计业务失败。按用户要求B派单说明背景/需求/期望结果、实现交A；A自然答复不再自动拼工具日志，证据仍独立保存。479伙伴+8实际Rust桥通过，0.4.17→0.4.18；未重启/恢复真实目标，features不变 → `docs/testing/2026-11-03-companion-reference-recovery-and-dialogue.md`。
+
 - [2026-11-03] [用户·FIX/implemented，原生待加载] 按截图要求将B定时独立调研复用主智能体ToolCallBlock卡片，合并模型心跳与来源请求/结果，保留原因/片段/失效判断/失败重试；删除旧时间轴样式。63前端回归、TS/UI构建及亮暗/窄窗口隔离预览通过，b4850cd，0.4.16→0.4.17。仅展示投影，不改调度/真实目标/工具回执，features不变 → `docs/testing/2026-11-03-companion-review-cards.md`。
 
 - [2026-11-03] [用户·BUILD/experimental] 按最新方向交付R04首版：每目标A默认6/设置可调，B每轮单节点决定、独立A跨轮重叠，事务准入/只读能力校验/逐项验收/分支暂停与失败归属。478伙伴/8实际桥/16Rust/78前端及类型、UI/Host构建通过，95629ab，0.4.15→0.4.16。保留共享模型池容量，6不是同时推理保证；未重启/恢复真实目标，真实模型/原生与跨项目资源组合未验、passes=false → `docs/testing/2026-11-03-companion-parallel-capacity.md`。
@@ -658,6 +660,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-03] B已读取的引用仍可能在最终结果中被模型抄错，读取时可恢复不等于提交时可恢复；必须拒绝无效决定并允许纠正，不能移除来源/权限核对或删去无依据事实后照常执行。A/B正文精简后原始证据仍须独立保存；源码与离线测试通过不证明当前长驻sidecar已加载或真实模型表达已验收。见 `docs/testing/2026-11-03-companion-reference-recovery-and-dialogue.md`。
 
 - [2026-11-03] 多A的任务名额与模型服务容量必须区分：现有cloud共享池默认3/local1保持，等待模型的已准入任务仍占目标名额。共享项目只读并行须用持久access_mode和Python/Host共用工具声明强制限制，不能靠模型自述；B失败须用run→node映射回收，不能再选择第一个running节点。— R04实施与六A会话重叠集成测试。
 

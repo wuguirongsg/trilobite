@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-03 21:35] FIX（implemented，真实模型待验）确认B最终引用UUID抄错导致整轮失败，改同轮反馈纠正/无进展保存等待；B背景需求结果派单、A自然答复不拼工具日志，结构化契约与证据保留。479伙伴+8实际Rust桥通过，ee16e6f，0.4.17→0.4.18；未重启/恢复目标，features不变 → ../../docs/testing/2026-11-03-companion-reference-recovery-and-dialogue.md
+
 [2026-11-03 21:18] FIX（implemented，原生待加载）按截图将B独立调研改为主智能体同款ToolCallBlock，心跳单卡更新、来源请求/结果配对、失败与失效判断分开，删除旧时间轴；63前端及TS/UI构建、亮暗/窄窗口预览通过，b4850cd，0.4.16→0.4.17。不改后台调度/真实目标/features → ../../docs/testing/2026-11-03-companion-review-cards.md
 
 [2026-11-03 16:05] DONE（experimental）R04每目标多A首版：默认6/设置可调、事务准入、单节点决定跨轮并行/逐项验收、受限只读校验与暂停/失败归属；478伙伴/8实际桥/16Rust/78前端及TS/UI/Host编译通过，95629ab，0.4.15→0.4.16。共享provider容量保持，真实模型/原生及跨项目资源组合待验，passes=false，不恢复真实目标 → sessions/2026-11-03-1605.md

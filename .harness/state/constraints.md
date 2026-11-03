@@ -139,3 +139,5 @@
 - [2026-11-02] 工作区 xlsx 预览的复制桥必须与 `@file-viewer/renderer-spreadsheet` 使用同一份 `e-virt-table` 构造器：渲染器内部是深路径 `import('e-virt-table/dist/index.es.js')`（取源码文件），dev 下本包若被预打包成 `deps/e-virt-table.js` 就成了两份构造器，原型补丁打不到真实表格（表现为「复制选区」永远报 no_table，⌘C 同样失效）。已在 `ui/vite.config.ts` 用 `optimizeDeps.exclude: ["e-virt-table"]` 固定两侧同源；生产构建本身会去重成同一个 chunk，不受影响。证据：in-process vite `transformRequest` 对比复制桥与渲染器重写后的模块 URL（修复前 `/node_modules/.vite/deps/e-virt-table.js` vs `/@fs/…/dist/index.es.js`，修复后两侧完全一致）。
 
 - [2026-11-03] 用户要求伙伴主流程改造使用项目内TAOUP判据，以理解成本/变更局部化衡量简单，交付前做减法审查；优先复用权威表、消息与Host边界，不新增重复状态真源/框架。技能直接读取即可，未安装个人副本。目标一致快照不代表全动态输入同事务；当前节点原子提交不代表全目标/周期收口等所有入口迁完。
+
+- [2026-11-03] B最终结果的引用拼写错误应拒绝该决定并反馈纠正，不能直接升级成整轮执行失败，也不能猜测ID或丢弃无依据事实后继续执行。复审记录确认同轮已读取的UUID中48a6被模型改写为4257；真实目标的暂停/取消仍优先。A/B自然语言正文与原始工具证据分开保留，简洁表达不替代任务契约和验收。见 `docs/testing/2026-11-03-companion-reference-recovery-and-dialogue.md`。
