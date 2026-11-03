@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**2026-11-03 FIX交接（implemented，真实模型待验）**：用户确认调研效率首片，已修原文送达优先/实际送达审计/未送达不计重复，及新A健康开跑原子等待基线/签发期间新要求不被吞/版本与错误触发。412伙伴回归+8实际桥，截图离线应送达18页6→18且估算<16000。需重载sidecar观察真实模型推进，不恢复目标；不新增feature或改passes，完整职责拆分/结论缓存/旧契约对账仍proposed。见 `docs/testing/2026-11-03-companion-review-delivery-and-pacing.md`。
+
 **当前用户授权增量（2026-11-03 BUILD/FIX，experimental）**：修复异步定时器把B在途验收节点改回evaluating导致review_snapshot_changed的循环；B独立调研审计以只读投影显示在原执行过程折叠面板，包含模型请求、来源读取/片段、决定与失败原因，业务模型上下文继续隔离；后台读取分通道恢复清错、缓存保留、分页与有界并发。新增feat-companion-review-process-visibility，原生完整加载并单目标短测前passes保持false。证据 `docs/testing/2026-11-03-companion-research-trace.md`。
 
 **当前用户授权增量（2026-11-02 BUILD/FIX）**：修复B证据读取纠错、持久验收/节点与跨轮派单一致性，并新增用户B/自驱B/A任务内容标题（feat-companion-content-titles）。逐项验证并保留既有TUI/版本改动，不自动启用真实目标。计划见 `docs/design/2026-11-02-companion-workflow-and-titles.md`。
