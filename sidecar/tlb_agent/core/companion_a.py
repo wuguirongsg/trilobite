@@ -380,6 +380,10 @@ class CompanionAProcessor:
             plugin_prompts=[_A_GUIDE, f"任务目标：{task['objective']}\n完成信号：{task['success_signal']}"],
         )
         request.plugin_prompts.append('若本消息修订了方向或上次运行中断，先核对已有工具记录及实际副作用，再按最新消息推进；不得重放已被修订或结果不确定的旧动作。')
+        if task.get('access_mode') == 'read_only':
+            from tlb_agent.core.companion_capacity import READ_ONLY_TOOLS
+            request.plugin_prompts.append('当前任务是受限只读调查，可用工具仅限：' + ', '.join(sorted(READ_ONLY_TOOLS))
+                + '。不得修改文件、调用Shell/Python、浏览器/设备或嵌套智能体；需要这些能力时回报B另行规划独占节点。')
         with self.store._connect() as conn:
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='chat_runs'").fetchone():
                 prior = conn.execute("SELECT run_id,status FROM chat_runs WHERE task_id=? AND lane_kind='companion_a' "

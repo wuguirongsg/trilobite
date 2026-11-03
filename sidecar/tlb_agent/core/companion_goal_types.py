@@ -18,6 +18,8 @@ class GoalStep(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list, max_length=8)
     executor: Literal['a', 'b'] = Field(default='a', description='A executes concrete tasks; B may own investigation or small direct work with a reason.')
     executor_reason: str = Field(default='', max_length=1000)
+    access_mode: Literal['exclusive', 'read_only'] = Field(default='exclusive',
+        description='read_only restricts tools to safe file/project/web reads; no shell, Python, browser/device, mutation or nested agents. Shared workspace tasks can overlap only in this mode.')
 
     @model_validator(mode='after')
     def explain_executor(self):

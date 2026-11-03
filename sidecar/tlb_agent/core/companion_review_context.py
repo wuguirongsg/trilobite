@@ -44,7 +44,7 @@ def current_review_event_sink():
 def review_context(payload):
     """Send the active contract and source indexes, not full retired-node snapshots."""
     context = {k: payload[k] for k in ('goal', 'action_policy', 'human_decisions', 'runtime_state') if k in payload}
-    fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason','attempts'}
+    fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason','attempts','access_mode'}
     def node_index(node):
         if not node:
             return None
@@ -165,13 +165,14 @@ class ContextReviewStore:
                 );
             ''')
 
-    def snapshot(self, goal):
+    def snapshot(self, goal, node_id=None):
         """Only relevant durable changes; reviewing itself does not advance this fingerprint."""
         gid, phase = goal['goal_id'], goal['phase_id']
         with self.goals.connect() as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             latest = dict(conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (gid,)).fetchone())
             state = {k: latest[k] for k in ('goal_id', 'phase_id', 'version', 'status', 'work_round', 'observation_seq')}
+            state['review_node_id'] = node_id
             state['nodes'] = [tuple(r) for r in conn.execute('SELECT node_id,status,task_id,updated_at FROM companion_goal_nodes '
                 'WHERE goal_id=? AND phase_id=? AND work_round=? ORDER BY node_id', (gid, phase, latest['work_round']))]
             state['messages'] = conn.execute('SELECT COALESCE(MAX(m.rowid),0) FROM companion_messages m JOIN '
@@ -184,13 +185,14 @@ class ContextReviewStore:
             state['tasks'] = [tuple(r) for r in conn.execute('SELECT t.task_id,t.revision,t.status FROM companion_tasks t JOIN '
                 'companion_goal_nodes n ON n.task_id=t.task_id WHERE n.goal_id=? AND n.phase_id=? AND n.work_round=? ORDER BY t.task_id', (gid, phase, latest['work_round']))]
             state['tools'] = [tuple(r) for r in conn.execute("SELECT e.run_id,MAX(e.seq) FROM chat_run_events e JOIN chat_runs r ON r.run_id=e.run_id "
-                "WHERE r.task_id IN (SELECT task_id FROM companion_goal_nodes WHERE goal_id=? AND phase_id=? AND work_round=?) "
-                "AND json_extract(e.event,'$.type')='tool_end' GROUP BY e.run_id ORDER BY e.run_id", (gid, phase, latest['work_round']))] if 'chat_run_events' in tables else []
+                "WHERE r.task_id IN (SELECT task_id FROM companion_goal_nodes WHERE goal_id=? AND phase_id=? AND work_round=? "
+                "AND (? IS NULL OR node_id=?)) AND json_extract(e.event,'$.type')='tool_end' GROUP BY e.run_id ORDER BY e.run_id",
+                (gid, phase, latest['work_round'], node_id, node_id))] if 'chat_run_events' in tables else []
         return state
 
     def assert_current(self, goal, snapshot):
         validate_execution()
-        if self.snapshot(goal) != snapshot:
+        if self.snapshot(goal, snapshot.get('review_node_id')) != snapshot:
             raise ValueError('review_snapshot_changed')
 
     def start(self, req, goal, purpose, snapshot):
@@ -344,7 +346,7 @@ class ContextReviewStore:
 
     async def call(self, req, goal, purpose, schema, guide, payload, invoke):
         """Audit existing independent status/dispatch decisions without adding model calls."""
-        snapshot = self.snapshot(goal)
+        snapshot = self.snapshot(goal, (payload.get('current_node') or {}).get('node_id'))
         rid = self.start(req, goal, purpose, snapshot)
         try:
             context, stalled, delivered = {**payload, 'work_purpose': purpose}, False, {}
@@ -388,7 +390,7 @@ class ContextReviewStore:
 
     def assert_current_for_call(self, goal, snapshot):
         validate_execution()
-        current = self.snapshot(goal)
+        current = self.snapshot(goal, snapshot.get('review_node_id'))
         if any(current[k] != v for k,v in snapshot.items() if k != 'tools'):
             raise ValueError('review_snapshot_changed')
 
@@ -462,7 +464,7 @@ class ContextReviewStore:
             'content_hash': hashlib.sha256(encoded(receipt).encode()).hexdigest()}
 
     async def prepare(self, req, goal, node, payload, invoke):
-        snapshot = self.snapshot(goal)
+        snapshot = self.snapshot(goal, (node or {}).get('node_id'))
         self.assert_current(goal, snapshot)
         review_id = self.start(req, goal, 'next_task', snapshot)
         previous = None
@@ -573,7 +575,7 @@ def execution_context(payload, handoff):
     """Do not copy the reviewer conversation, receipts, old B updates or notebook into execution."""
     value = {k: payload[k] for k in ('goal','current_node','plan','action_policy','human_decisions','working_procedure','runtime_state') if k in payload}
     value['goal'] = {k:v for k,v in payload['goal'].items() if k in {'goal_id','phase_id','version','source','statement','success_signal','project_id','work_round'}}
-    node_fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason'}
+    node_fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason','access_mode'}
     value['current_node'] = {k:v for k,v in (payload.get('current_node') or {}).items() if k in node_fields} or None
     value['plan'] = [{k:v for k,v in n.items() if k in node_fields} for n in payload.get('plan',[])]
     value['source'] = 'internal_review_handoff'

@@ -22,10 +22,12 @@ def read_state(store, goal_id: str) -> dict:
             'ORDER BY created_at,rowid', scope)]
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         tasks = [dict(r) for r in conn.execute(
-            'SELECT t.task_id,t.status,t.revision,t.project_id,n.node_id FROM companion_tasks t '
+            'SELECT t.task_id,t.status,t.revision,t.project_id,t.access_mode,n.node_id FROM companion_tasks t '
             'JOIN companion_goal_nodes n ON n.task_id=t.task_id '
             'WHERE n.goal_id=? AND n.phase_id=? AND n.work_round=? ORDER BY n.created_at,n.rowid', scope)
         ] if 'companion_tasks' in tables else []
+        from tlb_agent.core.companion_capacity import goal_capacity
+        capacity = goal_capacity(conn, goal_id)
         checkpoint = conn.execute(
             'SELECT c.revision,e.entry_id,e.summary FROM companion_work_checkpoints c '
             'JOIN companion_work_entries e ON e.entry_id=c.entry_id AND e.goal_id=c.goal_id AND e.phase_id=c.phase_id '
@@ -50,7 +52,7 @@ def read_state(store, goal_id: str) -> dict:
             (goal_id,)).fetchone()[0]
     done = {n['node_id'] for n in nodes if n['status'] == 'completed'}
     return {
-        'goal': goal, 'nodes': nodes, 'tasks': tasks,
+        'goal': goal, 'nodes': nodes, 'tasks': tasks, 'a_capacity': capacity,
         'contract': {'goal_id': goal_id, 'phase_id': goal['phase_id'], 'work_round': goal['work_round'],
                      'version': goal['version'], 'policy_version': policy[0] if policy else 1,
                      'procedure': dict(procedure) if procedure else None,
@@ -75,7 +77,8 @@ def summary(state: dict) -> dict:
         'contract': state['contract'], 'b_run_id': goal['inflight_run_id'],
         'node_states': {kind: [n['node_id'] for n in nodes if n['status'] == kind]
                         for kind in sorted({n['status'] for n in nodes})},
-        'tasks': state['tasks'], 'dependency_ready_node_ids': state['dependency_ready_node_ids'],
+        'tasks': state['tasks'], 'a_capacity': state['a_capacity'],
+        'dependency_ready_node_ids': state['dependency_ready_node_ids'],
         'waiting': {'stage': goal['stage'], 'reason': goal['reason'], 'next_check_at': goal['next_wake_at']},
         'advisory_checkpoint': state['checkpoint'], 'last_transition': state['last_transition'], 'watermarks': state['watermarks'],
         'meaning': 'durable_facts; dependency_ready_is_not_admission; checkpoint_is_not_a_command',

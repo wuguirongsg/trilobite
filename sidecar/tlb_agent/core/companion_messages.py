@@ -134,6 +134,9 @@ class CompanionMessageStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            conn.execute('BEGIN IMMEDIATE')
+            if 'access_mode' not in {row[1] for row in conn.execute('PRAGMA table_info(companion_tasks)')}:
+                conn.execute("ALTER TABLE companion_tasks ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'exclusive'")
             columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_task_origins)")}
             if "goal_source" not in columns:
                 conn.execute("ALTER TABLE companion_task_origins ADD COLUMN goal_source TEXT NOT NULL DEFAULT ''")
@@ -158,7 +161,7 @@ class CompanionMessageStore:
         self, *, task_id: str, conversation_id: str, objective: str,
         success_signal: str, project_id: str | None, binding_version: int | None,
         origin: Literal["user", "desire"] = "user", desire_id: str | None = None,
-        goal_source: str = "",
+        goal_source: str = "", access_mode: str = 'exclusive',
         _conn=None,
     ) -> dict[str, Any]:
         """Called by the future B scheduler, never from a public request body."""
@@ -174,6 +177,8 @@ class CompanionMessageStore:
             raise ValueError("desire_id_required")
         if origin == "user" and desire_id is not None:
             raise ValueError("invalid_task_origin")
+        if access_mode not in {'read_only', 'exclusive'}:
+            raise ValueError('invalid_task_access_mode')
         with (nullcontext(_conn) if _conn is not None else self._connect()) as conn:
             if not conn.in_transaction:
                 conn.execute("BEGIN IMMEDIATE")
@@ -182,9 +187,9 @@ class CompanionMessageStore:
             ).fetchone()
             if existing is not None:
                 task = dict(existing)
-                expected = (conversation_id, objective, success_signal, project_id, binding_version)
+                expected = (conversation_id, objective, success_signal, project_id, binding_version, access_mode)
                 actual = tuple(task[k] for k in (
-                    "conversation_id", "objective", "success_signal", "project_id", "binding_version"
+                    "conversation_id", "objective", "success_signal", "project_id", "binding_version", "access_mode"
                 ))
                 if actual != expected:
                     raise ValueError("task_id_conflict")
@@ -196,9 +201,10 @@ class CompanionMessageStore:
                     raise ValueError("task_id_conflict")
                 return task
             conn.execute(
-                "INSERT INTO companion_tasks VALUES (?, ?, ?, ?, ?, ?, 1, 'queued', ?)",
+                "INSERT INTO companion_tasks(task_id,conversation_id,project_id,binding_version,objective,success_signal,revision,status,created_at,access_mode) "
+                "VALUES (?, ?, ?, ?, ?, ?, 1, 'queued', ?, ?)",
                 (task_id, conversation_id, project_id, binding_version,
-                 objective, success_signal, time.time()),
+                 objective, success_signal, time.time(), access_mode),
             )
             conn.execute("INSERT INTO companion_task_origins(task_id,origin,desire_id,goal_source) VALUES (?, ?, ?, ?)",
                          (task_id, origin, desire_id, goal_source))
@@ -552,13 +558,16 @@ class CompanionMessageStore:
         return [row[0] for row in rows]
 
     def claim_a_task(self, task_id: str) -> dict[str, Any] | None:
-        """Atomic admission: two A runs, one per goal/project, fair durable queue."""
+        """Atomically enforce each goal's capacity and shared-workspace conflicts."""
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             running = conn.execute("SELECT t.*,o.desire_id FROM companion_tasks t LEFT JOIN companion_task_origins o "
                                    "ON o.task_id=t.task_id WHERE status IN ('running','pausing','awaiting_auth')").fetchall()
-            if len(running) >= 2:
-                return None
+            from tlb_agent.core import companion_capacity as capacity
+            limit = capacity.settings(conn)['max_parallel_a_per_goal']
+            resources = [*running, *conn.execute("SELECT n.project_id,n.access_mode FROM companion_goal_nodes n "
+                "JOIN companion_goals g ON g.goal_id=n.goal_id WHERE n.status='running' AND n.task_id IS NULL "
+                "AND n.phase_id=g.phase_id AND n.work_round=g.work_round AND g.status='active'").fetchall()]
             stopped = False
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_desire_state'").fetchone():
                 state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
@@ -593,8 +602,9 @@ class CompanionMessageStore:
                     continue
                 if candidate['project_id'] in locked:
                     continue
-                if any((candidate["project_id"] is not None and r["project_id"] == candidate["project_id"]) or
-                       (candidate["desire_id"] is not None and r["desire_id"] == candidate["desire_id"]) for r in running):
+                if sum(capacity.task_bucket(r) == capacity.task_bucket(candidate) for r in running) >= limit:
+                    continue
+                if any(capacity.resource_conflict(candidate, r) for r in resources):
                     continue
                 eligible.append({**dict(candidate), 'schedule_bucket': candidate['desire_id'] or candidate['task_id'],
                     'schedule_source': 'default' if candidate['goal_source'] == 'default' else 'user',

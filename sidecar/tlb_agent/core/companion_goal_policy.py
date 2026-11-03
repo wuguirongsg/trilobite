@@ -118,6 +118,9 @@ async def goal_tool_action(name: str, args: dict):
     from tlb_agent.core.companion_action_receipts import acknowledge, reconcile_receipts
 
     validate_execution()
+    from tlb_agent.core.companion_capacity import check_read_only
+    with GoalPolicyStore(scope.db_path).goals.connect() as conn:
+        check_read_only(conn, scope.task_id, name, node_id=scope.node_id)
     await reconcile_receipts(scope.db_path)
     validate_execution()
     from tlb_agent.core.approval import hard_boundary_reason

@@ -90,7 +90,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
         {view === "decisions" && <><CompanionDecisionInbox decisions={agenda.decisions ?? []} goals={agenda.goals} query={query} busy={busy} onDecide={mutate} />{error && <p role="alert" className="companion-goals__error">{error}</p>}</>}
         {view !== "decisions" && <>
         <div className="companion-goals__toolbar"><h3>{views.find((item) => item.id === view)?.label}<span>{visible.length} 个目标</span></h3>
-          <div><span className="companion-goals__telemetry">主 Agent 观察 {agenda.observation_count} 条 · A {agenda.queue?.running ?? 0}/{agenda.a_concurrency_limit} · 排队 {agenda.queue?.queued ?? 0}</span>
+          <div><span className="companion-goals__telemetry">主 Agent 观察 {agenda.observation_count} 条 · A 运行 {agenda.queue?.running ?? 0} · 排队 {agenda.queue?.queued ?? 0} · 每目标上限 {agenda.a_concurrency_limit}</span>
             {view !== "tasks" && visible.length > 0 && <button type="button" onClick={() => setCollapsed(visible.every((goal) => collapsed.has(goal.goal_id)) ? new Set() : new Set(visible.map((goal) => goal.goal_id)))}>
               <ChevronDown size={14} />{visible.every((goal) => collapsed.has(goal.goal_id)) ? "全部展开" : "全部收起"}</button>}</div>
         </div>
@@ -128,6 +128,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
           const done = nodes.filter((node) => node.status === "completed").length;
           const isCollapsed = view !== "tasks" && collapsed.has(goal.goal_id);
           return <article key={goal.goal_id} className={goal.source === "default" ? "is-default" : "is-user"}>
+            {goal.a_capacity && <p className="companion-goals__telemetry">A 在途 {goal.a_capacity.running}/{goal.a_capacity.limit} · 排队 {goal.a_capacity.queued}{!!goal.a_capacity.model_waiting && ` · ${goal.a_capacity.model_waiting} 个等待模型容量`}{goal.a_capacity.waiting_reasons.map((reason) => ` · ${{ capacity: "等待执行名额", workspace: "等待共享工作区", scheduler: "等待调度" }[reason] ?? reason}`).join("")}</p>}
             <div className="companion-goals__goal-head">
               <button type="button" className="companion-goals__disclosure" aria-expanded={!isCollapsed} aria-controls={`${formId}-${goal.goal_id}`} aria-label={`${isCollapsed ? "展开" : "收起"}目标：${goal.statement}`} onClick={() => toggle(goal.goal_id)} disabled={view === "tasks"}><ChevronDown size={16} className={isCollapsed ? "is-collapsed" : ""} /></button>
               <div className="companion-goals__goal-title"><div><span className="companion-goals__source">{goal.source === "default" ? "系统默认 · 持续改进" : "用户目标"}</span>
@@ -161,6 +162,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
                   <span className="companion-goals__status" data-status={node.status}>{STATUS[node.status] ?? node.status}</span></div>
                 <details className="companion-goals__node-detail"><summary>验收与执行依据</summary><p>验收：{node.success_signal}</p>{node.reason && <p>{node.reason}</p>}
                   <p>项目：{projects.find((p) => p.id === node.project_id)?.title ?? node.project_id ?? "待 B 确定"}</p>
+                  <p>执行方式：{node.access_mode === "read_only" ? "受限只读，可与独立只读任务并行" : "共享工作区独占执行"}</p>
                   <p>依赖：{node.dependencies.map((id) => goal.nodes.find((n) => n.node_id === id)?.title ?? id).join("、") || "无"}</p>
                   {node.evidence.map((ref) => <code key={ref}>{ref}</code>)}</details>
                 {node.task_id && <button type="button" className="companion-goals__task-link" onClick={() => onOpenTask(node.task_id!)}>查看 A 任务与执行记录</button>}

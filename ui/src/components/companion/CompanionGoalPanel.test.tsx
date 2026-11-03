@@ -42,7 +42,7 @@ describe("CompanionGoalPanel", () => {
   }
   it("shows real source, queue, node criteria, provenance and evaluation without editable default root", async () => {
     await render();
-    expect(container.textContent).toContain("主 Agent 观察 3 条 · A 1/2 · 排队 2");
+    expect(container.textContent).toContain("主 Agent 观察 3 条 · A 运行 1 · 排队 2 · 每目标上限 2");
     expect(container.textContent).toContain("待确认"); expect(container.textContent).toContain("待 B 验收");
     expect(container.textContent).toContain("main-run:r1"); expect(container.textContent).toContain("等待 B 对照标准验收");
     const defaultRoot = Array.from(container.querySelectorAll("article")).find((a) => a.textContent?.includes("系统默认"))!;
@@ -55,6 +55,16 @@ describe("CompanionGoalPanel", () => {
     await act(async () => { button("确认启用").click(); await Promise.resolve(); });
     expect(mutate).toHaveBeenCalledWith({ operation: "confirm", goal_id: "g1", version: 2 });
     expect(onChange).toHaveBeenCalled();
+  });
+  it("shows each goal capacity separately from total running tasks", async () => {
+    const agenda = fixture();
+    agenda.a_concurrency_limit = 6;
+    agenda.queue = { running: 7, queued: 2 };
+    agenda.goals[1].a_capacity = { limit: 6, running: 3, queued: 2, available: 3, dispatch_slots: 1, waiting_reasons: ["workspace"] };
+    await render(agenda);
+    expect(container.textContent).toContain("A 运行 7 · 排队 2 · 每目标上限 6");
+    expect(container.textContent).toContain("A 在途 3/6 · 排队 2 · 等待共享工作区");
+    expect(container.textContent).not.toContain("A 7/6");
   });
   it("controls default and user goals individually even when their details are collapsed", async () => {
     const agenda = fixture();

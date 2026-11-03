@@ -42,6 +42,11 @@ export interface CompanionTask {
 
 export const COMPANION_HOME_ID = "companion:b:home";
 
+export interface CompanionRuntimeSettings { max_parallel_a_per_goal: number }
+export function companionRuntimeSettings(maxParallelAPerGoal: number | null = null): Promise<CompanionRuntimeSettings> {
+  return invoke("companion_runtime_settings", { maxParallelAPerGoal });
+}
+
 export interface CompanionDesire {
   conversation_id: string;
   desire_id: string | null;
@@ -68,6 +73,7 @@ export interface CompanionGoalNode {
   title: string; success_signal: string; project_id: string | null;
   status: string; reason: string; task_id: string | null; attempts: number;
   evidence: string[]; dependencies: string[];
+  access_mode?: "exclusive" | "read_only";
 }
 export interface CompanionGoalPolicy {
   version: number; project_ids: string[]; path_prefixes: string[]; sources: string[];
@@ -96,6 +102,7 @@ export interface CompanionGoal {
   status: string; version: number; priority: number; project_id: string | null;
   reason: string; stage: string; nodes: CompanionGoalNode[];
   policy?: CompanionGoalPolicy;
+  a_capacity?: { limit: number; running: number; queued: number; available: number; dispatch_slots: number; waiting_reasons: string[]; model_waiting?: number };
   phase_id?: string;
   phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number | null;
     snapshot?: { goal?: { statement?: string; success_signal?: string }; nodes?: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;

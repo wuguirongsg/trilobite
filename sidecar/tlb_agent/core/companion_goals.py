@@ -92,6 +92,8 @@ class CompanionGoalStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             conn.executescript(scheduling.SCHEMA)
+            from tlb_agent.core.companion_capacity import SCHEMA as capacity_schema
+            conn.executescript(capacity_schema)
             if "last_run_id" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN last_run_id TEXT")
             if "failures" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
@@ -106,6 +108,8 @@ class CompanionGoalStore:
                 conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN executor TEXT NOT NULL DEFAULT 'a'")
             if 'executor_reason' not in columns:
                 conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN executor_reason TEXT NOT NULL DEFAULT ''")
+            if 'access_mode' not in columns:
+                conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'exclusive'")
             conn.commit()
             now = time.time()
             conn.execute("INSERT OR IGNORE INTO companion_goals(goal_id,source,statement,success_signal,"
@@ -395,6 +399,9 @@ class CompanionGoalStore:
                 self._issue(conn, goal_id, issue)
             aliases: dict[str, str] = {}
             for step in steps:
+                access_mode = step.get('access_mode', 'exclusive')
+                if access_mode not in {'read_only', 'exclusive'}:
+                    raise ValueError('invalid_task_access_mode')
                 executor = step.get('executor', 'a')
                 executor_reason = step.get('executor_reason', '')
                 if executor not in {'a', 'b'} or not isinstance(executor_reason, str) or len(executor_reason) > 1000:
@@ -431,11 +438,11 @@ class CompanionGoalStore:
                 signature = _signature(signature + str(version)) if any(n["signature"] == signature for n in existing.values()) else signature
                 node_id = str(uuid.uuid4())
                 conn.execute("INSERT INTO companion_goal_nodes(node_id,goal_id,goal_version,parent_id,depth,"
-                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round,executor,executor_reason) "
-                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round,executor,executor_reason,access_mode) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (node_id, goal_id, version, parent, depth, _text(step["title"]),
                               _text(step["success_signal"]), step.get("project_id") or goal["project_id"],
-                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason))
+                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason, access_mode))
                 aliases[key] = node_id
                 existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
             replacements_of = retired | ({replace_node_id} if replace_node_id else set())
@@ -481,17 +488,34 @@ class CompanionGoalStore:
         return [dict(row) for row in rows]
 
     def ready_node(self, goal_id: str, *, _conn=None) -> dict | None:
-        nodes = self.nodes(goal_id, _conn=_conn)
+        return next(iter(self.ready_nodes(goal_id, _conn=_conn)), None)
+
+    def ready_nodes(self, goal_id: str, *, _conn=None) -> list[dict]:
+        """B reviews one branch per turn; independent A workers may overlap."""
+        from tlb_agent.core.companion_capacity import goal_capacity, resource_conflict
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
+            nodes = self.nodes(goal_id, _conn=conn)
+            slots = goal_capacity(conn, goal_id)['dispatch_slots']
+            active = [dict(r) for r in conn.execute("SELECT project_id,access_mode FROM companion_tasks "
+                "WHERE status IN ('queued','running','pausing','awaiting_auth')")] if conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone() else []
+            active += [dict(r) for r in conn.execute("SELECT n.project_id,n.access_mode FROM companion_goal_nodes n "
+                "JOIN companion_goals g ON g.goal_id=n.goal_id WHERE n.status='running' AND n.task_id IS NULL "
+                "AND n.phase_id=g.phase_id AND n.work_round=g.work_round AND g.status='active'")]
         done = {n["node_id"] for n in nodes if n["status"] == "completed"}
-        # A root holds a single execution branch; its other nodes remain queued.
-        if any(n["status"] == "running" for n in nodes):
-            return None
+        ready = []
         for node in nodes:
+            if not set(node['dependencies']) <= done:
+                continue
+            if not node['task_id'] and node.get('executor', 'a') == 'a' and slots == 0:
+                continue
+            if not node['task_id'] and any(resource_conflict(node, task) for task in active):
+                continue
             if node["status"] in {"ready", "evaluating"} and set(node["dependencies"]) <= done:
-                return node
+                ready.append(node)
             if node["status"] == "waiting" and node["next_wake_at"] and node["next_wake_at"] <= time.time():
-                return node
-        return None
+                ready.append(node)
+        return sorted(ready, key=lambda n: n['status'] != 'evaluating')
 
     def rank_ready(self, goals: list[dict]) -> list[dict]:
         with self.connect() as conn:
@@ -654,11 +678,15 @@ class CompanionGoalStore:
             issues = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_issues ORDER BY created_at DESC LIMIT 50")]
             observations = conn.execute("SELECT COUNT(*) FROM companion_goal_observations").fetchone()[0]
             schedule = scheduling.snapshot(conn)
+            from tlb_agent.core.companion_capacity import settings, goal_capacity
+            capacity_settings = settings(conn)
+            capacities = {g['goal_id']: goal_capacity(conn, g['goal_id']) for g in goals}
             queue = {"running": 0, "queued": 0}
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone():
                 queue["running"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')").fetchone()[0]
                 queue["queued"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status='queued'").fetchone()[0]
         for goal in goals:
+            goal['a_capacity'] = capacities[goal['goal_id']]
             with self.connect() as conn:
                 row = conn.execute('SELECT conversation_id FROM companion_goal_conversations WHERE goal_id=?', (goal['goal_id'],)).fetchone()
             goal['conversation_id'] = row[0] if row else None
@@ -674,5 +702,6 @@ class CompanionGoalStore:
         for issue in issues:
             issue["evidence_refs"] = json.loads(issue["evidence_json"])
         return {"goals": goals, "evaluations": evaluations, "issues": issues,
-                "observation_count": observations, "a_concurrency_limit": 2, "queue": queue, "scheduling": schedule,
-                "revision": _signature(json.dumps([goals, evaluations, issues, observations, queue, schedule], sort_keys=True))}
+                "observation_count": observations, "a_concurrency_limit": capacity_settings['max_parallel_a_per_goal'],
+                "a_concurrency_scope": 'per_goal', "queue": queue, "scheduling": schedule,
+                "revision": _signature(json.dumps([goals, evaluations, issues, observations, queue, schedule, capacity_settings], sort_keys=True))}

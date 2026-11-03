@@ -167,6 +167,8 @@ class ReviewStore:
                     (public[:4000], None if delay is None else now+delay, now, node['node_id']))
                 conn.execute('INSERT INTO companion_goal_evaluations(goal_id,node_id,kind,reason,evidence_json,run_id,created_at,phase_id) '
                     "VALUES (?,?,'waiting',?,?,?,?,?)", (goal['goal_id'], node['node_id'], public[:4000], json.dumps(node['evidence']), run_id, now, goal['phase_id']))
+            if self.goals.ready_node(goal['goal_id'], _conn=conn):
+                delay, stage = 0, 'execute'
             conn.execute('UPDATE companion_goals SET stage=?,reason=?,next_wake_at=?,updated_at=? WHERE goal_id=?',
                          (stage, public[:4000], None if delay is None else now+delay, now, goal['goal_id']))
         return True

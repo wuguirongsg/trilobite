@@ -2606,10 +2606,11 @@
         "feat-companion-purpose-context"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
       "plan_task": "R04",
-      "note": "2026-11-03用户确认范围扩为同目标多A并行与资源准入，默认每目标6且设置可调；description按登记规则保留初始双A名称，验收以本次修订为准。仅设计更新，运行代码未改。"
+      "evidence": "docs/testing/2026-11-03-companion-parallel-capacity.md",
+      "note": "2026-11-03用户确认范围扩为同目标多A，description按登记规则保留初始双A名称。已实现每目标默认6/设置、单节点决定跨轮并行/独立验收及受限只读资源校验；478伙伴/8实际桥/16Rust/78前端及构建通过，0.4.16。真实模型/原生及跨项目工作区别名/整机资源组合未验，passes保持false。"
     }
   ]
 }

@@ -1,0 +1,6 @@
+[
+  "read_file", "list_dir", "search_files", "web_search", "fetch_webpage",
+  "get_current_time", "list_projects", "inspect_project", "get_project_map",
+  "get_project_workspace_summary", "list_project_tasks", "list_project_requirements",
+  "list_dev_logs", "goal_review_read", "companion_task_status"
+]

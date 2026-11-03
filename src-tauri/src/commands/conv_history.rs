@@ -650,8 +650,35 @@ pub async fn control_companion_desire(
     response.json().await.map_err(|_| "invalid companion desire receipt".into())
 }
 
-/// Host-gated read for later B-chat and A/B trace views. The sidecar query
-/// also filters by the parent conversation, so a foreign thread stays hidden.
+/// Trusted UI settings, independent of conversation control and model tools.
+#[tauri::command]
+pub async fn companion_runtime_settings(
+    max_parallel_a_per_goal: Option<i64>,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    crate::commands::voice::require_voice_window(&window, &state)?;
+    if max_parallel_a_per_goal.is_some_and(|n| !(1..=i32::MAX as i64).contains(&n)) {
+        return Err("每目标并发任务数必须为正整数".into());
+    }
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let url = format!("http://127.0.0.1:{port}/internal/companion/settings");
+    let client = reqwest::Client::new();
+    let request = match max_parallel_a_per_goal {
+        Some(value) => client.post(url).json(&serde_json::json!({"max_parallel_a_per_goal": value})),
+        None => client.get(url),
+    };
+    let response = request.header("x-tlb-host-token", token)
+        .timeout(std::time::Duration::from_secs(10)).send().await
+        .map_err(|error| companion_transport_error("settings", error))?;
+    if !response.status().is_success() {
+        return Err(format!("伙伴设置失败（{}）：{}", response.status(), response.text().await.unwrap_or_default()));
+    }
+    response.json().await.map_err(|_| "invalid companion settings receipt".into())
+}
+
 #[tauri::command]
 pub async fn mutate_companion_goal(
     payload: serde_json::Value,

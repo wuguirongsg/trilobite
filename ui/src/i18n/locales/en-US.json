@@ -690,6 +690,17 @@
     "deploying_hint": "Verifying and extracting components. Please keep Trilobite open."
   },
   "settings": {
+    "companion": {
+      "title": "Companion task concurrency",
+      "limit": "Maximum parallel A tasks per goal",
+      "hint": "Default: 6. B chooses how many tasks to run based on dependencies and resources. Each goal follows this limit. Model service capacity and shared workspace conflicts can reduce actual concurrency. Lowering the limit keeps existing tasks running and limits new starts.",
+      "save": "Save concurrency",
+      "loading": "Working…",
+      "retry": "Reload",
+      "invalid": "Enter an integer of 1 or greater.",
+      "failed": "Unable to load or save companion settings. Please retry.",
+      "saved": "Saved. New tasks will follow this limit."
+    },
     "title": "Settings",
     "runtime": {
       "title": "Local AI",

@@ -69,8 +69,10 @@ class CompanionGoalRuntime:
             raise ValueError('task_not_found')
         return self.controller.messages.task_for_conversation(row[0], task_id)
 
-    def user_paused_task(self, goal):
+    def user_paused_task(self, goal, current_node=None):
         for node in self.store.nodes(goal['goal_id']):
+            if current_node and node['node_id'] != current_node['node_id']:
+                continue
             if node['task_id'] and node['status'] not in {'completed', 'cancelled'}:
                 task = self.task(node['task_id'])
                 control = self.controller.messages.task_control(node['task_id'])
@@ -94,7 +96,7 @@ class CompanionGoalRuntime:
             self.store.defer(goal['goal_id'], '复审期间A状态变化，重新核对', phase_id=goal['phase_id'], delay=0, stage='reconcile')
             yield {'type': 'done'}
             return
-        user_paused = self.user_paused_task(goal) is not None
+        user_paused = self.user_paused_task(goal, node) is not None
         public = review.public_update
         expected_revision = task['revision']
         if user_paused:
@@ -258,23 +260,24 @@ class CompanionGoalRuntime:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             locked = {r[0] for r in conn.execute('SELECT project_id FROM companion_goal_write_leases')} \
                 if 'companion_goal_write_leases' in tables else set()
-            active_projects = {r[0] for r in conn.execute("SELECT project_id FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth') AND project_id IS NOT NULL")}
+            active_tasks = [dict(r) for r in conn.execute("SELECT project_id,access_mode FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')")]
         for goal in self.store.due_goals():
-            if goal["stage"] in {'awaiting_decision', 'user_paused'}:
+            if goal["stage"] == 'awaiting_decision':
                 continue
             if goal.get("inflight_run_id") and self._run_in_flight(goal["inflight_run_id"]):
                 continue
             nodes = self.store.nodes(goal["goal_id"])
             node = self.store.ready_node(goal["goal_id"])
-            running = next((n for n in nodes if n['status'] == 'running'), None)
+            running = next((n for n in nodes if n['status'] == 'running' and n['task_id']
+                            and self.reviews.due(goal, self.reviews.task_state(n['task_id']))), None)
             monitoring = False
-            if running:
-                if not running['task_id']:
-                    continue
+            if node is None and running:
                 task = self.reviews.task_state(running['task_id'])
                 if task['status'] not in {'queued', 'running', 'awaiting_auth'} or not self.reviews.due(goal, task):
                     continue
                 node, monitoring = running, True
+            if goal['stage'] == 'user_paused' and node is None:
+                continue
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             policy = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])
             with self.store.connect() as conn:
@@ -299,7 +302,10 @@ class CompanionGoalRuntime:
             if goal["source"] == "default" and node is None and not observations:
                 continue
             project = (node or {}).get('project_id') or goal['project_id']
-            if not monitoring and project and project in locked | active_projects:
+            from tlb_agent.core.companion_capacity import resource_conflict
+            conflict = project and (project in locked or any(resource_conflict(
+                {'project_id': project, 'access_mode': (node or {}).get('access_mode', 'exclusive')}, t) for t in active_tasks))
+            if not monitoring and not (node or {}).get('task_id') and conflict:
                 if goal['stage'] != 'resource_wait':
                     self.store.defer(goal['goal_id'], '等待当前项目的其他任务或写入完成，随后自动继续',
                                      phase_id=goal['phase_id'], stage='resource_wait')
@@ -533,7 +539,9 @@ class CompanionGoalRuntime:
                     self.store.defer(goal["goal_id"], "B 轮次已完成，进入下一步",
                                      phase_id=goal["phase_id"], delay=0)
                 continue
-            node = next((n for n in self.store.nodes(goal["goal_id"]) if n["status"] == "running"), None)
+            with self.store.connect() as conn:
+                owner = conn.execute('SELECT node_id FROM companion_goal_runs WHERE run_id=?', (run_id,)).fetchone()
+            node = next((n for n in self.store.nodes(goal['goal_id']) if owner and n['node_id'] == owner[0]), None)
             self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
 
     def status_projection(self) -> dict:
@@ -665,7 +673,7 @@ class CompanionGoalRuntime:
             self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后复审', phase_id=goal['phase_id'], delay=5, stage='reconcile')
             yield {'type': 'done'}
             return
-        if task and (task['status'] in {'queued', 'running', 'awaiting_auth', 'paused'} or self.user_paused_task(goal)):
+        if task and (task['status'] in {'queued', 'running', 'awaiting_auth', 'paused'} or self.user_paused_task(goal, node)):
             async for event in self.review_task(req, goal, node, payload, task):
                 yield event
             return
@@ -680,7 +688,7 @@ class CompanionGoalRuntime:
             validate_execution()
             if not isinstance(review, ProcedurePlanReview):
                 raise ValueError('invalid_procedure_plan_review')
-            if self.user_paused_task(goal):
+            if self.user_paused_task(goal, node):
                 raise ValueError('user_paused_task_requires_explicit_resume')
             valid = {e['evidence_id'] for e in payload['evidence']}
             self.store.add_plan(goal['goal_id'], goal['version'], [s.model_dump() for s in review.steps],
@@ -768,7 +776,7 @@ class CompanionGoalRuntime:
             from tlb_agent.core.companion_review_context import execution_context, EXECUTION_HANDOFF_GUIDE
             handoff = await self.context_reviews.prepare(req, goal, node, payload, _structured)
             self.context_reviews.assert_current(goal, handoff['snapshot'])
-            if self.user_paused_task(goal):
+            if self.user_paused_task(goal, node):
                 raise ValueError('review_snapshot_changed')
             known = {e['evidence_id'] for e in payload['evidence']}
             payload = {**payload, 'review_handoff': {k:v for k,v in handoff.items()
@@ -912,7 +920,7 @@ class CompanionGoalRuntime:
         if routine_wait(decision):
             raise ValueError('manager_decision_requires_execution')
         public_update = decision.public_update
-        if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal):
+        if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal, node):
             raise ValueError('user_paused_task_requires_explicit_resume')
         shared_template = None
         if decision.reuse_description and (decision.action != 'complete' or node is not None):
@@ -1055,6 +1063,7 @@ class CompanionGoalRuntime:
                         or live_node['project_id'] != node['project_id']
                         or live_node['phase_id'] != goal['phase_id'] or live_node['title'] != node['title']
                         or live_node['success_signal'] != node['success_signal']
+                        or live_node['access_mode'] != node.get('access_mode', 'exclusive')
                         or (live_method[0] if live_method else None) != procedure_id
                         or (live_policy[0] if live_policy else 1) != payload.get('action_policy', dispatch_policy)['version']
                         or (live_control and (not live_control[0] or (getattr(req, '_companion_control_version', None) is not None
@@ -1074,7 +1083,7 @@ class CompanionGoalRuntime:
                     self.controller.messages.create_task(task_id=task_id, conversation_id=req.session_id,
                         objective=node['title'], success_signal=node['success_signal'], project_id=grant['projectId'],
                         binding_version=grant['version'], origin='desire', desire_id=goal['goal_id'],
-                        goal_source=goal['source'], _conn=conn)
+                        goal_source=goal['source'], access_mode=node.get('access_mode', 'exclusive'), _conn=conn)
                     attempt = conn.execute('SELECT COALESCE(MAX(attempt),0)+1 FROM companion_task_attempts '
                         'WHERE node_id=? AND work_round=?', (node['node_id'], goal['work_round'])).fetchone()[0]
                     # Legacy attempts have links but no attempt metadata yet.
@@ -1093,7 +1102,9 @@ class CompanionGoalRuntime:
                     conn.execute("UPDATE companion_tasks SET status='queued' WHERE task_id=? AND status='waiting_for_user'", (task_id,))
             from tlb_agent.core.companion_a import get_companion_a_processor
             get_companion_a_processor().kick(task_id)
-            self.store.defer(goal["goal_id"], "等待 A 执行；其他目标可继续", phase_id=goal["phase_id"], delay=delay, stage="execute")
+            more_ready = self.store.ready_node(goal['goal_id'])
+            self.store.defer(goal["goal_id"], "A已接收任务；B可继续安排独立分支并逐项验收", phase_id=goal["phase_id"],
+                             delay=0 if more_ready else delay, stage="execute")
         elif decision.action == "continue":
             if not payload["current_tools"]:
                 raise ValueError("no_new_action_or_evidence")

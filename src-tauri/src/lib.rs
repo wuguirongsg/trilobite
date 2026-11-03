@@ -1521,6 +1521,7 @@ pub fn run() {
             commands::conv_history::get_companion_desire,
             commands::conv_history::control_companion_desire,
             commands::conv_history::mutate_companion_goal,
+            commands::conv_history::companion_runtime_settings,
             commands::conv_history::submit_companion_user_message,
             commands::conv_history::list_companion_messages,
             commands::conv_history::list_companion_a_replies,

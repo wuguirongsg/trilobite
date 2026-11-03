@@ -67,6 +67,11 @@ class HostGoalMutation(BaseModel):
     note: str = Field(default="", max_length=4000)
 
 
+class HostRuntimeSettings(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    max_parallel_a_per_goal: int = Field(strict=True, ge=1, le=2147483647)
+
+
 def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     desires = get_companion_desire_store()
     legacy = desires.state()
@@ -150,6 +155,27 @@ def _require_host(token: str | None) -> None:
     expected = os.environ.get("TLB_HOST_TOKEN")
     if not expected or not token or not secrets.compare_digest(token, expected):
         raise HTTPException(status_code=403, detail="host_auth_required")
+
+
+@router.get('/settings')
+def get_runtime_settings(x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_capacity import settings
+    with CompanionGoalStore(get_companion_message_store().db_path).connect() as conn:
+        return settings(conn)
+
+
+@router.post('/settings')
+async def set_runtime_settings(body: HostRuntimeSettings, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_capacity import save_settings
+    store = get_companion_message_store()
+    result = save_settings(CompanionGoalStore(store.db_path), body.max_parallel_a_per_goal)
+    from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+    get_companion_autonomy_controller().wake()
+    for task_id in store.pending_a_tasks():
+        get_companion_a_processor().kick(task_id)
+    return result
 
 
 @router.get("/desire")

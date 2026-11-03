@@ -26,6 +26,7 @@ import {
   type VisionConfig,
 } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
+import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 
 interface ProviderDef {
   id: string;
@@ -1472,6 +1473,7 @@ export function SettingsLlmTab() {
           </button>
         </div>
       </div>
+      <CompanionConcurrencySettings />
     </section>
   );
 }

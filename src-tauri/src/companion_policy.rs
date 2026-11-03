@@ -236,6 +236,28 @@ fn assess(
     }
     let project = req.args["project_id"].as_str().unwrap_or(&req.project_id);
     let project = project.strip_prefix("project:").unwrap_or(project);
+    if let Some((table, key, id)) = req.task_id.as_deref()
+        .map(|id| ("companion_tasks", "task_id", id))
+        .or_else(|| req.node_id.as_deref().map(|id| ("companion_goal_nodes", "node_id", id))) {
+        // New task modes are persisted by the scheduler. Older schemas remain
+        // exclusive; neither model arguments nor a user approval can widen a
+        // read-only worker after it was admitted alongside other readers.
+        let has_mode: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name='access_mode')",
+            [table], |r| r.get(0),
+        ).map_err(|e| e.to_string())?;
+        let read_only: bool = has_mode && conn.query_row(
+            &format!("SELECT access_mode='read_only' FROM {table} WHERE {key}=?"), [id], |r| r.get(0),
+        ).map_err(|_| "goal_task_scope_inactive")?;
+        if read_only {
+            let allowed: Vec<String> = serde_json::from_str(include_str!(
+                "../../sidecar/tlb_agent/core/companion_readonly_tools.json"
+            )).map_err(|_| "invalid_read_only_tools")?;
+            if !allowed.iter().any(|name| name == &req.tool) {
+                return Err("read_only_task_tool_denied".into());
+            }
+        }
+    }
     if let Some(task) = &req.task_id {
         // SQL NULL is an unbound research task, whose workspace data bucket
         // is "default" in Python. It is not a wildcard project grant. Both
@@ -1005,6 +1027,29 @@ mod tests {
             assess(&conn, &req, Some(&root), now()).unwrap_err(),
             "policy_version_conflict"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn read_only_parallel_task_rejects_mutation_and_escape_even_with_permissive_policy() {
+        let (conn, root, mut req) = setup();
+        conn.execute_batch("ALTER TABLE companion_tasks ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'exclusive';
+            INSERT INTO companion_goal_nodes VALUES ('node','phase',NULL);
+            INSERT INTO companion_tasks VALUES ('a','p1','running','read_only');
+            INSERT INTO companion_goal_task_links VALUES ('a','g','phase','node');").unwrap();
+        req.task_id = Some("a".into());
+        req.node_id = Some("node".into());
+        req.tool = "read_file".into();
+        req.args = json!({"path":"data.txt","access_mode":"exclusive"});
+        assert_eq!(assess(&conn, &req, Some(&root), now()).unwrap()["kind"], "allow");
+        for name in ["edit_file", "write_file", "shell_exec", "python_exec", "research_agent", "browser", "device_control", "unknown_new_tool"] {
+            req.tool = name.into();
+            assert_eq!(assess(&conn, &req, Some(&root), now()).unwrap_err(), "read_only_task_tool_denied");
+        }
+        conn.execute_batch("ALTER TABLE companion_goal_nodes ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'read_only';").unwrap();
+        req.task_id = None; // A B-owned read-only node cannot bypass the same restriction.
+        req.tool = "shell_exec".into();
+        assert_eq!(assess(&conn, &req, Some(&root), now()).unwrap_err(), "read_only_task_tool_denied");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -18,10 +18,12 @@ GOAL_GUIDE = (
 PURPOSE_GUIDES = {
     'plan': '本轮调查与拆解；形成有完成标准、项目、依据和依赖的计划，不先实现整个目标。'
             '步骤默认executor=a，B步骤写executor_reason；depends_on表示执行依赖，parent_id仅分层。'
+            '纯文件/项目/网络读取可设access_mode=read_only，程序会禁止Shell/Python/浏览器设备/修改和嵌套智能体；其他用exclusive。'
             '按拓扑顺序列步骤，每次最多8项、深度3、未完成总数16；已有节点先归并。',
     'dispatch': '本轮核对current_node是否可交A。资料足够且dispatch_ready=true时返回delegate_a，task写完整派单，'
                 'success_signal留空，由程序继承节点标准；需要先调查则execute，仅交接具体调查与验收条件。'
-                '不要先自行实现，也不为同一依据再做一次派发复审。真实等待才选wait。',
+                'runtime_state.a_capacity是本目标上限/在途/排队/可派发数；其他A可同时工作，自主决定是否新增独立分支，'
+                '不为开满上限强行拆分。每轮只提交当前节点，后续独立节点可接着派发；不要先自行实现或重复派发复审。真实等待才选wait。',
     'acceptance': '本轮对照当前节点标准验收A交付。A的result是待核验陈述；只凭当前有效的真实工具证据complete。'
                   '不足则inspect原文或execute具体核查；新工作须replan形成对应节点，不能换派单正文挂旧节点。',
     'goal_acceptance': '本轮核验主目标或完整周期：确认所有节点已验收且整体标准达成。'
