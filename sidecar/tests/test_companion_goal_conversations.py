@@ -337,3 +337,52 @@ def test_pending_user_in_paused_goal_has_priority_over_other_ready_goals(env, mo
     async def forbidden(*args): raise AssertionError('user message must have the next B slot')
     monkeypatch.setattr(ctrl.goal_runtime, 'cycle', forbidden)
     asyncio.run(ctrl.goal_runtime.tick())
+
+
+def test_review_trace_is_owned_bounded_and_independent_of_business_events(env):
+    from types import SimpleNamespace
+    from tlb_agent.core.companion_review_context import ContextReviewStore
+    messages, goals, supervisor, client, roots = env
+    goal = roots[0]
+    cid = conversation_id(goal['goal_id'])
+    supervisor._store.create_run(ChatRunRecord('trace-b',cid,'trace-turn','completed',1,
+        lane_kind='companion_b',lane_id=cid))
+    with goals.connect() as conn:
+        conn.execute('INSERT INTO companion_goal_runs VALUES (?,?,?,NULL)',('trace-b',goal['goal_id'],goal['phase_id']))
+    reviews=ContextReviewStore(goals)
+    rid=reviews.start(SimpleNamespace(run_id='trace-b'),goal,'next_task',{})
+    reviews.event(rid,'model_request',{'prompt':'PRIVATE_PROMPT'})
+    reviews.event(rid,'context_sources',{'sources':{'private':'PRIVATE_SNAPSHOT'}})
+    reviews.event(rid,'model_progress',{'event':'llm.thought','content':'PRIVATE_THOUGHT'})
+    reviews.event(rid,'model_progress',{'event':'llm.attempt.start','mode':'stream','prompt':'PRIVATE_PROMPT'})
+    reviews.event(rid,'read_request',{'reference':'a-run:proof:tool:1','offset':0})
+    reviews.event(rid,'read_result',{'reference':'a-run:proof:tool:1','offset':0,'content':'x'*5000+'PRIVATE_TAIL','next_offset':5000})
+    params={'conversation_id':cid}
+    before=client.get('/internal/companion/runs',params={**params,'lane':'b'}).json()['runs'][0]
+    reviews.finish(rid,'failed',{'error':'review_snapshot_changed'})
+    after=client.get('/internal/companion/runs',params={**params,'lane':'b'}).json()['runs'][0]
+    assert before['last_event_seq']==after['last_event_seq']==0
+    assert before['review_revision']!=after['review_revision']
+    response=client.get('/internal/companion/runs/trace-b/events',params=params)
+    assert response.status_code==200
+    page=response.json()
+    assert page['events']==[]
+    review=page['reviews'][0]
+    assert review['error']=='review_snapshot_changed'
+    assert len(review['entries'])==3
+    read=review['entries'][-1]
+    assert read['chars']==5012 and len(read['preview'])==1200
+    assert not review['earlier_entries_omitted']
+    for secret in ['PRIVATE_PROMPT','PRIVATE_SNAPSHOT','PRIVATE_THOUGHT','PRIVATE_TAIL']:
+        assert secret not in response.text
+    assert client.get('/internal/companion/runs/trace-b/events',params={
+        'conversation_id':conversation_id(roots[1]['goal_id'])}).status_code==404
+    # Read-only projection never adds these records to business/model events.
+    assert supervisor.events_after('trace-b')==[]
+    for i in range(205):
+        supervisor._store.append_event('trace-b',{'type':'commentary','content':str(i)})
+    first=client.get('/internal/companion/runs/trace-b/events',params=params).json()
+    assert len(first['events'])==200 and first['has_more']
+    tail=client.get('/internal/companion/runs/trace-b/events',params={**params,'after_seq':200}).json()
+    assert len(tail['events'])==5 and not tail['has_more']
+    assert len(supervisor.events_after('trace-b'))==205

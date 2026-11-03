@@ -189,6 +189,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   const [outdatedHost, setOutdatedHost] = useState(false);
   const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
+  const [messageLoadError, setMessageLoadError] = useState("");
+  const [taskLoadError, setTaskLoadError] = useState("");
   /**
    * A 执行台浮层的几何与缩略态（REQ-143）：面板不再占 flex 栏位，
    * 位置与尺寸全由这里驱动的内联样式决定。
@@ -460,7 +462,10 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     setDesireLoadError("");
     if (!conversationId || outdatedHost) return;
     let active = true;
+    let reading = false;
     const refresh = async () => {
+      if (reading) return;
+      reading = true;
       try {
         const next = await getCompanionDesire(isGoalConversation ? conversationId : COMPANION_HOME_ID);
         const needsIndexRefresh = next.goal_agenda?.goals.filter((g) => g.status !== "proposed" && g.conversation_id).some((goal) => {
@@ -484,7 +489,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         if (!active) return;
         if (isMissingHostCommand(cause)) setOutdatedHost(true);
         else setDesireLoadError(`读取 B 自主状态失败：${errorText(cause)}`);
-      }
+      } finally { reading = false; }
     };
     void refresh();
     const interval = window.setInterval(() => void refresh(), POLL_MS);
@@ -657,6 +662,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   }
 
   useEffect(() => {
+    setMessageLoadError("");
     setMessages([]);
     setMessageConversationId(null);
     setAReplies([]);
@@ -706,9 +712,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         if (goalTask && nextTasks.some((task) => task.task_id === goalTask)) requestedGoalTask.current = null;
         setSelectedTaskId((selected) => goalTask && nextTasks.some((task) => task.task_id === goalTask) ? goalTask : selected && nextTasks.some((task) => task.task_id === selected)
           ? selected : nextTasks[0]?.task_id ?? null);
-        setError((previous) => previous.startsWith("读取") ? "" : previous);
+        setMessageLoadError("");
       } catch (cause) {
-        if (active) setError(`读取会话失败：${errorText(cause)}`);
+        if (active) setMessageLoadError(`读取会话失败：${errorText(cause)}`);
       } finally {
         reading = false;
       }
@@ -719,6 +725,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   }, [conversationId]);
 
   useEffect(() => {
+    setTaskLoadError("");
     setTaskMessages([]);
     setTaskMessageId(null);
     taskCursor.current = 0;
@@ -741,8 +748,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           setTaskMessages((previous) => mergeCompanionMessages(previous, page));
         }
         setTaskMessageId(selectedTaskId);
+        setTaskLoadError("");
       } catch (cause) {
-        if (active) setError(`读取 A 任务失败：${errorText(cause)}`);
+        if (active) setTaskLoadError(`读取 A 任务失败：${errorText(cause)}`);
       } finally {
         reading = false;
       }
@@ -1024,7 +1032,13 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>旧版自主会话仍有项目绑定</strong><span>当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。B 可查看已登记项目；新 A 任务会使用 B 为该任务选择的项目。</span></div>
         </div>}
-        {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
+        {(messageLoadError || taskLoadError || bTrace.error || aTrace.error || desireLoadError) && <div className="companion-workspace__connection" role="status">
+          <strong>部分状态暂时无法更新，正在自动重连</strong>
+          <span>已显示的记录会保留，恢复连接后继续更新。</span>
+          <details><summary>查看连接详情</summary>{[messageLoadError, taskLoadError, desireLoadError,
+            bTrace.error && `读取 B 执行过程失败：${bTrace.error}`, aTrace.error && `读取 A 执行过程失败：${aTrace.error}`]
+            .filter(Boolean).map((text, i) => <p key={i}>{text}</p>)}</details>
+        </div>}
         {current && !legacyOnly && <div className={`companion-workspace__desire ${desireOpen ? "is-open" : ""}`} role="status">
           {/* 单行状态条：设计稿只保留"目标一句话 + 状态"，细节收进展开区（REQ-139）。 */}
           <div className="companion-workspace__desire-bar">
@@ -1089,7 +1103,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
                     expandTimeline(messagePane.current, () => setBWindow((count) => count + TIMELINE_WINDOW));
                   }}>显示更早的 {bTimeline.length - bShownTimeline.length} 条</button>}
                 {bShownTimeline.map((item) => item.type === "run"
-                  ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} role="B" />
+                  ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} reviews={bTrace.reviews[item.run.run_id]} loading={!bTrace.events[item.run.run_id]} role="B" />
                   : <article key={item.message.message_id}
                     className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
                     <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
@@ -1180,14 +1194,13 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           </div>
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
             onScroll={(event) => { const node = event.currentTarget; taskAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
-            {aTrace.error && <div className="companion-workspace__error" role="alert">读取 A 执行过程失败：{aTrace.error}</div>}
             {aTimeline.length > aShownTimeline.length && <button type="button" className="companion-workspace__earlier"
               onClick={() => {
                 taskAtBottom.current = false;
                 expandTimeline(taskMessagePane.current, () => setAWindow((count) => count + TIMELINE_WINDOW));
               }}>显示更早的 {aTimeline.length - aShownTimeline.length} 条</button>}
             {aShownTimeline.map((item) => item.type === "run"
-              ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} role="A" />
+              ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} reviews={aTrace.reviews[item.run.run_id]} loading={!aTrace.events[item.run.run_id]} role="A" />
               : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && A_MESSAGE_KIND[item.message.kind] && <span>{A_MESSAGE_KIND[item.message.kind]}</span>}</div><MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} /></article>)}
             {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
           </div>

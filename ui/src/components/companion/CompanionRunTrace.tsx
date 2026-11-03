@@ -4,10 +4,11 @@ import { ThoughtBlock } from "../agent/ThoughtBlock";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
 import { appendUiSurfaceSnapshot, applyThought, applyToolEnd, applyToolStart, parseUiSurface, RENDER_UI_TOOL } from "../agent/streamBlocks";
 import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
+import { CompanionReviewProcess, reviewSummary } from "./CompanionReviewProcess";
 import type { StreamBlock, ToolDisplay } from "../agent/types";
 import {
-  listCompanionRunEvents, listCompanionRuns,
-  type CompanionRun, type CompanionRunEvent,
+  readCompanionRunTrace, listCompanionRuns,
+  type CompanionRun, type CompanionRunEvent, type CompanionReviewTrace,
 } from "./companionMessagesClient";
 
 const POLL_MS = 1500;
@@ -22,7 +23,8 @@ function sameRuns(previous: CompanionRun[], next: CompanionRun[]): boolean {
     const other = next[index];
     return run.run_id === other.run_id && run.status === other.status
       && run.last_event_seq === other.last_event_seq && run.error === other.error
-      && run.turn_id === other.turn_id && run.task_id === other.task_id;
+      && run.turn_id === other.turn_id && run.task_id === other.task_id
+      && run.review_revision === other.review_revision;
   });
 }
 
@@ -31,44 +33,60 @@ export function useCompanionRunTrace(
 ) {
   const scope = `${conversationId ?? ""}:${lane}:${taskId ?? ""}`;
   const [snapshot, setSnapshot] = useState<{
-    scope: string; runs: CompanionRun[]; events: Record<string, CompanionRunEvent[]>; error: string;
-  }>({ scope: "", runs: [], events: {}, error: "" });
+    scope: string; runs: CompanionRun[]; events: Record<string, CompanionRunEvent[]>;
+    reviews: Record<string, CompanionReviewTrace[]>; error: string;
+  }>({ scope: "", runs: [], events: {}, reviews: {}, error: "" });
 
   useEffect(() => {
     if (!conversationId || (lane === "a" && !taskId)) return;
     let alive = true;
     let reading = false;
     const cursors = new Map<string, number>();
+    const reviewCursors = new Map<string, string | undefined>();
     const refresh = async () => {
       if (reading) return;
       reading = true;
       try {
         const runs = await listCompanionRuns(conversationId, lane, taskId ?? undefined);
-        const pages = await Promise.all(runs.filter((run) => run.last_event_seq > (cursors.get(run.run_id) ?? 0))
-          .map(async (run) => ({
-            runId: run.run_id,
-            events: await listCompanionRunEvents(conversationId, run.run_id, cursors.get(run.run_id) ?? 0),
-          })));
+        // Bound transport fan-out; active work takes priority over historical pages.
+        const pending = runs.filter((run) => !cursors.has(run.run_id)
+          || run.last_event_seq > (cursors.get(run.run_id) ?? 0)
+          || reviewCursors.get(run.run_id) !== run.review_revision)
+          .sort((a, b) => Number(["queued", "running", "awaiting_auth"].includes(b.status))
+            - Number(["queued", "running", "awaiting_auth"].includes(a.status)) || b.created_at - a.created_at).slice(0, 4);
+        const results = await Promise.allSettled(pending.map(async (run) => ({
+          runId: run.run_id, revision: run.review_revision,
+          page: await readCompanionRunTrace(conversationId, run.run_id, cursors.get(run.run_id) ?? 0),
+        })));
         if (!alive) return;
-        for (const page of pages) {
-          const last = page.events[page.events.length - 1]?.seq;
-          if (last !== undefined) cursors.set(page.runId, last);
+        const pages = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        const failure = results.find((result) => result.status === "rejected");
+        for (const { runId, page, revision } of pages) {
+          cursors.set(runId, page.events[page.events.length - 1]?.seq ?? cursors.get(runId) ?? 0);
+          reviewCursors.set(runId, revision);
         }
         setSnapshot((previous) => {
           const runsUnchanged = previous.scope === scope && sameRuns(previous.runs, runs);
-          const fresh = pages.filter((page) => page.events.length > 0);
-          // 没有新事件、run 状态也没变：保留原对象引用，让下游 memo / useMemo 全部失效。
-          if (runsUnchanged && fresh.length === 0 && !previous.error) return previous;
-          const events = previous.scope === scope ? { ...previous.events } : {};
-          for (const page of fresh) {
-            const merged = new Map((events[page.runId] ?? []).map((event) => [event.seq, event]));
+          if (runsUnchanged && pages.length === 0 && !previous.error && !failure) return previous;
+          const ids = new Set(runs.map((run) => run.run_id));
+          const events = previous.scope === scope
+            ? Object.fromEntries(Object.entries(previous.events).filter(([id]) => ids.has(id))) : {};
+          const reviews = previous.scope === scope
+            ? Object.fromEntries(Object.entries(previous.reviews).filter(([id]) => ids.has(id))) : {};
+          for (const { runId, page } of pages) {
+            const merged = new Map((events[runId] ?? []).map((event) => [event.seq, event]));
             for (const event of page.events) merged.set(event.seq, event);
-            events[page.runId] = [...merged.values()].sort((a, b) => a.seq - b.seq);
+            events[runId] = [...merged.values()].sort((a, b) => a.seq - b.seq);
+            reviews[runId] = page.reviews ?? [];
           }
-          return { scope, runs: runsUnchanged ? previous.runs : runs, events, error: "" };
+          return { scope, runs: runsUnchanged ? previous.runs : runs, events, reviews,
+            error: failure?.status === "rejected" ? String(failure.reason) : "" };
         });
       } catch (cause) {
-        if (alive) setSnapshot((previous) => ({ ...previous, scope, error: cause instanceof Error ? cause.message : String(cause) }));
+          if (alive) setSnapshot((previous) => ({
+            ...(previous.scope === scope ? previous : { runs: [], events: {}, reviews: {} }),
+            scope, error: cause instanceof Error ? cause.message : String(cause),
+          }));
       } finally {
         reading = false;
       }
@@ -78,7 +96,7 @@ export function useCompanionRunTrace(
     return () => { alive = false; window.clearInterval(interval); };
   }, [conversationId, lane, scope, taskId]);
 
-  return snapshot.scope === scope ? snapshot : { scope, runs: [], events: {}, error: "" };
+  return snapshot.scope === scope ? snapshot : { scope, runs: [], events: {}, reviews: {}, error: "" };
 }
 
 export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] {
@@ -123,12 +141,14 @@ export function unresolvedAuthEvents(events: CompanionRunEvent[]): CompanionRunE
     && !events.some((later) => later.seq > event.seq && later.type === "tool_end" && later.name === event.name));
 }
 
-export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, role }: {
+export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, role, reviews = [], loading = false }: {
   run: CompanionRun; events: CompanionRunEvent[]; role: "A" | "B";
+  reviews?: CompanionReviewTrace[]; loading?: boolean;
 }) {
   const blocks = useMemo(() => blocksFromRunEvents(events), [events]);
   const active = ["queued", "running", "awaiting_auth"].includes(run.status);
   const failed = ["failed", "cancelled", "interrupted"].includes(run.status);
+  const reviewFailed = reviews.some((review) => review.status === "failed");
   const summary = summarizeProcess(blocks, failed ? "⚠️ 执行中断" : "");
   const needsAuth = unresolvedAuthEvents(events).length > 0 && active;
   const pendingDecision = events.some((event) => event.type === "companion_decision_required");
@@ -139,9 +159,11 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
     <div className="companion-workspace__run-trace" data-run-id={run.run_id}>
       <div className="companion-workspace__run-meta">
         <strong>{role} 的执行过程</strong>
-        <span>{pendingDecision ? "待你决定" : needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : "已完成"}</span>
+        <span>{pendingDecision ? "待你决定" : needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : reviewFailed ? "本轮判断未执行" : "已完成"}</span>
       </div>
-      <ProcessFold summary={summary} defaultOpen={active || failed || pendingDecision} lazy>
+      <ProcessFold summary={summary} summaryText={reviews.length ? [reviewSummary(reviews), summary.toolCount ? summary.tools : ""].filter(Boolean).join(" · ") : undefined}
+        defaultOpen={active || failed || reviewFailed || pendingDecision} lazy>
+        <CompanionReviewProcess reviews={reviews} active={active} />
         {blocks.map((block, index) => {
           if (block.type === "thought") return <ThoughtBlock key={index} thought={block.text} streaming={active} />;
           if (block.type === "tool") return <ToolCallBlock key={index} tc={block.tool} />;
@@ -150,7 +172,7 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
           );
           return null;
         })}
-        {blocks.length === 0 && <div className="companion-workspace__run-note">{active ? "正在准备本轮调查…" : "本轮没有可展示的工具调用。"}</div>}
+        {blocks.length === 0 && reviews.length === 0 && <div className="companion-workspace__run-note">{loading ? "正在读取执行记录…" : active ? "正在准备本轮调查…" : "本轮没有可展示的工具调用。"}</div>}
         {error && <div className="companion-workspace__run-note" role="alert">{error}</div>}
       </ProcessFold>
       {blocks.some((block) => block.type === "ui_surface") && <div className="mt-3 flex min-w-0 flex-col gap-3">

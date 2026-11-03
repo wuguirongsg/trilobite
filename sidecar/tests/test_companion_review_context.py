@@ -181,6 +181,35 @@ def test_reviewer_persists_a_acceptance_before_scheduler_selects_next_node(env,m
     assert len(env.messages.recent_tasks(env.cid))==1
 
 
+def test_timer_reconciliation_does_not_invalidate_the_b_review_that_owns_the_goal(env,monkeypatch):
+    env.runtime.store.begin(env.goal['goal_id'],env.goal['version'],env.node['node_id'],'initial')
+    env.messages.create_task(task_id='finished-a',conversation_id=env.cid,objective=env.node['title'],
+        success_signal=env.node['success_signal'],project_id=None,binding_version=None,
+        origin='desire',desire_id=env.goal['goal_id'],goal_source='user')
+    env.runtime.store.link_task(env.goal,env.node['node_id'],'finished-a')
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id='finished-a'")
+    env.supervisor._store.create_run(ChatRunRecord('a-proof',env.cid,'a:result:r1','completed',time.time(),
+        lane_kind='companion_a',lane_id='finished-a',task_id='finished-a'))
+    env.supervisor._store.append_event('a-proof',{'type':'tool_end','name':'shell_exec','ok':True,'output':'实际验收通过'})
+    env.runtime.reconcile()
+    calls=[]
+    async def model(_sid,_cfg,schema,_guide,payload):
+        calls.append(schema)
+        before=env.runtime.context_reviews.snapshot(env.runtime.store.goal(env.goal['goal_id']))
+        env.runtime.reconcile()  # The timer reconciles while the model awaits.
+        after=env.runtime.context_reviews.snapshot(env.runtime.store.goal(env.goal['goal_id']))
+        assert after==before, 'derived A reconciliation must not rewrite the live B owner snapshot'
+        return NextTaskReview(action='complete',node_id=env.node['node_id'],reason='真实证据已核对',
+            evidence_refs=['a-run:a-proof:tool:1'])
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    actual=run(env)
+    assert actual.status=='completed', actual.error
+    assert calls==[NextTaskReview]
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']=='completed'
+    assert len(env.messages.recent_tasks(env.cid))==1
+
+
 def test_reviewer_cannot_claim_acceptance_for_another_node(env,monkeypatch):
     async def model(*_):
         return NextTaskReview(action='complete',node_id='another-node',reason='错误绑定',evidence_refs=['user-goal:x:v1'])

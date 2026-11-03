@@ -165,11 +165,14 @@ const TONE = {
  */
 export function ProcessFold({
   summary,
+  summaryText,
   defaultOpen,
   lazy = false,
   children,
 }: {
   summary: ProcessSummary;
+  /** Presentation-only summary for isolated review traces. */
+  summaryText?: string;
   defaultOpen?: boolean;
   /**
    * 收起时不挂载子块（默认挂载，保持主聊天界面既有行为）。
@@ -200,7 +203,7 @@ export function ProcessFold({
   };
 
   const tone = TONE[summary.outcome];
-  const text = processSummaryText(summary, t);
+  const text = summaryText ?? processSummaryText(summary, t);
   const badge =
     summary.outcome === "stopped"
       ? t("agent.process.stopped")

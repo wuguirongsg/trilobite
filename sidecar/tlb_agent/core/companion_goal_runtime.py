@@ -334,6 +334,11 @@ class CompanionGoalRuntime:
 
     def reconcile(self) -> None:
         for goal in self.store.snapshot()["goals"]:
+            # The B owner may be reviewing a completed A task. Rewriting its
+            # node to evaluating during the await invalidates its own snapshot.
+            # Real A/task/control changes still invalidate through their ledgers.
+            if goal.get('inflight_run_id') and self._run_in_flight(goal['inflight_run_id']):
+                continue
             for node in goal["nodes"]:
                 if not node['task_id'] or node['status'] in {'completed', 'cancelled', 'awaiting_decision'}:
                     continue

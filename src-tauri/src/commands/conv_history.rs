@@ -4,6 +4,14 @@ use tauri::{State, WebviewWindow};
 
 use crate::state::AppState;
 
+fn companion_transport_error(service: &str, error: reqwest::Error) -> String {
+    let reason = if error.is_timeout() { "请求超时（10 秒），正在等待本地服务响应" }
+        else if error.is_connect() { "无法连接本地服务，服务可能正在启动或重启" }
+        else { "本地服务连接中断" };
+    tracing::warn!("companion {} transport error: {}", service, error.without_url());
+    format!("companion {service} service unavailable: {reason}")
+}
+
 const MAX_CONVS: usize = 200;
 
 /// 超过 MAX_CONVS 时触发自动归档（不删除任何原始记录）。
@@ -465,7 +473,7 @@ pub(crate) async fn submit_companion_message_inner(
             "binding_version": binding_version,
         }))
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion message service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("message", error))?;
     if !response.status().is_success() {
         return Err(format!("companion message rejected ({})", response.status()));
     }
@@ -606,7 +614,7 @@ pub async fn get_companion_desire(
         .header("x-tlb-host-token", token)
         .query(&[("conversation_id", id)])
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion desire service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("desire", error))?;
     if !response.status().is_success() {
         return Err(format!("companion desire read rejected ({})", response.status()));
     }
@@ -635,7 +643,7 @@ pub async fn control_companion_desire(
         .header("x-tlb-host-token", token)
         .json(&serde_json::json!({"conversation_id": id, "action": action}))
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion desire service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("desire", error))?;
     if !response.status().is_success() {
         return Err(format!("companion desire control rejected ({})", response.status()));
     }
@@ -660,7 +668,7 @@ pub async fn mutate_companion_goal(
         .header("x-tlb-host-token", token)
         .json(&payload)
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion goal service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("goal", error))?;
     if !response.status().is_success() {
         return Err(format!("目标变更失败（{}）：{}", response.status(), response.text().await.unwrap_or_default()));
     }
@@ -700,7 +708,7 @@ pub async fn list_companion_messages(
             ("limit", &limit.to_string()),
         ])
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion message service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("message", error))?;
     if !response.status().is_success() {
         return Err(format!("companion message read rejected ({})", response.status()));
     }
@@ -736,7 +744,7 @@ pub async fn list_companion_a_replies(
             ("limit", &limit.to_string()),
         ])
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion A reply service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("A reply", error))?;
     if !response.status().is_success() {
         return Err(format!("companion A reply read rejected ({})", response.status()));
     }
@@ -762,7 +770,7 @@ pub async fn list_companion_tasks(
         .header("x-tlb-host-token", token)
         .query(&[("conversation_id", id.as_str())])
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion task service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("task", error))?;
     if !response.status().is_success() {
         return Err(format!("companion task read rejected ({})", response.status()));
     }
@@ -802,7 +810,7 @@ pub async fn list_companion_runs(
         .header("x-tlb-host-token", token)
         .query(&query)
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion run service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("run", error))?;
     if !response.status().is_success() {
         return Err(format!("companion run read rejected ({})", response.status()));
     }
@@ -831,7 +839,7 @@ pub async fn list_companion_run_events(
         .header("x-tlb-host-token", token)
         .query(&[("conversation_id", id), ("after_seq", after_seq.to_string())])
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion run event service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("run event", error))?;
     if !response.status().is_success() {
         return Err(format!("companion run events rejected ({})", response.status()));
     }
@@ -876,7 +884,7 @@ pub async fn control_companion_task(
             "binding_version": binding_version,
         }))
         .timeout(std::time::Duration::from_secs(10))
-        .send().await.map_err(|_| "companion task service unavailable".to_string())?;
+        .send().await.map_err(|error| companion_transport_error("task", error))?;
     if !response.status().is_success() {
         return Err(format!("companion task control rejected ({})", response.status()));
     }

@@ -66,6 +66,10 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
     listCompanionAReplies: mocks.listAReplies,
     listCompanionRuns: mocks.listRuns,
     listCompanionRunEvents: mocks.listRunEvents,
+    readCompanionRunTrace: async (...args: unknown[]) => {
+      const value = await mocks.listRunEvents(...args);
+      return Array.isArray(value) ? { events: value, reviews: [] } : value;
+    },
     listCompanionTasks: mocks.listTasks,
     controlCompanionTask: mocks.controlTask,
     submitCompanionUserMessage: mocks.submitMessage,
@@ -222,6 +226,61 @@ describe("CompanionWorkspace", () => {
     act(() => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("shows isolated research reads and refreshes them without a business event", async () => {
+    vi.useFakeTimers();
+    try {
+      let revision = "first";
+      mocks.listRuns.mockImplementation(async (_id: string, lane: string) => lane === "b" ? [{
+        run_id: "research", conversation_id: "companion:b:one", turn_id: "research-turn", status: "running",
+        created_at: 1_700_000_001, last_event_seq: 0, review_revision: revision, lane_kind: "companion_b", task_id: null,
+      }] : []);
+      mocks.listRunEvents.mockImplementation(async () => ({ events: [], reviews: [{
+        review_id: "review-one", purpose: "next_task", status: "running", created_at: 1_700_000_001, finished_at: null,
+        error: "", earlier_entries_omitted: false, entries: [
+          { seq: 1, kind: "model_progress", event: "llm.attempt.start", created_at: 1_700_000_001 },
+          { seq: 2, kind: "read_request", reference: `a-run:${revision}:tool:1`, offset: 0, created_at: 1_700_000_002 },
+          { seq: 3, kind: "read_result", reference: `a-run:${revision}:tool:1`, chars: 42, preview: "真实读取片段", created_at: 1_700_000_003 },
+        ],
+      }] }));
+      await act(async () => { root.render(<CompanionWorkspace />); });
+      expect(container.textContent).toContain("1 次模型请求 · 1 次来源读取");
+      expect(container.textContent).toContain("a-run:first:tool:1");
+      expect(container.textContent).toContain("已读取 42 字符");
+      expect(container.textContent).not.toContain("本轮没有可展示的工具调用");
+      expect(container.querySelectorAll(".companion-review details")).toHaveLength(1);
+      revision = "second";
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      expect(container.textContent).toContain("a-run:second:tool:1");
+      expect(mocks.submitMessage).not.toHaveBeenCalled();
+      mocks.listRunEvents.mockRejectedValue(new Error("trace transport offline"));
+      revision = "third";
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      expect(container.textContent).toContain("正在自动重连");
+      expect(container.textContent).toContain("a-run:second:tool:1");
+      mocks.listRunEvents.mockResolvedValue({ events: [], reviews: [] });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      expect(container.textContent).not.toContain("trace transport offline");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("clears recovered A task read errors independently of other polling channels", async () => {
+    vi.useFakeTimers();
+    try {
+      const original = mocks.listMessages.getMockImplementation()!;
+      let fail = true;
+      mocks.listMessages.mockImplementation(async (args) => {
+        if (args.threadId === "companion-task:task-1" && fail) throw new Error("task temporarily offline");
+        return original(args);
+      });
+      await act(async () => { root.render(<CompanionWorkspace />); });
+      expect(container.textContent).toContain("读取 A 任务失败");
+      fail = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      expect(container.textContent).not.toContain("读取 A 任务失败");
+      expect(container.textContent).not.toContain("正在自动重连");
+    } finally { vi.useRealTimers(); }
   });
 
   it("shows generated task titles while retaining the full contract and retry relationship", async () => {

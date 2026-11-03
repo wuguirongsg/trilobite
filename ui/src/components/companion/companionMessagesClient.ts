@@ -151,6 +151,7 @@ export interface CompanionRun {
   error?: string | null;
   created_at: number;
   last_event_seq: number;
+  review_revision?: string;
   lane_kind: "companion_a" | "companion_b";
   task_id: string | null;
 }
@@ -159,6 +160,23 @@ export interface CompanionRunEvent {
   type: string;
   seq: number;
   [key: string]: unknown;
+}
+
+export interface CompanionReviewEntry {
+  seq: number; kind: string; created_at: number;
+  event?: string; reference?: string; offset?: number; chars?: number;
+  next_offset?: number | null; preview?: string; error?: string;
+  action?: string; reason?: string; task?: string; wake_condition?: string;
+  duration_ms?: number; timeout_seconds?: number; error_summary?: string;
+  text_chars?: number; reasoning_chars?: number; tool_argument_chars?: number;
+}
+export interface CompanionReviewTrace {
+  review_id: string; purpose: string; status: string; created_at: number;
+  finished_at: number | null; error: string; entries: CompanionReviewEntry[];
+  earlier_entries_omitted: boolean;
+}
+export interface CompanionRunTracePage {
+  events: CompanionRunEvent[]; reviews?: CompanionReviewTrace[]; has_more?: boolean;
 }
 
 export function isBConversation(meta: ConvMeta): boolean {
@@ -194,10 +212,16 @@ export async function listCompanionRuns(
 export async function listCompanionRunEvents(
   conversationId: string, runId: string, afterSeq: number,
 ): Promise<CompanionRunEvent[]> {
-  const result = await invoke<{ events: CompanionRunEvent[] }>("list_companion_run_events", {
+  return (await readCompanionRunTrace(conversationId, runId, afterSeq)).events;
+}
+
+export async function readCompanionRunTrace(
+  conversationId: string, runId: string, afterSeq: number,
+): Promise<CompanionRunTracePage> {
+  const result = await invoke<CompanionRunTracePage>("list_companion_run_events", {
     id: conversationId, runId, afterSeq,
   });
-  return result.events;
+  return result;
 }
 
 export async function controlCompanionTask(

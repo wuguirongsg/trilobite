@@ -962,3 +962,25 @@ html.companion-crystal body {
   display: block;
   filter: drop-shadow(0 0 4px rgb(92 176 255 / 70%));
 }
+
+/* Read-only projection of the independent research audit, inside the existing fold. */
+.companion-review { min-width: 0; border-top: 1px solid var(--ink-outline-variant); padding: 12px 0 4px; color: var(--ink-on-surface); font-family: var(--ink-font-family, system-ui, sans-serif); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.companion-review:first-child { border-top: 0; padding-top: 4px; }
+.companion-review__heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
+.companion-review__heading > span, .companion-review__activity { color: var(--ink-on-surface-variant); }
+.companion-review p { margin: 4px 0; max-width: 72ch; }
+.companion-review__entries { list-style: none; margin: 12px 0 0; padding: 0; }
+.companion-review__entries li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; padding: 7px 0; }
+.companion-review__entries time { color: var(--ink-on-surface-variant); font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+.companion-review__entries strong { font-weight: 600; }
+.companion-review code { display: block; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-on-surface-variant); }
+.companion-review details { margin-top: 6px; }
+.companion-review summary, .companion-workspace__connection summary { cursor: pointer; color: var(--ink-primary); text-underline-offset: 3px; }
+.companion-review summary:hover, .companion-workspace__connection summary:hover { text-decoration: underline; }
+.companion-review summary:focus-visible, .companion-workspace__connection summary:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 3px; border-radius: 3px; }
+.companion-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; margin: 6px 0; padding: 8px; background: var(--ink-surface-container); font-size: 12px; }
+.companion-review__failure { color: var(--ink-error, var(--ink-on-surface)); }
+.companion-workspace__connection { display: flex; flex-direction: column; gap: 4px; padding: 10px min(5%, 34px); border-bottom: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container); color: var(--ink-on-surface); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.companion-workspace__connection > span { color: var(--ink-on-surface-variant); }
+.companion-workspace__connection p { margin: 4px 0; }
+@media (max-width: 600px) { .companion-review__entries li { gap: 6px; } }

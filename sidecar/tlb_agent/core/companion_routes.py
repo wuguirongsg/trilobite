@@ -368,11 +368,17 @@ def list_runs(
                     ids = [r[0] for r in conn.execute('SELECT g.run_id FROM companion_goal_runs g JOIN chat_runs r ON r.run_id=g.run_id '
                         "WHERE g.goal_id=? AND r.lane_kind='companion_b' ORDER BY r.created_at DESC LIMIT 50", (goal['goal_id'],))]
                 runs = [r for rid in ids if (r := supervisor.get_run(rid))]
-                return {'runs': [r.as_dict() for r in sorted(runs, key=lambda r: r.created_at)]}
+                return {'runs': run_trace_metadata(goals, sorted(runs, key=lambda r:r.created_at))}
         runs = get_chat_supervisor().companion_runs(conversation_id, lane, task_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"runs": [run.as_dict() for run in runs]}
+    return {"runs": run_trace_metadata(CompanionGoalStore(get_companion_message_store().db_path), runs)}
+
+
+def run_trace_metadata(goals, runs):
+    from tlb_agent.core.companion_review_trace import revisions
+    versions=revisions(goals,[r.run_id for r in runs])
+    return [{**r.as_dict(),'review_revision':versions.get(r.run_id,'')} for r in runs]
 
 
 @router.get("/runs/{run_id}/events")
@@ -400,7 +406,10 @@ def list_run_events(
         "companion_a", "companion_b"
     }:
         raise HTTPException(status_code=404, detail="run_not_found")
-    return {"events": get_chat_supervisor().events_after(run_id, after_seq)}
+    from tlb_agent.core.companion_review_trace import trace
+    events=get_chat_supervisor().events_page(run_id,after_seq,200)
+    return {"events":events, 'reviews':trace(goals,run_id),
+        'has_more':bool(events and events[-1]['seq']<run.last_event_seq)}
 
 
 @router.post("/tasks/pause")

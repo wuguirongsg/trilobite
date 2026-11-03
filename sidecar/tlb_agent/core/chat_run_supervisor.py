@@ -248,14 +248,20 @@ class ChatRunStore:
             return seq
 
     def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
+        return self._events(run_id, after_seq)
+
+    def events_page(self, run_id: str, after_seq: int = 0, limit: int = 200) -> list[dict]:
+        return self._events(run_id, after_seq, max(1,min(limit,500)))
+
+    def _events(self, run_id, after_seq, limit=None):
         with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT seq, event FROM chat_run_events
                 WHERE run_id = ? AND seq > ?
                 ORDER BY seq
-                """,
-                (run_id, after_seq),
+                """ + (' LIMIT ?' if limit is not None else ''),
+                (run_id, after_seq, limit) if limit is not None else (run_id, after_seq),
             ).fetchall()
         events: list[dict] = []
         for row in rows:
@@ -701,6 +707,9 @@ class ChatRunSupervisor:
 
     def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
         return self._store.events_after(run_id, after_seq)
+
+    def events_page(self, run_id: str, after_seq: int = 0, limit: int = 200) -> list[dict]:
+        return self._store.events_page(run_id,after_seq,limit)
 
     def list_inner_runs(
         self, conversation_id: str | None = None, limit: int = 50, offset: int = 0
