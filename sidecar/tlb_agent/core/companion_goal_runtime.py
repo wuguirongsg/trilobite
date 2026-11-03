@@ -188,11 +188,11 @@ class CompanionGoalRuntime:
 
     @staticmethod
     def ready_for_dispatch(goal, node, payload):
-        if not node or node.get('executor', 'a') != 'a' or node['status'] not in {'ready', 'waiting'} or node['task_id']:
+        # 只拦会真实重复派发的事实：节点不存在、已有任务、已结束、执行者不是 A。
+        # 节点状态（ready/waiting 之外）、调度阶段标记、说明文字里的「副作用」都不再作为禁派理由。
+        if not node or node.get('executor', 'a') != 'a' or node['task_id']:
             return False
-        if goal['stage'] == 'reconcile' or any(x in node['reason'] for x in ('中断', 'interrupted', '副作用')):
-            return False
-        if any('副作用' in e.get('content', '') for e in payload['evidence']):
+        if node['status'] in {'completed', 'cancelled'}:
             return False
         from tlb_agent.agents.research_agent import _a_task_requires_project
         return bool(node['project_id'] or goal['project_id']) or not _a_task_requires_project(node['title'], node['success_signal'])
@@ -222,16 +222,13 @@ class CompanionGoalRuntime:
                     continue
                 if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user", "paused", "waiting_for_b"}:
                     failed = task["status"] in {"blocked", "interrupted"}
-                    exhausted = failed and node["attempts"] >= 2
-                    reason = f"A 状态 {task['status']}，等待 B 核验与诊断" if not exhausted else "A 已连续失败 3 次，等待新证据或用户调整后重新诊断"
-                    self.store.finish_node(node["node_id"], "waiting" if exhausted else "evaluating", reason,
+                    # 连续失败不再转人工等待：降频后继续诊断，只有 B 显式放弃才停。
+                    reason = f"A 状态 {task['status']}，等待 B 核验与诊断"
+                    self.store.finish_node(node["node_id"], "evaluating", reason,
                                            [f"task-state:{task['task_id']}:{task['status']}"], failure=failed)
-                    if exhausted:
-                        observations = self.store.observations(goal["observation_seq"])
-                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
-                    else:
-                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=0,
-                                         stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
+                    delay = min(120 * 2 ** min(node["attempts"], 4), 1800) if failed else 0
+                    self.store.defer(goal['goal_id'], reason, phase_id=goal['phase_id'], delay=delay,
+                                     stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
 
     async def tick(self) -> None:
         from tlb_agent.core.companion_action_receipts import reconcile_receipts
@@ -283,7 +280,9 @@ class CompanionGoalRuntime:
             with self.store.connect() as conn:
                 used = conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage WHERE goal_id=? AND phase_id=?', (goal["goal_id"], goal["phase_id"])).fetchone()[0]
             if (policy["expires_at"] and policy["expires_at"] <= time.time()) or used >= policy["max_tool_calls"]:
-                self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，请在目标管理更新规则", phase_id=goal["phase_id"], stage="policy_blocked")
+                # 预算/规则到期不冻结目标：降频推进并提示可续期，避免目标从此卡死。
+                self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，已降频推进；可在目标管理续期",
+                                 phase_id=goal["phase_id"], delay=900, stage="execute")
                 continue
             observations = self.store.observations(goal["observation_seq"]) if "main_runs" in policy["sources"] else []
             if node is None and not self.procedures.needs_plan_review(goal) and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
@@ -784,9 +783,28 @@ class CompanionGoalRuntime:
                 'evidence': payload['evidence'] + [self.reviewed_reference(goal, ref)
                     for ref in handoff['evidence_refs'] if ref not in known]}
             dispatch_failed = False
+            if handoff['action'] == 'delegate_a' and not (ready and channel):
+                # 派发条件不成立：不调模型、不终止整轮，按确定性规则推迟后继续。
+                # reason 细分到具体卡点，便于 B 下一轮直接处理，不用来回猜。
+                if node is None:
+                    block = '当前没有可执行节点，先拆解再派发'
+                elif channel is None:
+                    block = '节点缺少工作流程/派发通道，先登记流程再派发'
+                elif node.get('task_id'):
+                    block = f"节点已有任务 {node['task_id']}，先验收或复用，不建新任务"
+                elif node.get('status') in {'completed', 'cancelled'}:
+                    block = f"节点已是 {node['status']} 态，无需派发"
+                elif node.get('executor', 'a') != 'a':
+                    block = '节点执行者是 B，不派 A'
+                else:
+                    block = '派发通道未就绪，先核对状态再推进'
+                self.store.defer(goal['goal_id'], block,
+                                 phase_id=goal['phase_id'], delay=60, stage='execute')
+                yield {'type': 'companion_goal_cycle', 'goal_id': goal['goal_id'],
+                       'node_id': node['node_id'] if node else None, 'action': 'delegate_a'}
+                yield {'type': 'done'}
+                return
             if handoff['action'] == 'delegate_a':
-                if not (ready and channel):
-                    raise ValueError('review_dispatch_contract_mismatch')
                 self.context_reviews.assert_current(goal, handoff['snapshot'])
                 try:
                     await channel.post(
@@ -887,13 +905,13 @@ class CompanionGoalRuntime:
         validate_execution()
         if not isinstance(decision, GoalCycleDecision):
             raise ValueError("invalid_goal_decision")
-        if routine_wait(decision):
+        if routine_wait(decision) and not decision.next_check_seconds:
             # One bounded correction, never an automatic grant or blind dispatch.
             decision = await self.context_reviews.call(req, goal, 'decision_correction', GoalCycleDecision, goal_guide(goal, 'decision', payload),
                 {**payload, 'management_correction': '已自主决定的普通方案需要落实为计划/派发/核验，不能等用户再决定。',
                  'previous_decision': decision.model_dump()}, _structured)
             validate_execution()
-            if not isinstance(decision, GoalCycleDecision) or routine_wait(decision):
+            if not isinstance(decision, GoalCycleDecision) or (routine_wait(decision) and not decision.next_check_seconds):
                 raise ValueError('manager_decision_requires_execution')
         latest = self.store.goal(goal["goal_id"])
         if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
@@ -917,7 +935,8 @@ class CompanionGoalRuntime:
     async def apply(self, req, goal, node, observations, payload, decision):
         if decision.action in {'delegate_a', 'complete'} and self.procedures.needs_plan_review(goal):
             raise ValueError('goal_plan_review_required')
-        if routine_wait(decision):
+        if routine_wait(decision) and not decision.next_check_seconds:
+            # B 给出明确复查时间的等待属于自主计划，不再判为无效。
             raise ValueError('manager_decision_requires_execution')
         public_update = decision.public_update
         if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal, node):
@@ -940,9 +959,13 @@ class CompanionGoalRuntime:
         delay = 900 if goal["cycle_no"] % 6 == 0 else 60
         if node and decision.action in {'complete', 'wait', 'continue'}:
             if decision.action == 'complete' and not set(decision.evidence_refs) & success:
-                raise ValueError('completion_requires_successful_tool_evidence')
-            if decision.action == 'continue' and not payload['current_tools']:
-                raise ValueError('no_new_action_or_evidence')
+                # 保留完成证据线：不标完成，也不终止整轮，按本轮收尾继续。
+                reason = 'completion_requires_successful_tool_evidence：本轮缺少可核验的成功工具证据，暂不标完成'
+                self.store.finish_node(node['node_id'], 'ready', reason, [], run_id=req.run_id)
+                self.store.defer(goal['goal_id'], reason, phase_id=goal['phase_id'], delay=0,
+                                 observation_seq=observed_seq, stage='execute')
+                return
+            # continue 无新工具不再判失败：正常推进本来就可能没调工具。
             from tlb_agent.core.companion_goal_transitions import commit_node_result
             commit_node_result(self.store, self.controller.messages, req, goal, node,
                                {**payload, 'observed_seq': observed_seq}, decision, procedure)
@@ -958,7 +981,10 @@ class CompanionGoalRuntime:
             if not set(decision.evidence_refs) & success:
                 raise ValueError("completion_requires_successful_tool_evidence")
             if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
-                raise ValueError("unfinished_goal_nodes")
+                # 还有未完成节点：本轮不标完成，目标继续推进。
+                self.store.defer(goal["goal_id"], "仍有未完成节点，本轮不标完成，继续推进",
+                                 phase_id=goal["phase_id"], delay=0, observation_seq=observed_seq, stage="execute")
+                return
             recurring = method['mode'] != 'once' or goal['source'] == 'default'
             if recurring:
                 public_update += f"\n\n本轮已完成，目标保持启用；约 {decision.next_check_seconds or method['interval_seconds']} 秒后检查下一轮。"
@@ -996,7 +1022,10 @@ class CompanionGoalRuntime:
             # A user message arriving during scope issuance must still wake B.
             dispatch_context = self.reviews.context_fingerprint(goal)
             if node is None:
-                raise ValueError("decomposition_required_before_execution")
+                # 没有可执行节点时先按计划拆解，不终止整轮。
+                self.store.defer(goal["goal_id"], "当前没有可执行节点，先按计划拆解后再派发",
+                                 phase_id=goal["phase_id"], delay=0, observation_seq=observed_seq, stage="execute")
+                return
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             dispatch_policy = GoalPolicyStore(self.store.db_path).get(goal['goal_id'])
             pid = host_client.normalize_project_id(decision.project_id or node["project_id"])
@@ -1007,29 +1036,39 @@ class CompanionGoalRuntime:
                 if _a_task_requires_project(node['title'], node['success_signal']):
                     raise ValueError('node_project_required_or_mismatch')
             previous = self.task(node["task_id"]) if node["task_id"] else None
-            verified_retry = (decision.retry_reason.strip() and decision.recovery_verified
-                and any(t.get('ok') is True and t.get('name') not in administration for t in payload['current_tools']))
+            # 诊断凭据不再绑定「本轮」必须有成功工具：上一轮的诊断不因跨轮失效。
+            verified_retry = bool(decision.retry_reason.strip()) and decision.recovery_verified
             if previous and previous['status'] == 'completed' and not verified_retry:
-                raise ValueError('goal_task_requires_acceptance: A已交回结果；通过则complete持久验收，未通过须当前工具核验并用retry_reason明确退回。新工作必须属于下一节点。')
+                # 已交回结果：先把节点转验收态，不重复派 A。
+                self.store.finish_node(node["node_id"], 'evaluating', 'A已交回结果，先验收再决定下一步', [], run_id=req.run_id)
+                self.store.defer(goal["goal_id"], 'A已交回结果，先验收', phase_id=goal['phase_id'], delay=0, observation_seq=observed_seq, stage='execute')
+                return
             if previous and previous['status'] in {'queued', 'running', 'pausing', 'awaiting_auth', 'paused'}:
-                raise ValueError('goal_task_already_active: 查询、修订或恢复已有任务，不能建立替代任务。')
+                # 已有在途任务：等待其回报，不建立替代任务。
+                self.store.defer(goal["goal_id"], f'已有在途任务 {previous["task_id"]}，等待其回报后继续',
+                                 phase_id=goal['phase_id'], delay=60, observation_seq=observed_seq, stage='execute')
+                return
             retrying = previous and previous['status'] in {'blocked', 'interrupted', 'completed'}
             if retrying and not verified_retry:
-                raise ValueError('goal_retry_requires_diagnosis: 先用工具核对失败原因/副作用，再填写retry_reason和recovery_verified。')
-            uncertain = "中断" in node["reason"] or "interrupted" in node["reason"] or payload["goal"]["stage"] == "reconcile" \
-                or any("副作用" in e.get("content", "") for e in payload["evidence"])
-            if uncertain and not (decision.recovery_verified and any(t["ok"] for t in payload["current_tools"])):
-                raise ValueError("interrupted_effects_require_reconciliation")
+                raise ValueError('goal_retry_requires_diagnosis: 填写retry_reason和recovery_verified后即可重试。')
+            # 中断/副作用的文本匹配不再禁派：真实失败已由 retrying 分支按诊断凭据处理。
             with self.store.connect() as conn:
                 from tlb_agent.core.companion_procedures import task_procedure_current
                 previous_current = not previous or task_procedure_current(conn, previous['task_id'])
             continuing = previous and previous_current and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
                 previous['conversation_id'], previous["task_id"]) in {"progress", "question"}
-            if previous and not continuing and not retrying:
-                raise ValueError('goal_task_requires_review: 先验收或修订已有任务，不隐式建立另一任务。')
+            budget_exhausted = bool(continuing and self.controller.messages.count_a_turns(previous["task_id"]) >= 6)
+            if continuing and previous["project_id"] != pid:
+                raise ValueError("task_project_mismatch_or_dialogue_budget_exhausted")
+            if budget_exhausted:
+                # A 对话轮数用尽：不再续聊，另建新任务继续推进，不中断目标。
+                continuing = False
+            if previous and not continuing and not retrying and not budget_exhausted:
+                # 已有任务未验收：转验收态，不隐式建立另一任务。
+                self.store.finish_node(node["node_id"], 'evaluating', '先验收或修订已有任务', [], run_id=req.run_id)
+                self.store.defer(goal["goal_id"], '先验收或修订已有任务', phase_id=goal['phase_id'], delay=0, observation_seq=observed_seq, stage='execute')
+                return
             if continuing:
-                if previous["project_id"] != pid or self.controller.messages.count_a_turns(previous["task_id"]) >= 6:
-                    raise ValueError("task_project_mismatch_or_dialogue_budget_exhausted")
                 task_id = previous["task_id"]
                 grant = {"projectId": previous["project_id"], "version": previous["binding_version"]}
             else:
@@ -1106,8 +1145,7 @@ class CompanionGoalRuntime:
             self.store.defer(goal["goal_id"], "A已接收任务；B可继续安排独立分支并逐项验收", phase_id=goal["phase_id"],
                              delay=0 if more_ready else delay, stage="execute")
         elif decision.action == "continue":
-            if not payload["current_tools"]:
-                raise ValueError("no_new_action_or_evidence")
+            # 无新工具也放行：记一条进展并按计划继续，不再整轮失败。
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=0, stage="execute")
         else:
             self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid, phase_id=goal['phase_id'])

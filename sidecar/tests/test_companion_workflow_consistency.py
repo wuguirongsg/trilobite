@@ -36,8 +36,8 @@ def test_completed_a_requires_persisted_acceptance_before_another_dispatch(env):
         conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id=?", (first['task_id'],))
     runtime.reconcile()
     channel, scope = channel_for(env, node, 'later-turn')
-    with pytest.raises(ValueError, match='goal_task_requires_acceptance'):
-        post(channel, scope, recovery_verified=True, retry_reason='不能用重试跳过验收')
+    # A 已交回结果但未核验时不再抛错：先转验收，不重复派 A。
+    post(channel, scope, recovery_verified=False)
     assert len(controller.messages.recent_tasks(conversation_id(goal['goal_id']))) == 1
     assert len(kicked) == 1
 

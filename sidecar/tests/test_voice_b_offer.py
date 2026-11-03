@@ -160,4 +160,7 @@ class BrokenChunk(AIMessageChunk):
 def test_invalid_calls_detector():
     assert react._invalid_calls([{"id": "", "args": {}}])
     assert react._invalid_calls([{"id": "x", "args": None}])
-    assert not react._invalid_calls([{"id": "x", "args": {}}])
+    # 无名调用无法判定 schema，先放行到 invoke 再按 unknown tool 拒绝。
+    assert not react._invalid_calls([{"id": "x", "args": {}, "name": "current_time"}])
+    # 已知工具的空参数按 schema 判定：read_file 必填 path，应判无效。
+    assert react._invalid_calls([{"id": "x", "name": "read_file", "args": {}}])

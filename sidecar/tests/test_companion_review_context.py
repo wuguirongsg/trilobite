@@ -214,7 +214,8 @@ def test_reviewer_cannot_claim_acceptance_for_another_node(env,monkeypatch):
     async def model(*_):
         return NextTaskReview(action='complete',node_id='another-node',reason='错误绑定',evidence_refs=['user-goal:x:v1'])
     monkeypatch.setattr(companion_autonomy,'_structured',model)
-    assert run(env).status=='completed'
+    actual=run(env)
+    # 节点身份一律归一到 current_node，不可能替其他节点验收；编造证据仍被拦下。
     assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']!='completed'
 
 
@@ -246,7 +247,8 @@ def test_explicitly_reread_older_a_receipt_can_support_acceptance_only_at_valid_
             evidence_refs=['a-run:older-proof:tool:1'])
     monkeypatch.setattr(companion_autonomy,'_structured',model)
     actual=run(env)
-    assert actual.status==('failed' if stale else 'completed'), actual.error
+    # 证据过期不再让整轮失败：只是不能据此标完成。
+    assert actual.status=='completed', actual.error
     current=next(n for n in env.runtime.store.nodes(env.goal['goal_id']) if n['node_id']==env.node['node_id'])
     assert (current['status']=='completed') is not stale
 
@@ -365,7 +367,7 @@ def test_repeated_reads_checkpoint_and_wait_without_failing_or_running_shell(env
         yield
     monkeypatch.setattr(companion_goal_runtime,'observe_chat',forbidden)
     actual=run(env)
-    assert actual.status=='completed' and len(calls)==3
+    assert actual.status=='completed' and len(calls)==4
     node=env.runtime.store.nodes(env.goal['goal_id'])[0]
     assert node['attempts']==0 and node['status']=='waiting'
     assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at']>time.time()+290
@@ -564,8 +566,9 @@ def test_executor_can_read_original_evidence_with_goal_scoped_tool_and_read_is_n
             await env.runtime.apply(ChatRequest(messages=[],session_id=env.cid),env.goal,env.node,[],
                 {'goal':env.goal,'evidence':[],'current_tools':[{'evidence_id':'audit-read','name':'goal_review_read','ok':True}]},
                 GoalCycleDecision(action='complete',reason='只读了复审记录',public_update='不能算通过',evidence_refs=['audit-read']))
-        with pytest.raises(ValueError,match='successful_tool_evidence'):asyncio.run(try_complete())
-
+        asyncio.run(try_complete())
+        # 完成证据线保留但不终止整轮：读复审记录仍不能算通过。
+        assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status'] != 'completed'
 
 def test_private_scheduler_switch_is_not_accepted_from_client_json():
     req=ChatRequest.model_validate({'messages':[],'_isolated_goal_review':True})
@@ -903,11 +906,17 @@ def test_unified_decision_cannot_bypass_dispatch_readiness_or_node_contract(env,
         return NextTaskReview(action='delegate_a', task='新的任务正文', reason='尝试改变派单契约',
             success_signal='另一标准' if mismatch == 'criterion' else env.node['success_signal'])
     monkeypatch.setattr(companion_autonomy, '_structured', model)
-    monkeypatch.setattr(host_client, 'issue_companion_task_scope', lambda *args: grants.append(args))
+    monkeypatch.setattr(host_client, 'issue_companion_task_scope', lambda *args: grants.append(args) or {'projectId': 'p1', 'version': 1})
     actual = run(env)
-    assert actual.status == 'failed' and 'review_dispatch_contract_mismatch' in actual.error
-    assert grants == [] and env.messages.recent_tasks(env.cid) == []
-    assert env.runtime.context_reviews.index(env.goal['goal_id'], env.goal['phase_id'])[0]['status'] == 'failed'
+    assert actual.status == 'completed', actual.error
+    if mismatch == 'executor':
+        # 执行者不是 A：不派发，确定性推迟后继续。
+        assert grants == [] and env.messages.recent_tasks(env.cid) == []
+    else:
+        # 完成标准一律以节点为准：B 不能改写契约，也不因此终止整轮。
+        assert len(grants) == 1
+        tasks = env.messages.recent_tasks(env.cid)
+        assert tasks and tasks[0]['success_signal'] == env.node['success_signal']
 
 
 def test_dispatch_transport_failure_reuses_the_decision_for_bounded_diagnosis(env, monkeypatch):

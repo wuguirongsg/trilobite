@@ -506,9 +506,8 @@ class ContextReviewStore:
             known.update(s['reference'] for s in pages.values())
             context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': ''}
             self.event(review_id, 'inspection_checkpoint', checkpoint)
-            stalled = False
+            stalled = 0
             delivered = {}
-            wrong_node = False
             while True:
                 self.assert_current(goal, snapshot)
                 result = await self.invoke_model(review_id, req, NextTaskReview, guide, context, invoke,
@@ -516,15 +515,8 @@ class ContextReviewStore:
                 result = NextTaskReview.model_validate(result)
                 self.event(review_id, 'model_result', result.model_dump())
                 self.assert_current(goal, snapshot)
-                if result.node_id and result.node_id != (node or {}).get('node_id'):
-                    context['decision_feedback'] = '节点身份不匹配。本轮只能验收/处理current_node；先持久验收，下一节点由调度器选择。不能用正文替代状态变更。'
-                    if not wrong_node:
-                        wrong_node = True
-                        continue
-                    result = NextTaskReview(action='wait', reason='复审连续引用其他节点，已保留调查，等待按当前节点重新核对。',
-                        wake_condition='当前节点证据更新或登记复查时间到期')
-                wrong_node = False
-                context.pop('decision_feedback', None)
+                # 节点身份一律以调度器选中的 current_node 为准，直接归一化；
+                # 不再回喂模型纠正，也不因连续引用其他节点强制转 wait。
                 result.node_id = (node or {}).get('node_id') or ''
                 if result.action == 'inspect':
                     progress = False
@@ -545,17 +537,20 @@ class ContextReviewStore:
                     context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': '' if progress else (
                         '本批读取没有新增资料，已保留有效结果。请改查其他来源或offset；已有信息足够时交接execute，'
                         '缺现场事实时将具体核查交execute，真实等待才选wait。继续重复读取将保存调查并等待，不计执行失败。')}
-                    if progress or not stalled:
-                        stalled = not progress
+                    if progress:
+                        stalled = 0
                         continue
-                    result = NextTaskReview(action='wait', reason='复审重复读取且没有新增资料，调查已保存，等待新证据后接续。',
+                    stalled += 1
+                    if stalled < 3:
+                        continue
+                    result = NextTaskReview(action='wait', reason='复审连续多批读取没有新增资料，调查已保存，等待新证据后接续。',
                         wake_condition='新证据到达或登记复查时间到期')
                     self.event(review_id, 'inspection_deferred', result.model_dump())
                 if result.action == 'delegate_a':
-                    if not payload.get('dispatch_ready') or node is None or (result.success_signal and
-                            result.success_signal != node['success_signal']):
-                        raise ValueError('review_dispatch_contract_mismatch')
-                    result.success_signal = node['success_signal']
+                    # 完成标准以节点为准（下一行本就覆盖），不再做字面相等校验；
+                    # dispatch_ready 为假也不再终止整轮，交由 apply 的确定性兜底处理。
+                    if node is not None:
+                        result.success_signal = node['success_signal']
                 refs = set(result.evidence_refs) | {ref for fact in result.facts for ref in fact.evidence_refs}
                 for ref in refs - known:
                     # Older evidence may be cited by the prior handoff, but still requires scope validation.

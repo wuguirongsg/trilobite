@@ -202,8 +202,8 @@ def test_tool_call_budget_and_incomplete_or_textual_protocol_never_execute_unval
             counter.append(1)
             yield call("current_time", {}, f"clock-{len(counter)}")
         spoken = [text async for text in react_text(req, service, Model(planner), messages())]
-        assert len(service.tool_tasks.sessions["session"].jobs) == 6
-        assert "步骤" in "".join(spoken)
+        assert len(service.tool_tasks.sessions["session"].jobs) == 12
+        assert "要不要我让 B 接着查" in "".join(spoken)
         await service.shutdown()
         service, req = setup(tmp_path)
         async def invalid(_history):

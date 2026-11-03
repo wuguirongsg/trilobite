@@ -327,7 +327,8 @@ def test_a_prose_without_successful_tools_cannot_pass_goal_acceptance(runtime_en
     monkeypatch.setattr(companion_autonomy, "_structured", decide)
     run_cycle(runtime, goal, node)
     node = runtime.store.nodes(goal["goal_id"])[0]
-    assert node["status"] == "waiting"
+    # 完成证据线保留但不终止整轮：不标完成，按本轮收尾继续，并在 reason 留下标识。
+    assert node["status"] != "completed"
     assert "successful_tool_evidence" in node["reason"]
 
 

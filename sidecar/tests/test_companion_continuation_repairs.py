@@ -132,9 +132,10 @@ def test_monitoring_turn_does_not_evict_previous_b_validation_but_history_alone_
     prior = next(e for e in evidence if e['evidence_id'] == 'goal-run:validation:tool:1')
     assert prior['historical'] and prior['input']['command'] == 'pytest relevant-tests'
     req = ChatRequest(messages=[], session_id=cid, run_id='accept')
-    with pytest.raises(ValueError, match='successful_tool_evidence'):
-        asyncio.run(env.runtime.apply(req, goal, env.nodes[1], [], {'evidence': evidence, 'current_tools': []},
-            GoalCycleDecision(action='complete', reason='旧结果不代表新标准已验证', public_update='核验', evidence_refs=[prior['evidence_id']])))
+    asyncio.run(env.runtime.apply(req, goal, env.nodes[1], [], {'evidence': evidence, 'current_tools': []},
+        GoalCycleDecision(action='complete', reason='旧结果不代表新标准已验证', public_update='核验', evidence_refs=[prior['evidence_id']])))
+    # 完成证据线不再终止整轮：节点不会被标完成。
+    assert env.runtime.store.nodes(env.goal['goal_id'])[1]['status'] != 'completed'
 
 
 def test_parallel_same_name_tools_do_not_misattribute_validation_commands():
@@ -175,8 +176,8 @@ def test_long_a_response_keeps_bounded_tool_receipts_and_rejects_old_revision_ac
     req = ChatRequest(messages=[], session_id=cid, run_id='accept')
     decision = GoalCycleDecision(action='complete', reason='核验已通过', public_update='完成', evidence_refs=[tools[-1]['evidence_id']])
     if revision == 2:
-        with pytest.raises(ValueError, match='successful_tool_evidence'):
-            asyncio.run(env.runtime.apply(req, env.goal, node, [], {'evidence': evidence, 'current_tools': []}, decision))
+        asyncio.run(env.runtime.apply(req, env.goal, node, [], {'evidence': evidence, 'current_tools': []}, decision))
+        assert env.runtime.store.nodes(env.goal['goal_id'])[1]['status'] != 'completed'
     else:
         asyncio.run(env.runtime.apply(req, env.goal, node, [], {'evidence': evidence, 'current_tools': []}, decision))
         assert env.runtime.store.nodes(env.goal['goal_id'])[1]['status'] == 'completed'

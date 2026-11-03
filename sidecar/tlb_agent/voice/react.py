@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Sys
 
 from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
-from .read_tools import VoiceReadTools, tool_schemas
+from .read_tools import ARGUMENTS, VoiceReadTools, tool_schemas
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，第一句尽量8到16字，通常一到三句。
 可使用绑定的只读查询工具；涉及当前时间、文件、目录、项目事实或网络信息时先查工具，不能编造结果。
@@ -78,8 +78,21 @@ def _handoff_objective(messages: list) -> str:
 
 
 def _invalid_calls(calls: list) -> bool:
-    """A call without an id or dict args is a generation failure, not a budget issue."""
-    return any(not c.get("id") or not isinstance(c.get("args"), dict) for c in calls)
+    """A call without an id, dict args, unknown tool, or schema-rejected args
+    is a generation failure, not a budget issue. Must stay sync: invoke()
+    validates via model_validate, see read_tools.invoke."""
+    for c in calls:
+        if not c.get("id") or not isinstance(c.get("args"), dict):
+            return True
+        schema = ARGUMENTS.get(c.get("name"))
+        # 无名调用无法判定 schema，先放行，交由 invoke 按 unknown tool 拒绝。
+        if schema is None:
+            continue
+        try:
+            schema.model_validate(c["args"])
+        except Exception:  # noqa: BLE001 - any rejection means malformed args
+            return True
+    return False
 
 
 def _offer_handoff(service, req, messages: list, reason: str, used: int) -> bool:
