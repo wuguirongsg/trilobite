@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-03] [用户·FIX/implemented，原生待加载] 按截图要求将B定时独立调研复用主智能体ToolCallBlock卡片，合并模型心跳与来源请求/结果，保留原因/片段/失效判断/失败重试；删除旧时间轴样式。63前端回归、TS/UI构建及亮暗/窄窗口隔离预览通过，b4850cd，0.4.16→0.4.17。仅展示投影，不改调度/真实目标/工具回执，features不变 → `docs/testing/2026-11-03-companion-review-cards.md`。
+
 - [2026-11-03] [用户·BUILD/experimental] 按最新方向交付R04首版：每目标A默认6/设置可调，B每轮单节点决定、独立A跨轮重叠，事务准入/只读能力校验/逐项验收/分支暂停与失败归属。478伙伴/8实际桥/16Rust/78前端及类型、UI/Host构建通过，95629ab，0.4.15→0.4.16。保留共享模型池容量，6不是同时推理保证；未重启/恢复真实目标，真实模型/原生与跨项目资源组合未验、passes=false → `docs/testing/2026-11-03-companion-parallel-capacity.md`。
 
 - [2026-11-03] [用户·DESIGN/已确认] R04改为每目标多A并行：默认最大6、设置可调、B自行选择实际并发量；单一设置统一各目标，动态调低不取消在途，程序原子准入与资源冲突校验，旧全局2不再作为隐藏瓶颈。已更新计划/Sprint/feature验收，passes=false；仅设计，运行代码与真实目标未改 → `.harness/registry/decisions/2026-11-03-companion-parallel-capacity.md`。
