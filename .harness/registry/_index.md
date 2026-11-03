@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-03 21:49] FIX（implemented，真实模型待验）按用户少门禁原则移除A/B六轮限制、管理分类强制执行/纠错、B执行理由必填、失败续派复选框及可选等待/复用表达阻断；保留去重/用户控制/权限/证据/资源，补已消费消息重放幂等。485伙伴+8实际Rust桥、收尾37通过，f2a4bd9，0.4.18→0.4.19；未重载/恢复真实目标，features不变 → ../../docs/testing/2026-11-03-companion-dialogue-guidance.md
+
 [2026-11-03 21:35] FIX（implemented，真实模型待验）确认B最终引用UUID抄错导致整轮失败，改同轮反馈纠正/无进展保存等待；B背景需求结果派单、A自然答复不拼工具日志，结构化契约与证据保留。479伙伴+8实际Rust桥通过，ee16e6f，0.4.17→0.4.18；未重启/恢复目标，features不变 → ../../docs/testing/2026-11-03-companion-reference-recovery-and-dialogue.md
 
 [2026-11-03 21:18] FIX（implemented，原生待加载）按截图将B独立调研改为主智能体同款ToolCallBlock，心跳单卡更新、来源请求/结果配对、失败与失效判断分开，删除旧时间轴；63前端及TS/UI构建、亮暗/窄窗口预览通过，b4850cd，0.4.16→0.4.17。不改后台调度/真实目标/features → ../../docs/testing/2026-11-03-companion-review-cards.md
