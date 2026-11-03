@@ -311,7 +311,7 @@ class ContextReviewStore:
         return {'reference': reference, 'offset': offset, 'total_chars': len(text), 'content': text[offset:offset+limit],
                 'next_offset': offset+limit if offset+limit < len(text) else None}
 
-    async def invoke_model(self, review_id, req, schema, guide, payload, invoke):
+    async def invoke_model(self, review_id, req, schema, guide, payload, invoke, *, delivered=None):
         def record(event, fields):
             if not event.endswith('.thought'):
                 self.event(review_id, 'model_progress', {'event': event, **fields})
@@ -320,6 +320,8 @@ class ContextReviewStore:
             guide += READING_GUIDE
         builder = ReviewPayload(review_id)
         packed = builder.pack(payload, guide, output_schema)
+        included = {(r['reference'],r['offset']):self.inspected_source(r)
+            for r in packed.get('read_results', []) if r.get('content') and not r.get('error')}
         with self.goals.connect() as conn:
             previous = [json.loads(r[0])['sources'] for r in conn.execute(
                 "SELECT body_json FROM companion_context_review_events WHERE review_id=? AND kind='context_sources'", (review_id,))]
@@ -331,11 +333,16 @@ class ContextReviewStore:
             'target': {k:v for k,v in (req._run_llm_config or {}).items() if k in {'provider','model','reasoningEffort'}},
             'schema': output_schema.model_json_schema(), 'messages': [
                 {'role':'system','content':guide}, {'role':'user','content':json.dumps(packed, ensure_ascii=False)}],
-            'context_budget': packed['context_budget']})
+            'context_budget': packed['context_budget'],
+            'read_delivery': {'sources':list(included.values()), 'meaning':'included_in_request_not_verified'}})
         token = _model_event_sink.set(record)
         schema_token = _model_schema.set(output_schema)
         try:
-            return await invoke(req.session_id, getattr(req, '_run_llm_config', req.llm_override), schema, guide, packed)
+            result = await invoke(req.session_id, getattr(req, '_run_llm_config', req.llm_override), schema, guide, packed)
+            if delivered is not None:
+                delivered.clear()
+                delivered.update(included)
+            return result
         finally:
             _model_schema.reset(schema_token)
             _model_event_sink.reset(token)
@@ -345,14 +352,14 @@ class ContextReviewStore:
         snapshot = self.snapshot(goal)
         rid = self.start(req, goal, purpose, snapshot)
         try:
-            context, stalled = dict(payload), False
+            context, stalled, delivered = dict(payload), False, {}
             checkpoint = self.resume_inspection(goal, payload.get('current_node'), snapshot, rid, purpose=purpose)
             pages = {(s['reference'],s['offset']):s for s in checkpoint['inspected_sources']}
             context['read_results'] = checkpoint['read_results']
             context['inspection_progress'] = {'inspected_sources':list(pages.values()), 'feedback':''}
             self.event(rid, 'inspection_checkpoint', checkpoint)
             while True:
-                result = await self.invoke_model(rid, req, schema, guide, context, invoke)
+                result = await self.invoke_model(rid, req, schema, guide, context, invoke, delivered=delivered)
                 if not isinstance(result, ReviewInspection):
                     break
                 self.assert_current_for_call(goal, snapshot)
@@ -362,7 +369,7 @@ class ContextReviewStore:
                     self.assert_current_for_call(goal, snapshot)
                     identity = (read.reference, read.offset)
                     source = self.inspected_source(receipt)
-                    if receipt['content'] and pages.get(identity) != source:
+                    if receipt['content'] and (pages.get(identity) != source or delivered.get(identity) != source):
                         pages[identity], progress = source, True
                     context['read_results'] = ([r for r in context.get('read_results', [])
                         if (r['reference'],r['offset']) != identity] + [receipt])[-6:]
@@ -500,10 +507,12 @@ class ContextReviewStore:
             context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': ''}
             self.event(review_id, 'inspection_checkpoint', checkpoint)
             stalled = False
+            delivered = {}
             wrong_node = False
             while True:
                 self.assert_current(goal, snapshot)
-                result = await self.invoke_model(review_id, req, NextTaskReview, REVIEW_CONTEXT_GUIDE, context, invoke)
+                result = await self.invoke_model(review_id, req, NextTaskReview, REVIEW_CONTEXT_GUIDE, context, invoke,
+                                                 delivered=delivered)
                 result = NextTaskReview.model_validate(result)
                 self.event(review_id, 'model_result', result.model_dump())
                 self.assert_current(goal, snapshot)
@@ -524,7 +533,7 @@ class ContextReviewStore:
                         self.assert_current(goal, snapshot)
                         source = self.inspected_source(receipt)
                         key = (read.reference, read.offset)
-                        if receipt['content'] and pages.get(key) != source:
+                        if receipt['content'] and (pages.get(key) != source or delivered.get(key) != source):
                             progress = True
                             pages[key] = source
                         context['read_results'] = ([r for r in context['read_results']

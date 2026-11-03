@@ -46,3 +46,34 @@ def test_reading_envelope_rejects_missing_or_ambiguous_decision():
     assert schema.model_validate({'decision':decision}).decision.action == 'wait'
     for value in ({}, {'read_requests':[{'reference':'r'}], 'decision':decision}):
         with pytest.raises(ValueError): schema.model_validate(value)
+
+
+def test_requested_originals_take_priority_over_historical_catalogs(monkeypatch):
+    monkeypatch.setattr('tlb_agent.core.companion_review_payload.REVIEW_INPUT_TOKENS', 6000)
+    pages = [{'reference':f'proof:{i}', 'offset':0, 'content':f'REQUESTED_{i}'+'原文'*700,
+        'total_chars':1411, 'next_offset':None} for i in range(3)]
+    payload = {'goal':{'statement':'当前目标'},
+        'current_node':{'node_id':'n','success_signal':'不可缩减的当前标准'},
+        'action_policy':{'file_write':'deny'}, 'human_decisions':[{'status':'rejected'}],
+        'management_context':{'user_requirements':[{'content':'保留用户新要求'}]},
+        'evidence_catalog':[{'evidence_id':f'e{i}','reference':f'source:{i}',
+            'preview':'旧摘要'*80} for i in range(60)], 'read_results':pages}
+    before = copy.deepcopy(payload)
+    packed = ReviewPayload('r').pack(payload, '核对原文', TaskReview)
+    assert packed['read_results'] == pages
+    assert not packed['context_budget']['over_target']
+    assert len(packed['evidence_catalog']) < len(payload['evidence_catalog'])
+    for key in ('goal','action_policy','human_decisions'):
+        assert packed[key] == payload[key]
+    assert packed['management_context']['user_requirements'] == payload['management_context']['user_requirements']
+    assert payload == before
+
+
+def test_requested_pages_survive_irreducible_authority_over_target():
+    requirements = [{'content':'不可丢失的用户要求'*5000}]
+    pages = [{'reference':f'proof:{i}','offset':0,'content':str(i)*4000} for i in range(3)]
+    packed = ReviewPayload('r').pack({'management_context':{'user_requirements':requirements},
+        'read_results':pages}, '', TaskReview)
+    assert packed['read_results'] == pages
+    assert packed['management_context']['user_requirements'] == requirements
+    assert packed['context_budget']['over_target']

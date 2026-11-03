@@ -225,6 +225,84 @@ def test_running_a_is_reviewed_without_taking_over_and_progress_checks_are_paced
     assert all('content' not in g for g in snapshot['other_goals'])
 
 
+def test_new_dispatch_waits_through_healthy_start_without_another_model_review(env, monkeypatch):
+    run(env)
+    assert len(env.reviews) == 1 and env.reviews[0][0] is DispatchReview
+    task_id = env.kicks[0]
+    task = env.runtime.reviews.task_state(task_id)
+    assert not env.runtime.reviews.due(env.goal, task)
+    env.messages.set_task_status(env.cid, task_id, 'running', allowed=('queued',))
+    env.supervisor._store.create_run(ChatRunRecord('healthy-a', env.cid, 'a:initial:r1', 'running', time.time(),
+        lane_kind='companion_a', lane_id=task_id, task_id=task_id))
+    env.supervisor._store.append_event('healthy-a', {'type':'tool_end','name':'read_file','ok':True})
+    from tlb_agent.core.companion_review import ReviewStore
+    reviews = ReviewStore(env.runtime.store, env.messages)
+    assert not reviews.due(env.goal, reviews.task_state(task_id))
+    assert not reviews.notify_wait(env.goal, reviews.task_state(task_id))
+    async def forbidden(*_):
+        raise AssertionError('healthy A start must not spend another model call')
+    monkeypatch.setattr(companion_autonomy, '_structured', forbidden)
+    asyncio.run(env.runtime.tick())
+    assert len(env.reviews) == 1
+    with env.runtime.store.connect() as conn:
+        deadline = conn.execute('SELECT next_at FROM companion_goal_review_state WHERE task_id=?', (task_id,)).fetchone()[0]
+    monkeypatch.setattr('tlb_agent.core.companion_review.time.time', lambda: deadline + 1)
+    assert reviews.due(env.goal, reviews.task_state(task_id))
+
+
+@pytest.mark.parametrize('change', ['user', 'policy', 'procedure', 'revision', 'error', 'completed', 'auth'])
+def test_dispatch_wait_does_not_hide_relevant_changes(env, change):
+    run(env)
+    tid = env.kicks[0]
+    assert not env.runtime.reviews.due(env.goal, env.runtime.reviews.task_state(tid))
+    if change == 'user':
+        env.messages.append_user(conversation_id=env.cid, content='新增要求', idempotency_key='new',
+            project_id=None,binding_version=None)
+    elif change == 'policy':
+        from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+        policies=GoalPolicyStore(env.messages.db_path); policy=policies.get(env.goal['goal_id']); version=policy.pop('version')
+        policies.save(env.goal['goal_id'],version,{**policy,'file_write':'deny'})
+    elif change == 'procedure':
+        env.runtime.procedures.publish(env.goal['goal_id'],env.goal['phase_id'],
+            {**DEFAULT_PROCEDURE.model_dump(),'approach':'改变工作方法'},expected_revision=1,
+            reason='新方法',request_key='changed-method')
+    elif change == 'revision':
+        with env.messages._connect() as conn:
+            conn.execute('UPDATE companion_tasks SET revision=revision+1 WHERE task_id=?',(tid,))
+    else:
+        env.messages.set_task_status(env.cid,tid,'running',allowed=('queued',))
+        env.supervisor._store.create_run(ChatRunRecord('a-change',env.cid,'a:initial:r1','running',time.time(),
+            lane_kind='companion_a',lane_id=tid,task_id=tid))
+        if change == 'error':
+            env.supervisor._store.append_event('a-change',{'type':'tool_end','name':'shell_exec','ok':False})
+        else:
+            with env.messages._connect() as conn:
+                conn.execute('UPDATE companion_tasks SET status=? WHERE task_id=?',
+                    ('completed' if change=='completed' else 'awaiting_auth',tid))
+    assert env.runtime.reviews.due(env.goal, env.runtime.reviews.task_state(tid))
+
+
+def test_user_message_during_host_grant_is_not_absorbed_by_dispatch_wait(env, monkeypatch):
+    def grant(*_):
+        env.messages.append_user(conversation_id=env.cid,content='签发期间的新要求',idempotency_key='during-grant',
+            project_id=None,binding_version=None)
+        return {'projectId':'p1','version':1}
+    monkeypatch.setattr(host_client,'issue_companion_task_scope',grant)
+    run(env)
+    task=env.runtime.reviews.task_state(env.kicks[0])
+    assert env.runtime.reviews.due(env.goal, task)
+
+
+def test_wait_does_not_hide_a_replacement_run_or_a_backwards_state_change(env):
+    active(env)
+    env.supervisor._store.create_run(ChatRunRecord('first-run',env.cid,'a:initial:r1','running',time.time(),
+        lane_kind='companion_a',lane_id='a',task_id='a'))
+    task=env.runtime.reviews.task_state('a')
+    env.runtime.reviews.record(env.goal,task,'等待A真实结果',300)
+    assert env.runtime.reviews.due(env.goal,{**task,'status':'queued'})
+    assert env.runtime.reviews.due(env.goal,{**task,'latest_run':{**task['latest_run'],'run_id':'replacement'}})
+
+
 def test_tool_progress_does_not_override_review_interval_or_emit_waiting_messages(env, monkeypatch):
     active(env)
     events = run(env)

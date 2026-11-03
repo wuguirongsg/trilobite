@@ -372,6 +372,47 @@ def test_repeated_reads_checkpoint_and_wait_without_failing_or_running_shell(env
         env.runtime.context_reviews.source(env.goal['goal_id'],env.goal['phase_id'],'shell:rm -rf /')
 
 
+@pytest.mark.parametrize('purpose', ['next_task','task_status'])
+def test_unseen_read_page_is_delivered_before_repetition_can_defer(env,monkeypatch,purpose):
+    from tlb_agent.core.companion_review_payload import ReviewPayload, ReviewInspection
+    original_pack = ReviewPayload.pack
+    pack_calls = []
+    def temporarily_omitted(self,payload,guide,schema):
+        packed = original_pack(self,payload,guide,schema)
+        pack_calls.append(1)
+        # Reproduce a legacy/broken packer: cached source, absent model input.
+        if len(pack_calls) in {2,3}:
+            packed['read_results'] = []
+        return packed
+    monkeypatch.setattr(ReviewPayload,'pack',temporarily_omitted)
+    reference='user-goal:'+env.goal['goal_id']+':v1'
+    calls=[]
+    async def model(_sid,_cfg,_schema,_guide,payload):
+        calls.append(payload)
+        if not payload.get('read_results'):
+            reads=[ReviewRead(reference=reference)]
+            return NextTaskReview(action='inspect',reason='原文未送达，需要查看',read_requests=reads) \
+                if purpose=='next_task' else ReviewInspection(read_requests=reads)
+        return NextTaskReview(action='wait',reason='收到原文，等待真实证据',wake_condition='A提交证据') \
+            if purpose=='next_task' else TaskReview(action='wait',reason='收到原文',public_update='等待A')
+    if purpose=='next_task':
+        monkeypatch.setattr(companion_autonomy,'_structured',model)
+        assert run(env).status=='completed'
+    else:
+        req=ChatRequest(messages=[],session_id=env.cid,run_id='delivery-check')
+        result=asyncio.run(env.runtime.context_reviews.call(req,env.goal,purpose,TaskReview,'核对',{},model))
+        assert result.action=='wait'
+    assert len(calls)==4
+    review=env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]
+    audit=env.runtime.context_reviews.read(env.goal['goal_id'],env.goal['phase_id'],review['review_id'])
+    requests=[json.loads(e['body_json']) for e in audit['events'] if e['kind']=='model_request']
+    assert requests[1]['read_delivery']['sources']==requests[2]['read_delivery']['sources']==[]
+    delivered=requests[-1]['read_delivery']
+    assert delivered['meaning']=='included_in_request_not_verified'
+    assert delivered['sources'][0]['reference']==reference
+    assert delivered['sources'][0]['content_hash']
+
+
 def test_new_evidence_can_be_read_beyond_three_rounds_with_a_bounded_context(env,monkeypatch):
     references=[]
     for i in range(8):
@@ -547,7 +588,8 @@ def test_ready_a_dispatch_reuses_one_review_and_repeated_ticks_do_not_duplicate_
     actual=run(env)
     assert actual.status=='completed' and calls==[DispatchReview] and len(kicks)==1
     for _ in range(3):asyncio.run(env.runtime.tick())
-    assert len(env.messages.recent_tasks(env.cid))==1 and calls==[DispatchReview,TaskReview]
+    # A normal start needs no second model review after the committed dispatch.
+    assert len(env.messages.recent_tasks(env.cid))==1 and calls==[DispatchReview]
     assert any(r['purpose']=='dispatch' for r in env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id']))
 
 

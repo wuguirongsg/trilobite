@@ -148,24 +148,16 @@ class ReviewPayload:
         def tokens():
             return estimate_prompt_tokens([guide, _json(value), schema.model_json_schema()])
 
-        # Evict raw old pages before authority. Originals and source progress
-        # remain in the audit/checkpoint and can be read again by reference.
+        # Requested originals outrank historical indexes. The caller already
+        # bounds this window to six pages; reading and immediately evicting them
+        # makes the model request the same unseen originals indefinitely.
         target = REVIEW_INPUT_TOKENS - 256  # Leave space for the budget receipt itself.
         for key in ('evidence','current_tools','evidence_catalog'):
             if tokens() <= target:
                 break
             for item in value.get(key, []):
                 item['preview'] = item.get('preview','')[:40]
-        pages = list(value.get('read_results', []))
-        evicted = []
-        if pages:
-            value['read_results'] = pages
-            while len(pages) > 1 and tokens() > target:
-                removed = pages.pop(0)
-                evicted.append({k:removed[k] for k in ('reference','offset')})
-        if evicted:
-            value['omitted_read_pages'] = {'pages':evicted,
-                'instructions':'这些页已由系统读取，但正文不在本次输入；不能当作模型已核验，需要时按引用和offset回读。'}
+        value.pop('omitted_read_pages', None)
         if value.get('inspection_progress'):
             progress = dict(value['inspection_progress'])
             inspected = progress.get('inspected_sources', [])
@@ -182,6 +174,12 @@ class ReviewPayload:
             value[key] = items
             while len(items) > keep and tokens() > target:
                 items.pop(0)
+        for key in ('previous_handoff', 'review_handoff'):
+            if value.get(key) and tokens() > target:
+                handoff = value[key]
+                value[key] = {k:v for k,v in handoff.items() if k in {'action','valid_for','history'}}
+        # This is a soft input target. If current authority plus the bounded
+        # requested pages alone exceed it, report that instead of hiding facts.
         measured = tokens()
         value['context_budget'] = {'estimated_input_tokens': measured, 'target_tokens': REVIEW_INPUT_TOKENS,
             'source': 'estimate', 'over_target': measured > REVIEW_INPUT_TOKENS,

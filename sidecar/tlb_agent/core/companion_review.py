@@ -61,23 +61,50 @@ class ReviewStore:
             has_runs = conn.execute("SELECT 1 FROM sqlite_master WHERE name='chat_runs'").fetchone()
             run = conn.execute("SELECT run_id,status,turn_id,last_event_seq,cancel_requested FROM chat_runs WHERE task_id=? "
                                "AND lane_kind='companion_a' ORDER BY created_at DESC LIMIT 1", (task_id,)).fetchone() if has_runs else None
-            tool_seq = conn.execute("SELECT COALESCE(MAX(seq),0) FROM chat_run_events WHERE run_id=? AND json_valid(event) "
-                "AND json_extract(event,'$.type')='tool_end'", (run['run_id'],)).fetchone()[0] if run else 0
+            progress = conn.execute("SELECT COALESCE(MAX(CASE WHEN json_extract(event,'$.type')='tool_end' THEN seq END),0), "
+                "COALESCE(MAX(CASE WHEN json_extract(event,'$.type')='error' OR (json_extract(event,'$.type')='tool_end' "
+                "AND json_extract(event,'$.ok')=0 AND json_extract(event,'$.pending_decision') IS NULL) THEN seq END),0) "
+                "FROM chat_run_events WHERE run_id=? AND json_valid(event)", (run['run_id'],)).fetchone() if run else (0,0)
         task['control'] = self.messages.task_control(task_id)
         task['latest_run'] = dict(run) if run else None
         if run:
             suffix = run['turn_id'].rsplit(':r', 1)[-1]
             task['latest_run']['task_revision'] = int(suffix) if suffix.isdigit() else None
-        task['last_tool_seq'] = tool_seq
+        task['last_tool_seq'], task['last_error_seq'] = progress
         return task
 
-    def fingerprint(self, goal, task):
+    def context_fingerprint(self, goal):
         with self.goals.connect() as conn:
             user_row = conn.execute("SELECT COALESCE(MAX(m.rowid),0) FROM companion_messages m JOIN companion_goal_messages g "
                 "ON g.message_id=m.message_id WHERE g.goal_id=? AND g.phase_id=? AND m.sender='user'",
                 (goal['goal_id'], goal['phase_id'])).fetchone()[0]
+            current = conn.execute('SELECT version,work_round FROM companion_goals WHERE goal_id=?',
+                (goal['goal_id'],)).fetchone()
+            method = conn.execute('SELECT procedure_id,revision FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
+                'ORDER BY revision DESC LIMIT 1', (goal['goal_id'],goal['phase_id'])).fetchone()
+            has_policy = conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_policies'").fetchone()
+            policy = conn.execute('SELECT version FROM companion_goal_policies WHERE goal_id=?',
+                (goal['goal_id'],)).fetchone() if has_policy else None
+        return [[*current, list(method) if method else None, policy[0] if policy else 1],user_row]
+
+    def fingerprint(self, goal, task, *, context=None):
         return json.dumps([task['status'], task['revision'], task['control']['operation'], task['control']['revision'],
-            (task['latest_run'] or {}).get('run_id'), (task['latest_run'] or {}).get('status'), task['last_tool_seq'], user_row])
+            (task['latest_run'] or {}).get('run_id'), (task['latest_run'] or {}).get('status'), task['last_tool_seq'],
+            task.get('last_error_seq',0), *(context if context is not None else self.context_fingerprint(goal))])
+
+    @staticmethod
+    def urgent(old, new):
+        if len(old) != len(new):
+            return True  # Existing persisted rows get one fresh review after upgrade.
+        if old[1:4] != new[1:4] or old[7:] != new[7:]:
+            return True  # Revision, control, errors, authority or user requirements.
+        healthy = {'queued','running'}
+        healthy_start = (old[0] in healthy and new[0] in healthy
+            and old[5] in healthy | {None} and new[5] in healthy | {None}
+            and (old[0] == new[0] or (old[0],new[0]) == ('queued','running'))
+            and (old[5] == new[5] or old[5] is None or (old[5],new[5]) == ('queued','running'))
+            and (old[4] is None or old[4] == new[4]))
+        return old[:6] != new[:6] and not healthy_start
 
     def due(self, goal, task):
         with self.goals.connect() as conn:
@@ -89,8 +116,7 @@ class ReviewStore:
         if row is None:
             return True
         old, new = json.loads(row['fingerprint']), json.loads(fp)
-        urgent = old[:6] != new[:6] or old[-1] != new[-1]
-        return urgent or now >= row['next_at']
+        return self.urgent(old, new) or now >= row['next_at']
 
     def notify_wait(self, goal, task):
         """Publish a changed situation, not another healthy-running reminder."""
@@ -100,7 +126,7 @@ class ReviewStore:
         if row is None:
             return task['status'] not in {'queued', 'running'}
         old, new = json.loads(row[0]), json.loads(self.fingerprint(goal, task))
-        return old[:6] != new[:6] or old[-1] != new[-1]
+        return self.urgent(old, new)
 
     def unseen_control(self, goal, task):
         with self.goals.connect() as conn:
@@ -113,6 +139,15 @@ class ReviewStore:
             conn.execute('INSERT INTO companion_goal_review_state VALUES (?,?,?,?,?,?,?) ON CONFLICT(goal_id,phase_id,task_id) '
                 'DO UPDATE SET fingerprint=excluded.fingerprint,reviewed_at=excluded.reviewed_at,next_at=excluded.next_at,summary=excluded.summary',
                 (goal['goal_id'], goal['phase_id'], task['task_id'], self.fingerprint(goal, task), time.time(), time.time()+seconds, summary[:2000]))
+
+    def begin_wait(self, goal, task_id, context, seconds, *, conn):
+        """Atomic dispatch baseline, not an LLM review or an acceptance result."""
+        task = {'status':'queued','revision':1,'control':{'operation':'','revision':1},
+            'latest_run':None,'last_tool_seq':0}
+        now = time.time()
+        conn.execute('INSERT OR IGNORE INTO companion_goal_review_state VALUES (?,?,?,?,?,?,?)',
+            (goal['goal_id'],goal['phase_id'],task_id,self.fingerprint(goal,task,context=context),
+             now,now+seconds,'派发已提交，等待A执行；尚未验收。'))
 
     def settle(self, goal, node, task, public, seconds, user_paused, run_id):
         """The user can resume during inference: commit only for the reviewed task."""

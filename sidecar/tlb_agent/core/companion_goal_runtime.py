@@ -1075,6 +1075,9 @@ class CompanionGoalRuntime:
                         conn.execute('UPDATE companion_goals SET observation_seq=? WHERE goal_id=? AND phase_id=?',
                                      (observed_seq, goal['goal_id'], goal['phase_id']))
         elif decision.action == "delegate_a":
+            # Freeze the context B actually decided on before the Host await.
+            # A user message arriving during scope issuance must still wake B.
+            dispatch_context = self.reviews.context_fingerprint(goal)
             if node is None:
                 raise ValueError("decomposition_required_before_execution")
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
@@ -1175,6 +1178,8 @@ class CompanionGoalRuntime:
                 self.controller.messages.append_agent(conversation_id=parent, task_id=task_id,
                     channel='a_b', sender='agent_b', kind='task', content=decision.message_a,
                     idempotency_key=f'goal:{req.run_id}' if continuing else f'goal-task:{task_id}:r1', _conn=conn)
+                if not continuing:
+                    self.reviews.begin_wait(goal,task_id,dispatch_context,decision.next_check_seconds or 300,conn=conn)
                 if continuing:
                     conn.execute("UPDATE companion_tasks SET status='queued' WHERE task_id=? AND status='waiting_for_user'", (task_id,))
             from tlb_agent.core.companion_a import get_companion_a_processor
