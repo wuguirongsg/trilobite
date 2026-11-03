@@ -613,6 +613,13 @@ async def _companion_loop_runner(req: ChatRequest):
     yield {"type": "done"}
 
 
+@app.get("/companion/goals/status")
+async def companion_goals_status() -> dict:
+    """只读：每个活动目标的等待原因与进展水位。不写库、不触发调度。"""
+    from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+    return get_companion_autonomy_controller().goal_runtime.status_projection()
+
+
 @app.post("/companion/loop/start")
 async def companion_loop_start(body: CompanionLoopStartRequest) -> dict:
     """启动伙伴自循环：绑定当前 conversation，占用其单活动 run。"""

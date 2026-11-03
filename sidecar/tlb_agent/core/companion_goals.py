@@ -560,6 +560,12 @@ class CompanionGoalStore:
             return [dict(row) for row in conn.execute(
                 "SELECT * FROM companion_goals WHERE inflight_run_id IS NOT NULL AND status='active'")]
 
+    def active_goals(self) -> list[dict]:
+        """Every active goal regardless of due time; read-only projections need all of them."""
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT * FROM companion_goals WHERE status='active' ORDER BY priority DESC, created_at")]
+
     def defer(self, goal_id: str, reason: str, *, delay: float | None = None,
               observation_seq: int | None = None, stage: str = "wait", phase_id: str | None = None) -> None:
         with self.connect() as conn:

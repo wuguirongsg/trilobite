@@ -659,6 +659,20 @@ class CompanionGoalRuntime:
             node = next((n for n in self.store.nodes(goal["goal_id"]) if n["status"] == "running"), None)
             self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
 
+    def status_projection(self) -> dict:
+        """Read-only: what each active goal waits for and when it last moved.
+
+        Deliberately does not write anything, so it is safe to call from a Host
+        probe or the UI on a timer.
+        """
+        from tlb_agent.core.companion_goal_status import project
+        goals = []
+        for goal in self.store.active_goals():
+            run_id = goal.get("inflight_run_id")
+            run_active = bool(run_id) and self._run_in_flight(run_id)
+            goals.append(project(goal, self.store.nodes(goal["goal_id"]), run_active))
+        return {"goals": goals, "generated_at": time.time()}
+
     def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None) -> None:
         if self.store.goal(goal["goal_id"])["phase_id"] != goal["phase_id"]:
             return
