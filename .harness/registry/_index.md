@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-03 14:31] DECISION（proposed）目标状态/多A/精简重构：已有持久状态与全局双A，但目标分支/项目互斥和单派单使同目标串行。建议统一运行契约与提交→精简B主流程/按职责提示→同目标独立双A且总量仍2→长跑监督；固定指南4287/4909字符，状态与历史输入也要精简。当前容量/互斥/检查点/provider定向4 passed，仅方案，不改代码/目标/Sprint/features → decisions/2026-11-03-companion-state-parallel-prompts-plan.md
+
 [2026-11-03 13:17] DECISION（proposed）A/B主流程复杂度：复核异步提交/等待投影已实施；重复认知关口、状态归属交叉、旧契约冲突及run活跃不等于推进仍需收敛。建议事件核对→B决定→原子派单/等待→A回报→B验收，先单目标正常链路与写入口，保留B完整工具和Host/证据门。既有定向10 passed；仅文档，不改运行代码/真实目标/Sprint/features → decisions/2026-11-03-companion-main-loop-simplification.md
 
 [2026-11-03 13:07] FIX B调研效率首片：原文优先/实际送达审计/未送达不计重复，新派单健康等待基线原子保存且不吞签发期间新要求；412伙伴回归+8实际Rust桥，截图离线送达6→18且估算<16000。未操作真实目标，重载sidecar后模型成本/延迟与推进待验，后续职责拆分/结论缓存/旧契约对账仍proposed → ../../docs/testing/2026-11-03-companion-review-delivery-and-pacing.md
