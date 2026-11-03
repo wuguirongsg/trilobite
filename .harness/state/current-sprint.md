@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**R01/R02交付（2026-11-03 implemented基础）**：共享决策类型与单事务目标运行快照已接入B输入/状态；当前节点验收/继续/等待集中为原子幂等提交，节点/目标/验收/工作账本/通知同提交，旧控制/版本拒绝。伙伴431 passed，收尾状态/提交19 passed，实际Rust桥8 passed。版本0.4.12→0.4.13→0.4.14。全目标收口等其余写入口仍原实现；R03职责/提示输入与R04独立双A为下一项，R05真实长跑/监督/预算仍待验，不恢复真实目标。证据 `docs/testing/2026-11-03-companion-runtime-contract.md`、`docs/testing/2026-11-03-companion-transition-commit.md`。
+
 **当前阶段（2026-11-03 PLAN → BUILD，用户已授权）**：按 TAOUP 清晰/精简判据推进伙伴主流程收敛：R01统一目标运行契约→R02原子幂等提交→R03职责与提示输入→R04同目标独立双A→R05复用既有长跑/监督/预算验收。先R01再R02，不新增状态真源或框架，总A容量先保持2。计划 `docs/design/2026-11-03-companion-runtime-refactor-plan.md`；新增四项初始passes=false，状态以features.json为准。项目内技能直接使用，无需安装副本，不自行恢复真实目标。
 
 **2026-11-03 FIX交接（implemented，真实模型待验）**：用户确认调研效率首片，已修原文送达优先/实际送达审计/未送达不计重复，及新A健康开跑原子等待基线/签发期间新要求不被吞/版本与错误触发。412伙伴回归+8实际桥，截图离线应送达18页6→18且估算<16000。需重载sidecar观察真实模型推进，不恢复目标；不新增feature或改passes，完整职责拆分/结论缓存/旧契约对账仍proposed。见 `docs/testing/2026-11-03-companion-review-delivery-and-pacing.md`。

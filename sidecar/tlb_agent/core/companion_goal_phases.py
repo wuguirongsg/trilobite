@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -106,7 +106,7 @@ def bind_execution(execution: GoalExecution):
         _current.reset(token)
 
 
-def validate_execution() -> None:
+def validate_execution(*, connection=None) -> None:
     from tlb_agent.core.companion_execution import validate_task_execution
     validate_task_execution()
     from tlb_agent.core.companion_goal_conversations import validate_speech_phase
@@ -115,8 +115,7 @@ def validate_execution() -> None:
     if scope is None:
         return
     from tlb_agent.core.companion_goals import CompanionGoalStore
-    store = CompanionGoalStore(scope.db_path)
-    with store.connect() as conn:
+    with (nullcontext(connection) if connection is not None else CompanionGoalStore(scope.db_path).connect()) as conn:
         goal = conn.execute('SELECT g.*,p.status AS phase_status FROM companion_goals g '
                             'JOIN companion_goal_phases p ON p.phase_id=g.phase_id WHERE g.goal_id=?', (scope.goal_id,)).fetchone()
         if goal is None or goal['phase_id'] != scope.phase_id or goal['status'] != 'active' or goal['phase_status'] != 'active':

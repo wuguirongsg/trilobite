@@ -41,19 +41,28 @@ def read_state(store, goal_id: str) -> dict:
             scope[:2]).fetchone()[0] if 'companion_messages' in tables else 0
         work = conn.execute('SELECT COALESCE(MAX(seq),0) FROM companion_work_entries '
             'WHERE goal_id=? AND phase_id=?', scope[:2]).fetchone()[0]
+        transition = conn.execute('SELECT entry_id,node_id,body_json FROM companion_work_entries '
+            "WHERE goal_id=? AND phase_id=? AND origin='runtime' "
+            "AND json_extract(body_json,'$.transition_command_hash') IS NOT NULL "
+            "AND json_extract(body_json,'$.work_round')=? AND json_extract(body_json,'$.goal_version')=? "
+            'ORDER BY seq DESC LIMIT 1', (*scope, goal['version'])).fetchone()
         events = conn.execute('SELECT COALESCE(MAX(seq),0) FROM companion_goal_events WHERE goal_id=?',
             (goal_id,)).fetchone()[0]
     done = {n['node_id'] for n in nodes if n['status'] == 'completed'}
     return {
         'goal': goal, 'nodes': nodes, 'tasks': tasks,
         'contract': {'goal_id': goal_id, 'phase_id': goal['phase_id'], 'work_round': goal['work_round'],
-                     'version': goal['version'], 'policy_version': policy[0] if policy else None,
+                     'version': goal['version'], 'policy_version': policy[0] if policy else 1,
                      'procedure': dict(procedure) if procedure else None,
-                     'control': dict(control) if control else None},
+                     'control': {'enabled': bool(control['enabled']), 'control_version': control['control_version']}
+                                if control else {'enabled': True, 'control_version': 1}},
         'dependency_ready_node_ids': [n['node_id'] for n in nodes
             if n['status'] in {'ready', 'evaluating'} and set(n['dependencies']) <= done],
         'checkpoint': {'reference': 'work:' + checkpoint['entry_id'], 'revision': checkpoint['revision'],
                        'summary': checkpoint['summary'], 'meaning': 'phase_note_not_execution_or_authority'} if checkpoint else None,
+        'last_transition': {'reference': 'work:' + transition['entry_id'], 'node_id': transition['node_id'],
+                            'action': json.loads(transition['body_json'])['action'], 'meaning': 'committed_result_not_next_command'}
+                           if transition else None,
         'watermarks': {'messages': messages, 'work': work, 'events': events,
                        'observations_processed': goal['observation_seq']},
     }
@@ -68,6 +77,6 @@ def summary(state: dict) -> dict:
                         for kind in sorted({n['status'] for n in nodes})},
         'tasks': state['tasks'], 'dependency_ready_node_ids': state['dependency_ready_node_ids'],
         'waiting': {'stage': goal['stage'], 'reason': goal['reason'], 'next_check_at': goal['next_wake_at']},
-        'advisory_checkpoint': state['checkpoint'], 'watermarks': state['watermarks'],
+        'advisory_checkpoint': state['checkpoint'], 'last_transition': state['last_transition'], 'watermarks': state['watermarks'],
         'meaning': 'durable_facts; dependency_ready_is_not_admission; checkpoint_is_not_a_command',
     }

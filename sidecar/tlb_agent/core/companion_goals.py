@@ -11,7 +11,7 @@ import re
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from tlb_agent.core import companion_goal_phases as phases
@@ -296,21 +296,23 @@ class CompanionGoalStore:
                                 ",".join("?" for _ in refs) + ") ORDER BY seq", refs).fetchall()
         return [{**dict(row), "payload": json.loads(row["payload_json"])} for row in rows]
 
-    def nodes(self, goal_id: str, *, include_history: bool = False) -> list[dict]:
-        with self.connect() as conn:
-            goal = self.goal(goal_id)
+    def nodes(self, goal_id: str, *, include_history: bool = False, _conn=None) -> list[dict]:
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
+            goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
+            if goal is None:
+                raise ValueError('goal_not_found')
             rows = conn.execute("SELECT * FROM companion_goal_nodes WHERE goal_id=? " +
                                 ("" if include_history else "AND phase_id=? AND work_round=? ") + "ORDER BY created_at,rowid",
                                 (goal_id,) if include_history else (goal_id, goal['phase_id'], goal['work_round'])).fetchall()
         return [{**dict(row), "dependencies": json.loads(row["dependencies_json"]),
                  "evidence": json.loads(row["evidence_json"])} for row in rows]
 
-    def record_issues(self, goal_id: str, issues: list[dict], evidence_ids: set[str], *, phase_id: str | None = None) -> None:
-        goal = self.goal(goal_id)
-        with self.connect() as conn:
-            conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute('SELECT phase_id FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
-            if current[0] != (phase_id or goal['phase_id']):
+    def record_issues(self, goal_id: str, issues: list[dict], evidence_ids: set[str], *, phase_id: str | None = None, _conn=None) -> None:
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
+            if not conn.in_transaction:
+                conn.execute('BEGIN IMMEDIATE')
+            goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
+            if goal is None or goal['phase_id'] != (phase_id or goal['phase_id']):
                 raise ValueError('goal_phase_inactive')
             for issue in issues:
                 refs = issue.get("evidence_ids") or []
@@ -478,8 +480,8 @@ class CompanionGoalStore:
                                 (time.time(),)).fetchall()
         return [dict(row) for row in rows]
 
-    def ready_node(self, goal_id: str) -> dict | None:
-        nodes = self.nodes(goal_id)
+    def ready_node(self, goal_id: str, *, _conn=None) -> dict | None:
+        nodes = self.nodes(goal_id, _conn=_conn)
         done = {n["node_id"] for n in nodes if n["status"] == "completed"}
         # A root holds a single execution branch; its other nodes remain queued.
         if any(n["status"] == "running" for n in nodes):
@@ -567,19 +569,20 @@ class CompanionGoalStore:
                 "SELECT * FROM companion_goals WHERE status='active' ORDER BY priority DESC, created_at")]
 
     def defer(self, goal_id: str, reason: str, *, delay: float | None = None,
-              observation_seq: int | None = None, stage: str = "wait", phase_id: str | None = None) -> None:
-        with self.connect() as conn:
+              observation_seq: int | None = None, stage: str = "wait", phase_id: str | None = None, _conn=None) -> None:
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
             conn.execute("UPDATE companion_goals SET stage=?,reason=?,next_wake_at=?,"
                          "observation_seq=COALESCE(?,observation_seq),updated_at=? WHERE goal_id=? AND (? IS NULL OR phase_id=?)",
                          (stage, reason[:4000], time.time() + delay if delay is not None else None,
                           observation_seq, time.time(), goal_id, phase_id, phase_id))
 
     def finish_node(self, node_id: str, kind: str, reason: str, refs: list[str], *, run_id: str | None = None,
-                    delay: float | None = None, failure: bool = False, procedure_id: str | None = None) -> None:
+                    delay: float | None = None, failure: bool = False, procedure_id: str | None = None, _conn=None) -> None:
         if kind not in {"ready", "waiting", "awaiting_decision", "evaluating", "completed", "cancelled"}:
             raise ValueError("invalid_node_outcome")
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             node = conn.execute("SELECT * FROM companion_goal_nodes WHERE node_id=?", (node_id,)).fetchone()
             if node is None:
                 raise ValueError("node_not_found")

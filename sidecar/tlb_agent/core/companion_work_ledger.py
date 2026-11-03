@@ -9,6 +9,7 @@ import hashlib
 import json
 import time
 import uuid
+from contextlib import nullcontext
 
 WORK_SUMMARY_MAX_CHARS = 400
 WORK_REQUEST_KEY_MAX_CHARS = 160
@@ -57,6 +58,13 @@ def check_phase(conn, goal_id, phase_id, *, write=False):
         raise ValueError('goal_phase_inactive')
 
 
+def _entry(row):
+    result = dict(row)
+    result['data'] = json.loads(result.pop('body_json'))
+    result.pop('fingerprint')
+    return result
+
+
 class WorkLedger:
     def __init__(self, store):
         self.store = store
@@ -80,13 +88,10 @@ class WorkLedger:
                                'AND entry_id=?', (goal_id, phase_id, entry_id)).fetchone()
         if row is None:
             raise ValueError('work_entry_not_found')
-        result = dict(row)
-        result['data'] = json.loads(result.pop('body_json'))
-        result.pop('fingerprint')
-        return result
+        return _entry(row)
 
     def append(self, goal_id, phase_id, *, summary, data, request_key, run_id=None, node_id=None,
-               checkpoint_revision=None, system=False):
+               checkpoint_revision=None, system=False, _conn=None):
         validate_work_summary(summary)
         if not isinstance(data, dict):
             raise ValueError('work_data_required: append/checkpoint 必须填写 data 对象，完整详情放在这里。')
@@ -96,8 +101,9 @@ class WorkLedger:
             raise ValueError('invalid_checkpoint_revision: expected_revision 必须是非负整数；先 list 读取 context.checkpoint_revision。')
         body = encoded(data)
         fingerprint = hashlib.sha256(encoded([summary, data, checkpoint_revision] + (['runtime'] if system else [])).encode()).hexdigest()
-        with self.store.connect() as conn:
-            conn.execute('BEGIN IMMEDIATE')
+        with (nullcontext(_conn) if _conn is not None else self.store.connect()) as conn:
+            if not conn.in_transaction:
+                conn.execute('BEGIN IMMEDIATE')
             check_phase(conn, goal_id, phase_id, write=not system)
             old = conn.execute('SELECT entry_id,fingerprint FROM companion_work_entries WHERE goal_id=? '
                 'AND phase_id=? AND request_key=?', (goal_id, phase_id, request_key)).fetchone()
@@ -123,7 +129,7 @@ class WorkLedger:
                 if revision is not None:
                     conn.execute('INSERT INTO companion_work_checkpoints VALUES (?,?,?,?) ON CONFLICT(goal_id,phase_id) '
                         'DO UPDATE SET revision=excluded.revision,entry_id=excluded.entry_id', (goal_id, phase_id, revision, entry_id))
-        return self.read(goal_id, phase_id, entry_id)
+            return _entry(conn.execute('SELECT * FROM companion_work_entries WHERE entry_id=?', (entry_id,)).fetchone())
 
     def context(self, goal_id, phase_id):
         """A bounded index and current checkpoint, never the complete notebook."""

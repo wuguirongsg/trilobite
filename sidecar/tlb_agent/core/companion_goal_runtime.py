@@ -941,7 +941,7 @@ class CompanionGoalRuntime:
         try:
             await self.apply(req, goal, node, observations, payload, decision)
         except (ValueError, RuntimeError) as exc:
-            if str(exc) in {'goal_phase_inactive', 'goal_autonomy_stopped', 'goal_policy_changed', 'goal_procedure_changed'}:
+            if str(exc) in {'goal_phase_inactive', 'goal_autonomy_stopped', 'goal_policy_changed', 'goal_procedure_changed', 'goal_control_changed', 'review_snapshot_changed'}:
                 raise
             self.fail(goal, node, f"本轮计划/派发失败，需 B 诊断：{exc}", req.run_id)
             self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
@@ -975,6 +975,15 @@ class CompanionGoalRuntime:
         procedure_id = procedure['procedure_id'] if procedure else None
         observed_seq = max([o["seq"] for o in observations] + [goal["observation_seq"]])
         delay = 900 if goal["cycle_no"] % 6 == 0 else 60
+        if node and decision.action in {'complete', 'wait', 'continue'}:
+            if decision.action == 'complete' and not set(decision.evidence_refs) & success:
+                raise ValueError('completion_requires_successful_tool_evidence')
+            if decision.action == 'continue' and not payload['current_tools']:
+                raise ValueError('no_new_action_or_evidence')
+            from tlb_agent.core.companion_goal_transitions import commit_node_result
+            commit_node_result(self.store, self.controller.messages, req, goal, node,
+                               {**payload, 'observed_seq': observed_seq}, decision, procedure)
+            return
         if decision.action in {"plan", "replan"}:
             self.store.add_plan(goal["goal_id"], goal["version"], [s.model_dump() for s in decision.steps],
                                 [i.model_dump() for i in decision.issues], decision.reason, valid,
@@ -985,45 +994,40 @@ class CompanionGoalRuntime:
         elif decision.action == "complete":
             if not set(decision.evidence_refs) & success:
                 raise ValueError("completion_requires_successful_tool_evidence")
-            if node:
-                self.store.finish_node(node["node_id"], "completed", decision.reason, decision.evidence_refs, run_id=req.run_id,
-                                       procedure_id=procedure_id)
-                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=0, stage="evaluate")
+            if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
+                raise ValueError("unfinished_goal_nodes")
+            recurring = method['mode'] != 'once' or goal['source'] == 'default'
+            if recurring:
+                public_update += f"\n\n本轮已完成，目标保持启用；约 {decision.next_check_seconds or method['interval_seconds']} 秒后检查下一轮。"
+                with self.store.connect() as conn:
+                    conn.execute('BEGIN IMMEDIATE')
+                    if conn.execute("UPDATE companion_goals SET work_round=work_round+1,stage='scheduled_wait',"
+                        "reason=?,next_wake_at=?,updated_at=? WHERE goal_id=? AND phase_id=? AND status='active' AND version=?",
+                        (decision.reason, time.time() + (decision.next_check_seconds or method['interval_seconds']),
+                         time.time(), goal['goal_id'], goal['phase_id'], goal['version'])).rowcount != 1:
+                        raise ValueError('goal_version_conflict')
+                    conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
+                        "VALUES (?,'cycle_completed',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
+                        json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
+                    self.store.event(conn, goal['goal_id'], 'cycle_completed', {'work_round': goal['work_round'], 'procedure_id': procedure_id})
+            elif goal["source"] == "user":
+                with self.store.connect() as conn:
+                    if conn.execute("UPDATE companion_goals SET status='completed',reason=?,updated_at=? "
+                                    "WHERE goal_id=? AND status='active' AND version=?",
+                                    (decision.reason, time.time(), goal["goal_id"], goal["version"])).rowcount != 1:
+                        raise ValueError("goal_version_conflict")
+                    self.store.event(conn, goal["goal_id"], "verified_complete", {"reason": decision.reason, "evidence": decision.evidence_refs})
+                    conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
+                        "VALUES (?,'verified_complete',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
+                        json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
+            if not recurring and goal["source"] == "user":
+                self.store.archive_completed(goal["goal_id"])
+            if not recurring:
+                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, stage="observe")
             else:
-                if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
-                    raise ValueError("unfinished_goal_nodes")
-                recurring = method['mode'] != 'once' or goal['source'] == 'default'
-                if recurring:
-                    public_update += f"\n\n本轮已完成，目标保持启用；约 {decision.next_check_seconds or method['interval_seconds']} 秒后检查下一轮。"
-                    with self.store.connect() as conn:
-                        conn.execute('BEGIN IMMEDIATE')
-                        if conn.execute("UPDATE companion_goals SET work_round=work_round+1,stage='scheduled_wait',"
-                            "reason=?,next_wake_at=?,updated_at=? WHERE goal_id=? AND phase_id=? AND status='active' AND version=?",
-                            (decision.reason, time.time() + (decision.next_check_seconds or method['interval_seconds']),
-                             time.time(), goal['goal_id'], goal['phase_id'], goal['version'])).rowcount != 1:
-                            raise ValueError('goal_version_conflict')
-                        conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
-                            "VALUES (?,'cycle_completed',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
-                            json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
-                        self.store.event(conn, goal['goal_id'], 'cycle_completed', {'work_round': goal['work_round'], 'procedure_id': procedure_id})
-                elif goal["source"] == "user":
-                    with self.store.connect() as conn:
-                        if conn.execute("UPDATE companion_goals SET status='completed',reason=?,updated_at=? "
-                                        "WHERE goal_id=? AND status='active' AND version=?",
-                                        (decision.reason, time.time(), goal["goal_id"], goal["version"])).rowcount != 1:
-                            raise ValueError("goal_version_conflict")
-                        self.store.event(conn, goal["goal_id"], "verified_complete", {"reason": decision.reason, "evidence": decision.evidence_refs})
-                        conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
-                            "VALUES (?,'verified_complete',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
-                            json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
-                if not recurring and goal["source"] == "user":
-                    self.store.archive_completed(goal["goal_id"])
-                if not recurring:
-                    self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, stage="observe")
-                else:
-                    with self.store.connect() as conn:
-                        conn.execute('UPDATE companion_goals SET observation_seq=? WHERE goal_id=? AND phase_id=?',
-                                     (observed_seq, goal['goal_id'], goal['phase_id']))
+                with self.store.connect() as conn:
+                    conn.execute('UPDATE companion_goals SET observation_seq=? WHERE goal_id=? AND phase_id=?',
+                                 (observed_seq, goal['goal_id'], goal['phase_id']))
         elif decision.action == "delegate_a":
             # Freeze the context B actually decided on before the Host await.
             # A user message arriving during scope issuance must still wake B.
@@ -1138,15 +1142,10 @@ class CompanionGoalRuntime:
         elif decision.action == "continue":
             if not payload["current_tools"]:
                 raise ValueError("no_new_action_or_evidence")
-            if node:
-                self.store.finish_node(node["node_id"], "ready", decision.reason, decision.evidence_refs, run_id=req.run_id)
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=0, stage="execute")
         else:
             self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid, phase_id=goal['phase_id'])
             wake = decision.next_check_seconds or (method['interval_seconds'] if method['mode'] != 'once' and goal['source'] == 'user' else None)
-            if node:
-                # Waiting is event driven unless B explicitly makes fresh progress.
-                self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id, delay=wake)
             available = self.store.ready_node(goal['goal_id'])
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq,
                              delay=0 if available and (not node or available['node_id'] != node['node_id']) else wake)

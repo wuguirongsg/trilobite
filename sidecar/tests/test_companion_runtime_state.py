@@ -28,6 +28,8 @@ def test_restart_reads_facts_and_checkpoint_without_promoting_notes_to_commands(
     reopened = read_state(CompanionGoalStore(path), goal['goal_id'])
     assert reopened == before
     view = summary(reopened)
+    assert view['contract']['policy_version'] == 1
+    assert view['contract']['control'] == {'enabled': True, 'control_version': 1}
     assert view['dependency_ready_node_ids'] == [nodes[0]['node_id']]
     assert view['advisory_checkpoint']['reference'] == 'work:' + note['entry_id']
     assert view['advisory_checkpoint']['meaning'] == 'phase_note_not_execution_or_authority'

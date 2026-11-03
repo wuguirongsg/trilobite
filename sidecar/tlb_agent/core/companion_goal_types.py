@@ -68,4 +68,3 @@ class ProcedurePlanReview(BaseModel):
     issues: list[GoalIssue] = Field(default_factory=list, max_length=8)
     retire_node_ids: list[str] = Field(default_factory=list, max_length=16)
     revalidate_node_ids: list[str] = Field(default_factory=list, max_length=16)
-
