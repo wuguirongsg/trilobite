@@ -246,12 +246,17 @@ describe("CompanionWorkspace", () => {
       }] }));
       await act(async () => { root.render(<CompanionWorkspace />); });
       expect(container.textContent).toContain("1 次模型请求 · 1 次来源读取");
+      let readCard = [...container.querySelectorAll<HTMLElement>('[data-tool-card]')].find((card) => card.textContent?.includes("来源读取"))!;
+      await act(async () => { readCard.querySelector<HTMLButtonElement>("button")!.click(); });
       expect(container.textContent).toContain("a-run:first:tool:1");
       expect(container.textContent).toContain("已读取 42 字符");
       expect(container.textContent).not.toContain("本轮没有可展示的工具调用");
-      expect(container.querySelectorAll(".companion-review details")).toHaveLength(1);
+      expect(container.querySelectorAll('[data-tool-card]')).toHaveLength(2);
+      expect(container.querySelector(".companion-review__entries")).toBeNull();
       revision = "second";
       await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      readCard = [...container.querySelectorAll<HTMLElement>('[data-tool-card]')].find((card) => card.textContent?.includes("来源读取"))!;
+      await act(async () => { readCard.querySelector<HTMLButtonElement>("button")!.click(); });
       expect(container.textContent).toContain("a-run:second:tool:1");
       expect(mocks.submitMessage).not.toHaveBeenCalled();
       mocks.listRunEvents.mockRejectedValue(new Error("trace transport offline"));

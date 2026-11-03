@@ -98,6 +98,8 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
       className="tlb-block-in rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition"
     >
       <button
+        type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         title={detailKey ? `${action}：${t(detailKey)}` : tc.name}
         className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
