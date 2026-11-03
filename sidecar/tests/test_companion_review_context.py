@@ -252,7 +252,11 @@ def test_explicitly_reread_older_a_receipt_can_support_acceptance_only_at_valid_
 
 
 @pytest.mark.parametrize('change',['pause','phase','policy','procedure','user_message','node'])
-def test_change_during_review_invalidates_handoff_before_execution(env,monkeypatch,change):
+@pytest.mark.parametrize('action', ['execute', 'delegate_a'])
+def test_change_during_review_invalidates_handoff_before_execution(env,monkeypatch,change,action):
+    if action == 'delegate_a':
+        with env.runtime.store.connect() as conn:
+            conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?", (env.node['node_id'],))
     async def model(*_):
         if change=='pause':
             env.runtime.store.control(env.goal['goal_id'],env.goal['version'],'pause')
@@ -267,7 +271,8 @@ def test_change_during_review_invalidates_handoff_before_execution(env,monkeypat
                 expected_revision=1,reason='新流程',request_key='changed')
         elif change=='user_message':user(env,'先不要改文件，改为调查')
         else:env.runtime.store.finish_node(env.node['node_id'],'completed','已有结果已验收',[])
-        return execute()
+        return execute() if action == 'execute' else NextTaskReview(action='delegate_a', node_id=env.node['node_id'],
+            task='按当前标准核验', success_signal=env.node['success_signal'], reason='已核对可派发')
     async def forbidden(*_):
         raise AssertionError('a stale handoff must not execute')
         yield
@@ -578,19 +583,21 @@ def test_ready_a_dispatch_reuses_one_review_and_repeated_ticks_do_not_duplicate_
         calls.append(schema)
         if schema is TaskReview:
             return TaskReview(action='wait',reason='A仍在执行',public_update='等待实际结果')
-        assert schema is DispatchReview
-        return DispatchReview(action='dispatch',reason='任务已明确',public_update='交A核验',message='核对当前文件及测试证据')
+        assert schema is NextTaskReview
+        return NextTaskReview(action='delegate_a',reason='任务已明确',task='核对当前文件及测试证据')
     async def forbidden(*_):
         raise AssertionError('do not implement or add another review before an already reviewed handoff')
         yield
     monkeypatch.setattr(companion_autonomy,'_structured',model)
     monkeypatch.setattr(companion_goal_runtime,'observe_chat',forbidden)
     actual=run(env)
-    assert actual.status=='completed' and calls==[DispatchReview] and len(kicks)==1
+    assert actual.status=='completed' and calls==[NextTaskReview] and len(kicks)==1
+    instruction = env.messages.messages_after(env.cid, thread_id='companion-task:' + kicks[0])[-1]['content']
+    assert env.node['success_signal'] in instruction
     for _ in range(3):asyncio.run(env.runtime.tick())
     # A normal start needs no second model review after the committed dispatch.
-    assert len(env.messages.recent_tasks(env.cid))==1 and calls==[DispatchReview]
-    assert any(r['purpose']=='dispatch' for r in env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id']))
+    assert len(env.messages.recent_tasks(env.cid))==1 and calls==[NextTaskReview]
+    assert any(r['purpose']=='next_task' for r in env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id']))
 
 
 def test_running_a_uses_existing_status_review_without_a_second_task_review(env,monkeypatch):
@@ -848,7 +855,9 @@ def test_status_inspection_resume_preserves_page_size_and_invalidates_changed_go
 def test_repeated_status_inspection_defers_without_business_failure(env,monkeypatch):
     from tlb_agent.core.companion_review_payload import ReviewInspection, ReviewRead
     async def model(_sid,_cfg,_schema,_guide,_payload):
-        return ReviewInspection(read_requests=[ReviewRead(reference='user-goal:'+env.goal['goal_id']+':v1')])
+        reads = [ReviewRead(reference='user-goal:'+env.goal['goal_id']+':v1')]
+        return NextTaskReview(action='inspect',reason='核对当前来源',read_requests=reads) if _schema is NextTaskReview \
+            else ReviewInspection(read_requests=reads)
     monkeypatch.setattr(companion_autonomy,'_structured',model)
     with env.runtime.store.connect() as conn:
         conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?",(env.node['node_id'],))
@@ -856,3 +865,95 @@ def test_repeated_status_inspection_defers_without_business_failure(env,monkeypa
     assert actual.status=='completed' and env.messages.recent_tasks(env.cid)==[]
     assert env.runtime.store.nodes(env.goal['goal_id'])[0]['attempts']==0
     assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at']>time.time()+290
+
+
+def test_single_dispatch_investigation_decision_hands_off_without_second_preflight(env, monkeypatch):
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?", (env.node['node_id'],))
+    calls, business = [], []
+    async def model(_sid, _cfg, schema, guide, payload):
+        calls.append(schema)
+        if schema is NextTaskReview:
+            assert payload['work_purpose'] == 'dispatch' and payload['dispatch_ready']
+            return NextTaskReview(action='execute', task='只调查新限制是否影响原计划',
+                success_signal='核对真实限制并形成决定', reason='派发前需要一次现场调查')
+        assert schema is GoalCycleDecision
+        return GoalCycleDecision(action='wait', reason='等待外部资料更新', public_update='已核对，等待外部资料', next_check_seconds=300)
+    async def observe(req):
+        business.append(json.loads(req.messages[0].content))
+        assert business[-1]['next_task']['task'] == '只调查新限制是否影响原计划'
+        assert '返回delegate_a' not in ''.join(req.plugin_prompts)
+        yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '真实调查结果'}
+        yield {'type': 'done'}
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
+    actual = run(env)
+    assert actual.status == 'completed', actual.error
+    assert calls == [NextTaskReview, GoalCycleDecision] and len(business) == 1
+    assert env.messages.recent_tasks(env.cid) == []
+
+
+@pytest.mark.parametrize('mismatch', ['executor', 'criterion'])
+def test_unified_decision_cannot_bypass_dispatch_readiness_or_node_contract(env, monkeypatch, mismatch):
+    grants = []
+    if mismatch == 'criterion':
+        with env.runtime.store.connect() as conn:
+            conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?", (env.node['node_id'],))
+    async def model(*_):
+        return NextTaskReview(action='delegate_a', task='新的任务正文', reason='尝试改变派单契约',
+            success_signal='另一标准' if mismatch == 'criterion' else env.node['success_signal'])
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    monkeypatch.setattr(host_client, 'issue_companion_task_scope', lambda *args: grants.append(args))
+    actual = run(env)
+    assert actual.status == 'failed' and 'review_dispatch_contract_mismatch' in actual.error
+    assert grants == [] and env.messages.recent_tasks(env.cid) == []
+    assert env.runtime.context_reviews.index(env.goal['goal_id'], env.goal['phase_id'])[0]['status'] == 'failed'
+
+
+def test_dispatch_transport_failure_reuses_the_decision_for_bounded_diagnosis(env, monkeypatch):
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?", (env.node['node_id'],))
+    calls, grants, diagnosis = [], [], []
+    def unavailable(*args):
+        grants.append(args)
+        raise RuntimeError('scope_transport_unavailable')
+    async def model(_sid, _cfg, schema, _guide, _payload):
+        calls.append(schema)
+        if schema is NextTaskReview:
+            return NextTaskReview(action='delegate_a', task='按现有标准核验',
+                success_signal=env.node['success_signal'], reason='当前计划可执行')
+        return GoalCycleDecision(action='wait', reason='派发通道不可用，等待恢复后对账',
+            public_update='保留决定，等待通道恢复', next_check_seconds=300)
+    async def observe(req):
+        data = json.loads(req.messages[0].content)
+        diagnosis.append(data)
+        assert 'scope_transport_unavailable' in data['next_task']['task']
+        assert '未知副作用' in ''.join(req.plugin_prompts)
+        yield {'type': 'done'}
+    monkeypatch.setattr(host_client, 'issue_companion_task_scope', unavailable)
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
+    actual = run(env)
+    assert actual.status == 'completed', actual.error
+    assert calls == [NextTaskReview, GoalCycleDecision] and len(grants) == len(diagnosis) == 1
+    assert env.messages.recent_tasks(env.cid) == []
+
+
+def test_purpose_projected_background_retains_scoped_readable_originals(env):
+    from tlb_agent.core.companion_review_payload import ReviewInspection
+    payload = env.runtime.context_payload(env.goal, env.node, [])
+    original = 'BACKGROUND_TEMPLATE_' + 'q' * 12000
+    payload['procedure_templates'] = [{'body': original}]
+    calls = []
+    async def model(_sid, _cfg, _schema, _guide, data):
+        calls.append(data)
+        if len(calls) == 1:
+            assert 'procedure_templates' not in data
+            return ReviewInspection(read_requests=[ReviewRead(reference=data['background_procedure_templates']['reference'])])
+        assert 'BACKGROUND_TEMPLATE_' in data['read_results'][0]['content']
+        return TaskReview(action='wait', reason='原文已送达', public_update='等待结果')
+    req = ChatRequest(messages=[], session_id=env.cid, run_id='focused-input')
+    result = asyncio.run(env.runtime.context_reviews.call(req, env.goal, 'task_status', TaskReview, '核对', payload, model))
+    assert result.action == 'wait' and len(calls) == 2
+    ref = calls[0]['background_procedure_templates']['reference']
+    assert original[:100] in env.runtime.context_reviews.source(env.goal['goal_id'], env.goal['phase_id'], ref)['content']

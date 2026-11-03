@@ -7,9 +7,10 @@ const PURPOSE: Record<string, string> = {
 };
 const ACTION: Record<string, string> = {
   inspect: "继续读取资料", execute: "进入执行", complete: "验收完成", wait: "等待新证据",
-  dispatch: "派发任务", defer: "稍后核对", revise: "调整计划", stop: "结束本轮",
+  dispatch: "派发任务", delegate_a: "交给 A 执行", defer: "稍后核对", revise: "调整计划", stop: "结束本轮",
 };
 export function reviewError(error: string): string {
+  if (error.includes("review_dispatch_contract_mismatch")) return "派发条件或验收标准不一致，本轮未派发，需按当前节点重新核对。";
   if (error.includes("review_snapshot_changed")) return "任务状态已变化，本轮判断未执行，需按最新状态重新核对。";
   if (error.includes("structured output timeout")) return "等待模型结果超时，本轮未形成有效决定。";
   if (error.includes("review_source_not_found")) return "未找到这条来源，需重新核对引用。";

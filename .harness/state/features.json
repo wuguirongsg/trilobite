@@ -2591,9 +2591,11 @@
         "feat-companion-transition-commit"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
-      "plan_task": "R03"
+      "plan_task": "R03",
+      "evidence": "docs/testing/2026-11-03-companion-purpose-context.md",
+      "note": "代码/自动化450伙伴+8实际桥+21前端及类型/UI构建通过；真实模型单目标接续与输入耗时未验证，passes保持false。"
     },
     {
       "id": "feat-companion-parallel-nodes",

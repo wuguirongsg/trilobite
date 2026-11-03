@@ -98,6 +98,33 @@ class ReviewPayload:
         # Only explicitly historical/diagnostic fields are shortened. Authority,
         # current acceptance, user requirements and unfamiliar fields survive.
         value = dict(payload)
+        purpose = value.get('work_purpose')
+        if purpose:
+            for key in ('goal_conversation', 'procedure_templates'):
+                if value.get(key) and (key != 'procedure_templates' or purpose not in {'plan', 'procedure', 'procedure_plan'}):
+                    value['background_' + key] = self.preview(key, value.pop(key), 0)
+            if value.get('goal'):
+                goal = dict(value['goal'])
+                historical = {k: goal.pop(k) for k in (
+                    'created_at', 'updated_at', 'cycle_no', 'last_scheduled_at', 'last_run_id',
+                    'schedule_reason', 'schedule_priority', 'schedule_bucket', 'schedule_source') if k in goal}
+                if historical:
+                    value['goal_history'] = self.preview('goal/history', historical, 0)
+                value['goal'] = goal
+            if purpose in {'dispatch', 'task_status', 'acceptance', 'execute', 'decision', 'decision_correction', 'reconcile'}:
+                current = value.get('current_node') or {}
+                needed = {current.get('node_id'), *current.get('dependencies', [])}
+                plan = value.get('plan', [])
+                selected = [n for n in plan if n['node_id'] in needed or n['status'] in {'running', 'evaluating'}]
+                if len(selected) != len(plan):
+                    value['background_plan'] = self.preview('plan/full', plan, 0)
+                    value['plan'] = selected
+            if value.get('resume_brief'):
+                brief = dict(value['resume_brief'])
+                for key in ('other_goals', 'previous_reviews'):
+                    if brief.get(key):
+                        brief['background_' + key] = self.preview('resume_brief/' + key, brief.pop(key), 0)
+                value['resume_brief'] = brief
         if 'current_node' in value:
             value['current_node'] = self.node(value['current_node'], current=True)
         if 'plan' in value:

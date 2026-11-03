@@ -274,7 +274,6 @@ def test_different_goal_b_sessions_share_one_b_slot_without_blocking_a():
 def test_real_b_delegation_and_a_admission_use_goal_parent_and_own_host_grant(env, monkeypatch):
     from tlb_agent.core import companion_goal_runtime, companion_autonomy, companion_messages, companion_a
     from tlb_agent.core.companion_autonomy import CompanionAutonomyController
-    from tlb_agent.core.companion_goal_runtime import GoalCycleDecision
     from tlb_agent.core.chat_admission import chat_admission
     messages, goals, supervisor, _, roots = env
     goal = roots[0]; cid = conversation_id(goal['goal_id'])
@@ -302,17 +301,19 @@ def test_real_b_delegation_and_a_admission_use_goal_parent_and_own_host_grant(en
         assert req.session_id == cid
         yield {'type': 'tool_end', 'name': 'list_projects', 'ok': True, 'output': 'p'}
         yield {'type': 'done'}
+    decisions = []
     async def decide(*args):
-        from tlb_agent.core.companion_review import DispatchReview
-        if args[2] is DispatchReview:
-            return DispatchReview(action='dispatch', reason='核对任务仍有效', public_update='复审后交A执行')
-        return GoalCycleDecision(action='delegate_a', reason='按计划执行', public_update='已派给A', message_a='执行验证', project_id='p')
+        from tlb_agent.core.companion_review_context import NextTaskReview
+        decisions.append(args[2])
+        assert args[2] is NextTaskReview
+        return NextTaskReview(action='delegate_a', reason='核对任务仍有效', task='执行验证', success_signal=node['success_signal'])
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
     monkeypatch.setattr(companion_autonomy, '_structured', decide)
     monkeypatch.setattr(companion_a, 'get_companion_a_processor', lambda: SimpleNamespace(kick=lambda *_: None))
     async def exercise():
         chat_admission.reset()
         await ctrl.goal_runtime.cycle(goal, node, [])
+        assert len(decisions) == 1
         task = messages.recent_tasks(cid)[0]
         assert calls == [(cid, task['task_id'], 'p')]
         assert goals.task_link(task['task_id'])['goal_id'] == goal['goal_id']
