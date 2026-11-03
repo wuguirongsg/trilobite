@@ -1,11 +1,13 @@
 """``tlb_agent.tui.launcher`` 的单测：不真起进程，全部 monkeypatch。
 
-覆盖四条：端口文件解析、env 剥离清单、复用判定、缺配置的报错文案。
+覆盖：端口文件解析、env 剥离清单、复用判定、缺配置的数据根提示、
+config.json 读取（provider/model/base_url + llm_profiles 兜底）、工作区注入。
 另加 Host 中介工具降级提示（``render.host_only_hint``）的映射用例。
 """
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -137,42 +139,142 @@ def test_build_sidecar_env_does_not_mutate_input(tmp_path: Path) -> None:
     assert base == snapshot
 
 
-# ── 缺配置 ──────────────────────────────────────────────────────────────────
+# ── 缺配置 / 读数据根 config.json ───────────────────────────────────────────
 
 
-def test_config_problem_when_nothing_configured() -> None:
-    message = launcher.config_problem({})
+def _write_config(data_root: Path, payload: dict) -> None:
+    data_root.mkdir(parents=True, exist_ok=True)
+    (data_root / launcher.CONFIG_NAME).write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def test_config_problem_starts_with_data_root_hint(tmp_path: Path) -> None:
+    """真缺配置时，第一条提示必须是「数据根可能指错了」+ 实际用的数据根与查找路径。"""
+    message = launcher.config_problem({}, tmp_path)
     assert message is not None
-    # 提示必须点名要设哪些变量，并给出示例
+    first_line = message.splitlines()[0]
+    assert launcher.DATA_ROOT_HINT_HEAD in first_line
+    assert str(tmp_path) in message
+    assert str(tmp_path / launcher.CONFIG_NAME) in message
+    # 兜底说明仍在（但不是第一条）
     assert "TLB_API_KEY" in message
-    assert "TLB_LLM_PROVIDER" in message
-    assert "TLB_LLM_MODEL" in message
-    assert "TLB_LLM_BASE_URL" in message
-    assert "export" in message
-    assert "不启动 TUI" in message
+    assert "--data-root" in message
+
+
+def test_config_problem_reads_provider_model_from_config_json(tmp_path: Path) -> None:
+    """环境里没有 TLB_LLM_*，但 config.json 有 llm 块 → 够起 sidecar。"""
+    _write_config(
+        tmp_path,
+        {"llm": {"provider": "opencode", "model": "m-1", "base_url": "https://x.invalid/v1"}},
+    )
+    assert launcher.config_problem({}, tmp_path) is None
+    llm = launcher.resolve_llm({}, tmp_path)
+    assert (llm.provider, llm.model, llm.base_url) == ("opencode", "m-1", "https://x.invalid/v1")
+    assert llm.source.startswith("config:")
+
+
+def test_config_problem_falls_back_to_llm_profiles(tmp_path: Path) -> None:
+    """``llm`` 块缺字段时用 ``llm_profiles`` 的默认条目补齐（provider 优先）。"""
+    _write_config(
+        tmp_path,
+        {
+            "llm": {"provider": "kimi"},
+            "llm_profiles": {
+                "deepseek": {"deepseek-flash": {"model": "deepseek-flash", "base_url": "https://d/v1"}},
+                "kimi": {"kimi-k2": {"model": "kimi-k2", "base_url": "https://k/v1"}},
+            },
+        },
+    )
+    llm = launcher.resolve_llm({}, tmp_path)
+    assert llm.provider == "kimi"
+    assert llm.model == "kimi-k2"
+    assert llm.base_url == "https://k/v1"
+    assert launcher.config_problem({}, tmp_path) is None
+
+
+def test_config_json_never_supplies_a_key(tmp_path: Path) -> None:
+    """密钥只从环境取：config.json 里的 ``api_key_env`` 只当成变量名，不读值。"""
+    _write_config(
+        tmp_path,
+        {
+            "llm": {
+                "provider": "p",
+                "model": "m",
+                "base_url": "https://x/v1",
+                "api_key_env": "MY_CUSTOM_KEY",
+            }
+        },
+    )
+    llm = launcher.resolve_llm({}, tmp_path)
+    assert "MY_CUSTOM_KEY" in llm.key_env_names
+    # 变量没设置时提示里点的是变量名，不是值
+    hint = launcher.key_env_hint({}, llm)
+    assert "MY_CUSTOM_KEY" in hint
+    assert "未发现" in hint
+    assert launcher.key_env_hint({"MY_CUSTOM_KEY": "secret-value"}, llm).count("secret-value") == 0
+
+
+def test_env_wins_over_config_json(tmp_path: Path) -> None:
+    _write_config(tmp_path, {"llm": {"provider": "from-config", "model": "cfg-model"}})
+    env = {"TLB_LLM_PROVIDER": "from-env", "TLB_LLM_MODEL": "env-model"}
+    llm = launcher.resolve_llm(env, tmp_path)
+    assert (llm.provider, llm.model) == ("from-env", "env-model")
+    assert llm.source == "mixed"
 
 
 def test_config_problem_blank_key_counts_as_missing() -> None:
-    env = {"TLB_API_KEY": "   "}
-    assert launcher.config_problem(env) is not None
+    """空白密钥不再算「配好了」：判定只看 provider/model，密钥缺失只报警不拦。"""
+    assert launcher.config_problem({"TLB_API_KEY": "   "}) is not None
 
 
-def test_config_problem_ok_with_api_key() -> None:
-    assert launcher.config_problem({"TLB_API_KEY": "k"}) is None
-
-
-def test_config_problem_ok_with_local_llm_triplet() -> None:
+def test_config_problem_ok_with_local_llm_triplet(tmp_path: Path) -> None:
     env = {
         "TLB_LLM_PROVIDER": "ollama",
         "TLB_LLM_MODEL": "qwen",
         "TLB_LLM_BASE_URL": "http://127.0.0.1:11434/v1",
     }
-    assert launcher.config_problem(env) is None
+    assert launcher.config_problem(env, tmp_path) is None
 
 
-def test_config_problem_partial_triplet_without_key() -> None:
+def test_config_problem_partial_triplet_without_key(tmp_path: Path) -> None:
     env = {"TLB_LLM_PROVIDER": "ollama", "TLB_LLM_MODEL": "qwen"}
-    assert launcher.config_problem(env) is not None
+    # 三件套缺 base_url 不算致命（本地模型有默认地址）；密钥缺失也只报警。
+    assert launcher.config_problem(env, tmp_path) is None
+    env_missing_model = {"TLB_LLM_PROVIDER": "ollama"}
+    assert launcher.config_problem(env_missing_model, tmp_path) is not None
+
+
+def test_build_sidecar_env_fills_llm_from_config_and_workspace(tmp_path: Path) -> None:
+    """独立实例：config.json 补 LLM 三件套；工作区/项目按启动目录注入，未登记不伪造 id。"""
+    port_file = tmp_path / "run" / launcher.TUI_PORT_FILE_NAME
+    llm = launcher.LLMSettings(provider="p", model="m", base_url="https://x/v1", source="config:x")
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    env = launcher.build_sidecar_env(
+        {"TLB_LLM_MODEL": "from-env"},
+        tmp_path,
+        port_file,
+        llm=llm,
+        workspace=workspace,
+        project_id="",
+    )
+    assert env["TLB_LLM_PROVIDER"] == "p"
+    assert env["TLB_LLM_MODEL"] == "from-env"  # 环境优先
+    assert env["TLB_VAULT_PATH"] == str(workspace)
+    assert "TLB_PROJECT_ID" not in env
+
+
+def test_build_sidecar_env_strips_inherited_workspace_and_project(tmp_path: Path) -> None:
+    """父进程（GUI）的活跃工作区/项目必须剥掉，否则终端会读写别的项目。"""
+    port_file = tmp_path / "run" / launcher.TUI_PORT_FILE_NAME
+    env = launcher.build_sidecar_env(
+        {"TLB_VAULT_PATH": "/gui/project", "TLB_PROJECT_ID": "gui-project"},
+        tmp_path,
+        port_file,
+    )
+    assert "TLB_VAULT_PATH" not in env
+    assert "TLB_PROJECT_ID" not in env
 
 
 # ── 复用判定 ────────────────────────────────────────────────────────────────
@@ -256,8 +358,49 @@ def test_main_missing_config_exits_nonzero_without_tui(
     code = launcher.main(["--data-root", str(tmp_path)])
     assert code != 0
     err = capsys.readouterr().err
+    # 第一条提示必须是「数据根可能指错了」，并带上实际数据根与查找过的文件。
+    assert launcher.DATA_ROOT_HINT_HEAD in err.splitlines()[0]
+    assert str(tmp_path) in err
+    assert str(tmp_path / launcher.CONFIG_NAME) in err
     assert "TLB_API_KEY" in err
-    assert "不启动 TUI" in err
+
+
+def test_main_starts_when_only_config_json_has_llm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+) -> None:
+    """只删环境里的 TLB_LLM_*、留着 config.json → 必须能起来（用户 1668a4b2 的报错）。"""
+    _write_config(
+        tmp_path,
+        {"llm": {"provider": "opencode", "model": "m-1", "base_url": "https://x.invalid/v1"}},
+    )
+    for name in ("TLB_LLM_PROVIDER", "TLB_LLM_MODEL", "TLB_LLM_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TLB_API_KEY", "k")
+    monkeypatch.setattr(launcher, "discover", lambda **_: (_ for _ in ()).throw(
+        launcher.InstanceNotFound("nope")
+    ))
+    started: list[dict] = []
+    proc = FakeProc()
+    handle = open(tmp_path / "log.txt", "w", encoding="utf-8")
+
+    def _start(**kwargs):
+        started.append(kwargs)
+        return proc, handle
+
+    monkeypatch.setattr(launcher, "start_sidecar", _start)
+    monkeypatch.setattr(launcher, "wait_for_sidecar", lambda *a, **k: 55555)
+    monkeypatch.setattr(launcher, "activate_sidecar_workspace", lambda *a, **k: "激活（测试）")
+    monkeypatch.setattr(launcher, "run_tui", lambda port, **_: 0)
+    monkeypatch.setattr(launcher, "stop_sidecar", lambda p, **k: "已退出")
+    monkeypatch.setattr(launcher, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(launcher, "stray_sidecars", lambda: [])
+
+    assert launcher.main(["--no-reuse", "--data-root", str(tmp_path)]) == 0
+    env = started[0]["env"]
+    assert env["TLB_LLM_PROVIDER"] == "opencode"
+    assert env["TLB_LLM_MODEL"] == "m-1"
+    out = capsys.readouterr().out
+    assert "来源 config:" in out
 
 
 def test_main_reports_sidecar_failure_with_log_tail(

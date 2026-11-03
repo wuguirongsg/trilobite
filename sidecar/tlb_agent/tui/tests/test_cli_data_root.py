@@ -50,7 +50,7 @@ def test_data_root_decides_session_root(tmp_path: Path, monkeypatch: pytest.Monk
     class _RecordingTui:
         """替身界面：只做「真实 store 上创建并保存一个会话」。"""
 
-        def __init__(self, instance, store=None, session=None) -> None:  # noqa: ANN001
+        def __init__(self, instance, store=None, session=None, **_kwargs) -> None:  # noqa: ANN001
             self.store = store
             seen_roots.append(store.root)
 

@@ -4,6 +4,7 @@
 
     python -m tlb_agent.tui                # 附着到当前数据根里的运行实例
     python -m tlb_agent.tui --port 57693   # 显式指定 sidecar 端口
+    python -m tlb_agent.tui --workspace .  # 工作区根（默认取当前目录）
     python -m tlb_agent.tui --resume       # 载入最近一个 TUI 会话
     python -m tlb_agent.tui --list-sessions
 """
@@ -18,6 +19,7 @@ from pathlib import Path
 from . import __version__
 from .instance import InstanceNotFound, default_data_root, discover
 from .sessions import SessionError, SessionStore, session_root
+from .workspace import resolve_root, workspace_binding
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,6 +29,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--port", type=int, default=None, help="sidecar 端口（跳过自动发现）")
     parser.add_argument("--data-root", default=None, help="数据根（默认与 sidecar 同解析）")
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="工作区根：默认取当前目录（在哪个目录启动，那个目录就是这个实例的项目目录）",
+    )
     parser.add_argument(
         "--resume",
         nargs="?",
@@ -46,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     # ``--data-root`` 必须同时决定会话落盘位置，否则 TUI 会一边连 X 的实例、
     # 一边把会话写进默认数据根（``SessionStore`` 的 root 是 sessions 目录本身）。
     store = SessionStore(session_root(data_root))
+    # 工作区 = 启动目录（启动器会显式传 ``--workspace``；直接跑 -m 时退回 cwd）。
+    binding = workspace_binding(resolve_root(args.workspace), data_root)
 
     if args.list_sessions:
         metas = store.list()
@@ -79,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import TrilobiteTui  # 延迟导入：--help / 发现失败时不需要 textual
 
-    app = TrilobiteTui(instance, store=store, session=session)
+    app = TrilobiteTui(instance, store=store, session=session, workspace=binding)
     app.run()
     return 0
 

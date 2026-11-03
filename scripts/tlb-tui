@@ -1,8 +1,10 @@
 #!/bin/sh
 # Trilobite 主智能体 · 终端界面：一条命令进 TUI。
 #
+#   cd ~/my-project && /path/to/scripts/tlb-tui   以当前目录为工作区（= 该项目）
 #   ./scripts/tlb-tui                 复用运行中的实例，没有就自起独立 sidecar
 #   ./scripts/tlb-tui --no-reuse      强制自起独立实例
+#   ./scripts/tlb-tui --data-root DIR 指定数据根（读它的 config.json）
 #   ./scripts/tlb-tui --help          全部参数
 #
 # 这里只是薄壳：定位 sidecar 的 venv 解释器，然后 exec 到
@@ -12,6 +14,10 @@ set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH= cd -- "$here/.." && pwd)
+
+# **启动目录就是工作区**：必须在 cd 到 sidecar/ 之前记下来，否则用户的项目目录会
+# 被这里的 cd 抹掉（历史 bug：终端因此只能认出 sidecar 目录）。
+start_dir=$(pwd -P)
 
 py="$repo/sidecar/.venv/bin/python"
 if [ ! -x "$py" ]; then
@@ -23,4 +29,5 @@ if [ -z "${py:-}" ]; then
 fi
 
 cd "$repo/sidecar"
-exec "$py" -m tlb_agent.tui.launcher "$@"
+# 先给默认工作区，再让用户参数覆盖（argparse 取最后一次出现的 --workspace）。
+exec "$py" -m tlb_agent.tui.launcher --workspace "$start_dir" "$@"

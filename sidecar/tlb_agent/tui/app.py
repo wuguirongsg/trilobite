@@ -38,6 +38,7 @@ from .client import ServerError, TuiClient, tool_output_text
 from .commands import COMMANDS, Command, candidates, help_text, lookup
 from .instance import Instance
 from .render import clip, extract_surface, host_only_hint, surface_text, tool_params_text
+from .workspace import WorkspaceBinding, workspace_binding
 from .sessions import Session, SessionError, SessionStore
 from .settings import TuiSettings, load_settings, save_settings
 
@@ -501,12 +502,15 @@ class TrilobiteTui(App[None]):
         client: TuiClient | None = None,
         store: SessionStore | None = None,
         session: Session | None = None,
+        workspace: WorkspaceBinding | None = None,
     ) -> None:
         super().__init__()
         self.instance = instance
         self.client = client or TuiClient(instance.base_url)
         self.store = store or SessionStore()
         self.session = session or self.store.create()
+        # 工作区 = 启动目录（启动器/入口已解析好；直接构造时按当前目录兜底）。
+        self.workspace = workspace or workspace_binding(Path.cwd(), instance.data_root)
         self.auto_connect = client is None
         self._stream: Any = None
         self._stream_widget: Markdown | None = None
@@ -561,10 +565,22 @@ class TrilobiteTui(App[None]):
         )
         if self.session.messages:
             await self._replay_history()
+        await self._report_workspace()
         self._refresh_status()
         self.query_one("#prompt", Input).focus()
         if self.auto_connect:
             asyncio.create_task(self._check_health())
+
+    async def _report_workspace(self) -> None:
+        """启动时说清「这个终端以哪个目录为工作区」，未登记则给一行可操作提示。
+
+        不打印这句的话，用户遇到的第一个问题一定是「为什么不读我的文件」——
+        模型那边只会说「未绑定项目」，而终端里没有绑定入口。
+        """
+        await self._system_line(f"工作区：{self.workspace.describe()}")
+        hint = self.workspace.hint()
+        if hint:
+            await self._system_line(hint)
 
     def _transcript(self) -> Vertical:
         """消息流容器（正文都挂这里；输入行是它的兄弟节点，不会被一起清掉）。"""
@@ -824,6 +840,8 @@ class TrilobiteTui(App[None]):
         lines = [
             f"实例：{self.instance.describe()}",
             f"数据根：{self.instance.data_root}",
+            f"工作区：{self.workspace.root}",
+            f"项目：{self._workspace_project_line()}",
             f"会话：{self.session.id}（{self.session.title or '未命名'}，{len(self.session.messages)} 条）",
             f"会话文件：{self.store.path_for(self.session.id)}",
             f"run：{self._run_id or '无'} · 状态：{self._state}",
@@ -831,6 +849,13 @@ class TrilobiteTui(App[None]):
             f"主题：{self.theme}",
         ]
         asyncio.create_task(self._system_line("\n".join(lines)))
+
+    def _workspace_project_line(self) -> str:
+        """``/status`` 里的一行：命中登记项目就报 id 与标题，否则说清「未登记」。"""
+        project = self.workspace.project
+        if project is None:
+            return f"未登记（{self.workspace.root.name or self.workspace.root} 不在项目登记表里）"
+        return f"{project.title or '（无标题）'} · {project.project_id}"
 
     def _switch_session(self, session: Session) -> None:
         self.session = session
@@ -1458,7 +1483,11 @@ class TrilobiteTui(App[None]):
         await self._system_line(f"审批 {head}：{name}" + (f"（{detail}）" if detail else ""))
 
     async def _show_project_picker(self, event: dict[str, Any]) -> None:
-        """未绑定项目时服务端会列出可选项目：终端必须把它渲染出来，否则用户无从选择。"""
+        """未绑定项目时服务端会列出可选项目：终端必须把它渲染出来，否则用户无从选择。
+
+        这里的措辞很关键：旧文案只说「绑定入口目前只在 GUI 里」——用户被留在死路上。
+        现在先说清本终端**已经有**的工作区根（启动目录），再给两条可执行的路。
+        """
         projects = event.get("projects") or []
         reason = str(event.get("reason") or "").strip()
         lines = [reason] if reason else []
@@ -1470,9 +1499,11 @@ class TrilobiteTui(App[None]):
                 lines.append(f"{index}) {title}" + (f" — {goal}" if goal else "") + f"（{pid}）")
             else:
                 lines.append(f"{index}) {project}")
+        lines.append(f"本终端的工作区：{self.workspace.root}（{self._workspace_project_line()}）")
         lines.append(
-            "本终端会话没有项目绑定，绑定入口目前只在 GUI 里；"
-            "要在这里读写某个项目的文件，请先在 GUI 把对话绑定到该项目，再回到 TUI。"
+            "要在这个目录上工作：先 Ctrl-D 退出，cd 到该目录后重新执行 scripts/tlb-tui"
+            "（启动目录就是工作区，会自动对上已登记项目）；"
+            "也可以直接说清要用上面哪个项目。"
         )
         await self._system_line("\n".join(lines))
 

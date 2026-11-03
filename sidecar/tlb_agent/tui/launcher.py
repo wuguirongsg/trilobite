@@ -16,10 +16,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from .instance import (
@@ -29,6 +31,7 @@ from .instance import (
     probe_health,
     run_dir,
 )
+from .workspace import WorkspaceBinding, activate_payload, workspace_binding
 
 #: 独立实例的端口文件（与 Host 的 ``sidecar.port`` 严格分开）。
 TUI_PORT_FILE_NAME = "tui-sidecar.port"
@@ -42,10 +45,20 @@ STRIP_ENV: tuple[str, ...] = (
     "TLB_PARENT_PID",
     "TLB_PORT_FILE",
     "TLB_VOICE_SESSION_TOKEN",
+    # 父进程（GUI）的活跃工作区/项目：独立实例必须以**启动目录**为准，
+    # 继承下来会让终端把文件读写指向用户当时在 GUI 打开的那个项目。
+    "TLB_VAULT_PATH",
+    "TLB_PROJECT_ID",
 )
 
 #: 本地/无密钥模型只需要这三项齐全。
 LLM_ENV: tuple[str, ...] = ("TLB_LLM_PROVIDER", "TLB_LLM_MODEL", "TLB_LLM_BASE_URL")
+
+#: 数据根里的配置文件（Host 与 sidecar 共用）。LLM 三件套优先从这里读。
+CONFIG_NAME = "config.json"
+
+#: 缺配置时的第一句：绝大多数「明明配过却没生效」都是数据根指错了。
+DATA_ROOT_HINT_HEAD = "数据根可能指错了。"
 
 #: 放在 sidecar 命令行里的无害标记：``main.py`` 不解析 argv，所以它只用来让
 #: ``pgrep -f`` 能精确找出「本次启动的」独立 sidecar，做孤儿复核。
@@ -56,19 +69,6 @@ SHUTDOWN_GRACE_SECONDS = 10.0
 POLL_INTERVAL_SECONDS = 0.1
 TAIL_LINES = 20
 
-MISSING_CONFIG_MESSAGE = """\
-[tlb-tui] 缺少 LLM 配置，独立 sidecar 起不来，因此不启动 TUI。
-请先设置下列环境变量（值不要写进仓库或文档）：
-
-  export TLB_LLM_PROVIDER=opencode
-  export TLB_LLM_MODEL=<模型名>
-  export TLB_LLM_BASE_URL=<OpenAI 兼容 base_url>
-  export TLB_API_KEY=<密钥>
-
-使用本地模型、不需要密钥时，TLB_LLM_PROVIDER / TLB_LLM_MODEL / TLB_LLM_BASE_URL
-三项齐全即可。
-"""
-
 
 class LauncherError(RuntimeError):
     """自起独立实例失败（sidecar 提前退出 / 端口迟迟不出现）。"""
@@ -78,25 +78,221 @@ class LauncherError(RuntimeError):
 
 
 def build_sidecar_env(
-    base: dict[str, str], data_root: Path, port_file: Path
+    base: dict[str, str],
+    data_root: Path,
+    port_file: Path,
+    *,
+    llm: "LLMSettings | None" = None,
+    workspace: Path | None = None,
+    project_id: str = "",
 ) -> dict[str, str]:
     """由父进程环境派生 sidecar 环境：剥掉 Host 相关项，钉住数据根与端口文件。
 
-    ``TLB_LLM_*`` / ``TLB_API_KEY`` 不在剥除清单里，因此原样继承。
+    - ``TLB_LLM_*`` / ``TLB_API_KEY`` 不在剥除清单里，因此原样继承；
+    - ``llm`` 里从 ``config.json`` 读到的三件套只**补**环境里缺的那几项
+      （环境变量优先，命令行临时覆盖不被配置文件盖掉）；
+    - ``workspace`` 写进 ``TLB_VAULT_PATH``：独立实例的工作区根就是启动目录；
+    - ``project_id`` 只在命中已登记项目时写入，未命中就**不写**（不伪造作用域）。
     """
     env = {key: value for key, value in base.items() if key not in STRIP_ENV}
     env["TLB_PORT_FILE"] = str(port_file)
     env["TRILOBITE_DATA_DIR"] = str(data_root)
+    if workspace is not None:
+        env["TLB_VAULT_PATH"] = str(workspace)
+    if project_id:
+        env["TLB_PROJECT_ID"] = project_id
+    if llm is not None:
+        for name, value in (
+            ("TLB_LLM_PROVIDER", llm.provider),
+            ("TLB_LLM_MODEL", llm.model),
+            ("TLB_LLM_BASE_URL", llm.base_url),
+        ):
+            if value and not (env.get(name) or "").strip():
+                env[name] = value
     return env
 
 
-def config_problem(env: dict[str, str]) -> str | None:
-    """配置是否够起一个独立 sidecar；不够时返回给用户看的提示，够了返回 ``None``。"""
-    if (env.get("TLB_API_KEY") or "").strip():
+@dataclass(frozen=True)
+class LLMSettings:
+    """起独立 sidecar 需要的 LLM 三件套（**不含密钥**）。"""
+
+    provider: str = ""
+    model: str = ""
+    base_url: str = ""
+    #: ``env`` / ``config:`` / ``mixed`` / ``none``，用于给用户解释来源。
+    source: str = "none"
+    #: 配置里声明的密钥环境变量名（只记名字，绝不读值、不打印值）。
+    key_env_names: tuple[str, ...] = ()
+
+    def missing(self) -> list[str]:
+        names = []
+        if not self.provider:
+            names.append("provider")
+        if not self.model:
+            names.append("model")
+        return names
+
+
+def config_path(data_root: Path) -> Path:
+    return Path(data_root) / CONFIG_NAME
+
+
+def read_config_llm(data_root: Path) -> LLMSettings:
+    """从 ``<数据根>/config.json`` 取 provider / model / base_url。
+
+    顺序：``llm`` 块（Host 设置页写的那份，视为默认项）→ 缺字段时用
+    ``llm_profiles`` 里的条目补齐（先找与 ``llm.model`` 同名的条目，再不行取
+    排序后的第一条，保证结果确定）。**配置文件里没有密钥**：``api_key_env``
+    只记变量名，值始终由进程环境提供，这里不读也不打印。
+    """
+    path = config_path(data_root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return LLMSettings()
+    if not isinstance(payload, dict):
+        return LLMSettings()
+    block = payload.get("llm")
+    block = block if isinstance(block, dict) else {}
+    provider = str(block.get("provider") or "").strip()
+    model = str(block.get("model") or "").strip()
+    base_url = str(block.get("base_url") or "").strip()
+    key_names = [str(block.get("api_key_env") or "").strip()]
+
+    profiles = payload.get("llm_profiles")
+    profile_base_url = ""
+    if isinstance(profiles, dict) and (not model or not provider or not base_url):
+        picked = _pick_profile(profiles, provider=provider, model=model)
+        if picked is not None:
+            profile_provider, profile_model, profile_base_url = picked
+            provider = provider or profile_provider
+            model = model or profile_model
+            base_url = base_url or profile_base_url
+    if not (provider or model or base_url):
+        return LLMSettings()
+    return LLMSettings(
+        provider=provider,
+        model=model,
+        base_url=base_url,
+        source=f"config:{path}",
+        key_env_names=tuple(name for name in key_names if name),
+    )
+
+
+def _pick_profile(
+    profiles: dict, *, provider: str, model: str
+) -> tuple[str, str, str] | None:
+    """在 ``llm_profiles`` 里挑一个默认条目：同名模型优先，否则排序取第一条。"""
+    candidates: list[tuple[str, str, str]] = []
+    for name in sorted(profiles, key=lambda item: str(item)):
+        models = profiles[name]
+        if not isinstance(models, dict):
+            continue
+        for key in sorted(models, key=lambda item: str(item)):
+            entry = models[key] if isinstance(models[key], dict) else {}
+            entry_model = str(entry.get("model") or key or "").strip()
+            if not entry_model:
+                continue
+            candidates.append(
+                (str(name).strip(), entry_model, str(entry.get("base_url") or "").strip())
+            )
+    if not candidates:
         return None
-    if all((env.get(name) or "").strip() for name in LLM_ENV):
-        return None
-    return MISSING_CONFIG_MESSAGE
+    for candidate in candidates:
+        if model and candidate[1] == model:
+            return candidate
+    for candidate in candidates:
+        if provider and candidate[0] == provider:
+            return candidate
+    return candidates[0]
+
+
+def resolve_llm(env: dict[str, str], data_root: Path) -> LLMSettings:
+    """合并环境变量与 ``config.json``：环境里显式给出的字段优先。"""
+    from_env = LLMSettings(
+        provider=(env.get("TLB_LLM_PROVIDER") or "").strip(),
+        model=(env.get("TLB_LLM_MODEL") or "").strip(),
+        base_url=(env.get("TLB_LLM_BASE_URL") or "").strip(),
+        source="env",
+    )
+    from_config = read_config_llm(data_root)
+    merged = LLMSettings(
+        provider=from_env.provider or from_config.provider,
+        model=from_env.model or from_config.model,
+        base_url=from_env.base_url or from_config.base_url,
+        key_env_names=from_config.key_env_names,
+    )
+    env_hit = bool(from_env.provider or from_env.model or from_env.base_url)
+    config_hit = bool(from_config.provider or from_config.model or from_config.base_url)
+    if env_hit and config_hit:
+        source = "mixed"
+    elif config_hit:
+        source = f"config:{config_path(data_root)}"
+    elif env_hit:
+        source = "env"
+    else:
+        source = "none"
+    return LLMSettings(
+        provider=merged.provider,
+        model=merged.model,
+        base_url=merged.base_url,
+        source=source,
+        key_env_names=merged.key_env_names,
+    )
+
+
+def key_env_hint(env: dict[str, str], llm: LLMSettings) -> str:
+    """密钥从哪来（只报**变量名**与是否有值，绝不打印值）。"""
+    names: list[str] = ["TLB_API_KEY"]
+    names.extend(name for name in llm.key_env_names if name and name not in names)
+    if "TLB_LLM_KEYS" not in names:
+        names.append("TLB_LLM_KEYS")
+    present = [name for name in names if (env.get(name) or "").strip()]
+    if not present:
+        return (
+            "未发现密钥环境变量（"
+            + " / ".join(names)
+            + "），本地模型可忽略这一项；云端模型请 export TLB_API_KEY=<密钥>。"
+        )
+    return "密钥来源：" + " / ".join(f"{name}（已设置）" for name in present)
+
+
+def missing_config_message(env: dict[str, str], data_root: Path) -> str:
+    """缺配置时的提示：**第一句必须是「数据根可能指错了」**，并给出实际查找路径。"""
+    llm = resolve_llm(env, data_root)
+    path = config_path(data_root)
+    found = "配置文件存在" if path.is_file() else "配置文件不存在"
+    missing = "、".join(llm.missing()) or "无"
+    lines = [
+        f"[tlb-tui] {DATA_ROOT_HINT_HEAD}",
+        f"实际使用的数据根：{data_root}",
+        f"已查找：{path}（{found}）",
+        f"config.json 里缺：{missing}；环境变量里也没给。",
+        "",
+        "先确认数据根对不对（这一步最常见）：",
+        f"  ./scripts/tlb-tui --data-root <真正的数据根>    # 常见是 ~/.trilobite 或 ~/.trilobite-dev",
+        "  或 export TRILOBITE_DATA_DIR=<真正的数据根>",
+        "",
+        "数据根确认无误后，二选一补齐配置：",
+        f"  1) 在 {path} 里写 llm.provider / llm.model / llm.base_url"
+        "（GUI 的设置页会写这份文件）；",
+        "  2) 或临时用环境变量：TLB_LLM_PROVIDER / TLB_LLM_MODEL / TLB_LLM_BASE_URL。",
+        "密钥只从环境变量读取，不写进 config.json 也不进仓库：export TLB_API_KEY=<密钥>。",
+    ]
+    return "\n".join(lines)
+
+
+def config_problem(env: dict[str, str], data_root: Path | None = None) -> str | None:
+    """配置是否够起一个独立 sidecar；不够时返回给用户看的提示，够了返回 ``None``。
+
+    与旧版的区别：不再要求「必须先 export 三个变量」，而是**先读数据根里的
+    ``config.json``**（GUI 本来就写这份文件），只把真正缺的东西报出来。
+    """
+    root = Path(data_root) if data_root is not None else default_data_root()
+    llm = resolve_llm(env, root)
+    if llm.missing():
+        return missing_config_message(env, root)
+    return None
 
 
 def read_port(path: Path) -> int | None:
@@ -235,6 +431,27 @@ def start_sidecar(
     return proc, log_handle
 
 
+def activate_sidecar_workspace(base_url: str, binding: WorkspaceBinding) -> str:
+    """把独立 sidecar 的进程级工作区指到启动目录；返回一句可核对的结果。
+
+    ``POST /workspace/activate``（字段 ``vault_path`` / ``project_id``）只改环境指针与
+    进程内缓存，不重启、不写数据根。未登记项目时不调用——端点要求真实的 project_id，
+    拿假 id 去激活等于骗服务端「这是某个真项目」。
+    """
+    payload = activate_payload(binding)
+    if payload is None:
+        return "未登记项目：跳过 /workspace/activate（不伪造 project_id）"
+    try:
+        import httpx
+
+        response = httpx.post(f"{base_url.rstrip('/')}/workspace/activate", json=payload, timeout=10.0)
+    except Exception as exc:  # noqa: BLE001 - 激活失败不该拦住终端
+        return f"/workspace/activate 失败：{exc}（工作区仍按 TLB_VAULT_PATH 生效）"
+    if response.status_code >= 400:
+        return f"/workspace/activate → HTTP {response.status_code}：{response.text[:200]}"
+    return f"/workspace/activate 已生效（project_id={payload['project_id']}）"
+
+
 def run_tui(
     port: int,
     *,
@@ -242,17 +459,23 @@ def run_tui(
     data_root: Path,
     resume: str | None = None,
     pass_port: bool = True,
+    workspace: Path | None = None,
 ) -> int:
     """起 TUI 子进程并等它退出；返回退出码。
 
     ``pass_port=False`` 时不给 ``--port``，让 TUI 自己再发现一次——这样状态行能显示真实
     来源（``instance-receipt`` / ``sidecar-port``），而不是笼统的 ``--port``。自起实例时
     必须显式传端口：那时 receipt 指向的是别的（GUI）实例。
+
+    ``workspace`` 是本次启动目录（TUI 的工作区根）：显式传给 TUI，避免子进程的 cwd
+    （``sidecar/``，为了能 ``-m tlb_agent.tui``）被误当成用户的工作区。
     """
     cmd = [sys.executable, "-m", "tlb_agent.tui"]
     if pass_port:
         cmd.extend(["--port", str(port)])
     cmd.extend(["--data-root", str(data_root)])
+    if workspace is not None:
+        cmd.extend(["--workspace", str(workspace)])
     if resume is not None:
         cmd.append("--resume")
         if resume:
@@ -272,10 +495,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "示例：\n"
+            "  cd ~/my-project && /path/to/scripts/tlb-tui      以当前目录为工作区（自起实例）\n"
             "  ./scripts/tlb-tui                 复用运行中的实例，没有就自起\n"
             "  ./scripts/tlb-tui --no-reuse      强制自起独立实例（不碰 GUI 的实例）\n"
             "  ./scripts/tlb-tui --keep          退出后保留自起的 sidecar（打印 pid/端口）\n"
             "  ./scripts/tlb-tui --resume        载入最近一个 TUI 会话\n"
+            "  ./scripts/tlb-tui --data-root ~/.trilobite   指定数据根（读它的 config.json）\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -291,6 +516,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="附着到指定端口的已有实例（只用于附着，不用于自起实例）",
     )
     parser.add_argument("--data-root", default=None, help="数据根（默认与 sidecar 同解析）")
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="工作区根（默认取启动时的当前目录）：这个目录就是这个终端实例的项目目录",
+    )
     parser.add_argument(
         "--resume",
         nargs="?",
@@ -311,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     data_root = Path(args.data_root) if args.data_root else default_data_root()
     root = sidecar_dir()
+    # 工作区 = 启动时所在目录（--workspace 可覆盖）。这是「启动目录即项目」的唯一来源。
+    binding = workspace_binding(args.workspace, data_root)
 
     if args.list_sessions:
         return subprocess.call(
@@ -332,11 +564,23 @@ def main(argv: list[str] | None = None) -> int:
             instance = None
         if instance is not None:
             print(f"[tlb-tui] 复用现有实例 {instance.describe()}", flush=True)
+            print(f"[tlb-tui] 工作区：{binding.describe()}", flush=True)
+            print(
+                "[tlb-tui] 复用实例时工作区由该实例的对话绑定 / 活跃工作区决定；"
+                "要以当前目录为工作区，加 --no-reuse 自起独立实例。",
+                flush=True,
+            )
+            if binding.hint():
+                print(f"[tlb-tui] {binding.hint()}", flush=True)
             return run_tui(
-                instance.port, cwd=root, data_root=data_root, resume=args.resume
+                instance.port,
+                cwd=root,
+                data_root=data_root,
+                resume=args.resume,
+                workspace=binding.root,
             )
 
-    problem = config_problem(dict(os.environ))
+    problem = config_problem(dict(os.environ), data_root)
     if problem is not None:
         print(problem, file=sys.stderr)
         return 3
@@ -357,7 +601,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[tlb-tui] 无法清理旧端口文件 {port_file}：{exc}", file=sys.stderr)
         return 1
 
-    env = build_sidecar_env(dict(os.environ), data_root, port_file)
+    llm = resolve_llm(dict(os.environ), data_root)
+    env = build_sidecar_env(
+        dict(os.environ),
+        data_root,
+        port_file,
+        llm=llm,
+        workspace=binding.root,
+        project_id=binding.project_id,
+    )
     try:
         proc, log_handle = start_sidecar(cwd=root, env=env, log_path=log_path)
     except OSError as exc:
@@ -378,6 +630,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"[tlb-tui] 端口文件 {port_file}", flush=True)
     print(f"[tlb-tui] sidecar 日志 {log_path}", flush=True)
+    print(f"[tlb-tui] 工作区：{binding.describe()}", flush=True)
+    print(f"[tlb-tui] 模型配置：{llm.provider}/{llm.model or '（未指定）'}"
+          f"（来源 {llm.source}）", flush=True)
+    print(f"[tlb-tui] {key_env_hint(dict(os.environ), llm)}", flush=True)
+    if binding.hint():
+        print(f"[tlb-tui] {binding.hint()}", flush=True)
+    print(
+        f"[tlb-tui] {activate_sidecar_workspace(f'http://127.0.0.1:{port}', binding)}",
+        flush=True,
+    )
     print(
         "[tlb-tui] 独立模式：截屏/摄像头/A2UI 原生渲染/app 控制/数据库/项目工作区等 "
         "Host 中介能力不可用，失败时会提示回 GUI。",
@@ -386,7 +648,13 @@ def main(argv: list[str] | None = None) -> int:
 
     code = 1
     try:
-        code = run_tui(port, cwd=root, data_root=data_root, resume=args.resume)
+        code = run_tui(
+            port,
+            cwd=root,
+            data_root=data_root,
+            resume=args.resume,
+            workspace=binding.root,
+        )
     finally:
         log_handle.close()
         if args.keep:

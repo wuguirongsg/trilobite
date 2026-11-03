@@ -916,3 +916,126 @@ def test_multiline_message_wraps_without_breaking_layout(tmp_path: Path) -> None
             assert message.region.width <= app.size.width
 
     asyncio.run(body())
+
+
+
+# ── 工作区（启动目录即项目） ────────────────────────────────────────────────
+
+
+def _make_registry(data_root: Path, rows: list[tuple[str, str, str]]) -> None:
+    """造一个只有 ``projects`` 表的登记库（与 Host 的 ``trilobite.db`` 同构）。"""
+    import sqlite3
+
+    data_root.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(data_root / "trilobite.db")
+    try:
+        connection.execute(
+            "CREATE TABLE projects (id TEXT PRIMARY KEY, title TEXT, path TEXT, status TEXT)"
+        )
+        connection.executemany(
+            "INSERT INTO projects (id, title, path, status) VALUES (?,?,?,'active')", rows
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_status_shows_registered_workspace(tmp_path: Path) -> None:
+    """在已登记项目目录启动：``/status`` 显示工作区根与项目，启动横幅同样报出工作区。"""
+    from tlb_agent.tui.workspace import workspace_binding
+
+    project_root = tmp_path / "proj"
+    project_root.mkdir()
+    _make_registry(tmp_path, [("p-1", "示例项目", str(project_root))])
+    binding = workspace_binding(project_root, tmp_path)
+
+    client = FakeClient([])
+    app = TrilobiteTui(
+        _instance(tmp_path),
+        client=client,
+        store=SessionStore(tmp_path / "sessions"),
+        workspace=binding,
+    )
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert "工作区" in _static_text(app)
+            app._run_command("/status")
+            assert await _wait(
+                pilot, lambda: "示例项目" in _static_text(app) and "p-1" in _static_text(app)
+            )
+            text = _static_text(app)
+            assert str(project_root) in text
+            # 已登记项目不该再出现「未在 Trilobite 登记」的提示
+            assert "未在 Trilobite 登记" not in text
+
+    asyncio.run(body())
+    assert client.sent == []
+
+
+def test_unregistered_workspace_prints_actionable_hint(tmp_path: Path) -> None:
+    """未登记目录启动：一行可操作提示（带目录 + 怎么登记），不是「请先绑定项目」。"""
+    from tlb_agent.tui.workspace import workspace_binding
+
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    _make_registry(tmp_path, [("p-1", "别的项目", str(tmp_path / "other"))])
+    binding = workspace_binding(loose, tmp_path)
+    assert binding.registered is False
+
+    app = TrilobiteTui(
+        _instance(tmp_path),
+        client=FakeClient([]),
+        store=SessionStore(tmp_path / "sessions"),
+        workspace=binding,
+    )
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            text = _static_text(app)
+            assert str(loose) in text
+            assert "未在 Trilobite 登记" in text
+            assert "请先绑定项目" not in text
+            app._run_command("/status")
+            assert await _wait(pilot, lambda: "未登记" in _static_text(app))
+
+    asyncio.run(body())
+
+
+def test_project_picker_tells_how_to_use_terminal_workspace(tmp_path: Path) -> None:
+    """服务端要求选项目时，终端给出 cd 后重开的可执行做法，而不是「只能回 GUI」。"""
+    from tlb_agent.tui.workspace import workspace_binding
+
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    binding = workspace_binding(loose, tmp_path)
+    app = TrilobiteTui(
+        _instance(tmp_path),
+        client=FakeClient(
+            [
+                {
+                    "type": "project_selection_required",
+                    "reason": "需要选择一个项目",
+                    "projects": [{"id": "p-2", "title": "候选项目"}],
+                },
+                {"type": "done"},
+            ]
+        ),
+        store=SessionStore(tmp_path / "sessions"),
+        workspace=binding,
+    )
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            prompt.value = "改一下项目里的文件"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: "候选项目" in _static_text(app))
+            text = _static_text(app)
+            assert str(loose) in text
+            assert "scripts/tlb-tui" in text
+
+    asyncio.run(body())
