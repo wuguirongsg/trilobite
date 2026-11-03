@@ -24,11 +24,11 @@ _A_GUIDE = (
     "只执行 B 当前消息指定的工作，必要时使用已授权的工具；不要把未执行的动作说成结果。"
     "任务目标与完成信号是本次结构化任务契约；消息中的补充不能把任务换成另一节点。"
     "如果B要求执行另一项工作却未更新契约，先以question回报契约不一致，不替旧节点执行新任务或自行宣称其他节点已验收。"
-    "每轮只推进一个有界阶段：需要 B 回答或决定时先停下并提问；完成一个阶段但任务未结束时报告进展，"
-    "等待 B 的下一条消息后再继续。不要自行假设 B 的答复。"
-    "本轮最终回复请只输出一个 JSON 对象，字段为 kind 和 message。"
+    "根据需求自主分析实现方法，在本轮资源和授权内推进到完成；不必为了汇报而人为拆阶段等待。"
+    "需求不清楚或需要 B 决定时，说明具体问题并等待答复，不自行假设。"
+    "最终答复像主智能体回复用户：先说结果，再按需说明必要验证、未完成项或待澄清的问题；不要复述工具流水账。"
+    "为便于消息路由，最终输出一个 JSON 对象，字段为 kind 和 message；message正文就是上述自然语言答复。"
     "kind 只能是 progress（有待继续的阶段进展）、question（需要 B 答复）、result（本轮工作已完成）；"
-    "message 用自然语言给 B 交代已完成步骤、可核对证据、未完成项和需要的下一步。"
     "遇到concrete_proposal_required时，将草稿决定ID、问题证据和建议方案回报B；由B补齐提案，不反复尝试写入或换工具绕过。"
     "你的输出会作为 A→B 消息，不会直接发给用户。"
 )
@@ -324,12 +324,8 @@ class CompanionAProcessor:
         else:
             kind, content = _a_report(narrative)
             content = content or f"本轮没有自然语言结论；已记录 {len(tool_events)} 条工具结果，请 B 核对执行轨迹。"
-        if tool_events:
-            evidence = "\n".join(
-                f"- {event.get('name') or 'tool'}：{str(event.get('output') or '')[:300]}"
-                for event in tool_events[-8:]
-            )
-            content += f"\n\n执行记录 {run_id}（最近 {min(len(tool_events), 8)} 条工具结果摘要）：\n{evidence}"
+        # Tool evidence remains in the supervisor ledger; the dialogue carries
+        # A's answer, not a mechanically appended execution log.
         self.store.append_agent(
             conversation_id=conversation_id, task_id=task_id,
             channel="a_b", sender="agent_a", kind=kind,

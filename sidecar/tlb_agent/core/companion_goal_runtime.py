@@ -808,7 +808,7 @@ class CompanionGoalRuntime:
                 self.context_reviews.assert_current(goal, handoff['snapshot'])
                 try:
                     await channel.post(
-                        f"本次节点：{node['title']}\n完成标准：{node['success_signal']}\n\n{handoff['task']}",
+                        handoff['task'],
                         node['project_id'] or goal['project_id'], False)
                 except (ValueError, RuntimeError) as exc:
                     from tlb_agent.core.companion_goal_phases import validate_execution

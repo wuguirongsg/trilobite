@@ -8,6 +8,7 @@ A. A is a peer recipient in the message ledger, never a tool invocation.
 from __future__ import annotations
 
 from tlb_agent.core.companion_goal_conversations import is_global_b
+from tlb_agent.core.companion_goal_prompts import B_DIALOGUE_GUIDE
 
 import asyncio
 import json
@@ -98,7 +99,7 @@ _SYSTEM = (
     "若决定自己完成，必须根据实际工具证据说明做了什么，不要把调查当成完成，也不要声称 A 已执行。"
     "每个任务最多有六轮 A 执行；仅在确实无需回复或行动时选择 wait；不要输出隐藏思维链。"
 )
-_SYSTEM += MANAGER_GUIDE
+_SYSTEM += MANAGER_GUIDE + B_DIALOGUE_GUIDE
 
 _B_REACT_GUIDE = (
     "你是完整 ReAct 智能体 B。当前输入包含来源明确的用户或 A 消息及有界历史。"
@@ -117,7 +118,7 @@ _B_REACT_GUIDE = (
     "日常聊天、知识问答和产品比较不需要绑定项目，可以直接回答或使用已授权的通用工具。"
     "项目操作需求以当前触发消息为准，历史任务和长期目标只是背景，不应阻断日常对话。"
 )
-_B_REACT_GUIDE += MANAGER_GUIDE
+_B_REACT_GUIDE += MANAGER_GUIDE + B_DIALOGUE_GUIDE
 
 _HOME_REACT_GUIDE = (
     "这是 B 的全局自主 home，不应要求用户把它永久绑定到一个项目。"

@@ -125,8 +125,11 @@ def test_a_result_returns_to_b_and_user(tmp_path, monkeypatch):
         ]
         assert seen == ["user", "agent_a"]
         user_messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
-        assert user_messages[-1]["content"].startswith("A 报告：日志路径 log.txt")
-        assert "read_file" in user_messages[-1]["content"]
+        assert user_messages[-1]["content"]=="A 报告：日志路径 log.txt"
+        assert exchange[-1]['content']=='日志路径 log.txt'
+        run=companion_a.get_chat_supervisor().companion_runs('companion:one','a',task['task_id'])[0]
+        assert any(e.get('type')=='tool_end' and e.get('output')=='log.txt'
+                   for e in companion_a.get_chat_supervisor().events_after(run.run_id))
         assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_a") == []
         assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_b") == []
 

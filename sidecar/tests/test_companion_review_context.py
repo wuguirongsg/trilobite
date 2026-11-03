@@ -314,8 +314,11 @@ def test_forged_fact_reference_cannot_be_promoted_into_a_handoff(env,monkeypatch
     monkeypatch.setattr(companion_autonomy,'_structured',model)
     monkeypatch.setattr(companion_goal_runtime,'observe_chat',forbidden)
     actual=run(env)
-    assert actual.status=='failed'
-    assert env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]['status']=='failed'
+    assert actual.status=='completed'
+    review=env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]
+    audit=env.runtime.context_reviews.read(env.goal['goal_id'],env.goal['phase_id'],review['review_id'])
+    assert audit['status']=='completed' and json.loads(audit['result_json'])['action']=='wait'
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']!='completed'
 
 
 @pytest.mark.parametrize('bad',['a-run:missing:tool:4064','a-run:broken','a-run:missing:tool:abc'])
@@ -344,7 +347,60 @@ def test_failed_source_lookup_cannot_be_reused_as_a_final_fact(env,monkeypatch):
                 read_requests=[ReviewRead(reference='a-run:missing:tool:1')])
         return execute(facts=[ReviewFact(statement='伪造事实',evidence_refs=['a-run:missing:tool:1'])])
     monkeypatch.setattr(companion_autonomy,'_structured',model)
-    assert run(env).status=='failed'
+    assert run(env).status=='completed'
+    review=env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]
+    audit=env.runtime.context_reviews.read(env.goal['goal_id'],env.goal['phase_id'],review['review_id'])
+    result=json.loads(audit['result_json'])
+    assert result['action']=='wait' and result['facts']==[] and result['evidence_refs']==[]
+    assert env.runtime.store.goal(env.goal['goal_id'])['failures']==0
+
+
+def test_final_reference_typo_can_be_corrected_before_any_business_action(env,monkeypatch):
+    calls=[]
+    references={}
+    async def model(_sid,_cfg,schema,_guide,payload):
+        if schema is GoalCycleDecision:
+            return GoalCycleDecision(action='complete',reason='现场核查通过',public_update='已确认实际结果',
+                evidence_refs=[payload['current_tools'][0]['evidence_id']])
+        assert schema is NextTaskReview
+        calls.append(payload)
+        if len(calls)==1:
+            reference=payload['resume_brief']['background_previous_reviews']['reference']
+            # The real failure changed part of the review UUID after reading it.
+            prefix,_,source_id=reference.split(':')
+            bad=f'{prefix}:wrong-review-id:{source_id}'
+            references.update(good=reference,bad=bad)
+            return NextTaskReview(action='replan',reason='依据旧记录调整',
+                steps=[{'key':'next','title':'后续工作','success_signal':'实际证据'}],
+                facts=[ReviewFact(statement='旧复审仅供参考',evidence_refs=[bad])])
+        good,bad=references['good'],references['bad']
+        assert payload['reference_errors']==[{'reference':bad,'error':'review_source_not_found'}]
+        assert '尚未提交' in payload['inspection_progress']['feedback']
+        return execute(facts=[ReviewFact(statement='旧复审仅供参考',evidence_refs=[good])])
+    # Pack an older-review index so the model receives a real review-scoped reference.
+    original=env.runtime.context_payload
+    def payload(*args):
+        value=original(*args)
+        value['resume_brief']['previous_reviews']=[{'summary':'旧调查已保存'}]
+        return value
+    monkeypatch.setattr(env.runtime,'context_payload',payload)
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    business=[]
+    async def verify(req):
+        assert len(calls)==2  # Only the corrected handoff reaches execution.
+        handoff=json.loads(req.messages[0].content)['next_task']
+        assert handoff['evidence_refs']==[references['good']]
+        assert references['bad'] not in req.messages[0].content
+        business.append(req.run_id)
+        yield {'type':'tool_end','name':'read_file','ok':True,'output':'当前实际结果'}
+        yield {'type':'done'}
+    monkeypatch.setattr(companion_goal_runtime,'observe_chat',verify)
+    assert run(env).status=='completed'
+    assert len(calls)==2
+    assert len(business)==1
+    assert len(env.runtime.store.nodes(env.goal['goal_id']))==1
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']=='completed'
+    assert env.runtime.store.goal(env.goal['goal_id'])['failures']==0
 
 
 def test_cancelled_review_keeps_audit_and_does_not_execute(env,monkeypatch):
@@ -596,7 +652,13 @@ def test_ready_a_dispatch_reuses_one_review_and_repeated_ticks_do_not_duplicate_
     actual=run(env)
     assert actual.status=='completed' and calls==[NextTaskReview] and len(kicks)==1
     instruction = env.messages.messages_after(env.cid, thread_id='companion-task:' + kicks[0])[-1]['content']
-    assert env.node['success_signal'] in instruction
+    assert instruction=='核对当前文件及测试证据'
+    task=env.messages.task_for_conversation(env.cid,kicks[0])
+    assert task['success_signal']==env.node['success_signal']
+    from tlb_agent.core.companion_a import CompanionAProcessor
+    trigger=env.messages.messages_after(env.cid,thread_id='companion-task:'+kicks[0])[-1]
+    request=CompanionAProcessor(env.messages)._request(trigger,task)
+    assert env.node['success_signal'] in ''.join(request.plugin_prompts)
     for _ in range(3):asyncio.run(env.runtime.tick())
     # A normal start needs no second model review after the committed dispatch.
     assert len(env.messages.recent_tasks(env.cid))==1 and calls==[NextTaskReview]

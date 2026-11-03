@@ -113,7 +113,7 @@ class NextTaskReview(BaseModel):
     action: Literal['inspect', 'execute', 'delegate_a', 'wait', 'complete', 'replan']
     node_id: str = Field(default='', max_length=128, description='Exact current_node.node_id; never select another node by changing the task text.')
     steps: list[GoalStep] = Field(default_factory=list, max_length=8)
-    task: str = Field(default='', max_length=3000)
+    task: str = Field(default='', max_length=3000, description='给A的自然语言需求：背景原因、要做什么、期望结果；实现方法由A判断，仅保留必要约束。')
     success_signal: str = Field(default='', max_length=4000)
     facts: list[ReviewFact] = Field(default_factory=list, max_length=6)
     unknowns: list[ShortText] = Field(default_factory=list, max_length=6)
@@ -552,9 +552,30 @@ class ContextReviewStore:
                     if node is not None:
                         result.success_signal = node['success_signal']
                 refs = set(result.evidence_refs) | {ref for fact in result.facts for ref in fact.evidence_refs}
-                for ref in refs - known:
+                invalid = []
+                for ref in sorted(refs - known):
                     # Older evidence may be cited by the prior handoff, but still requires scope validation.
-                    self.source(goal['goal_id'], goal['phase_id'], ref)
+                    receipt = self.read_receipt(review_id, goal, ReviewRead(reference=ref))
+                    self.assert_current(goal, snapshot)
+                    if receipt.get('error'):
+                        invalid.append({'reference': ref, 'error': receipt['error']})
+                    else:
+                        known.add(ref)
+                if invalid:
+                    # Reject the decision, not the whole run. Never guess IDs or
+                    # discard unsupported facts and then execute the remainder.
+                    context['reference_errors'] = invalid
+                    context['inspection_progress']['feedback'] = (
+                        '最终决定尚未提交：reference_errors中的引用无效。请从目录或读取回执精确复制引用，'
+                        '重新核对相关事实后再提交；可继续inspect，缺资料可wait，不得把查找失败当作事实或验收通过。')
+                    self.event(review_id, 'reference_rejected', {'action': result.action, 'errors': invalid})
+                    stalled += 1
+                    if stalled < 3:
+                        continue
+                    result = NextTaskReview(action='wait', reason='引用仍未核对成功，调查已保存，等待补充资料后继续。',
+                        wake_condition='准确来源或新证据到达，或登记复查时间到期')
+                    refs = set()
+                    self.event(review_id, 'inspection_deferred', result.model_dump())
                 handoff = {**result.model_dump(exclude={'read_requests'}), 'review_id': review_id, 'source_run_id': req.run_id,
                     'snapshot': snapshot, 'evidence_refs': sorted(refs), 'covered_evidence': sorted(known),
                     'valid_for': {k:snapshot[k] for k in ('goal_id','phase_id','version','work_round','policy','procedure','tasks')},
