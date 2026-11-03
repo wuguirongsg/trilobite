@@ -18,7 +18,7 @@ from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import file_execution_guide
 from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PREPARATION_GUIDE
-from tlb_agent.core.companion_management import management_context, routine_wait
+from tlb_agent.core.companion_management import management_context
 from tlb_agent.core.companion_goal_prompts import GOAL_GUIDE, DECISION_GUIDE, goal_guide, purpose_for
 
 
@@ -718,17 +718,11 @@ class CompanionGoalRuntime:
             if not isinstance(review, DispatchReview):
                 raise ValueError('invalid_dispatch_review')
             payload['dispatch_review'] = review.model_dump()
-            if routine_wait(review):
-                review.action = 'investigate'
-                review.public_update = '本轮决定：' + review.management.decision + '\n先核查执行条件，再落实计划并交A。'
-                payload['management_correction'] = '已选普通方案，转入核查和落实，不等待用户确认实现细节。'
-                req.plugin_prompts.append('你已选择授权内方案，不再等待用户批准普通细节。请依据已有事实落实计划并及时交A。')
             if review.management:
                 from tlb_agent.core.companion_work_ledger import WorkLedger
                 WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'],
                     summary='派发复审决定：' + review.management.topic[:300],
-                    data={'dispatch_review': payload['dispatch_review'], 'effective_action': review.action,
-                          'correction': payload.get('management_correction')},
+                    data={'dispatch_review': payload['dispatch_review']},
                     request_key=f'dispatch-review:{req.run_id}', run_id=req.run_id, node_id=node['node_id'], system=True)
             self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
                 channel='user_b', sender='agent_b', kind='goal_update', content=review.public_update,
@@ -905,14 +899,6 @@ class CompanionGoalRuntime:
         validate_execution()
         if not isinstance(decision, GoalCycleDecision):
             raise ValueError("invalid_goal_decision")
-        if routine_wait(decision) and not decision.next_check_seconds:
-            # One bounded correction, never an automatic grant or blind dispatch.
-            decision = await self.context_reviews.call(req, goal, 'decision_correction', GoalCycleDecision, goal_guide(goal, 'decision', payload),
-                {**payload, 'management_correction': '已自主决定的普通方案需要落实为计划/派发/核验，不能等用户再决定。',
-                 'previous_decision': decision.model_dump()}, _structured)
-            validate_execution()
-            if not isinstance(decision, GoalCycleDecision) or (routine_wait(decision) and not decision.next_check_seconds):
-                raise ValueError('manager_decision_requires_execution')
         latest = self.store.goal(goal["goal_id"])
         if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
             if node:
@@ -935,15 +921,10 @@ class CompanionGoalRuntime:
     async def apply(self, req, goal, node, observations, payload, decision):
         if decision.action in {'delegate_a', 'complete'} and self.procedures.needs_plan_review(goal):
             raise ValueError('goal_plan_review_required')
-        if routine_wait(decision) and not decision.next_check_seconds:
-            # B 给出明确复查时间的等待属于自主计划，不再判为无效。
-            raise ValueError('manager_decision_requires_execution')
         public_update = decision.public_update
         if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal, node):
             raise ValueError('user_paused_task_requires_explicit_resume')
         shared_template = None
-        if decision.reuse_description and (decision.action != 'complete' or node is not None):
-            raise ValueError('template_requires_whole_round_completion')
         evidence = payload["evidence"] + payload["current_tools"]
         valid = {e["evidence_id"] for e in evidence}
         if not set(decision.evidence_refs) <= valid:
@@ -1036,9 +1017,7 @@ class CompanionGoalRuntime:
                 if _a_task_requires_project(node['title'], node['success_signal']):
                     raise ValueError('node_project_required_or_mismatch')
             previous = self.task(node["task_id"]) if node["task_id"] else None
-            # 诊断凭据不再绑定「本轮」必须有成功工具：上一轮的诊断不因跨轮失效。
-            verified_retry = bool(decision.retry_reason.strip()) and decision.recovery_verified
-            if previous and previous['status'] == 'completed' and not verified_retry:
+            if previous and previous['status'] == 'completed' and not decision.retry_reason.strip():
                 # 已交回结果：先把节点转验收态，不重复派 A。
                 self.store.finish_node(node["node_id"], 'evaluating', 'A已交回结果，先验收再决定下一步', [], run_id=req.run_id)
                 self.store.defer(goal["goal_id"], 'A已交回结果，先验收', phase_id=goal['phase_id'], delay=0, observation_seq=observed_seq, stage='execute')
@@ -1049,21 +1028,16 @@ class CompanionGoalRuntime:
                                  phase_id=goal['phase_id'], delay=60, observation_seq=observed_seq, stage='execute')
                 return
             retrying = previous and previous['status'] in {'blocked', 'interrupted', 'completed'}
-            if retrying and not verified_retry:
-                raise ValueError('goal_retry_requires_diagnosis: 填写retry_reason和recovery_verified后即可重试。')
-            # 中断/副作用的文本匹配不再禁派：真实失败已由 retrying 分支按诊断凭据处理。
+            # B judges recovery from the available evidence. A model-supplied
+            # checkbox is not proof; live-task, pause and tool authority checks remain.
             with self.store.connect() as conn:
                 from tlb_agent.core.companion_procedures import task_procedure_current
                 previous_current = not previous or task_procedure_current(conn, previous['task_id'])
             continuing = previous and previous_current and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
                 previous['conversation_id'], previous["task_id"]) in {"progress", "question"}
-            budget_exhausted = bool(continuing and self.controller.messages.count_a_turns(previous["task_id"]) >= 6)
             if continuing and previous["project_id"] != pid:
-                raise ValueError("task_project_mismatch_or_dialogue_budget_exhausted")
-            if budget_exhausted:
-                # A 对话轮数用尽：不再续聊，另建新任务继续推进，不中断目标。
-                continuing = False
-            if previous and not continuing and not retrying and not budget_exhausted:
+                raise ValueError("task_project_mismatch")
+            if previous and not continuing and not retrying:
                 # 已有任务未验收：转验收态，不隐式建立另一任务。
                 self.store.finish_node(node["node_id"], 'evaluating', '先验收或修订已有任务', [], run_id=req.run_id)
                 self.store.defer(goal["goal_id"], '先验收或修订已有任务', phase_id=goal['phase_id'], delay=0, observation_seq=observed_seq, stage='execute')
@@ -1154,7 +1128,7 @@ class CompanionGoalRuntime:
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq,
                              delay=0 if available and (not node or available['node_id'] != node['node_id']) else wake)
         from tlb_agent.core.companion_work_ledger import WorkLedger
-        if decision.reuse_description and procedure:
+        if decision.reuse_description and procedure and decision.action == 'complete' and node is None:
             try:
                 shared_template = self.procedures.share(goal['goal_id'], goal['phase_id'], procedure['revision'], decision.reuse_description)['template_id']
             except ValueError as exc:

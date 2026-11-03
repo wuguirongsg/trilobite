@@ -1,10 +1,7 @@
-from types import SimpleNamespace
-
 import pytest
-from pydantic import ValidationError
 
 from tlb_agent.core.companion_b import BDecision
-from tlb_agent.core.companion_management import ManagerDecision, routine_wait
+from tlb_agent.core.companion_management import ManagerDecision
 
 
 def decision(**changes):
@@ -12,29 +9,19 @@ def decision(**changes):
                                   basis='现有任务支持串行队列', next_step='交A实现并测试', **changes))
 
 
-@pytest.mark.parametrize('waiting_for', ['agent', 'evidence', 'environment', 'schedule'])
-def test_legitimate_autonomous_wait_is_preserved(waiting_for):
+@pytest.mark.parametrize('waiting_for', ['none', 'user', 'agent', 'evidence', 'environment', 'schedule'])
+def test_wait_is_not_rejected_by_management_classification(waiting_for):
     choice = decision(waiting_for=waiting_for)
-    assert not routine_wait(SimpleNamespace(action='wait', management=choice))
     assert BDecision(action='wait', management=choice).action == 'wait'
-
-
-@pytest.mark.parametrize('waiting_for', ['none', 'user'])
-def test_ordinary_selected_option_cannot_become_user_prerequisite(waiting_for):
-    choice = decision(waiting_for=waiting_for)
-    assert routine_wait(SimpleNamespace(action='wait', management=choice))
-    with pytest.raises(ValidationError, match='requires_reply_or_action'):
-        BDecision(action='wait', management=choice)
-    assert BDecision(action='reply_user', reply_user='我会实施并验证排队输入', management=choice).reply_user
 
 
 @pytest.mark.parametrize('changes', [dict(boundary='none', question='选择A还是B？'),
                                      dict(boundary='permissions', question='')])
-def test_escalation_requires_explicit_boundary_and_concrete_question(changes):
+def test_management_notes_do_not_block_an_answer_due_to_optional_classification(changes):
     data = decision().model_dump()
     data.update(category='needs_user', **changes)
-    with pytest.raises(ValidationError, match='requires_real_boundary_and_question'):
-        ManagerDecision(**data)
+    choice=ManagerDecision(**data)
+    assert BDecision(action='reply_user',reply_user='我先核对现有授权并处理可执行部分',management=choice).action=='reply_user'
 
 
 def test_permission_change_is_recommendation_not_automatic_authority():
@@ -42,9 +29,6 @@ def test_permission_change_is_recommendation_not_automatic_authority():
     data.update(category='needs_user', boundary='permissions',
                 decision='建议保持原审批档位；新增宿主权限另行申请', question='是否增加指定宿主访问权限？')
     choice = ManagerDecision(**data)
-    assert choice.waiting_for == 'user'
-    assert not routine_wait(SimpleNamespace(action='wait', management=choice))
-    with pytest.raises(ValidationError, match='must_not_be_a_user_question'):
-        ManagerDecision(**{**data, 'category': 'self_decided'})
-    with pytest.raises(ValidationError, match='requires_concrete_choice'):
-        ManagerDecision(**{**data, 'decision': '   '})
+    assert BDecision(action='wait',management=choice).action=='wait'
+    # These are notes, not a Host approval or an executable policy update.
+    assert 'approval' not in choice.model_dump() and 'policy_version' not in choice.model_dump()

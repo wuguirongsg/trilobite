@@ -15,10 +15,10 @@ from tlb_agent.core.companion_goal_phases import current_execution, validate_exe
 
 class DispatchArgs(BaseModel):
     node_id: str = Field(default='', max_length=128, description='Exact current_node.node_id. Omitted binds to the current node. A different step requires persisted completion/replanning and a later scheduler turn, never just different message text.')
-    message: str = Field(min_length=1, max_length=16000, description='Complete B-to-A instruction for the current node; include scope, constraints and required evidence.')
+    message: str = Field(min_length=1, max_length=16000, description='Natural B-to-A request: context, desired work and outcome, with necessary constraints; A chooses implementation.')
     project_id: str | None = Field(default=None, max_length=128, description='Confirmed registered project ID; omitted uses the current switched project or the planned node project.')
-    recovery_verified: bool = Field(default=False, description='Only true after real tools reconciled prior uncertain effects; it grants no additional permission.')
-    retry_reason: str = Field(default='', max_length=1000, description='Only for a diagnosed failed/blocked attempt or an A result rejected by current real tool verification. Explain the acceptance failure and correction after reconciling effects; the rejection and parent attempt are persisted atomically. Never use a retry to start another node.')
+    recovery_verified: bool = Field(default=False, description='Optional compatibility record, not a required checkbox or an authority grant. Reconcile uncertain effects before continuing.')
+    retry_reason: str = Field(default='', max_length=1000, description='For a completed delivery needing repair, explain the acceptance failure. For failed/interrupted work, record useful recovery context as needed. Parent attempts remain linked; never use a retry to start another node.')
 
 
 def build_companion_task_tools(session_id: str) -> list:

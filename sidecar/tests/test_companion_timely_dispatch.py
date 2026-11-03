@@ -115,13 +115,10 @@ def test_b_can_investigate_then_send_during_react_and_never_reaches_late_edits(e
     assert runtime.store.nodes(goal['goal_id'])[0]['task_id'] == kicked[0]
 
 
-def test_b_owned_work_retains_react_and_requires_an_explanation(env, monkeypatch):
+def test_b_can_choose_direct_work_without_an_extra_explanation_field(env, monkeypatch):
     _, runtime, goal, kicked = env
-    with pytest.raises(ValueError):
-        GoalStep(key='b', title='核验', success_signal='真实证据', executor='b')
-    with pytest.raises(ValueError):
-        plan(env, executor='b')
-    node = plan(env, project_id='project-1', executor='b', executor_reason='B核对验收证据')
+    GoalStep(key='b', title='核验', success_signal='真实证据', executor='b')
+    node = plan(env, project_id='project-1', executor='b')
     seen = []
     async def observe(req):
         seen.append(req)

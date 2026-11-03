@@ -332,7 +332,8 @@ def test_a_prose_without_successful_tools_cannot_pass_goal_acceptance(runtime_en
     assert "successful_tool_evidence" in node["reason"]
 
 
-def test_a_question_is_evaluated_by_b_then_continues_same_task(runtime_env, monkeypatch):
+@pytest.mark.parametrize('previous_turns',[1,6,9])
+def test_a_question_is_evaluated_by_b_then_continues_same_task(runtime_env, monkeypatch, previous_turns):
     controller, runtime = runtime_env
     goal = user_goal(runtime.store)
     node = runtime.store.add_plan(goal["goal_id"], 1, [step(project_id="p1")], [], "拆分", set())[0]
@@ -342,6 +343,9 @@ def test_a_question_is_evaluated_by_b_then_continues_same_task(runtime_env, monk
     run_cycle(runtime, goal, node)
     node = runtime.store.nodes(goal["goal_id"])[0]
     task_id = node["task_id"]
+    for index in range(1,previous_turns):
+        controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID,task_id=task_id,channel='a_b',
+            sender='agent_b',kind='task',content='补充核对事实',idempotency_key=f'earlier-turn:{index}')
     controller.messages.set_task_status(HOME_CONVERSATION_ID, task_id, "waiting_for_b", allowed=("queued",))
     question = controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=task_id, channel="a_b",
         sender="agent_a", kind="question", content="应验证哪个版本？", idempotency_key="a-question")
@@ -356,7 +360,7 @@ def test_a_question_is_evaluated_by_b_then_continues_same_task(runtime_env, monk
     run_cycle(runtime, runtime.store.goal(goal["goal_id"]), node)
     assert len(controller.messages.recent_tasks(HOME_CONVERSATION_ID)) == 1
     assert controller.messages.task_for_conversation(HOME_CONVERSATION_ID, task_id)["status"] == "queued"
-    assert controller.messages.count_a_turns(task_id) == 2
+    assert controller.messages.count_a_turns(task_id) == previous_turns+1
 
 
 def test_goal_api_requires_host_and_validates_source_versions(monkeypatch, tmp_path):

@@ -16,16 +16,10 @@ class GoalStep(BaseModel):
     parent_id: str | None = Field(default=None, max_length=128)
     depends_on: list[str] = Field(default_factory=list, max_length=8)
     evidence_ids: list[str] = Field(default_factory=list, max_length=8)
-    executor: Literal['a', 'b'] = Field(default='a', description='A executes concrete tasks; B may own investigation or small direct work with a reason.')
+    executor: Literal['a', 'b'] = Field(default='a', description='Usually A executes concrete tasks; B can choose to own investigation or small direct work.')
     executor_reason: str = Field(default='', max_length=1000)
     access_mode: Literal['exclusive', 'read_only'] = Field(default='exclusive',
         description='read_only restricts tools to safe file/project/web reads; no shell, Python, browser/device, mutation or nested agents. Shared workspace tasks can overlap only in this mode.')
-
-    @model_validator(mode='after')
-    def explain_executor(self):
-        if self.executor == 'b' and not self.executor_reason.strip():
-            raise ValueError('b_executor_reason_required')
-        return self
 
 
 class GoalIssue(BaseModel):
@@ -46,8 +40,8 @@ class GoalCycleDecision(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=12)
     project_id: str | None = Field(default=None, max_length=128)
     message_a: str = Field(default="", max_length=16000)
-    recovery_verified: bool = False
-    retry_reason: str = Field(default='', max_length=1000, description='Only for a failed/blocked prior A attempt after current tools reconciled effects; not a way to bypass pending acceptance or user pauses.')
+    recovery_verified: bool = Field(default=False, description='Optional compatibility record, never a dispatch prerequisite or permission grant.')
+    retry_reason: str = Field(default='', max_length=1000, description='Explain why a completed delivery failed acceptance before requesting repair; for failed/interrupted tasks, describe recovery when useful.')
     next_check_seconds: int | None = Field(default=None, ge=60, le=2592000)
     reuse_description: str = Field(default='', max_length=1000, description='Only on whole-goal/round completion: when this verified method is useful for other goals, describe its applicability')
     management: ManagerDecision | None = None

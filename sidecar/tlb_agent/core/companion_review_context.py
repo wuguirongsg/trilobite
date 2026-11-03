@@ -131,8 +131,6 @@ class NextTaskReview(BaseModel):
             raise ValueError('review_task_and_success_required')
         if self.action == 'inspect' and not self.read_requests:
             raise ValueError('review_read_required')
-        if self.action == 'wait' and not self.wake_condition.strip():
-            raise ValueError('review_wait_condition_required')
         if self.action == 'complete' and not (self.evidence_refs or self.facts):
             raise ValueError('review_completion_evidence_required')
         if self.action == 'replan' and not self.steps:

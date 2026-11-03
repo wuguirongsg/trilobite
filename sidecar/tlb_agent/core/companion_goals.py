@@ -406,8 +406,6 @@ class CompanionGoalStore:
                 executor_reason = step.get('executor_reason', '')
                 if executor not in {'a', 'b'} or not isinstance(executor_reason, str) or len(executor_reason) > 1000:
                     raise ValueError('invalid_node_executor')
-                if executor == 'b':
-                    executor_reason = _text(executor_reason, 1000)
                 key = step["key"]
                 if key in aliases or key in existing:
                     raise ValueError("duplicate_plan_key")

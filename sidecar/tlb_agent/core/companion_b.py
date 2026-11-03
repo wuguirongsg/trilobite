@@ -25,7 +25,7 @@ from tlb_agent.core import host_client
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
 from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
-from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
+from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context
 from tlb_agent.core.llm import (
     bind_llm_override, bind_llm_session, get_llm, reset_llm_override,
     reset_llm_session,
@@ -59,8 +59,6 @@ class BDecision(BaseModel):
 
     @model_validator(mode="after")
     def require_selected_messages(self) -> "BDecision":
-        if routine_wait(self):
-            raise ValueError('manager_decision_requires_reply_or_action')
         if self.action in {"reply_user", "both"} and not self.reply_user.strip():
             raise ValueError("B reply required")
         if self.action in {"message_a", "both"} and not all(
@@ -97,7 +95,7 @@ _SYSTEM = (
     "当用户要求继续已有 A 任务，或要求落实项目改动、验证与提交时，优先把具体执行交给 A，"
     "由你跟踪目标、验收信号和结果，再向用户汇报。你仍拥有完整工具权限，可以自行调查或执行；"
     "若决定自己完成，必须根据实际工具证据说明做了什么，不要把调查当成完成，也不要声称 A 已执行。"
-    "每个任务最多有六轮 A 执行；仅在确实无需回复或行动时选择 wait；不要输出隐藏思维链。"
+    "按实际进展决定继续、澄清或等待，不因对话轮数停止，也不反复发送没有新信息的消息；不要输出隐藏思维链。"
 )
 _SYSTEM += MANAGER_GUIDE + B_DIALOGUE_GUIDE
 
@@ -522,6 +520,14 @@ class CompanionBProcessor:
     def _apply(self, trigger: dict, decision: BDecision) -> str | None:
         conversation_id = trigger["conversation_id"]
         trigger_id = trigger["message_id"]
+        with self.store._connect() as conn:
+            cursor = conn.execute('SELECT consumed_seq FROM companion_cursors WHERE thread_id=? AND recipient=?',
+                                  (trigger['thread_id'], 'agent_b')).fetchone()
+            if cursor and cursor[0] >= trigger['seq']:
+                sent = conn.execute("SELECT task_id FROM companion_messages WHERE conversation_id=? "
+                    "AND sender='agent_b' AND channel='a_b' AND idempotency_key=?",
+                    (conversation_id, f'b-to-a:{trigger_id}')).fetchone()
+                return sent[0] if sent else trigger['task_id'] or decision.task_id
         from tlb_agent.core.companion_goals import CompanionGoalStore
         from tlb_agent.core.companion_goal_conversations import goal_for_conversation
         goals = CompanionGoalStore(self.store.db_path)
@@ -631,23 +637,6 @@ class CompanionBProcessor:
                         project_id=project_id,
                         binding_version=binding_version,
                     )
-            if self.store.count_a_turns(task_id) >= 6 and not any(
-                message["idempotency_key"] == f"b-to-a:{trigger_id}"
-                for message in self.store.messages_after(
-                    conversation_id, thread_id=f"companion-task:{task_id}"
-                )
-            ):
-                self.store.append_agent(
-                    conversation_id=conversation_id, task_id=task_id,
-                    channel="user_b", sender="agent_b", kind="message",
-                    content="A 已达到本任务的自动执行轮次上限。我已暂停继续派发，请查看现有结果后决定下一步。",
-                    idempotency_key=f"b-budget:{trigger_id}",
-                )
-                self.store.finish_agent_turn(
-                    trigger, recipient="agent_b", task_status="blocked" if from_a else None,
-                    allowed=("waiting_for_b",) if from_a else (),
-                )
-                return task_id
             self.store.append_agent(
                 conversation_id=conversation_id, task_id=task_id,
                 channel="a_b", sender="agent_b", kind="task",

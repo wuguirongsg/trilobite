@@ -8,6 +8,7 @@ B_DIALOGUE_GUIDE = (
     '保留用户明确要求、必要约束和避免重复工作的已知事实，相关证据按需引用，不倾倒日志、节点ID和历史验收清单。'
     'A不清楚时可以向你提问；在已有目标和授权内直接答复，真正需要用户决定才转问用户。'
     '给用户的更新先说结果或当前问题，再说必要依据与下一步，用自然语言表达，不复述内部状态字段。'
+    '根据实际进展自主决定工作步骤、往返次数和何时等待；不要机械重复提问或派单。'
 )
 
 GOAL_GUIDE = (
@@ -25,7 +26,7 @@ GOAL_GUIDE = (
 
 PURPOSE_GUIDES = {
     'plan': '本轮调查与拆解；形成有完成标准、项目、依据和依赖的计划，不先实现整个目标。'
-            '步骤默认executor=a，B步骤写executor_reason；depends_on表示执行依赖，parent_id仅分层。'
+            '步骤通常交A，适合自己处理时可选executor=b，按需说明理由；depends_on表示执行依赖，parent_id仅分层。'
             '纯文件/项目/网络读取可设access_mode=read_only，程序会禁止Shell/Python/浏览器设备/修改和嵌套智能体；其他用exclusive。'
             '按拓扑顺序列步骤，每次最多8项、深度3、未完成总数16；已有节点先归并。',
     'dispatch': '本轮核对current_node是否可交A。资料足够且dispatch_ready=true时返回delegate_a，task写清背景、需求与期望结果，'
@@ -37,7 +38,7 @@ PURPOSE_GUIDES = {
     'goal_acceptance': '本轮核验主目标或完整周期：确认所有节点已验收且整体标准达成。'
                        'once可结束目标，periodic/continuous仅结束本轮并按流程等待；有复用价值再填reuse_description。',
     'reconcile': '本轮先核对失败/中断、任务版本与已发生的副作用，查实际回执和环境。'
-                 '不要重复同样失败的派发；本轮工具确认可安全继续后才填写recovery_verified与retry_reason。',
+                 '根据实际证据决定调查、澄清或续派，不盲目重放未知副作用；需要重做已交付任务时在retry_reason说明验收未通过的原因。',
     'execute': '本轮围绕交接的task/success_signal调查、核验或处理当前B节点。'
                '需要新工作先形成节点；可交A时用companion_task_dispatch及时投递，不先实现后派发。',
     'task_status': '本轮只监督已有A任务，按新要求、异常、控制和到期事实决定wait/pause/resume/revise。'

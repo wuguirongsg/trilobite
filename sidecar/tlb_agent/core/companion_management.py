@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 
 MANAGER_GUIDE = (
@@ -46,23 +46,6 @@ class ManagerDecision(BaseModel):
     boundary: Literal['none', 'goal_scope', 'permissions', 'material_cost', 'irreversible_effect'] = 'none'
     question: str = Field(default='', max_length=1500)
     waiting_for: Literal['none', 'user', 'agent', 'evidence', 'environment', 'schedule'] = 'none'
-
-    @model_validator(mode='after')
-    def concrete_escalation(self):
-        if any(not v.strip() for v in (self.topic, self.decision, self.basis, self.next_step)):
-            raise ValueError('manager_decision_requires_concrete_choice')
-        if self.category == 'needs_user':
-            if self.boundary == 'none' or not self.question.strip():
-                raise ValueError('manager_user_decision_requires_real_boundary_and_question')
-            self.waiting_for = 'user'
-        elif self.boundary != 'none' or self.question.strip():
-            raise ValueError('manager_routine_choice_must_not_be_a_user_question')
-        return self
-
-
-def routine_wait(decision) -> bool:
-    value = getattr(decision, 'management', None)
-    return decision.action == 'wait' and value is not None and value.category == 'self_decided' and value.waiting_for in {'none', 'user'}
 
 
 def management_context(goals, goal, *, through_rowid=None):

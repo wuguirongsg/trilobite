@@ -437,7 +437,7 @@ def manager_choice(**changes):
         'next_step': '交A实现并回传证据', **changes})
 
 
-def test_selected_routine_option_enters_react_and_delegates_instead_of_asking_user(env, monkeypatch):
+def test_dispatch_wait_is_not_forced_into_investigation_by_management_notes(env, monkeypatch):
     from tlb_agent.core.companion_management import management_context
     calls = []
     async def model(_sid, _cfg, schema, _guide, payload):
@@ -445,51 +445,39 @@ def test_selected_routine_option_enters_react_and_delegates_instead_of_asking_us
         if schema is DispatchReview:
             return DispatchReview(action='wait', reason='已选实现方式', public_update='采用现有接口',
                                   management=manager_choice())
-        assert payload['current_tools'][0]['ok']
-        return GoalCycleDecision(action='delegate_a', reason='接口可用，已决定执行', public_update='交A实现',
-                                 message_a='复用接口实现并补边界测试', management=manager_choice())
-    async def observe(req):
-        assert any('不再等待用户批准普通细节' in p for p in req.plugin_prompts)
-        yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '接口核对通过'}
-        yield {'type': 'done'}
+        raise AssertionError('waiting must not require another model decision')
+    async def observe(_req):
+        raise AssertionError('management metadata must not force tool execution')
+        yield
     monkeypatch.setattr(companion_autonomy, '_structured', model)
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
     events = run(env)
-    assert calls == [DispatchReview, GoalCycleDecision]
+    assert calls == [DispatchReview]
     assert events[-1]['type'] == 'done'
-    assert len(env.kicks) == 1 and len(env.messages.recent_tasks(env.cid)) == 1
+    assert env.kicks==[] and env.messages.recent_tasks(env.cid)==[]
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']=='waiting'
     choices = management_context(env.runtime.store, env.goal)['recent_b_decisions']
     assert choices[0]['management']['category'] == 'self_decided'
 
 
-@pytest.mark.parametrize('corrected', [True, False])
-def test_ordinary_wait_gets_one_bounded_correction_not_repeated_questions(env, monkeypatch, corrected):
+@pytest.mark.parametrize('reuse_description',['','完成后可分享方法'])
+def test_final_wait_is_applied_without_a_forced_correction_model_call(env, monkeypatch,reuse_description):
     calls = []
     async def model(_sid, _cfg, schema, _guide, payload):
         calls.append(schema)
         if schema is DispatchReview:
             return DispatchReview(action='investigate', reason='核对后选择', public_update='先核对接口')
-        if len(calls) == 3:
-            assert 'management_correction' in payload and payload['current_tools'][0]['ok']
-            if corrected:
-                return GoalCycleDecision(action='delegate_a', reason='已选择并落实', public_update='交A执行',
-                                         message_a='复用接口并测试', management=manager_choice())
         return GoalCycleDecision(action='wait', reason='等用户确认普通选择', public_update='等确认',
-                                 management=manager_choice(waiting_for='user'))
+                                 management=manager_choice(waiting_for='user'),reuse_description=reuse_description)
     async def observe(_req):
         yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '真实接口'}
         yield {'type': 'done'}
     monkeypatch.setattr(companion_autonomy, '_structured', model)
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
-    if corrected:
-        run(env)
-    else:
-        with pytest.raises(ValueError, match='manager_decision_requires_execution'):
-            run(env)
-    assert calls == [DispatchReview, GoalCycleDecision, GoalCycleDecision]
-    assert len(env.kicks) == int(corrected)
-    if not corrected:
-        assert env.messages.recent_tasks(env.cid) == []
+    assert run(env)[-1]['type']=='done'
+    assert calls == [DispatchReview, GoalCycleDecision]
+    assert env.kicks==[] and env.messages.recent_tasks(env.cid)==[]
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']=='waiting'
 
 
 def test_signal_wait_remains_scheduled_without_fabricating_a_work(env, monkeypatch):

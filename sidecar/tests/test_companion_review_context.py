@@ -132,11 +132,12 @@ def test_real_scheduler_isolates_inspection_and_hands_off_only_facts_with_origin
     assert chat_admission.snapshot()==[]
 
 
-def test_wait_does_not_start_business_tools_or_repoll_on_every_tick(env,monkeypatch):
+@pytest.mark.parametrize('wake_condition',['新资料到达或登记时间到期',''])
+def test_wait_does_not_start_business_tools_or_repoll_on_every_tick(env,monkeypatch,wake_condition):
     calls=[]
     async def model(_sid,_cfg,schema,*_):
         calls.append(schema)
-        return NextTaskReview(action='wait',reason='等待资料到达',wake_condition='新资料到达或登记时间到期',next_check_seconds=600)
+        return NextTaskReview(action='wait',reason='等待资料到达',wake_condition=wake_condition,next_check_seconds=600)
     async def forbidden(*_):
         raise AssertionError('a genuine wait must not execute tools')
         yield

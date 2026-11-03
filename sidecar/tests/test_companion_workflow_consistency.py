@@ -43,20 +43,20 @@ def test_completed_a_requires_persisted_acceptance_before_another_dispatch(env):
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-def test_failed_attempt_needs_diagnosis_and_records_its_parent(env, legacy):
+@pytest.mark.parametrize('status', ['blocked', 'interrupted'])
+def test_failed_attempt_can_continue_without_a_checkbox_and_records_its_parent(env, legacy, status):
     controller, runtime, goal, _ = env
     node = plan(env, project_id='project-1')
     channel, scope = channel_for(env, node, 'first')
     first = post(channel, scope, recovery_verified=False)
     with runtime.store.connect() as conn:
-        conn.execute("UPDATE companion_tasks SET status='blocked' WHERE task_id=?", (first['task_id'],))
+        conn.execute("UPDATE companion_tasks SET status=? WHERE task_id=?", (status,first['task_id']))
         if legacy:
             conn.execute('DELETE FROM companion_task_attempts')
     runtime.reconcile()
     channel, scope = channel_for(env, node, 'retry', [{'ok': True, 'name': 'read_file', 'evidence_id': 'current-check'}])
-    with pytest.raises(ValueError, match='goal_retry_requires_diagnosis'):
-        post(channel, scope, recovery_verified=False)
-    second = post(channel, scope, recovery_verified=True, retry_reason='已核对文件，修复上轮确定的配置错误')
+    second = post(channel, scope, recovery_verified=False)
+    assert post(channel,scope,recovery_verified=False)['task_id']==second['task_id']
     assert first['task_id'] != second['task_id']
     with runtime.store.connect() as conn:
         attempt = conn.execute('SELECT * FROM companion_task_attempts WHERE task_id=?', (second['task_id'],)).fetchone()
@@ -74,7 +74,7 @@ def test_completed_a_can_be_explicitly_rejected_with_current_proof_before_a_repa
     tools = [{'ok': True, 'name': 'read_file', 'evidence_id': 'current-check', 'output': '已核对当前文件'},
              {'ok': False, 'name': 'shell_exec', 'evidence_id': 'failed-test', 'output': 'pytest: 1 failed'}]
     channel, scope = channel_for(env, node, 'explicit-rejection', tools)
-    second = post(channel, scope, recovery_verified=True, retry_reason='当前pytest失败，验收未通过，修复该失败后再交回')
+    second = post(channel, scope, recovery_verified=False, retry_reason='当前pytest失败，验收未通过，修复该失败后再交回')
     assert second['task_id'] != first['task_id']
     with runtime.store.connect() as conn:
         rejection = conn.execute("SELECT * FROM companion_goal_evaluations WHERE kind='acceptance_rejected'").fetchone()

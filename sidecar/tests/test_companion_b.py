@@ -576,11 +576,15 @@ def test_b_identifies_a_reply_by_envelope_not_message_text(tmp_path, monkeypatch
     assert captured["messages"][-1]["source"] == "agent_a"
 
 
-def test_a_turn_budget_stops_new_delegation(tmp_path):
+@pytest.mark.parametrize('turns', [6, 9])
+def test_a_dialogue_continues_beyond_six_turns_without_duplicate_messages(tmp_path, monkeypatch, turns):
+    from types import SimpleNamespace
+    kicked=[]
+    monkeypatch.setattr('tlb_agent.core.companion_a.get_companion_a_processor',lambda:SimpleNamespace(kick=kicked.append))
     store = CompanionMessageStore(tmp_path / "runs.db")
     store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",
                       success_signal="有证据", project_id="project-1", binding_version=2)
-    for index in range(6):
+    for index in range(turns):
         store.append_agent(conversation_id="companion:one", task_id="task-1", channel="a_b",
                            sender="agent_b", kind="task", content=f"第 {index + 1} 轮",
                            idempotency_key=f"b-{index}")
@@ -588,15 +592,20 @@ def test_a_turn_budget_stops_new_delegation(tmp_path):
                                  sender="agent_a", kind="result", content="还需要继续",
                                  idempotency_key="a-result:6")
     store.set_task_status("companion:one", "task-1", "waiting_for_b", allowed=("queued",))
-    CompanionBProcessor(store)._apply(trigger, BDecision(
+    processor=CompanionBProcessor(store)
+    decision=BDecision(
         action="message_a", objective="检查", success_signal="有证据", message_a="再做一步"
-    ))
-    assert store.task_for_conversation("companion:one", "task-1")["status"] == "blocked"
-    assert store.count_a_turns("task-1") == 6
+    )
+    processor._apply(trigger,decision)
+    processor._apply(trigger,decision)  # Replaying delivery cannot send a second instruction.
+    assert store.task_for_conversation("companion:one", "task-1")["status"] == "queued"
+    assert store.count_a_turns("task-1") == turns+1
     assert store.unconsumed(thread_id=trigger["thread_id"], recipient="agent_b") == []
-    assert "轮次上限" in store.messages_after(
-        "companion:one", thread_id="companion:one:user-b"
-    )[-1]["content"]
+    assert store.messages_after('companion:one',thread_id='companion:one:user-b')==[]
+    store.set_task_status('companion:one','task-1','paused',allowed=('queued',))
+    processor._apply(trigger,decision)
+    assert store.task_for_conversation('companion:one','task-1')['status']=='paused'
+    assert store.count_a_turns('task-1')==turns+1 and kicked==['task-1']
 
 
 def test_stale_project_binding_is_reported_and_does_not_block_new_message(tmp_path, monkeypatch):
