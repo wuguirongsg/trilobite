@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前用户授权增量（2026-11-03 BUILD/FIX，experimental）**：修复异步定时器把B在途验收节点改回evaluating导致review_snapshot_changed的循环；B独立调研审计以只读投影显示在原执行过程折叠面板，包含模型请求、来源读取/片段、决定与失败原因，业务模型上下文继续隔离；后台读取分通道恢复清错、缓存保留、分页与有界并发。新增feat-companion-review-process-visibility，原生完整加载并单目标短测前passes保持false。证据 `docs/testing/2026-11-03-companion-research-trace.md`。
+
 **当前用户授权增量（2026-11-02 BUILD/FIX）**：修复B证据读取纠错、持久验收/节点与跨轮派单一致性，并新增用户B/自驱B/A任务内容标题（feat-companion-content-titles）。逐项验证并保留既有TUI/版本改动，不自动启用真实目标。计划见 `docs/design/2026-11-02-companion-workflow-and-titles.md`。
 
 **该增量代码交付（experimental）**：401后端（含8实际桥）/54前端/25Host及TS/UI生产构建通过；复审引用纠错、持久验收/核验退回、原子稳定派单与尝试关联、三类内容标题和Host改名/刷新保护已实施。需完整加载Host/sidecar/UI验原生单目标闭环及真实标题质量；不按旧正文猜测改绑任务，不恢复已停止目标，features以原生验收为准。证据见 `docs/testing/2026-11-02-companion-workflow-and-titles.md`。

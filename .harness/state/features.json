@@ -2542,6 +2542,19 @@
       "plan": "docs/design/2026-11-02-companion-workflow-and-titles.md",
       "evidence": "docs/testing/2026-11-02-companion-workflow-and-titles.md",
       "note": "代码、自动化、Host测试与UI构建完成；需完整加载原生应用核验真实模型标题和运行闭环，passes保持false。"
+    },
+    {
+      "id": "feat-companion-review-process-visibility",
+      "priority": "P1",
+      "description": "伙伴B独立调研过程只读可视化、连接恢复与调研自失效循环修复",
+      "acceptance": "每轮折叠面板显示模型请求、来源读取及片段、决定/等待与失败原因；无业务工具也可看见调研，不把审计注入业务模型上下文；沿用会话授权与目标隔离、后台读取恢复清错并保留缓存、历史分页和并发有界；定时器不能使在途复审自失效，真实用户/权限变化仍失效；自动化及原生短程验收通过。",
+      "depends_on": [
+        "feat-companion-isolated-review-context"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-11-03-companion-research-trace.md",
+      "note": "代码/自动化/隔离浏览器验收；原生应用加载新Host、sidecar和UI后需单目标短测，不自动恢复真实目标。"
     }
   ]
 }
