@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-03 22:04] DECISION（方向确认，细节proposed）用户确认B共用ReAct、扩管理观察工具并生成自身下一步任务说明；建议复用检查点/现有调度，按需接续、不强制双轮，保留独立上下文和必要边界。已核对A状态/来源读取/账本/调度能力，未改运行代码/目标/版本/Sprint/features → decisions/2026-11-03-companion-shared-react-continuation.md
+
 [2026-11-03 21:59] VERIFY（源码只读核对）确认B定时分析走ContextReviewStore.prepare独立结构化判断/来源回读循环；delegate/wait/replan/complete可直接提交，仅execute交observe_chat→run_chat通用ReAct。截图ToolCallBlock为复审审计投影，卡片统一不等于引擎统一；建议后续共用引擎并保持独立上下文与必要边界，仅讨论，运行代码/真实目标/版本/features未改。
 
 [2026-11-03 21:49] FIX（implemented，真实模型待验）按用户少门禁原则移除A/B六轮限制、管理分类强制执行/纠错、B执行理由必填、失败续派复选框及可选等待/复用表达阻断；保留去重/用户控制/权限/证据/资源，补已消费消息重放幂等。485伙伴+8实际Rust桥、收尾37通过，f2a4bd9，0.4.18→0.4.19；未重载/恢复真实目标，features不变 → ../../docs/testing/2026-11-03-companion-dialogue-guidance.md
