@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前阶段（2026-11-03 PLAN → BUILD，用户已授权）**：按 TAOUP 清晰/精简判据推进伙伴主流程收敛：R01统一目标运行契约→R02原子幂等提交→R03职责与提示输入→R04同目标独立双A→R05复用既有长跑/监督/预算验收。先R01再R02，不新增状态真源或框架，总A容量先保持2。计划 `docs/design/2026-11-03-companion-runtime-refactor-plan.md`；新增四项初始passes=false，状态以features.json为准。项目内技能直接使用，无需安装副本，不自行恢复真实目标。
+
 **2026-11-03 FIX交接（implemented，真实模型待验）**：用户确认调研效率首片，已修原文送达优先/实际送达审计/未送达不计重复，及新A健康开跑原子等待基线/签发期间新要求不被吞/版本与错误触发。412伙伴回归+8实际桥，截图离线应送达18页6→18且估算<16000。需重载sidecar观察真实模型推进，不恢复目标；不新增feature或改passes，完整职责拆分/结论缓存/旧契约对账仍proposed。见 `docs/testing/2026-11-03-companion-review-delivery-and-pacing.md`。
 
 **当前用户授权增量（2026-11-03 BUILD/FIX，experimental）**：修复异步定时器把B在途验收节点改回evaluating导致review_snapshot_changed的循环；B独立调研审计以只读投影显示在原执行过程折叠面板，包含模型请求、来源读取/片段、决定与失败原因，业务模型上下文继续隔离；后台读取分通道恢复清错、缓存保留、分页与有界并发。新增feat-companion-review-process-visibility，原生完整加载并单目标短测前passes保持false。证据 `docs/testing/2026-11-03-companion-research-trace.md`。

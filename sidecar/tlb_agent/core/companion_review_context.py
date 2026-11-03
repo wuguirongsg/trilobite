@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tlb_agent.core.companion_goal_phases import validate_execution
 from tlb_agent.core.observability import redact_value
-from tlb_agent.core.companion_goal_runtime import GoalStep
+from tlb_agent.core.companion_goal_types import GoalStep
 from tlb_agent.core.companion_review_payload import (
     READING_GUIDE, REVIEW_PAGE_CHARS, ReviewInspection, ReviewPayload, ReviewRead, reading_schema,
 )
@@ -42,7 +42,7 @@ def current_review_event_sink():
 
 def review_context(payload):
     """Send the active contract and source indexes, not full retired-node snapshots."""
-    context = {k: payload[k] for k in ('goal', 'action_policy', 'human_decisions') if k in payload}
+    context = {k: payload[k] for k in ('goal', 'action_policy', 'human_decisions', 'runtime_state') if k in payload}
     fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason','attempts'}
     def node_index(node):
         if not node:
@@ -568,7 +568,7 @@ class ContextReviewStore:
 
 def execution_context(payload, handoff):
     """Do not copy the reviewer conversation, receipts, old B updates or notebook into execution."""
-    value = {k: payload[k] for k in ('goal','current_node','plan','action_policy','human_decisions','working_procedure') if k in payload}
+    value = {k: payload[k] for k in ('goal','current_node','plan','action_policy','human_decisions','working_procedure','runtime_state') if k in payload}
     value['goal'] = {k:v for k,v in payload['goal'].items() if k in {'goal_id','phase_id','version','source','statement','success_signal','project_id','work_round'}}
     node_fields = {'node_id','title','success_signal','project_id','dependencies','status','task_id','executor','executor_reason'}
     value['current_node'] = {k:v for k,v in (payload.get('current_node') or {}).items() if k in node_fields} or None

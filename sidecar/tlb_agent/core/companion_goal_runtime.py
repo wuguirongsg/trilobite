@@ -7,9 +7,7 @@ import logging
 import time
 import uuid
 from contextlib import aclosing
-from typing import Literal
-
-from pydantic import BaseModel, Field, model_validator
+from tlb_agent.core.companion_goal_types import GoalStep, GoalIssue, GoalCycleDecision, ProcedurePlanReview
 
 from tlb_agent.core import host_client
 from tlb_agent.core.companion_goals import CompanionGoalStore
@@ -20,7 +18,7 @@ from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import file_execution_guide
 from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE, VERIFICATION_GUIDE
-from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
+from tlb_agent.core.companion_management import MANAGER_GUIDE, management_context, routine_wait
 
 
 logger = logging.getLogger(__name__)
@@ -52,66 +50,6 @@ def _tool_receipts(events):
     return receipts
 
 
-class GoalStep(BaseModel):
-    key: str = Field(min_length=1, max_length=100)
-    title: str = Field(min_length=1, max_length=2000)
-    success_signal: str = Field(min_length=1, max_length=2000)
-    project_id: str | None = Field(default=None, max_length=128)
-    parent_id: str | None = Field(default=None, max_length=128)
-    depends_on: list[str] = Field(default_factory=list, max_length=8)
-    evidence_ids: list[str] = Field(default_factory=list, max_length=8)
-    executor: Literal['a', 'b'] = Field(default='a', description='A executes concrete tasks; B may own investigation or small direct work with a reason.')
-    executor_reason: str = Field(default='', max_length=1000)
-
-    @model_validator(mode='after')
-    def explain_executor(self):
-        if self.executor == 'b' and not self.executor_reason.strip():
-            raise ValueError('b_executor_reason_required')
-        return self
-
-
-class GoalIssue(BaseModel):
-    title: str = Field(min_length=1, max_length=1000)
-    category: str = Field(min_length=1, max_length=64, description='Goal-specific issue category; system improvement uses system/environment/model/user')
-    rationale: str = Field(min_length=1, max_length=2000)
-    verification: str = Field(min_length=1, max_length=2000)
-    evidence_ids: list[str] = Field(min_length=1, max_length=8)
-    expected_improvement: str = Field(default="", max_length=2000)
-
-
-class GoalCycleDecision(BaseModel):
-    action: Literal["plan", "delegate_a", "complete", "replan", "wait", "continue"]
-    reason: str = Field(min_length=1, max_length=2000)
-    public_update: str = Field(min_length=1, max_length=4000)
-    steps: list[GoalStep] = Field(default_factory=list, max_length=8)
-    issues: list[GoalIssue] = Field(default_factory=list, max_length=8)
-    evidence_refs: list[str] = Field(default_factory=list, max_length=12)
-    project_id: str | None = Field(default=None, max_length=128)
-    message_a: str = Field(default="", max_length=16000)
-    recovery_verified: bool = False
-    retry_reason: str = Field(default='', max_length=1000, description='Only for a failed/blocked prior A attempt after current tools reconciled effects; not a way to bypass pending acceptance or user pauses.')
-    next_check_seconds: int | None = Field(default=None, ge=60, le=2592000)
-    reuse_description: str = Field(default='', max_length=1000, description='Only on whole-goal/round completion: when this verified method is useful for other goals, describe its applicability')
-    management: ManagerDecision | None = None
-
-    @model_validator(mode="after")
-    def action_fields(self):
-        if self.action in {"plan", "replan"} and not self.steps:
-            raise ValueError("goal_plan_required")
-        if self.action == "delegate_a" and not self.message_a.strip():
-            raise ValueError("goal_task_message_required")
-        if self.action == "complete" and not self.evidence_refs:
-            raise ValueError("goal_completion_evidence_required")
-        return self
-
-
-class ProcedurePlanReview(BaseModel):
-    reason: str = Field(min_length=1, max_length=2000)
-    public_update: str = Field(min_length=1, max_length=4000)
-    steps: list[GoalStep] = Field(default_factory=list, max_length=8)
-    issues: list[GoalIssue] = Field(default_factory=list, max_length=8)
-    retire_node_ids: list[str] = Field(default_factory=list, max_length=16)
-    revalidate_node_ids: list[str] = Field(default_factory=list, max_length=16)
 
 
 GOAL_GUIDE = (
@@ -516,17 +454,26 @@ class CompanionGoalRuntime:
         return items[-80:]
 
     def context_payload(self, goal, node, observations):
+        from tlb_agent.core.companion_goal_state import read_state, summary
+        state = read_state(self.store, goal['goal_id'])
+        if any(state['goal'][k] != goal[k] for k in ('version', 'phase_id', 'work_round')):
+            raise ValueError('goal_control_changed')
+        goal = state['goal']
+        if node:
+            node = next((n for n in state['nodes'] if n['node_id'] == node['node_id']), None)
+            if node is None:
+                raise ValueError('goal_control_changed')
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
         decisions = GoalDecisionStore(self.store.db_path)
         from tlb_agent.core.companion_work_ledger import WorkLedger
-        return {"source": "b_goal_runtime", "goal": goal, "current_node": node,
+        return {"source": "b_goal_runtime", "goal": goal, "current_node": node, 'runtime_state': summary(state),
                    "work_ledger": WorkLedger(self.store).context(goal['goal_id'], goal['phase_id']),
                    "management_context": management_context(self.store, goal),
                    "working_procedure": self.procedures.current(goal['goal_id'], goal['phase_id']),
                    "procedure_templates": self.procedures.templates(),
                    "action_policy": decisions.policies.get(goal["goal_id"]),
                    "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
-                   "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations),
+                   "plan": state['nodes'], "evidence": self.evidence(goal, node, observations),
                    "resume_brief": self.reviews.brief(goal, node),
                    "goal_conversation": [{"source": m['sender'], "kind": m['kind'], "task_id": m['task_id'],
                                           "content": m['content'][:2500], "message_id": m['message_id']}
@@ -671,11 +618,14 @@ class CompanionGoalRuntime:
         probe or the UI on a timer.
         """
         from tlb_agent.core.companion_goal_status import project
+        from tlb_agent.core.companion_goal_state import read_state, summary
         goals = []
         for goal in self.store.active_goals():
+            state = read_state(self.store, goal['goal_id'])
+            goal = state['goal']
             run_id = goal.get("inflight_run_id")
             run_active = bool(run_id) and self._run_in_flight(run_id)
-            goals.append(project(goal, self.store.nodes(goal["goal_id"]), run_active))
+            goals.append({**project(goal, state['nodes'], run_active), 'runtime_state': summary(state)})
         return {"goals": goals, "generated_at": time.time()}
 
     def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None) -> None:

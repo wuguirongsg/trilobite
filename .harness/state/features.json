@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "事件记忆与总体记忆；伙伴语音待验项保留",
-  "_updated": "2026-11-02",
+  "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与独立双A；原有待验项保留",
+  "_updated": "2026-11-03",
   "features": [
     {
       "id": "feat-voice-streaming-dialogue",
@@ -2555,6 +2555,57 @@
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-03-companion-research-trace.md",
       "note": "代码/自动化/隔离浏览器验收；原生应用加载新Host、sidecar和UI后需单目标短测，不自动恢复真实目标。"
+    },
+    {
+      "id": "feat-companion-runtime-contract",
+      "priority": "P0",
+      "description": "伙伴B按目标统一运行快照与共享决策类型",
+      "acceptance": "同一读事务形成当前目标/节点/任务/等待和输入水位，事实/下一意图/提交分开；B输入复用；重启、阶段轮次和来源隔离测试通过，不复制权威状态。",
+      "depends_on": [],
+      "passes": true,
+      "implementation_status": "implemented",
+      "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
+      "plan_task": "R01",
+      "evidence": "docs/testing/2026-11-03-companion-runtime-contract.md"
+    },
+    {
+      "id": "feat-companion-transition-commit",
+      "priority": "P0",
+      "description": "伙伴目标节点验收与等待的原子幂等提交入口",
+      "acceptance": "目标节点/验收/持久通知事务一致；校验目标/阶段/控制/在途所有者，重复提交幂等；暂停修订/陈旧提交拒绝，故障回滚和不重执A验证通过。",
+      "depends_on": [
+        "feat-companion-runtime-contract"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
+      "plan_task": "R02"
+    },
+    {
+      "id": "feat-companion-purpose-context",
+      "priority": "P0",
+      "description": "伙伴B按本轮职责精简认知主流程与输入",
+      "acceptance": "核心原则和专题按需装配，当前约束和必要原文保留；有效决定直接推进且正常等待不重复模型监督；回归及真实模型单目标接续/输入耗时对照通过。",
+      "depends_on": [
+        "feat-companion-transition-commit"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
+      "plan_task": "R03"
+    },
+    {
+      "id": "feat-companion-parallel-nodes",
+      "priority": "P1",
+      "description": "同目标独立任务双A并行与结果验收汇合",
+      "acceptance": "全局容量仍2，多就绪分支分别派发；资源冲突程序校验、同工作区写互斥；重复乱序/部分成功/停止修订/重启和原生双任务验证通过。",
+      "depends_on": [
+        "feat-companion-purpose-context"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-03-companion-runtime-refactor-plan.md",
+      "plan_task": "R04"
     }
   ]
 }
