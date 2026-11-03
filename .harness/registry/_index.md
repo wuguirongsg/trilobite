@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-03 12:52] VERIFY/DESIGN B调研效率：7模型/20读取/321.8秒中12重复，确认预算装配先逐出新读原文（6048六读从未送达），而非必要完整验收；next_task职责重叠、健康A首轮监督额外调用与旧契约冲突并存。建议送达优先/分场景轻重/有效结论接续，不硬限轮数。只读分析，未改运行代码/目标/features → decisions/2026-11-03-companion-review-efficiency.md
+
 [2026-11-03 12:22] DONE/FIX（experimental）B调研执行过程只读可视化与定时器自失效循环修复：106后端/54前端、TS/UI构建、Host check及隔离宽窄浏览器通过；真实服务当前health正常，历史unavailable传输细节不可追溯；不恢复目标，新增feature原生待验false → sessions/2026-11-03-1222.md
 
 [2026-11-02 22:20] FIX[2026-11-02 22:53] FIX（implemented）agent 对话内图片可点击全屏预览：新增 `ImageLightbox`（portal、object-contain、双击切 1:1、Esc/点击背景关闭；刻意不复用 DiagramLightbox，避免图片未加载时 fit 失败导致内容常驻不可见），`AttachmentChip` 缩略图可点击放大，`MarkdownContent` 用事件委托让正文图片同样可放；新增 vitest 4 项 + agent 既有 237 项、tsc、UI 生产构建（含 version:check）通过，0.4.7→0.4.8；真机目视待重建 UI 后确认

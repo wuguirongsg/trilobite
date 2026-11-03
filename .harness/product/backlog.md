@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-03] [用户·VERIFY/confirmed，优化proposed] 截图B调研7次请求/20次读取：真实321.8秒，8唯一页/12重复，6048页读6次但打包后从未送进模型；旧背景先于新读原文保留造成反复回读，最后系统wait。next_task当前兼任验收；后续派单/健康A首轮监督仍2+2次。建议先修原文送达优先级，再按健康巡检/下一步/交付验收分轻重，结论按有效版本增量复用，显式对账旧节点契约冲突；不重加固定两轮限制。仅只读诊断，不改运行代码/真实目标/Sprint/features → `.harness/registry/decisions/2026-11-03-companion-review-efficiency.md`。
+
 - [2026-11-03] [用户·BUILD/FIX/experimental] B定时调研反复无进展：确认3轮模型正常返回却被定时器自身running→evaluating写入导致review_snapshot_changed；修复在途所有者节点协调冲突。用户要求显示独立调研过程，已接只读模型请求/来源读取/片段/决定和失败原因，保留业务上下文隔离。服务unavailable原始错误丢失细节，确认有服务重启窗口，当前health正常，补传输分类与独立恢复清错；未复现历史传输故障，不启动/恢复真实目标。见 `docs/testing/2026-11-03-companion-research-trace.md`。
 
 - [2026-11-02] [用户·DESIGN/proposed] 用户指出A/B自驱优化难以替代真人对最终产物的直观使用感受。建议功能证据/真实任务可用性/用户主观反馈分开；独立试用上下文走实际界面、记录摩擦与时序、同场景原版新版比较，用少量自愿用户反馈校准偏好。先TUI首次启动/输入设置/长任务取消三场景；无需先增加常驻C，模型评分不得冒充用户感受。仅讨论与源码核对，不改运行代码/真实目标/Sprint/features，不采集真实操作。见 `.harness/registry/decisions/2026-11-02-companion-experience-feedback.md`。
