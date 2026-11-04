@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-04 23:04] FIX（implemented，真机目视待确认）语音测试区按钮灰掉时补一行原因提示：blocked 依次区分候选实例未开放 / 服务未就绪 / 配置待应用 / 未启用 / 豆包 Key 未载入，并给出对应解锁动作。已用 git show HEAD~1 核对：ready 门控与 tested 文案与重排前逐字一致，"点不了"是待应用配置的正常拦截，不是排版回归。vitest 7 passed、tsc、ui build（含 version:check）通过，0.4.28→0.4.29
+
 [2026-11-04 22:54] FIX（implemented，真机目视待确认）语音设置页排版重排：原全平铺内容改为 5 个分区卡片（语音来源/启用与行为/豆包云端/本地语音引擎/测试语音），页头新增服务·Key·配置三枚状态 Pill，原生 checkbox 换为与推理求解器页一致的 switch，凭据与模型参数合并为一卡两段，容器 2xl→3xl 且部分字段改 sm 两列；仅改展示结构，事件处理、请求时序与文案不变。vitest 语音设置 7 passed（含文案与按钮 label 精确断言）、tsc --noEmit、ui npm run build（含 version:check）通过，0.4.27→0.4.28；真机目视需重建 UI dist 后确认
 
 

@@ -66,6 +66,13 @@ export function SettingsVoiceTab() {
   const tested = (value?: string) => value === "verified" ? "服务调用成功" : value === "failed" ? "最近调用失败" : "尚未测试";
   const usesDoubao = config.asr_provider === "doubao" || config.tts_provider === "doubao";
   const ready = context.allowed && !pending && runtime?.enabled && (!usesDoubao || runtime.key_loaded);
+  // 测试区按钮共用一个 ready 门控；灰掉时必须说清是哪一条没满足，否则用户只能猜。
+  const blocked = !context.allowed ? "候选实例未开放语音，请在主实例配置和测试。"
+    : !runtime ? "语音服务未就绪：等服务启动后点「刷新测试状态」。"
+    : pending ? "配置待应用：先点上方「应用配置并重启服务」，测试才会解锁。"
+    : !runtime.enabled ? "语音输入和输出未启用：打开上方开关并应用配置。"
+    : usesDoubao && !runtime.key_loaded ? "豆包 Key 还没被服务载入：保存 Key 后点「应用配置并重启服务」。"
+    : "";
   async function toggle(field: "enabled" | "narration_enabled", enabled: boolean) {
     if (!config) return;
     const next = { ...config, [field]: enabled };
@@ -226,6 +233,7 @@ export function SettingsVoiceTab() {
 
     <Card icon={<Mic size={14} />} title="测试语音">
       <p className="text-2xs text-on-surface-variant/50">输入：{tested(runtime?.asr)} · 输出：{tested(runtime?.tts)}</p>
+      {blocked && <p role="status" className="rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-2xs leading-relaxed text-amber-600">{blocked}</p>}
       <p className="text-2xs leading-relaxed text-on-surface-variant/50">点击麦克风，说一句话后结束录音。录音会发送到豆包，不保存在应用中。</p>
       <VoiceControls test conversationId="voice-settings-test" draft={draft}
         onDraft={(text) => {
