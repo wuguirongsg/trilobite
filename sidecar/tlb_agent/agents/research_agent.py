@@ -3270,8 +3270,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 # A scope change must be a round boundary; execute none of a mixed batch.
                 for tc in response.tool_calls:
                     output = "本批未执行：项目切换、任务派发/控制、goal_plan、goal_finish 必须单独调用；提交状态变更后重新核对，避免在旧状态上继续执行。"
-                    yield _sse({"type": "tool_start", "name": tc["name"], "input": tc.get("args") or {}})
-                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": False})
+                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                                "input": tc.get("args") or {}})
+                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
+                                "output": output, "ok": False})
                     messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
                 continue
             def _needs_auth(tc: dict) -> bool:
@@ -3290,7 +3292,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
                 if evolution_event is not None:
                     yield _sse(evolution_event)
-                yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
+                yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                            "input": tc["args"]})
 
             packs_changed = False
             project_changed = False
@@ -3335,7 +3338,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         "output": output,
                     })
                     end_event = {
-                        "type": "tool_end", "name": tc["name"],
+                        "type": "tool_end", "name": tc["name"], "call_id": tc["id"],
                         "output": output, "ok": ok,
                     }
                     if display:
@@ -3396,7 +3399,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
                 if evolution_event is not None:
                     yield _sse(evolution_event)
-                yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
+                yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                            "input": tc["args"]})
                 decision = await approval_policy.decide(
                     tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
                 )
@@ -3466,7 +3470,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     tool_execution_ledger.record_error(
                         tc["name"], source="parent", error=execution_error
                     )
-                yield _sse({"type": "tool_end", "name": tc["name"], "output": str(output), "ok": ok})
+                yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
+                            "output": str(output), "ok": ok})
                 round_executions.append({
                     "name": tc["name"],
                     "args": tc.get("args") or {},
@@ -3578,6 +3583,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         from tlb_agent.core.companion_goal_policy import GoalActionPending
         if isinstance(e, GoalActionPending):
             yield _sse({"type": "tool_end", "name": e.decision["action"]["tool"], "ok": False,
+                        "call_id": e.decision.get("call_id"),
                         "output": "等待用户决定，工具尚未执行。", "pending_decision": e.decision["decision_id"]})
             raise
         try:

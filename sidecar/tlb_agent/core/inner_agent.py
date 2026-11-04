@@ -38,6 +38,7 @@ from tlb_agent.core.inner_context import (
 )
 from tlb_agent.core.llm import get_llm
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.tool_events import record_tool_end, record_tool_start
 from tlb_agent.core.observability import correlation
 
 logger = logging.getLogger("tlb_agent.inner_agent")
@@ -437,17 +438,11 @@ class InnerAgentController:
                     self._emit(run_id, {"type": "thought", "cycle_no": cycle_no,
                                         "speaker": "B", **event})
                 elif etype == "tool_start":
-                    tool_trace.append({
-                        "name": event.get("name") or event.get("tool") or "",
-                        "input": event.get("input") or {},
-                        "status": "running",
-                    })
+                    record_tool_start(tool_trace, event)
                     self._emit(run_id, {"type": "tool_start", "cycle_no": cycle_no,
                                         "speaker": "B", **event})
                 elif etype == "tool_end":
-                    if tool_trace:
-                        tool_trace[-1]["status"] = event.get("status") or "done"
-                        tool_trace[-1]["output"] = str(event.get("output") or "")[:600]
+                    record_tool_end(tool_trace, event)
                     self._emit(run_id, {"type": "tool_end", "cycle_no": cycle_no,
                                         "speaker": "B", **event})
                 elif etype in ("auth_required", "error", "cancelled"):

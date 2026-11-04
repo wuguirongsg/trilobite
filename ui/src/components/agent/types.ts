@@ -79,6 +79,11 @@ export interface ToolDisplay {
 
 export interface ToolCall {
   name: string;
+  /**
+   * 后端 `tool_start` / `tool_end` 携带的调用 id（LangChain tool_call id）。
+   * 同一轮并发多个同名工具时，只靠 name 无法区分结果归属；旧账本事件没有该字段。
+   */
+  callId?: string;
   // 2026-10-21 SNN 自主工具执行拆除后，已无任何调用方设置工具来源标记（原 `source` 字段已移除），
   // 旧数据中残留的 source 在解析时被忽略、不参与渲染；此处有意不再保留该字段。
   input: Record<string, unknown>;

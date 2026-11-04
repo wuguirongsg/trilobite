@@ -399,10 +399,16 @@ class MultilineInput(Input):
         )
 
 
+def _event_call_id(event: dict[str, Any]) -> str | None:
+    """tool_start / tool_end 上的调用 id；旧事件没有该字段。"""
+    value = event.get("call_id")
+    return value if isinstance(value, str) and value else None
+
+
 class ToolCard(Collapsible):
     """一次工具调用：单行标题（``⏺ 名字 · 耗时 · +N/-M``），展开看参数/输出。"""
 
-    def __init__(self, name: str, params: Any) -> None:
+    def __init__(self, name: str, params: Any, call_id: str | None = None) -> None:
         self._params_text = tool_params_text(params)
         self._head = Static(_text(self._params_text or "…"), classes="tool-params")
         self._body = Static(_text("（执行中…）"), classes="tool-body")
@@ -413,6 +419,8 @@ class ToolCard(Collapsible):
             classes="tool-card",
         )
         self.tool_name = name
+        # 后端 tool_start 携带的调用 id：并发同名工具只靠名字无法区分结果归属。
+        self.call_id = call_id
         self._started = time.time()
         # 配对状态放在组件自身上：卡片被卸载后不会再被误当成"待回填"。
         self.completed = False
@@ -1392,26 +1400,34 @@ class TrilobiteTui(App[None]):
 
     async def _mount_tool_start(self, event: dict[str, Any]) -> None:
         name = str(event.get("name") or "tool")
-        card = ToolCard(name, event.get("input"))
+        card = ToolCard(name, event.get("input"), _event_call_id(event))
         await self._transcript().mount(card)
         self._scroll_end()
 
-    def _take_tool_card(self, name: str) -> ToolCard | None:
-        """挑一张未完结的卡片配对：同名优先（后进先出），否则兜底最后一张。
+    def _take_tool_card(self, name: str, call_id: str | None = None) -> ToolCard | None:
+        """挑一张未完结的卡片配对：call_id 精确优先，其次同名先进先出，否则兜底最后一张。
+
+        ``call_id`` 是后端 tool_start/tool_end 带来的调用 id：同一轮并发多个同名工具时，
+        只有它能区分结果归属。旧事件没有该 id，退回同名先进先出——后端并发批是按调用
+        顺序广播 tool_end 的，所以先进先出与真实顺序一致。
 
         直接查组件树，不另存一份 Python 列表：``/new`` / ``/resume`` 会 ``clear_widgets()``
         卸载旧会话的工具卡，列表里留下的就是指向已卸载组件的残留引用，后续 ``tool_end``
         会写到孤儿组件上（界面上看起来"工具输出消失了"）。
         """
         cards = [card for card in self.query(ToolCard) if not card.completed]
-        for card in reversed(cards):
+        if call_id:
+            for card in cards:
+                if card.call_id == call_id:
+                    return card
+        for card in cards:
             if card.tool_name == name:
                 return card
         return cards[-1] if cards else None
 
     async def _finish_tool(self, event: dict[str, Any]) -> None:
         name = str(event.get("name") or "tool")
-        card = self._take_tool_card(name)
+        card = self._take_tool_card(name, _event_call_id(event))
 
         text = tool_output_text(event.get("output"))
         failed = _looks_failed(text)

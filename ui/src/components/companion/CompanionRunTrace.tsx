@@ -107,17 +107,20 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
     } else if (event.type === "tool_start" && typeof event.name === "string") {
       blocks = applyToolStart(blocks, {
         name: event.name,
+        callId: typeof event.call_id === "string" ? event.call_id : undefined,
         input: event.input && typeof event.input === "object" ? event.input as Record<string, unknown> : {},
         status: "running",
       });
     } else if (event.type === "tool_end" && typeof event.name === "string") {
+      const callId = typeof event.call_id === "string" ? event.call_id : undefined;
       if (typeof event.pending_decision === "string") {
-        const index = blocks.map((block) => block.type === "tool" && block.tool.name === event.name && block.tool.status === "running").lastIndexOf(true);
+        const index = blocks.map((block) => block.type === "tool" && block.tool.status === "running"
+          && (callId ? block.tool.callId === callId : block.tool.name === event.name)).lastIndexOf(true);
         if (index >= 0) blocks = blocks.filter((_, i) => i !== index);
         blocks.push({ type: "commentary", text: `${event.name} · 等待你决定，工具尚未执行。` });
       } else {
         blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
-          event.ok !== false, event.display as ToolDisplay | undefined);
+          event.ok !== false, event.display as ToolDisplay | undefined, callId);
       }
       if (event.name === RENDER_UI_TOOL && event.ok !== false) {
         const snapshot = parseUiSurface(typeof event.output === "string" ? event.output : undefined);

@@ -45,7 +45,7 @@ interface Evaluation {
 interface Cycle {
   cycleNo: number;
   reflection?: Reflection;
-  tools: Array<{ name: string; input: Record<string, unknown>; status: string; output?: string }>;
+  tools: Array<{ name: string; callId?: string; input: Record<string, unknown>; status: string; output?: string }>;
   evaluation?: Evaluation;
 }
 
@@ -112,19 +112,41 @@ export default function CompanionLoopView({
             ...c.tools,
             {
               name: String(evt.name ?? evt.tool ?? ""),
+              callId: typeof evt.call_id === "string" ? evt.call_id : undefined,
               input: (evt.input as Record<string, unknown>) ?? {},
               status: "running",
             },
           ],
         }));
         break;
-      case "tool_end":
+      case "tool_end": {
+        const callId = typeof evt.call_id === "string" ? evt.call_id : undefined;
         patchLastCycle((c) => {
           const tools = [...c.tools];
-          const last = tools[tools.length - 1];
-          if (last) {
-            tools[tools.length - 1] = {
-              ...last,
+          // 并发同名工具只写「最后一张卡」会把结果挂到别的调用上：
+          // 先按 callId 精确定位，其次同名未完结，最后才兜底最后一张。
+          let index = -1;
+          if (callId) {
+            for (let i = tools.length - 1; i >= 0; i--) {
+              if (tools[i].callId === callId && tools[i].status === "running") {
+                index = i;
+                break;
+              }
+            }
+          }
+          if (index < 0) {
+            const name = String(evt.name ?? evt.tool ?? "");
+            for (let i = tools.length - 1; i >= 0; i--) {
+              if (tools[i].name === name && tools[i].status === "running") {
+                index = i;
+                break;
+              }
+            }
+          }
+          if (index < 0 && tools.length > 0) index = tools.length - 1;
+          if (index >= 0) {
+            tools[index] = {
+              ...tools[index],
               status: String(evt.status ?? "done"),
               output: String(evt.output ?? ""),
             };
@@ -132,6 +154,7 @@ export default function CompanionLoopView({
           return { ...c, tools };
         });
         break;
+      }
       case "cycle_evaluated": {
         const cycleNo = desire?.cycle_no ?? cycles.length;
         patchCycle(cycleNo, (c) => ({

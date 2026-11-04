@@ -190,6 +190,7 @@ export default function InnerAbView({
       case "tool_start": {
         const tool: ToolCall = {
           name: String(evt.name ?? evt.tool ?? "tool"),
+          callId: typeof evt.call_id === "string" ? evt.call_id : undefined,
           input: (evt.input as Record<string, unknown>) ?? {},
           status: "running",
         };
@@ -202,6 +203,7 @@ export default function InnerAbView({
       }
       case "tool_end": {
         const display = evt.display as ToolDisplay | undefined;
+        const callId = typeof evt.call_id === "string" ? evt.call_id : undefined;
         patchTurn(cycleNo, (t) =>
           speaker === "B"
             ? {
@@ -212,6 +214,7 @@ export default function InnerAbView({
                   evt.output === undefined ? undefined : String(evt.output),
                   String(evt.status ?? "done") !== "error",
                   display,
+                  callId,
                 ),
               }
             : {
@@ -222,6 +225,7 @@ export default function InnerAbView({
                   evt.output === undefined ? undefined : String(evt.output),
                   String(evt.status ?? "done") !== "error",
                   display,
+                  callId,
                 ),
               },
         );

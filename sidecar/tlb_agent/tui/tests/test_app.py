@@ -372,15 +372,15 @@ def test_resume_replays_previous_session_after_restart(tmp_path: Path) -> None:
 
 
 
-def test_tool_cards_pair_by_name_and_tolerate_missing_start(tmp_path: Path) -> None:
-    """工具卡配对：同名并行按后进先出配对，end 无 start 时兜底新建卡片。"""
+def test_tool_cards_pair_by_call_id_and_tolerate_missing_start(tmp_path: Path) -> None:
+    """工具卡配对：按 call_id 精确归位（乱序完成也不串位），end 无 start 时兜底新建卡片。"""
 
     client = FakeClient(
         [
-            {"type": "tool_start", "name": "read_file", "input": {"path": "a.md"}},
-            {"type": "tool_start", "name": "read_file", "input": {"path": "b.md"}},
-            {"type": "tool_end", "name": "read_file", "output": "B 的内容"},
-            {"type": "tool_end", "name": "read_file", "output": "A 的内容"},
+            {"type": "tool_start", "name": "read_file", "call_id": "call-a", "input": {"path": "a.md"}},
+            {"type": "tool_start", "name": "read_file", "call_id": "call-b", "input": {"path": "b.md"}},
+            {"type": "tool_end", "name": "read_file", "call_id": "call-b", "output": "B 的内容"},
+            {"type": "tool_end", "name": "read_file", "call_id": "call-a", "output": "A 的内容"},
             {"type": "tool_end", "name": "shell_exec", "output": "没有 start 的输出"},
             {"type": "done"},
         ]
@@ -397,9 +397,37 @@ def test_tool_cards_pair_by_name_and_tolerate_missing_start(tmp_path: Path) -> N
             await pilot.press("enter")
             assert await _wait(pilot, lambda: len(body_texts()) >= 3)
             assert await _wait(pilot, lambda: body_texts()[-1] == "没有 start 的输出")
-            # 挂载顺序 a → b → 兜底新卡；每个 end 落到自己那张卡上，不串位。
+            # 完成顺序是 b → a（乱序），但每个 end 按 call_id 落到自己那张卡上，不串位。
             assert body_texts() == ["A 的内容", "B 的内容", "没有 start 的输出"]
             assert len(app.query(ToolCard)) == 3
+
+    asyncio.run(body())
+
+
+def test_tool_cards_without_call_id_pair_in_mount_order(tmp_path: Path) -> None:
+    """旧事件没有 call_id 时退回同名先进先出：后端并发批按调用顺序广播 tool_end。"""
+
+    client = FakeClient(
+        [
+            {"type": "tool_start", "name": "read_file", "input": {"path": "a.md"}},
+            {"type": "tool_start", "name": "read_file", "input": {"path": "b.md"}},
+            {"type": "tool_end", "name": "read_file", "output": "A 的内容"},
+            {"type": "tool_end", "name": "read_file", "output": "B 的内容"},
+            {"type": "done"},
+        ]
+    )
+    app = _app(tmp_path, client)
+
+    def body_texts() -> list[str]:
+        return [_widget_text(widget) for widget in app.query(".tool-body")]
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", Input).value = "读两个文件"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(body_texts()) >= 2)
+            assert body_texts() == ["A 的内容", "B 的内容"]
 
     asyncio.run(body())
 

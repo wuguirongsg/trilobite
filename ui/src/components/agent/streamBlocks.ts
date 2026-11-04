@@ -245,16 +245,39 @@ export function applyToolEnd(
   output: string | undefined,
   ok = true,
   display?: ToolDisplay,
+  callId?: string,
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
-  for (let i = next.length - 1; i >= 0; i--) {
-    const block = next[i];
-    if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
-      next[i] = {
+  // 优先按 callId 精确配对：同一轮并发多个同名工具时，按「名字 + 后进先出」会把
+  // A 的结果回填到 B 的卡片上（读取内容显示到另一个文件的面板）。callId 来自后端
+  // tool_start/tool_end，旧账本事件没有该字段。
+  let index = -1;
+  if (callId) {
+    for (let i = next.length - 1; i >= 0; i--) {
+      const block = next[i];
+      if (block.type === "tool" && block.tool.callId === callId && block.tool.status === "running") {
+        index = i;
+        break;
+      }
+    }
+  }
+  if (index < 0) {
+    // 无 callId（历史事件）或卡片已收尾：退回按名匹配，保持原有行为不回归。
+    for (let i = next.length - 1; i >= 0; i--) {
+      const block = next[i];
+      if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
+        index = i;
+        break;
+      }
+    }
+  }
+  if (index >= 0) {
+    const block = next[index];
+    if (block.type === "tool") {
+      next[index] = {
         type: "tool",
         tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}) },
       };
-      break;
     }
   }
   return next;

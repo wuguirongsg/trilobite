@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.llm import get_llm
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.tool_events import record_tool_end, record_tool_start
 from tlb_agent.core.observability import correlation
 
 logger = logging.getLogger("tlb_agent.companion_loop")
@@ -281,19 +282,11 @@ class CompanionLoopController:
             if etype == "token":
                 text_parts.append(str(event.get("content") or event.get("text") or ""))
             elif etype == "tool_start":
-                tool_trace.append(
-                    {
-                        "name": event.get("name") or event.get("tool") or "",
-                        "input": event.get("input") or {},
-                        "status": "running",
-                    }
-                )
+                record_tool_start(tool_trace, event)
                 # 透传工具行动事件，UI 显示「欲望驱动的行动」。
                 self._emit(run_id, {"type": "tool_start", "cycle_no": cycle_no, **event})
             elif etype == "tool_end":
-                if tool_trace:
-                    tool_trace[-1]["status"] = event.get("status") or "done"
-                    tool_trace[-1]["output"] = str(event.get("output") or "")[:600]
+                record_tool_end(tool_trace, event)
                 self._emit(run_id, {"type": "tool_end", "cycle_no": cycle_no, **event})
             elif etype in ("auth_required", "project_selection_required", "error"):
                 signal = etype
