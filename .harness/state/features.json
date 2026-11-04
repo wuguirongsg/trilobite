@@ -1516,7 +1516,8 @@
         "feat-voice-cloud-input",
         "feat-voice-cloud-narration"
       ],
-      "passes": false
+      "passes": true,
+      "evidence": "用户 2026-11-04 确认长期实际使用无问题；缺的是验收记录而非功能可用性"
     },
     {
       "id": "feat-voice-live-commentary-events",
@@ -1547,7 +1548,8 @@
         "feat-voice-live-commentary-playback",
         "feat-voice-cloud-verify"
       ],
-      "passes": false
+      "passes": true,
+      "evidence": "用户 2026-11-04 确认长期实际使用无问题；缺的是验收记录而非功能可用性"
     },
     {
       "id": "feat-voice-expressive-commentary",
@@ -1568,7 +1570,8 @@
         "feat-voice-expressive-commentary",
         "feat-voice-live-commentary-verify"
       ],
-      "passes": false
+      "passes": true,
+      "evidence": "用户 2026-11-04 确认长期实际使用无问题；缺的是验收记录而非功能可用性"
     },
     {
       "id": "feat-voice-tone-audition",
@@ -1599,7 +1602,8 @@
       "depends_on": [
         "feat-voice-spoken-expression"
       ],
-      "passes": false
+      "passes": true,
+      "evidence": "用户 2026-11-04 确认长期实际使用无问题；缺的是验收记录而非功能可用性"
     },
     {
       "id": "feat-win-shell-runtime",
@@ -2625,6 +2629,64 @@
       "plan": ".harness/registry/decisions/2026-11-03-companion-shared-react-continuation.md",
       "evidence": "docs/testing/2026-11-04-companion-shared-react.md",
       "note": "代码已共用主ReAct并移除独立模型循环；412伙伴/10实际Rust桥/896前端及类型、版本检查通过。真实模型、原生重载/接续及长期运行待验，passes保持false。"
+    },
+    {
+      "id": "feat-voice-local-engine",
+      "priority": "P0",
+      "description": "本地语音推理子进程（独立 venv + 帧协议）",
+      "acceptance": "子进程与 sidecar 依赖隔离；帧协议 ping/asr/tts/exit；停止后自动重启；并发串行；崩溃不拖垮主进程",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-local-asr",
+      "priority": "P0",
+      "description": "本地 SenseVoice 整段识别接入",
+      "acceptance": "16k 单声道 PCM 识别正确；30 秒上限拒绝；缺失模型返回结构化错误；断网可用",
+      "depends_on": [
+        "feat-voice-local-engine"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-local-tts",
+      "priority": "P0",
+      "description": "本地 Kokoro 合成接入与 tone 映射",
+      "acceptance": "24kHz WAV 输出；五档 tone 映射固定表；闭环反识别与原文一致；超长文本拒绝",
+      "depends_on": [
+        "feat-voice-local-engine"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-local-model-download",
+      "priority": "P1",
+      "description": "本地语音模型多源下载与进度",
+      "acceptance": "多源顺序回退；字节进度；已就绪跳过；字节数不符切换下一源；全失败返回结构化错误",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-local-settings",
+      "priority": "P1",
+      "description": "设置页本地 provider 切换与安装入口",
+      "acceptance": "输入/输出独立选择；引擎与模型状态可见；下载与安装进度；真实 Tauri 窗口点通并切换生效",
+      "depends_on": [
+        "feat-voice-local-model-download"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-local-acceptance",
+      "priority": "P0",
+      "description": "本地语音实机验收（断网与听感）",
+      "acceptance": "真实断网完成一次输入→回答→播报；冷启动/热推理延迟、RSS、RTF 记录；真人听感结论含未达标项",
+      "depends_on": [
+        "feat-voice-local-asr",
+        "feat-voice-local-tts",
+        "feat-voice-local-settings"
+      ],
+      "passes": false
     }
   ]
 }
