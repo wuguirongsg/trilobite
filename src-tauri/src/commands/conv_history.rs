@@ -234,6 +234,10 @@ pub struct ConvMetaEntry {
     /// Option + skip_serializing_if 保证老索引反序列化不受影响。
     #[serde(rename = "llmOverride", skip_serializing_if = "Option::is_none")]
     pub llm_override: Option<ConversationLlmOverride>,
+    /// 用户标星（列表置顶）。只影响列表排序，不参与模型推理。
+    /// 缺省/`None` 表示未标星，老索引反序列化不受影响。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starred: Option<bool>,
 }
 
 fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
@@ -946,6 +950,7 @@ fn ensure_entry(
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -1074,6 +1079,7 @@ pub fn save_conv(
         companion_b_started,
         note,
         note_updated_at,
+        starred: None,
         status,
         archived_at,
         llm_override,
@@ -1182,6 +1188,28 @@ pub fn set_conv_note(
         index[pos].note_updated_at = Some(now);
     }
     // 备注变更不改变消息内容，因此不更新 updated_at（避免影响列表排序语义）。
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
+/// 设置/取消对话标星（列表内置顶）。只写会话索引，**不**更新 `updated_at`：
+/// 标星只影响排序，取消后按时间序自然回落原位，无需额外记录「原位置」。
+#[tauri::command]
+pub fn set_conv_starred(
+    id: String,
+    starred: bool,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
+
+    index[pos].starred = if starred { Some(true) } else { None };
     let entry = index[pos].clone();
     write_index(&dir, &index)?;
     Ok(entry)
@@ -1689,6 +1717,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -1880,6 +1909,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: Some(ConversationLlmOverride {
@@ -1930,6 +1960,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -1955,6 +1986,7 @@ mod tests {
             companion_b_started: Some(true),
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -1986,6 +2018,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -2020,6 +2053,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -2070,6 +2104,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -2111,6 +2146,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,
@@ -2138,6 +2174,7 @@ mod tests {
             companion_b_started: None,
             note: None,
             note_updated_at: None,
+            starred: None,
             status: None,
             archived_at: None,
             llm_override: None,

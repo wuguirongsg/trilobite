@@ -1533,6 +1533,7 @@ pub fn run() {
             commands::conv_history::unbind_conversation_project,
             commands::conv_history::update_conversation_project_focus,
             commands::conv_history::set_conv_note,
+            commands::conv_history::set_conv_starred,
             commands::conv_history::set_conv_llm,
     commands::conv_history::set_conv_approval_mode,
     commands::conv_history::get_conv_approval_state,

@@ -1,6 +1,7 @@
-import { Archive, ChevronDown, ChevronRight, FolderKanban, MessageCircle, Pencil, Plus, Square, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, FolderKanban, MessageCircle, Pencil, Plus, Square, Star, StickyNote, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { startProjectConversation } from "../../lib/projectConversation";
@@ -11,7 +12,7 @@ import { TextInputDialog } from "../TextInputDialog";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
-import { activeConvs, archiveConv, deleteConv, fmtTooltipTime, getConvIndexSync, refreshConvIndex, updateConvTitle } from "./convStorage";
+import { activeConvs, archiveConv, compareConvOrder, deleteConv, fmtTooltipTime, getConvIndexSync, refreshConvIndex, updateConvStarred, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 /** 已折叠的项目分组记忆键（REQ-82）：只存 id，重开面板仍保持折叠。 */
@@ -239,6 +240,20 @@ export function HistoryPanel() {
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ConvMeta | null>(null);
   const [dialogBusy, setDialogBusy] = useState(false);
+  /** 备注悬停预览（REQ-176）：固定定位到行的右侧，避免被列表滚动容器裁剪。 */
+  const [notePreview, setNotePreview] = useState<{ id: string; note: string; top: number; left: number } | null>(null);
+
+  // 列表滚动或窗口尺寸变化时，固定定位的预览会与行脱节，直接收起。
+  useEffect(() => {
+    if (!notePreview) return;
+    const dismiss = () => setNotePreview(null);
+    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [notePreview]);
 
   useEffect(() => {
     let alive = true;
@@ -272,15 +287,16 @@ export function HistoryPanel() {
   }, []);
 
   /**
-   * 两段式分组（REQ-82 / REQ-93）：
-   * ① 上段＝日常会话（未绑定项目的活跃对话），按 updatedAt 倒序（纯时间序）；
-   * ② 下段＝项目分组，含 list_projects 里没有会话的项目；组内按 updatedAt 倒序。
+   * 两段式分组（REQ-82 / REQ-93 / REQ-175）：
+   * ① 上段＝日常会话（未绑定项目的活跃对话），标星优先 + updatedAt 倒序；
+   * ② 下段＝项目分组，含 list_projects 里没有会话的项目；组内同样标星优先 + updatedAt 倒序。
    * 已归档会话不进任何一段（归档管理在「设置 → 已归档对话」）。
    * 正在浏览的项目分组置顶，保留原「项目对话优先」的可观察行为。
    */
   const { unbound, projectGroups, activeTotal } = useMemo(() => {
     const visible = activeConvs(index);
-    const sorted = [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+    // 标星置顶（REQ-175）：必须在「更多 +N」截断之前排好，否则星标会话会被折进「更多」。
+    const sorted = [...visible].sort(compareConvOrder);
     const unboundConvs: ConvMeta[] = [];
     const boundConvs: ConvMeta[] = [];
     for (const conv of sorted) {
@@ -368,6 +384,30 @@ export function HistoryPanel() {
     setRenameTarget(conv);
   }
 
+  /** 标星/取消标星（REQ-175）：写 Host 会话索引，成功后由 tlb:conv-index-changed 触发重排。 */
+  function handleToggleStar(e: React.MouseEvent, conv: ConvMeta) {
+    e.stopPropagation();
+    void updateConvStarred(conv.id, !conv.starred);
+  }
+
+  /** 悬停在带备注的会话行上时，在行右侧浮出只读预览（REQ-176）。 */
+  function showNotePreview(e: React.MouseEvent<HTMLDivElement>, conv: ConvMeta) {
+    if (!conv.note) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const width = 240;
+    setNotePreview({
+      id: conv.id,
+      note: conv.note,
+      top: rect.top,
+      // 窄窗口下贴着视口右缘收回来，避免预览被裁在屏幕外。
+      left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - width - 8)),
+    });
+  }
+
+  function hideNotePreview(id: string) {
+    setNotePreview((prev) => (prev && prev.id === id ? null : prev));
+  }
+
   async function submitRename() {
     if (!renameTarget || dialogBusy) return;
     const title = renameValue.trim();
@@ -413,7 +453,24 @@ export function HistoryPanel() {
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
         }`}
+        onMouseEnter={(e) => showNotePreview(e, conv)}
+        onMouseLeave={() => hideNotePreview(conv.id)}
       >
+        {/* 星标固定槽（REQ-175）：始终预留同一宽度，标星出现时标题不会左右跳。 */}
+        <div className="flex h-4 w-[18px] flex-shrink-0 items-center justify-center">
+          {conv.starred && (
+            <button
+              type="button"
+              onClick={(e) => handleToggleStar(e, conv)}
+              title={t("agent.unstar_conv")}
+              aria-label={t("agent.unstar_conv")}
+              aria-pressed={true}
+              className="rounded p-0.5 text-warning transition-colors hover:bg-surface-container-highest"
+            >
+              <Star size={12} fill="currentColor" />
+            </button>
+          )}
+        </div>
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
@@ -421,6 +478,11 @@ export function HistoryPanel() {
           onClick={() => { void handleSelect(conv); }}
         >
           <MarqueeTitle text={conv.title} />
+          {conv.note && (
+            <span className="shrink-0 text-warning/80" aria-label={t("agent.note_preview")}>
+              <StickyNote size={11} />
+            </span>
+          )}
           {conv.compressed && (
             <span className="text-[10px] text-tertiary font-medium leading-tight shrink-0">
               {t("agent.history_compressed")}
@@ -459,6 +521,19 @@ export function HistoryPanel() {
             runStatus ? "right-7" : "right-0.5"
           }`}
         >
+          <button
+            type="button"
+            onClick={(e) => handleToggleStar(e, conv)}
+            className="p-0.5 rounded hover:bg-surface-container-highest hover:text-warning text-on-surface-variant transition-colors"
+            title={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
+            aria-label={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
+          >
+            <Star
+              size={12}
+              fill={conv.starred ? "currentColor" : "none"}
+              className={conv.starred ? "text-warning" : undefined}
+            />
+          </button>
           <button
             type="button"
             onClick={(e) => handleRename(e, conv)}
@@ -567,6 +642,26 @@ export function HistoryPanel() {
           onCancel={() => setDeleteTarget(null)}
         />
       )}
+
+      {/* 备注预览（REQ-176）：portal 到 body 用 fixed 定位，避免被列表滚动容器裁剪；只读、不拦点击。 */}
+      {notePreview &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="pointer-events-none fixed z-[60] w-60 overflow-auto rounded-lg border border-outline-variant bg-surface-container-high p-2 text-[11px] leading-relaxed text-on-surface shadow-lg"
+            style={{
+              top: notePreview.top,
+              left: notePreview.left,
+              maxHeight: Math.max(96, Math.min(320, window.innerHeight - notePreview.top - 16)),
+            }}
+          >
+            <div className="mb-1 text-[10px] font-semibold text-on-surface-variant">
+              {t("agent.note_preview")}
+            </div>
+            <div className="whitespace-pre-wrap break-words">{notePreview.note}</div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

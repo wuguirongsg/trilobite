@@ -371,6 +371,36 @@ export async function updateConvNote(id: string, note: string): Promise<void> {
   }
 }
 
+/**
+ * 设置/取消会话标星（REQ-175）。与 Rust `set_conv_starred` 一致：不改变 `updatedAt`，
+ * 因此取消标星后会话按时间序自然回到原位置，不需要额外记录「原位置」。
+ * 返回是否写成功，供调用方在失败时保持图标原样。
+ */
+export async function updateConvStarred(id: string, starred: boolean): Promise<boolean> {
+  try {
+    const entry = await invokeConversation<ConvMeta>("set_conv_starred", { id, starred });
+    const cached = _indexCache.find((c) => c.id === id);
+    if (cached) cached.starred = entry.starred ?? null;
+    emitConvIndexChanged();
+    return true;
+  } catch (e) {
+    console.error("updateConvStarred failed:", e);
+    return false;
+  }
+}
+
+/**
+ * 左侧列表排序（REQ-175）：标星优先置顶，其余按 `updatedAt` 倒序。
+ * 标星写入不改 `updatedAt`，所以取消标星即回落原位；
+ * 调用方须在「更多 +N」截断之前完成排序，否则标星会话会被折进「更多」。
+ */
+export function compareConvOrder(a: ConvMeta, b: ConvMeta): number {
+  const aStar = a.starred ? 1 : 0;
+  const bStar = b.starred ? 1 : 0;
+  if (aStar !== bStar) return bStar - aStar;
+  return b.updatedAt - a.updatedAt;
+}
+
 /** 同步读取某会话的备注（供组件初始化）。 */
 export function getConvNoteSync(id: string): string {
   return _indexCache.find((c) => c.id === id)?.note ?? "";

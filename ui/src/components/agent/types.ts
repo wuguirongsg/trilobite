@@ -45,6 +45,8 @@ export interface ConvMeta {
   noteUpdatedAt?: number | null;
   /** 对话级模型绑定（REQ-29）。缺省 = 回落全局默认模型。 */
   llmOverride?: ConversationLlmOverride | null;
+  /** 用户标星（REQ-175）。只影响左侧列表排序（标星置顶），不参与模型推理。 */
+  starred?: boolean | null;
 }
 
 export interface DiffLine {

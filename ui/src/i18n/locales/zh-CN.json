@@ -609,7 +609,10 @@
     "rename_conv": "重命名对话",
     "rename_conv_placeholder": "输入新的对话标题",
     "delete_conv_confirm": "删除该对话？",
-    "delete_conv_confirm_detail": "「{{title}}」的原始消息将被永久移除，无法恢复。若只是想让它离开列表，请改用「归档」。"
+    "delete_conv_confirm_detail": "「{{title}}」的原始消息将被永久移除，无法恢复。若只是想让它离开列表，请改用「归档」。",
+    "star_conv": "标星并置顶",
+    "unstar_conv": "取消标星",
+    "note_preview": "会话备注"
   },
   "git": {
     "title": "Git Dashboard",

@@ -609,7 +609,10 @@
     "rename_conv": "Rename conversation",
     "rename_conv_placeholder": "Enter a new conversation title",
     "delete_conv_confirm": "Delete this conversation?",
-    "delete_conv_confirm_detail": "\"{{title}}\" will be permanently removed and cannot be recovered. To only remove it from the list, use Archive instead."
+    "delete_conv_confirm_detail": "\"{{title}}\" will be permanently removed and cannot be recovered. To only remove it from the list, use Archive instead.",
+    "star_conv": "Star and pin to top",
+    "unstar_conv": "Remove star",
+    "note_preview": "Conversation note"
   },
   "git": {
     "title": "Git Dashboard",

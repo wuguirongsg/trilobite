@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ConvMeta } from "./types";
@@ -98,6 +98,17 @@ vi.mock("./convStorage", () => ({
   loadConvMessages: vi.fn().mockResolvedValue([]),
   makeWelcomeMsg: vi.fn(),
   updateConvTitle: vi.fn().mockResolvedValue(undefined),
+  updateConvStarred: vi.fn().mockResolvedValue(true),
+  // 排序沿用真实语义：本文件要验证「标星置顶」本身，mock 成空实现会让用例失去意义。
+  compareConvOrder: (
+    a: { starred?: boolean | null; updatedAt: number },
+    b: { starred?: boolean | null; updatedAt: number },
+  ) => {
+    const aStar = a.starred ? 1 : 0;
+    const bStar = b.starred ? 1 : 0;
+    if (aStar !== bStar) return bStar - aStar;
+    return b.updatedAt - a.updatedAt;
+  },
 }));
 
 vi.mock("../../stores/projectAgentStore", () => ({
@@ -420,5 +431,51 @@ describe("项目全量展示与日常会话折叠 (REQ-93)", () => {
     );
 
     expect(groups[0].projectId).toBe("proj-z");
+  });
+});
+
+
+describe("star pinning and note markers (REQ-175 / REQ-176)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  afterEach(() => {
+    for (const conv of convs) {
+      delete conv.starred;
+      delete conv.note;
+    }
+  });
+
+  it("pins a starred conversation above newer ones in the same section", () => {
+    // conv-3（updatedAt 1000）平时排在 conv-1（3000）之后，标星后应置顶到日常会话段首位。
+    convs[2].starred = true;
+
+    const html = renderToStaticMarkup(<HistoryPanel />);
+    expect(html.indexOf("非项目对话 2")).toBeLessThan(html.indexOf("非项目对话 1"));
+    // 行内左侧固定槽出现实心星标按钮；aria-pressed 只在已标星的行渲染
+    expect(html).toContain('aria-pressed="true"');
+  });
+
+  it("falls back to plain time order when nothing is starred", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+    expect(html.indexOf("非项目对话 1")).toBeLessThan(html.indexOf("非项目对话 2"));
+    // 未标星时左侧槽保持空占位，只有悬停工具条里的空心星（不带 aria-pressed）
+    expect(html).not.toContain("aria-pressed");
+  });
+
+  it("marks only conversations that carry a note", () => {
+    convs[0].note = "第一行\n第二行";
+
+    const html = renderToStaticMarkup(<HistoryPanel />);
+    expect(html).toContain("lucide-sticky-note");
+    expect(html).toContain("agent.note_preview");
   });
 });
