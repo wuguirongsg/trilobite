@@ -221,6 +221,47 @@ def is_script_command(command: str) -> bool:
     return script
 
 
+# 可信根之外仍视为「项目内常规开发」的脚本命令：包管理器与测试/构建运行器。
+# 解释器（python/node/npx/deno/uv/pip 等）不在其中——它们能执行任意脚本，仍要求可信根。
+_ROUTINE_SCRIPT_COMMANDS = frozenset({
+    "pnpm", "npm", "yarn", "make", "cargo", "pytest", "tsc", "vitest", "jest",
+})
+
+# git 的本地子命令（读写本地仓库，不改远端、不清历史）。高危写法另由关键动作表拦截。
+_GIT_LOCAL_SUBCOMMANDS = frozenset({
+    "add", "commit", "stash", "switch", "checkout", "merge", "rebase",
+    "cherry-pick", "revert", "restore", "reset", "init", "fetch", "pull",
+}) | _GIT_READONLY_SUBCOMMANDS
+
+
+def is_routine_project_command(command: str) -> bool:
+    """判定是否「项目内常规开发命令」：只读、包管理器/测试运行器、git 本地子命令与 cd。
+
+    与 ``is_script_command`` 的差别：git 的 add/commit 等本地写子命令也算常规，且不要求
+    cwd 在可信根内。是否真正免授权仍由 ``approval_rules`` 的关键动作表把关（安装依赖、
+    改远端、提权、删文件等照样要审）。
+    """
+    # 不调用 _simple_commands：它的写意图子串表会把 git add -A 里的 "dd " 误判成裸设备写入。
+    # 改为按复合分隔符切段逐段校验，重定向与子 shell 一律拒绝（保守）。
+    if not command.strip() or any(
+        char in command for char in ("\r", "\n", "\x00", "$", "`", ">", "<", "(", ")", "{", "}")
+    ):
+        return False
+    for segment in re.split(r"&&|\|\||[;|&]", command):
+        tokens = segment.strip().split()
+        if not tokens:
+            continue
+        name = _command_name(tokens[0])
+        if name == "cd" or name in _ROUTINE_SCRIPT_COMMANDS:
+            continue
+        if name == "git" and len(tokens) > 1 and tokens[1].lower() in _GIT_LOCAL_SUBCOMMANDS:
+            continue
+        if _is_simple_readonly(tokens):
+            continue
+        return False
+    return True
+
+
 def _cwd_in_trusted_root(cwd: str) -> bool:
     from tlb_agent.core import trusted_roots
 

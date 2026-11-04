@@ -136,3 +136,29 @@ def test_agent_authorization_entry_uses_compound_policy(monkeypatch):
 def test_redirection_cannot_shorten_program_and_wrappers_are_not_readonly(command, monkeypatch):
     monkeypatch.setattr(shell_policy.sys, "platform", "win32")
     assert shell_policy.shell_global_needs_auth(command, "C:\\outside")
+
+
+
+def test_global_git_commit_allowed_outside_trusted_root(monkeypatch):
+    """可信根之外的项目内常规命令与 shell_exec 同口径：提交不该被拦。"""
+    from tlb_agent.agents.research_agent import _tool_needs_auth
+
+    monkeypatch.setattr(shell_policy, "_cwd_in_trusted_root", lambda cwd: False)
+    commit = "cd /tmp/repo && pnpm version:bump && git add -A && git commit -m x"
+    assert not _tool_needs_auth("shell_exec_global", {"command": commit, "cwd": "/tmp/repo"}, "session")
+    assert not _tool_needs_auth("shell_exec_global", {"command": "git status", "cwd": "/tmp/repo"}, "session")
+
+
+def test_global_outside_trusted_root_still_blocks_risky_commands(monkeypatch):
+    """放宽只覆盖常规开发命令；关键动作与解释器执行仍要授权。"""
+    from tlb_agent.agents.research_agent import _tool_needs_auth
+
+    monkeypatch.setattr(shell_policy, "_cwd_in_trusted_root", lambda cwd: False)
+    for command in (
+        "git push origin main",
+        "cd /tmp/repo && pnpm install",
+        "echo ok & del f",
+        "python evil.py",
+        "git reset --hard HEAD~1",
+    ):
+        assert _tool_needs_auth("shell_exec_global", {"command": command, "cwd": "/tmp/repo"}, "session"), command

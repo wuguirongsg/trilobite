@@ -171,7 +171,12 @@ def assess(tool_name: str, args: dict | None) -> tuple[bool | None, str]:
         command = str(args.get("command") or "")
         cwd = str(args.get("cwd") or "")
         if shell_policy.shell_global_needs_auth(command, cwd):
-            # 复用既有判定，但把"为什么"补成人能读的一句话。
+            # 可信根之外：项目内常规开发命令（git 本地子命令、包管理器、测试运行器）仍按
+            # 同一张关键动作表判定，与 shell_exec 保持同一口径——同一条 git commit 不该
+            # 因为走哪条通道而结论相反。其余写法（del、解释器执行、复杂语法）维持从严。
+            if shell_policy.is_routine_project_command(command):
+                needs, reason = _assess_shell(command)
+                return (True, reason) if needs else (False, "")
             if not shell_policy.is_readonly_command(command):
                 return True, "可信根之外的命令，或含写意图"
             return True, "该命令需要授权"
