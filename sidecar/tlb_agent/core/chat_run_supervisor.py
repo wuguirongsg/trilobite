@@ -681,6 +681,20 @@ class ChatRunSupervisor:
         )
         return True
 
+    async def wait_for_lane(self, run_id: str, timeout: float | None = None) -> bool:
+        """等某个 run 释放执行 lane，返回是否已释放。
+
+        与 ``wait_for_run`` 的区别：这里用 ``asyncio.wait`` 而不是 ``shield``。
+        被取消的 run 会让 ``await shield(task)`` 把 CancelledError 抛给等待方，
+        而「立即发送」正是在取消之后等这一下；这里只关心 lane 是否放手，
+        不消费也不传播 run 自身的取消/异常。
+        """
+        task = self._tasks.get(run_id)
+        if task is None:
+            return True
+        done, _ = await asyncio.wait({task}, timeout=timeout)
+        return bool(done)
+
     def get_run(self, run_id: str) -> ChatRunRecord | None:
         return self._store.get_run(run_id)
 

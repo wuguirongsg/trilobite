@@ -231,6 +231,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   ) ?? EMPTY_PENDING_SENDS;
   const enqueuePendingSend = useAgentStore((s) => s.enqueuePendingSend);
   const removePendingSend = useAgentStore((s) => s.removePendingSend);
+  // 「立即发送」中断后的说明：不是常驻状态，12 秒后自行消失。
+  const [interruptNotice, setInterruptNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!interruptNotice) return;
+    const timer = setTimeout(() => setInterruptNotice(null), 12000);
+    return () => clearTimeout(timer);
+  }, [interruptNotice]);
   const loading = streaming;
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -716,7 +724,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
    */
   async function dispatchMessage(
     payload: { text: string; mentions: Mention[]; attachments: Attachment[] },
-    options?: { keepDraft?: boolean },
+    options?: { keepDraft?: boolean; replaceRunId?: string | null },
   ) {
     const text = payload.text.trim();
     if (!text) return;
@@ -751,6 +759,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       projectScope: projectScope ?? null,
       visibleBrowser: Boolean(browserStatus?.open),
       llmOverride: convLlmOverride,
+      replaceRunId: options?.replaceRunId ?? null,
       t,
     });
   }
@@ -782,11 +791,22 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     });
   }
 
-  /** 待发区「发送」只用于恢复项；若此刻仍在执行，就退回队列等终态。 */
+  /**
+   * 待发区「立即发送」。
+   *
+   * 本回合正在跑时，取消与等待都交给服务端 replace 端点：前端不先 abort，
+   * 否则本地立刻判定结束、sidecar 还在收尾，紧接着启动就会撞 conversation_busy。
+   * 空闲时就是普通发送；刷新恢复的项也走这条确认路径。
+   */
   function sendPendingNow(item: PendingSend) {
     removePendingSend(convId, item.id);
-    if (loading) {
-      enqueuePendingSend(convId, { ...item, restored: false });
+    const activeRunId = useAgentStore.getState().activeRunByConversation[convId];
+    if (loading && activeRunId) {
+      setInterruptNotice(t("agent.pending_interrupted"));
+      void dispatchMessage(
+        { text: item.text, mentions: item.mentions, attachments: item.attachments },
+        { keepDraft: true, replaceRunId: activeRunId },
+      );
       return;
     }
     void dispatchMessage(
@@ -981,7 +1001,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <PendingSendList
                   items={pendingSends}
                   onCancel={(id) => removePendingSend(convId, id)}
-                  onSendNow={sendPendingNow}
+                  onSendNow={sendPendingNow} notice={interruptNotice}
                 />
                 {sessionApps}
                 <div className={`rounded-xl border bg-surface-container-lowest focus-within:border-primary/40 transition-colors duration-200 shadow-[0_12px_36px_rgba(26,28,27,0.045)] ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/25"}`}
@@ -1189,7 +1209,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <PendingSendList
                     items={pendingSends}
                     onCancel={(id) => removePendingSend(convId, id)}
-                    onSendNow={sendPendingNow}
+                    onSendNow={sendPendingNow} notice={interruptNotice}
                     compact
                   />
                   {sessionApps}
@@ -1490,7 +1510,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <PendingSendList
             items={pendingSends}
             onCancel={(id) => removePendingSend(convId, id)}
-            onSendNow={sendPendingNow}
+            onSendNow={sendPendingNow} notice={interruptNotice}
             compact
           />
           {sessionApps}

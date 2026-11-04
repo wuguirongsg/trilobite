@@ -361,6 +361,8 @@
     "pending_send": "发送",
     "pending_cancel": "取消",
     "pending_restored": "刷新前留下，确认后发送",
+    "pending_send_now": "立即发送",
+    "pending_interrupted": "已中断上一回合，按最新输入重开；已执行的工具调用与文件写入不会回滚，请核对未完成的动作。",
     "approve": "允许",
     "deny": "拒绝",
     "processing": "处理中…",

@@ -62,6 +62,12 @@ export interface StartChatRunArgs {
   llmOverride?: ConversationLlmOverride | null;
   projectScope: ProjectAgentScope | null;
   visibleBrowser?: boolean;
+  /**
+   * 「立即发送」：先取消该 run，等它释放执行 lane，再启动本轮（REQ-179）。
+   * 取消与等待都由服务端完成，前端不先 abort——否则本地以为结束了、
+   * sidecar 还在收尾，两边对「是否 busy」的判断会错开。
+   */
+  replaceRunId?: string | null;
   t: TFunction;
 }
 
@@ -583,6 +589,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     enabledSkills,
     projectScope,
     visibleBrowser,
+    replaceRunId,
     llmOverride,
     t,
   } = args;
@@ -656,7 +663,9 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   try {
     response = await postSidecar(
       port,
-      "/chat",
+      replaceRunId
+        ? `/chat/runs/${encodeURIComponent(replaceRunId)}/replace`
+        : "/chat",
       {
         messages: toSidecarChatHistory(historyMessages),
         session_id: conversationId,

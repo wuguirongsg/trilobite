@@ -534,6 +534,65 @@ async def cancel_chat_run(run_id: str) -> dict:
     return {"run_id": run_id, "cancelled": cancelled}
 
 
+_REPLACE_WAIT_SECONDS = 8.0
+
+
+@app.post("/chat/runs/{run_id}/replace")
+async def replace_chat_run(run_id: str, req: ChatRequest) -> StreamingResponse:
+    """取消 run_id，等它释放执行 lane，再用 req 的 turn 启动新一轮。
+
+    「立即发送」走这里。客户端点到「立即发送」时本地已经 abort 了旧流，但
+    sidecar 侧的任务可能还在收尾；直接再 POST /chat 会撞 conversation_busy，
+    用户刚写的那条消息就白丢了。取消与等待都放到服务端，准入仍只在
+    chat_admission 一处判定。
+    """
+    rejected = _ui_action_rejection(req)
+    if rejected:
+        return StreamingResponse(
+            _rejection_stream("ui_action_rejected", message=rejected),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+
+    supervisor = get_chat_supervisor()
+    record = supervisor.get_run(run_id)
+    if record is not None and record.conversation_id != req.session_id:
+        raise HTTPException(status_code=409, detail="run_conversation_mismatch")
+    if record is not None:
+        await supervisor.cancel(run_id)
+    # 有界等待：真卡住的 run 不该把这次提交一起拖死，宁可如实报忙。
+    if not await supervisor.wait_for_lane(run_id, timeout=_REPLACE_WAIT_SECONDS):
+        return StreamingResponse(
+            _rejection_stream("busy"),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+
+    result = await _start_run(req)
+    if result.kind == "busy":
+        return StreamingResponse(
+            _rejection_stream("busy"),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+    if result.kind == "duplicate" or result.run is None:
+        run = result.run
+        return StreamingResponse(
+            _rejection_stream(
+                "duplicate",
+                duplicate_of=run.run_id if run else None,
+                duplicate_status=run.status if run else None,
+            ),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+    return StreamingResponse(
+        _run_event_stream(result.run.run_id, 0),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
+    )
+
+
 @app.post("/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
     """Compatibility wrapper: create the run, then subscribe to its events.

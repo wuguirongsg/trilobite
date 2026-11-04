@@ -361,6 +361,8 @@
     "pending_send": "Send",
     "pending_cancel": "Cancel",
     "pending_restored": "Restored from before reload — confirm to send",
+    "pending_send_now": "Send now",
+    "pending_interrupted": "Previous turn interrupted and restarted with your new input. Tool runs and file writes already performed are not rolled back — check anything left half-done.",
     "approve": "Allow",
     "deny": "Deny",
     "processing": "Processing…",
