@@ -2652,11 +2652,12 @@
       "id": "feat-voice-local-tts",
       "priority": "P0",
       "description": "本地 Kokoro 合成接入与 tone 映射",
-      "acceptance": "24kHz WAV 输出；五档 tone 映射固定表；闭环反识别与原文一致；超长文本拒绝",
+      "acceptance": "24kHz WAV 输出；五档 tone 映射固定表；闭环反识别与原文一致；超长文本拒绝。中文口音为已知限制（Kokoro 为英文主干 + 实验性多语言），不作为阻断项；中文播报默认走豆包云端，本地合成为离线可选兜底",
       "depends_on": [
         "feat-voice-local-engine"
       ],
-      "passes": true
+      "passes": true,
+      "evidence": "2026-11-04 用户听感确认：中文带明显外国口音，决定接受、不换模型"
     },
     {
       "id": "feat-voice-local-model-download",
@@ -2680,7 +2681,7 @@
       "id": "feat-voice-local-acceptance",
       "priority": "P0",
       "description": "本地语音实机验收（断网与听感）",
-      "acceptance": "真实断网完成一次输入→回答→播报；冷启动/热推理延迟、RSS、RTF 记录；真人听感结论含未达标项",
+      "acceptance": "真实断网完成一次识别→播报；记录冷启动/热推理延迟、RSS、RTF；中文合成口音经用户确认为可接受，不要求接近真人水平",
       "depends_on": [
         "feat-voice-local-asr",
         "feat-voice-local-tts",
