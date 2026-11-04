@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Cloud, Download, Info, Mic, Power, RefreshCw, Volume2, Waves } from "lucide-react";
 import { api } from "../../lib/tauri";
-import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
+import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConfigPending, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
@@ -61,16 +61,22 @@ export function SettingsVoiceTab() {
     finally { setBusy(false); }
   }
   if (!config || !context) return <p className="text-sm text-on-surface-variant" role="status">{message || "加载语音设置…"}</p>;
-  const pending = !runtime || JSON.stringify(config) !== JSON.stringify(runtime.config)
-    || config.enabled !== runtime.enabled || config.narration_enabled !== runtime.narration_enabled;
+  // 只比较"需要重启才生效"的字段，且逐字段比。不能用全量 JSON.stringify：
+  // 后端 model_dump() 可能带前端没有的字段（如 doubao.fallback_speaker），
+  // 那样两边永远不相等，pending 恒为真、测试按钮永远点不了。
+  const configStale = !runtime || voiceConfigPending(config, runtime);
+  const switchStale = !runtime || config.enabled !== runtime.enabled;
+  const pending = configStale || switchStale || (!!runtime && config.narration_enabled !== runtime.narration_enabled);
   const tested = (value?: string) => value === "verified" ? "服务调用成功" : value === "failed" ? "最近调用失败" : "尚未测试";
   const usesDoubao = config.asr_provider === "doubao" || config.tts_provider === "doubao";
-  const ready = context.allowed && !pending && runtime?.enabled && (!usesDoubao || runtime.key_loaded);
+  // 测试只要求服务能接请求；旁白开关差异不该锁住测试。
+  const ready = context.allowed && !configStale && !!runtime?.enabled && (!usesDoubao || runtime.key_loaded);
   // 测试区按钮共用一个 ready 门控；灰掉时必须说清是哪一条没满足，否则用户只能猜。
   const blocked = !context.allowed ? "候选实例未开放语音，请在主实例配置和测试。"
     : !runtime ? "语音服务未就绪：等服务启动后点「刷新测试状态」。"
-    : pending ? "配置待应用：先点上方「应用配置并重启服务」，测试才会解锁。"
-    : !runtime.enabled ? "语音输入和输出未启用：打开上方开关并应用配置。"
+    : !config.enabled ? "语音输入和输出未启用：打开上方「启用语音输入和输出」并应用配置。"
+    : configStale ? "配置待应用：先点上方「应用配置并重启服务」，测试才会解锁。"
+    : !runtime.enabled ? "启用开关已打开但服务尚未生效：点上方「应用配置并重启服务」。"
     : usesDoubao && !runtime.key_loaded ? "豆包 Key 还没被服务载入：保存 Key 后点「应用配置并重启服务」。"
     : "";
   async function toggle(field: "enabled" | "narration_enabled", enabled: boolean) {

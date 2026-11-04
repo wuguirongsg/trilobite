@@ -7,10 +7,15 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/tauri", () => ({ api: { setApiKey: mocks.setKey, deleteApiKey: mocks.deleteKey } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
-vi.mock("../../lib/voice/client", () => ({
-  getVoiceContext: mocks.context, voiceStatus: mocks.status, setVoiceConfig: mocks.setConfig, applyVoiceConfig: mocks.apply,
-  voiceConnection: vi.fn(async () => ({})), voiceFetch: mocks.control,
-}));
+vi.mock("../../lib/voice/client", async () => {
+  // voiceConfigPending 用真实实现：它是本次修复的核心口径，替身漂移就测不出回归。
+  const actual = await vi.importActual<typeof import("../../lib/voice/client")>("../../lib/voice/client");
+  return {
+    getVoiceContext: mocks.context, voiceStatus: mocks.status, setVoiceConfig: mocks.setConfig, applyVoiceConfig: mocks.apply,
+    voiceConnection: vi.fn(async () => ({})), voiceFetch: mocks.control,
+    voiceConfigPending: actual.voiceConfigPending,
+  };
+});
 vi.mock("../../lib/voice/controller", () => ({ stopVoice: mocks.stop, resumeVoice: vi.fn(), testVoiceOutput: mocks.testOutput,
   useVoiceStore: () => ({ phase: "idle", error: "", speechText: "" }),
 }));
@@ -78,6 +83,25 @@ describe("voice settings", () => {
     expect(mocks.deleteKey).toHaveBeenCalledWith("voice_doubao");
     expect(mocks.control.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteKey.mock.invocationCallOrder[0]);
     expect(mocks.stop).toHaveBeenCalled();
+  });
+  it("does not treat backend-only config fields as an unapplied change", async () => {
+    // 回归：后端 model_dump() 会带前端没有的 doubao.fallback_speaker。
+    // 用全量 JSON.stringify 比较时两边永远不等，pending 恒为真，测试按钮永久禁用。
+    mocks.status.mockResolvedValue({
+      config: { ...config, doubao: { ...config.doubao, fallback_speaker: "zh_female_yingyujiaoxue_uranus_bigtts" } },
+      enabled: true, narration_enabled: true, key_loaded: true, asr: "unverified", tts: "unverified",
+    });
+    await mount();
+    expect(container.textContent).not.toContain("有待应用配置");
+    expect(button("录音测试").disabled).toBe(false);
+    expect(button("试听音色").disabled).toBe(false);
+  });
+  it("keeps testing available when only the narration switch differs", async () => {
+    // 旁白开关与测试无关，不该锁住测试按钮。
+    mocks.status.mockResolvedValue({ config, enabled: true, narration_enabled: false, key_loaded: true, asr: "unverified", tts: "unverified" });
+    await mount();
+    expect(container.textContent).toContain("有待应用配置");
+    expect(button("录音测试").disabled).toBe(false);
   });
   it("persists the new config before requesting a service restart", async () => {
     await mount(); await act(async () => { button("应用配置并重启服务").click(); });
