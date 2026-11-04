@@ -20,6 +20,12 @@ import httpx
 from websockets.asyncio.client import connect
 
 from .models import MAX_PCM_BYTES, VoiceError
+from .speech_lang import (
+    SPEECH_LANGUAGE_NAMES,
+    detect_speech_language,
+    resolve_speech_speaker,
+    speaker_languages,
+)
 from .commentary import speech_instruction
 
 ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
@@ -143,10 +149,22 @@ async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然"
     text = spoken_text(text)
     if not text:
         raise VoiceError("empty_text", "没有可朗读的正文", 400)
+    resolved = resolve_speech_speaker(text, config.speaker, config.fallback_speaker)
+    if resolved is None:
+        text_lang = detect_speech_language(text)
+        available = speaker_languages(config.speaker) | speaker_languages(config.fallback_speaker)
+        names = "、".join(SPEECH_LANGUAGE_NAMES.get(lang, lang) for lang in sorted(available)) or "未知"
+        raise VoiceError(
+            "speech_language_mismatch",
+            f"当前音色可朗读{names}，这段文本是{SPEECH_LANGUAGE_NAMES.get(text_lang, text_lang)}，"
+            f"尚未送合成以免整条语音失败",
+            415,
+        )
+    speaker, _ = resolved
     headers = {"X-Api-Key": key, "X-Api-Resource-Id": config.tts_resource_id,
                "X-Api-Request-Id": str(uuid.uuid4())}
     body = {"user": {"uid": "trilobite"}, "req_params": {
-        "text": text, "speaker": config.speaker,
+        "text": text, "speaker": speaker,
         "audio_params": {"format": "pcm", "sample_rate": 24000, "speech_rate": 0},
         "additions": json.dumps({"context_texts": [speech_instruction(tone)]}, ensure_ascii=False),
     }}

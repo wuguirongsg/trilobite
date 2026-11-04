@@ -25,6 +25,8 @@ class DoubaoConfig(BaseModel):
     asr_resource_id: Literal["volc.seedasr.sauc.duration", "volc.seedasr.sauc.concurrent"] = "volc.seedasr.sauc.duration"
     tts_resource_id: Literal["seed-tts-2.0"] = "seed-tts-2.0"
     speaker: str = Field(default="zh_female_vv_uranus_bigtts", min_length=1, max_length=128)
+    # 主音色读不了的语言（如俄语）改走英语回答时用它朗读；默认中英双语的 Tina老师 2.0。
+    fallback_speaker: str = Field(default="zh_female_yingyujiaoxue_uranus_bigtts", min_length=1, max_length=128)
 
 
 class VoiceConfig(BaseModel):

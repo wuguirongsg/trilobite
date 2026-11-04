@@ -14,6 +14,7 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
+from .speech_lang import speech_language_directive
 from .speech_text import spoken_text
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     queue is full. Only public speech enters TTS. Scoped sessions use the bounded
     read-only tool loop; legacy requests keep their direct no-tool path.
     """
-    system = PROMPT
+    system = PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     history = await asyncio.to_thread(_history_block)
     if history:
         system = system + "\n\n" + history
@@ -161,14 +162,24 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             if client is None:
                 client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
             stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
+            skipped = ""
             try:
                 async for pcm in stream:
                     await events.put({"type": "audio", "segment": segment, "kind": kind, "pcm": base64.b64encode(pcm).decode(),
                                       "sample_rate": 24000, "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
+            except VoiceError as error:
+                # 语种与音色冲突时只丢这一段语音，不能让整条回答随 502 一起静音。
+                if error.code != "speech_language_mismatch":
+                    raise
+                skipped = error.code
             finally:
                 await stream.aclose()
-            service.tested["tts"] = "verified"
-            await events.put({"type": "sentence_end", "segment": segment})
+            if not skipped:
+                service.tested["tts"] = "verified"
+            end_event = {"type": "sentence_end", "segment": segment}
+            if skipped:
+                end_event["skipped"] = skipped
+            await events.put(end_event)
         await events.put({"type": "done", "elapsed_ms": int((time.monotonic() - started) * 1000)})
         await events.put(None)
 

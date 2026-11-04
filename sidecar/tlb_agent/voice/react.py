@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Sys
 
 from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
+from .speech_lang import speech_language_directive
 from .read_tools import ARGUMENTS, VoiceReadTools, tool_schemas
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，第一句尽量8到16字，通常一到三句。
@@ -121,7 +122,7 @@ def add_receipts(messages: list, receipts: list[dict], key: str):
 
 async def react_text(req, service, llm, messages: list):
     tools = VoiceReadTools(req, service)
-    system = TOOL_PROMPT
+    system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     history = await asyncio.to_thread(_history_block)
     if history:
         system = system + "\n\n" + history
