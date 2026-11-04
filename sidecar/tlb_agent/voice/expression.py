@@ -33,10 +33,23 @@ EXPRESSION_PROMPT = """你是坐在用户身边的小 T，专门把公开任务�
 text 最多120字符，无代码、路径、标签或换行；不要输出推理、解释或 markdown。"""
 
 
+_SPOKEN_TONES = ("自然", "疑问", "惊喜", "轻松", "认真")
+
+# 语气的中英同义词：模型按英文回答时会输出 natural / calm 之类，
+# 映射回中文枚举；不在表里的值仍判为不合格（保持「不合格内容不朗读」的既有契约）。
+_TONE_ALIASES = {
+    "natural": "自然", "neutral": "自然", "calm": "自然", "plain": "自然",
+    "curious": "疑问", "question": "疑问", "questioning": "疑问",
+    "surprised": "惊喜", "surprise": "惊喜", "excited": "惊喜",
+    "relaxed": "轻松", "light": "轻松", "casual": "轻松",
+    "serious": "认真", "firm": "认真", "earnest": "认真",
+}
+
+
 class SpokenExpression(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     text: str
-    tone: Literal["自然", "疑问", "惊喜", "轻松", "认真"]
+    tone: str = "自然"
 
 
 def parse_expression(content: object) -> SpokenExpression | None:
@@ -48,6 +61,9 @@ def parse_expression(content: object) -> SpokenExpression | None:
     try:
         script = SpokenExpression.model_validate_json(value)
     except ValidationError:
+        return None
+    script.tone = _TONE_ALIASES.get(script.tone.strip().lower(), script.tone.strip())
+    if script.tone not in _SPOKEN_TONES:
         return None
     script.text = short_commentary(script.text)
     if not script.text or re.search(r"\[\s*语气", script.text):

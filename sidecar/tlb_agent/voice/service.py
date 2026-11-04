@@ -192,6 +192,8 @@ class VoiceService:
             return None
         if not self.remember_lane_run(run) or req.run_id not in self.snapshots:
             return None
+        snapshot = self.snapshots.get(req.run_id)
+        task_hint = str(snapshot[2]) if snapshot else ""
         key = (req.run_id, req.source_seq, req.kind)
         if key in self.spoken:
             return None
@@ -217,17 +219,17 @@ class VoiceService:
         elif req.kind == "start":
             if req.source_seq != 0 or run.status not in ("running", "queued"):
                 return None
-            text = "收到，我先看看，结果会放在文字里。"
+            text = fixed_narration_text("start", task_hint)
         elif source is None or source.get("type") != req.kind:
             return None
         elif req.kind == "error":
-            text = "这一步没能完成。我把原因和接下来能怎么做写在文字里了。"
+            text = fixed_narration_text("error", task_hint)
             tone = "认真"
         elif req.kind == "auth_required":
-            text = "这一步需要你确认一下，选项已经放在界面里了。"
+            text = fixed_narration_text("auth_required", task_hint)
             tone = "认真"
         else:
-            text = "结果整理好了，你可以看看文字里的详细内容。"
+            text = fixed_narration_text("done", task_hint)
         self.spoken[key] = None
         while len(self.spoken) > 512:
             self.spoken.popitem(last=False)
@@ -257,6 +259,11 @@ class VoiceService:
                     task=task, progress=public[-6000:], previous=self.previous_scripts.get(req.run_id, ""), kind="done")
                 if script:
                     text, tone = script.text, script.tone
+                else:
+                    # 生成失败或解析失败时这里会静默用固定句，记一笔便于排查。
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "narration_expression_fallback run=%s kind=%s", req.run_id, req.kind)
         try:
             if req.kind == "commentary" and not self.commentary_current(req, source):
                 return None
@@ -274,6 +281,36 @@ class VoiceService:
         except VoiceError as error:
             error.speech_text = text
             raise
+
+
+# 事件型播报没有模型参与（start / error / auth_required / done 的默认句），
+# 必须自己跟随提问语言，否则英文对话里会念出中文。
+_NARRATION_FIXED_TEXT = {
+    "start": (
+        "收到，我先看看，结果会放在文字里。",
+        "Got it — I'll take a look and put the result in the text.",
+    ),
+    "error": (
+        "这一步没能完成。我把原因和接下来能怎么做写在文字里了。",
+        "That step didn't finish. I've put the reason and what we can do next in the text.",
+    ),
+    "auth_required": (
+        "这一步需要你确认一下，选项已经放在界面里了。",
+        "This step needs your confirmation — the options are in the interface.",
+    ),
+    "done": (
+        "结果整理好了，你可以看看文字里的详细内容。",
+        "All set — the details are in the text.",
+    ),
+}
+
+
+def fixed_narration_text(kind: str, task: str) -> str:
+    """按提问语言取固定播报句；非中文提问优先英文。"""
+    from .speech_lang import detect_speech_language
+
+    chinese, english = _NARRATION_FIXED_TEXT.get(kind, _NARRATION_FIXED_TEXT["done"])
+    return english if detect_speech_language(task) == "en" else chinese
 
 
 _service: VoiceService | None = None

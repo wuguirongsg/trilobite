@@ -83,3 +83,13 @@ def test_failures_release_binding_and_cancellation_propagates(monkeypatch, failu
             assert await pending is None
         assert reset == ["binding"]
     asyncio.run(exercise())
+
+
+
+def test_english_tone_alias_is_accepted_for_english_replies():
+    from tlb_agent.voice.expression import parse_expression
+
+    script = parse_expression('{"text":"The details are in the text.","tone":"natural"}')
+    assert script is not None
+    assert script.tone == "自然"
+    assert parse_expression('{"text":"hi","tone":"cheerful"}') is None

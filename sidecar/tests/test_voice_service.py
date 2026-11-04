@@ -197,7 +197,7 @@ def test_attention_narration_uses_calm_serious_delivery_without_summary_llm(serv
 
 def test_summary_accidental_tone_tag_is_removed_from_speech(service, monkeypatch):
     async def exercise():
-        service.snapshots["r1"] = (None, service.settings, "task")
+        service.snapshots["r1"] = (None, service.settings, "这个任务处理一下")
         events = [{"type": "token", "seq": 3, "content": "公开结果：仍有两处需要确认。"}, {"type": "done", "seq": 4}]
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
             get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="completed"),
@@ -431,3 +431,23 @@ def test_continuous_asr_keeps_one_connection_across_final_utterances(service, mo
     assert upstream.config["request"]["show_utterances"] is True
     assert upstream.closed and not service.asr_lock.locked()
     assert not service.tool_tasks.sessions
+
+
+
+def test_done_fallback_follows_english_question(service, monkeypatch):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "What did you find?")
+        events = [{"type": "token", "seq": 3, "content": "Two spots still need confirmation."},
+                  {"type": "done", "seq": 4}]
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False,
+                                              status="completed"),
+            inner_run_events=lambda *_args, **_kwargs: events))
+        llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(
+            content='{"text":"[ 语气:natural]Two spots still need confirmation.","tone":"natural"}')))
+        monkeypatch.setattr(expression, "get_llm", lambda *_args, **_kwargs: llm)
+        speech = AsyncMock(return_value=b"wav")
+        monkeypatch.setattr(service, "tts", speech)
+        result = await service.narration(make_request())
+        assert result == ("All set — the details are in the text.", b"wav", "自然")
+    asyncio.run(exercise())
