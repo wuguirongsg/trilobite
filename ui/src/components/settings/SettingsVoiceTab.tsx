@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../../lib/tauri";
-import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceDownloadModels, voiceFetch, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
+import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
@@ -39,14 +39,15 @@ export function SettingsVoiceTab() {
     });
     return () => { disposed = true; void subscription.then((unlisten) => unlisten()); stopVoice("voice-settings-test"); };
   }, []);
-  // 下载期间轮询进度；结束后自动停止轮询。
+  // 下载或安装期间轮询进度；结束后自动停止。
+  const polling = Boolean(models?.download.running || models?.engine_install.running);
   useEffect(() => {
-    if (!models?.download.running) return;
+    if (!polling) return;
     const timer = window.setInterval(() => {
       void voiceModels().then(setModels).catch(() => undefined);
     }, 800);
     return () => window.clearInterval(timer);
-  }, [models?.download.running]);
+  }, [polling]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true); setMessage("");
@@ -159,7 +160,15 @@ export function SettingsVoiceTab() {
       {models?.download.phase === "failed" && <p role="alert" className="text-xs text-red-500">下载失败：{models.download.error}</p>}
       {models?.download.phase === "done" && !models.download.running && <p role="status" className="text-xs text-emerald-600">模型已就绪</p>}
       {models && !models.engine_ready && <p role="status" className="text-xs text-amber-600">语音解释器尚未安装；模型下载完成后仍需准备独立 Python 环境。</p>}
+      {models?.engine_install.running && <p role="status" className="text-xs text-on-surface-variant">
+        {models.engine_install.message || "正在准备语音解释器…"}
+      </p>}
+      {models?.engine_install.phase === "failed" && <p role="alert" className="text-xs text-red-500">解释器安装失败：{models.engine_install.error}</p>}
       <div className="flex flex-wrap gap-2">
+        <button className={button} disabled={busy || !context.allowed || Boolean(models?.engine_install.running)}
+          onClick={() => void action(async () => { await voiceInstallEngine(); setModels(await voiceModels()); })}>
+          {models?.engine_ready ? "重新检查解释器" : "安装语音解释器"}
+        </button>
         <button className={button} disabled={busy || !context.allowed || Boolean(models?.download.running)}
           onClick={() => void action(async () => { await voiceDownloadModels(); setModels(await voiceModels()); })}>
           {models?.download.running ? "下载中…" : "下载 / 补齐模型"}

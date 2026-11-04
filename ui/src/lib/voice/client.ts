@@ -40,6 +40,12 @@ export interface LocalVoiceModels {
     total: number;
     error: string;
   };
+  engine_install: {
+    running: boolean;
+    phase: string;
+    message: string;
+    error: string;
+  };
 }
 export interface VoiceContext {
   token: string;
@@ -92,6 +98,9 @@ export async function voiceModels(): Promise<LocalVoiceModels> {
 }
 export async function voiceDownloadModels(): Promise<void> {
   await voiceFetch(await voiceConnection(), "/models/download", {});
+}
+export async function voiceInstallEngine(): Promise<void> {
+  await voiceFetch(await voiceConnection(), "/models/engine", {});
 }
 export function requestIdentity(connection: VoiceConnection, requestId: string) {
   return { request_id: requestId, window_id: connection.window_id };

@@ -39,6 +39,8 @@ class VoiceService:
         self._download: dict = {"running": False, "phase": "", "model": "", "file": "",
                                 "downloaded": 0, "total": 0, "error": ""}
         self._download_task: asyncio.Task | None = None
+        self._engine_install: dict = {"running": False, "phase": "", "message": "", "error": ""}
+        self._engine_install_task: asyncio.Task | None = None
 
     @property
     def tool_tasks(self) -> VoiceToolTasks:
@@ -108,7 +110,66 @@ class VoiceService:
             "engine_ready": Path(self.local_engine_python).is_file(),
             "models": model_file_status(root),
             "download": dict(self._download),
+            "engine_install": dict(self._engine_install),
         }
+
+    def start_engine_install(self) -> dict:
+        """在数据根创建独立 venv 并安装 sherpa-onnx；已就绪则直接返回。"""
+        if self._engine_install.get("running"):
+            return dict(self._engine_install)
+        self._engine_install = {"running": True, "phase": "checking", "message": "", "error": ""}
+        self._engine_install_task = asyncio.create_task(self._run_engine_install())
+        return dict(self._engine_install)
+
+    async def _run_engine_install(self) -> None:
+        import sys
+
+        python = self.local_engine_python
+        venv_dir = self.local_root / "venv"
+
+        async def run(*args: str) -> tuple[int, str]:
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await proc.communicate()
+            return proc.returncode, out.decode("utf-8", "replace")
+
+        try:
+            if Path(python).is_file():
+                code, _ = await run(python, "-c", "import sherpa_onnx, numpy")
+                if code == 0:
+                    _, out = await run(python, "-c", "import sherpa_onnx; print(sherpa_onnx.__version__)")
+                    self._engine_install.update(running=False, phase="done",
+                                                message=f"sherpa-onnx {out.strip()}")
+                    return
+            else:
+                self._engine_install.update(phase="creating", message="正在创建独立 Python 环境")
+                code, out = await run(sys.executable, "-m", "venv", str(venv_dir))
+                if code != 0 or not Path(python).is_file():
+                    raise RuntimeError(out[-800:] or "创建独立环境失败")
+
+            self._engine_install.update(phase="installing", message="正在安装 sherpa-onnx 与 numpy")
+            code, out = await run(
+                python, "-m", "pip", "install", "--upgrade", "--quiet",
+                "sherpa-onnx", "numpy",
+            )
+            if code != 0:
+                raise RuntimeError(out[-800:] or "安装失败")
+
+            code, out = await run(python, "-c", "import sherpa_onnx, numpy; print(sherpa_onnx.__version__)")
+            if code != 0:
+                raise RuntimeError(out[-800:] or "安装后无法导入")
+        except asyncio.CancelledError:
+            self._engine_install.update(running=False, phase="cancelled")
+            raise
+        except Exception as exc:  # noqa: BLE001 - 失败原因必须回给界面
+            self._engine_install.update(running=False, phase="failed", error=str(exc))
+            return
+
+        self._engine_install.update(running=False, phase="done",
+                                    message=f"sherpa-onnx {out.strip()}")
 
     def start_model_download(self) -> dict:
         """启动后台下载；重复调用返回当前进度而不是再开一条。"""
@@ -153,6 +214,8 @@ class VoiceService:
         await asyncio.gather(*tasks, return_exceptions=True)
         if self._download_task is not None and not self._download_task.done():
             self._download_task.cancel()
+        if self._engine_install_task is not None and not self._engine_install_task.done():
+            self._engine_install_task.cancel()
         if self._local_engine is not None:
             await self._local_engine.stop()
 

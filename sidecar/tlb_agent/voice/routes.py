@@ -72,6 +72,12 @@ async def models():
     return get_voice_service().model_status()
 
 
+@router.post("/models/engine", dependencies=[Depends(require_token)])
+async def models_engine():
+    """安装本地语音解释器（独立 venv + sherpa-onnx）；进度见 GET /voice/models。"""
+    return get_voice_service().start_engine_install()
+
+
 @router.post("/models/download", dependencies=[Depends(require_token)])
 async def models_download():
     """启动本地语音模型下载；进度通过 GET /voice/models 轮询。"""
