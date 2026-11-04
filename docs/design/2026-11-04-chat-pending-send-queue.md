@@ -70,7 +70,7 @@ PendingSend = {
 
 必须处理的竞态：本地 abort 会立刻清 `activeRunByConversation`（`agentStore.ts:227`），但 cancel POST 可能仍在途、`_run` 的 `finally` 尚未 `release`（`chat_run_supervisor.py:618-623`）。此时启动会命中 `conversation_busy`，而用户消息已经进 store，等于白丢一轮。
 
-两个实现选项，片 2 定：
+两个实现选项，第二步 定：
 
 - **A（纯前端）**：启动前轮询 `/chat/runs/{run_id}` 至状态非 active，命中 busy 时退避重试，不落成 error 气泡。
 - **B（后端原子）**：`/chat` 增加 `replace_run_id`，服务端 cancel → 等该任务结束 → 启动新 run，前端只多传一个字段。
@@ -85,18 +85,18 @@ PendingSend = {
 - `awaiting_auth` 状态下立即发送：旧 run 的审批卡片随 `finishRun` 一并清空，用户刚点的批准可能实际未生效。
 - run 取消不会取消已 `start_plan` 的 agent plan（run 与 plan 生命周期独立，取消只能由工具或 `/plans/{id}/cancel` 显式发起）。新一轮里模型可能读到仍处于 running 的旧计划并顺旧路线走。
 
-片 2 处理方式：中断时在会话里留一条可见提示，或把该会话进行中的 plan 标记为"因中断暂停"，由新一轮显式决定继续或作废。
+第二步 处理方式：中断时在会话里留一条可见提示，或把该会话进行中的 plan 标记为"因中断暂停"，由新一轮显式决定继续或作废。
 
-## 分片交付
+## 分批交付
 
-**片 1（低风险，纯前端）**
+**第一步（低风险，纯前端）**
 
 1. 拆开"输入禁用"与"无法发送"：`loading` 不再禁用 textarea，仅在离线/无凭据时禁用输入；发送按钮在 busy 时语义变为"加入待发"。
-2. 新增 `PendingSendList`，渲染在输入框正上方，三处输入区共享；每项提供"取消"，立即发送在片 2 接上。
+2. 新增 `PendingSendList`，渲染在输入框正上方，三处输入区共享；每项提供"取消"，立即发送在第二步 接上。
 3. store 字段 + 持久化 + flush effect。
 4. 位置冲突：待发区与"回到最新消息"浮动按钮、技能 chips 同处输入框上方，需固定最大高度 + 内部滚动。
 
-**片 2（立即发送）**
+**第二步（立即发送）**
 
 5. 停止后等 lane 释放再启动（A 或 B）。
 6. 中断边界提示：半途副作用核对、旧 plan 残留。
