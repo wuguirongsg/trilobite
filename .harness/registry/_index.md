@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-04] DONE（BUILD，experimental）B定时/事件入口共用主ReAct并删除独立模型循环；B管理观察工具、原子next_task与自然答复接续已接入，权限/暂停/证据/派单去重及六A并行保留。39866ab，0.4.19→0.4.20；412伙伴/10实际桥/896前端与类型、18版本检查通过，全sidecar2179通过/5环境失败。真实模型/原生及长跑待验，feature仍false，未重载/恢复真实目标 → sessions/2026-11-04-shared-react.md
+
 [2026-11-03 22:04] DECISION（方向确认，细节proposed）用户确认B共用ReAct、扩管理观察工具并生成自身下一步任务说明；建议复用检查点/现有调度，按需接续、不强制双轮，保留独立上下文和必要边界。已核对A状态/来源读取/账本/调度能力，未改运行代码/目标/版本/Sprint/features → decisions/2026-11-03-companion-shared-react-continuation.md
 
 [2026-11-03 21:59] VERIFY（源码只读核对）确认B定时分析走ContextReviewStore.prepare独立结构化判断/来源回读循环；delegate/wait/replan/complete可直接提交，仅execute交observe_chat→run_chat通用ReAct。截图ToolCallBlock为复审审计投影，卡片统一不等于引擎统一；建议后续共用引擎并保持独立上下文与必要边界，仅讨论，运行代码/真实目标/版本/features未改。

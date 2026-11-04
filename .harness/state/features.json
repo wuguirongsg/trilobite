@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-03",
+  "_updated": "2026-11-04",
   "features": [
     {
       "id": "feat-voice-streaming-dialogue",
@@ -2611,6 +2611,20 @@
       "plan_task": "R04",
       "evidence": "docs/testing/2026-11-03-companion-parallel-capacity.md",
       "note": "2026-11-03用户确认范围扩为同目标多A，description按登记规则保留初始双A名称。已实现每目标默认6/设置、单节点决定跨轮并行/独立验收及受限只读资源校验；478伙伴/8实际桥/16Rust/78前端及构建通过，0.4.16。真实模型/原生及跨项目工作区别名/整机资源组合未验，passes保持false。"
+    },
+    {
+      "id": "feat-companion-shared-react",
+      "priority": "P0",
+      "description": "B定时与事件推进共用主智能体ReAct并持久接续下一步任务",
+      "acceptance": "生产B入口不再运行独立结构化复审循环；通过共用ReAct查询目标及A原始公开执行记录、提交计划和验收、按需保存下一步并跨重启接续；直接执行不强制另开回合。去重、用户控制、作用域、证据、并发和异常恢复回归通过，真实模型单目标接续与原生工具过程验收通过。",
+      "depends_on": [
+        "feat-companion-transition-commit"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-11-03-companion-shared-react-continuation.md",
+      "evidence": "docs/testing/2026-11-04-companion-shared-react.md",
+      "note": "代码已共用主ReAct并移除独立模型循环；412伙伴/10实际Rust桥/896前端及类型、版本检查通过。真实模型、原生重载/接续及长期运行待验，passes保持false。"
     }
   ]
 }
