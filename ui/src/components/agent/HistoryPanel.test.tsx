@@ -125,7 +125,7 @@ vi.mock("../../lib/tauri", () => ({
   },
 }));
 
-import { HistoryPanel, buildProjectGroups, readCollapsedGroups, toggleCollapsedGroup } from "./HistoryPanel";
+import { HistoryPanel, buildProjectGroups, previewConvs, readCollapsedGroups, toggleCollapsedGroup } from "./HistoryPanel";
 
 describe("HistoryPanel grouping (REQ-82)", () => {
   beforeEach(() => {
@@ -478,5 +478,113 @@ describe("star pinning and note markers (REQ-175 / REQ-176)", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
     expect(html).toContain("lucide-sticky-note");
     expect(html).toContain("agent.note_preview");
+  });
+});
+
+describe("starred conversations do not consume the preview limit (REQ-175 补充)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  afterEach(() => {
+    for (const conv of convs) {
+      delete conv.starred;
+    }
+  });
+
+  /** 在未绑定会话段临时追加 n 条普通会话，返回被追加的对象，供用例结束后摘掉。 */
+  function pushUnbound(n: number): ConvMeta[] {
+    const added: ConvMeta[] = Array.from({ length: n }, (_, i) => ({
+      id: `conv-s${i + 1}`,
+      title: `星标补充 ${i + 1}`,
+      createdAt: 1000,
+      updatedAt: 900 - i,
+    }));
+    convs.push(...added);
+    return added;
+  }
+
+  it("keeps all starred rows and still shows five unstarred ones", () => {
+    // 日常会话段原有 2 条 + 补充 6 条 = 8 条未标星；把时间最旧的 2 条标星（它们本来会被折进「更多」）。
+    const added = pushUnbound(6);
+    added[4].starred = true; // 星标补充 5
+    added[5].starred = true; // 星标补充 6
+    try {
+      const html = renderToStaticMarkup(<HistoryPanel />);
+
+      // 标星两行常驻，即使超出 5 条上限也不被折叠
+      expect(html).toContain("星标补充 5");
+      expect(html).toContain("星标补充 6");
+      // 剩下 6 条未标星只铺 5 条：「星标补充 4」应仍折在「更多」后
+      expect(html).toContain("星标补充 3");
+      expect(html).not.toContain("星标补充 4");
+      expect(html).toContain("agent.history_show_more +1");
+      // 标星仍置顶：星标补充 5（updatedAt 896）排在最新的普通会话「非项目对话 1」之前
+      expect(html.indexOf("星标补充 5")).toBeLessThan(html.indexOf("非项目对话 1"));
+    } finally {
+      convs.splice(convs.length - added.length, added.length);
+    }
+  });
+
+  it("shows every starred row even when starred count exceeds the limit", () => {
+    // 6 条标星 + 2 条未标星：标星全显、未标星也只有 2 条（低于上限），日常会话段不应出现「更多」。
+    convs[0].starred = true; // 非项目对话 1
+    convs[2].starred = true; // 非项目对话 2
+    const added = pushUnbound(6);
+    for (const conv of added) conv.starred = true;
+    try {
+      const html = renderToStaticMarkup(<HistoryPanel />);
+
+      expect(html).toContain("非项目对话 1");
+      expect(html).toContain("非项目对话 2");
+      for (const conv of added) expect(html).toContain(conv.title);
+      // 未标星 0 条 → 日常会话段没有「更多 +0」
+      expect(html).not.toContain("agent.history_show_more +0");
+    } finally {
+      convs.splice(convs.length - added.length, added.length);
+    }
+  });
+
+  it("previewConvs keeps starred rows out of the limit", () => {
+    const make = (id: string, updatedAt: number, starred = false): ConvMeta => ({
+      id,
+      title: id,
+      createdAt: 0,
+      updatedAt,
+      starred,
+    });
+    const list = [
+      make("star-1", 10, true),
+      make("star-2", 9, true),
+      ...Array.from({ length: 7 }, (_, i) => make(`plain-${i + 1}`, 100 - i)),
+    ];
+
+    const preview = previewConvs(list, false);
+    expect(preview.rows.map((c) => c.id)).toEqual([
+      "star-1",
+      "star-2",
+      "plain-1",
+      "plain-2",
+      "plain-3",
+      "plain-4",
+      "plain-5",
+    ]);
+    expect(preview.restCount).toBe(7);
+    expect(preview.hiddenCount).toBe(2);
+
+    const expanded = previewConvs(list, true);
+    expect(expanded.rows).toHaveLength(9);
+    expect(expanded.hiddenCount).toBe(0);
+    // 未标星不足上限时既不截断也不需要「更多」
+    const few = previewConvs([make("a", 1, true), make("b", 2)], false);
+    expect(few.restCount).toBe(1);
+    expect(few.hiddenCount).toBe(0);
   });
 });

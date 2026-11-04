@@ -21,6 +21,26 @@ const COLLAPSED_GROUPS_KEY = "tlb:agent:history:collapsed-projects";
 /** 项目分组默认只铺开近期多少条，其余折在「更多」入口后（REQ-82）。 */
 export const GROUP_PREVIEW_LIMIT = 5;
 
+/**
+ * 预览截断：标星会话不计入 {@link GROUP_PREVIEW_LIMIT} 名额，永远全部显示；
+ * 未标星会话才按该上限截断，多出的折在「更多 +N」后。
+ * 入参须已按 `compareConvOrder` 排好序（标星在前）；这里再按标星分组拼接，
+ * 保证标星数超过上限时普通会话仍能出现。
+ */
+export function previewConvs(
+  convs: ConvMeta[],
+  showAll: boolean,
+): { rows: ConvMeta[]; restCount: number; hiddenCount: number } {
+  const starred = convs.filter((c) => c.starred);
+  const rest = convs.filter((c) => !c.starred);
+  const shown = showAll ? rest : rest.slice(0, GROUP_PREVIEW_LIMIT);
+  return {
+    rows: [...starred, ...shown],
+    restCount: rest.length,
+    hiddenCount: rest.length - shown.length,
+  };
+}
+
 /** 读取已折叠的项目分组 id；localStorage 不可用或数据损坏时按全部展开处理。 */
 export function readCollapsedGroups(): Set<string> {
   try {
@@ -326,11 +346,12 @@ export function HistoryPanel() {
   }
 
   /**
-   * 分组底部的「更多 +N / 收起」：组内超过预览上限时出现（REQ-82 / REQ-93）。
-   * 展开后按钮仍要在（否则没法收起），所以判断用总数而非隐藏数。
+   * 分组底部的「更多 +N / 收起」：组内**未标星**会话超过预览上限时出现（REQ-82 / REQ-93）。
+   * 标星会话全部常驻、不占名额，所以判定用未标星条数；展开后按钮仍要在（否则没法收起），
+   * 因此不用隐藏数判定。
    */
-  function moreEntry(groupKey: string, totalCount: number, hiddenCount: number) {
-    if (totalCount <= GROUP_PREVIEW_LIMIT) return null;
+  function moreEntry(groupKey: string, restCount: number, hiddenCount: number) {
+    if (restCount <= GROUP_PREVIEW_LIMIT) return null;
     const showAll = expandedGroups.has(groupKey);
     return (
       <button
@@ -552,9 +573,9 @@ export function HistoryPanel() {
     );
   }
 
-  // 日常会话段与项目分组共用「默认只铺近期 GROUP_PREVIEW_LIMIT 条 + 更多」的展示规则（REQ-93）。
+  // 日常会话段与项目分组共用「标星全显 + 未标星只铺近期 GROUP_PREVIEW_LIMIT 条 + 更多」的展示规则（REQ-93 / REQ-175）。
   const unboundShowAll = expandedGroups.has(UNBOUND_GROUP_KEY);
-  const unboundRows = unboundShowAll ? unbound : unbound.slice(0, GROUP_PREVIEW_LIMIT);
+  const unboundPreview = previewConvs(unbound, unboundShowAll);
 
   return (
     <div className="px-1 pb-2">
@@ -570,17 +591,16 @@ export function HistoryPanel() {
             label={t("agent.history_unbound")}
             icon={<MessageCircle size={14} className="flex-shrink-0" />}
           />
-          {unboundRows.map(renderRow)}
-          {moreEntry(UNBOUND_GROUP_KEY, unbound.length, unbound.length - unboundRows.length)}
+          {unboundPreview.rows.map(renderRow)}
+          {moreEntry(UNBOUND_GROUP_KEY, unboundPreview.restCount, unboundPreview.hiddenCount)}
         </section>
       )}
 
       {projectGroups.map((group) => {
         const collapsed = collapsedGroups.has(group.projectId);
         const showAll = expandedGroups.has(group.projectId);
-        // 默认只铺近期 GROUP_PREVIEW_LIMIT 条（组内已按 updatedAt 倒序），其余折在「更多」后。
-        const rows = showAll ? group.convs : group.convs.slice(0, GROUP_PREVIEW_LIMIT);
-        const hiddenCount = group.convs.length - rows.length;
+        // 标星全显；未标星只铺近期 GROUP_PREVIEW_LIMIT 条（组内已按 updatedAt 倒序），其余折在「更多」后。
+        const preview = previewConvs(group.convs, showAll);
         return (
           <section key={group.projectId}>
             <GroupHeader
@@ -598,8 +618,8 @@ export function HistoryPanel() {
                     {t("agent.history_no_convs")}
                   </div>
                 )}
-                {rows.map(renderRow)}
-                {moreEntry(group.projectId, group.convs.length, hiddenCount)}
+                {preview.rows.map(renderRow)}
+                {moreEntry(group.projectId, preview.restCount, preview.hiddenCount)}
               </>
             )}
           </section>
