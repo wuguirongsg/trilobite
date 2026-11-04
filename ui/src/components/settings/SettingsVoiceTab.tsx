@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../../lib/tauri";
-import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceFetch, voiceStatus, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
+import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceDownloadModels, voiceFetch, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
@@ -19,11 +19,13 @@ export function SettingsVoiceTab() {
   const [echo, setEcho] = useState<EchoProbeResult | null>(null);
   const [echoBusy, setEchoBusy] = useState(false);
   const [echoPhase, setEchoPhase] = useState<EchoProbePhase | null>(null);
+  const [models, setModels] = useState<LocalVoiceModels | null>(null);
   const speech = useVoiceStore();
   async function refresh() {
     const saved = await getVoiceContext();
     setContext(saved); setConfig(saved.config);
     setRuntime(await voiceStatus().catch(() => null));
+    setModels(await voiceModels().catch(() => null));
   }
   useEffect(() => {
     let disposed = false;
@@ -37,6 +39,15 @@ export function SettingsVoiceTab() {
     });
     return () => { disposed = true; void subscription.then((unlisten) => unlisten()); stopVoice("voice-settings-test"); };
   }, []);
+  // 下载期间轮询进度；结束后自动停止轮询。
+  useEffect(() => {
+    if (!models?.download.running) return;
+    const timer = window.setInterval(() => {
+      void voiceModels().then(setModels).catch(() => undefined);
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [models?.download.running]);
+
   async function action(work: () => Promise<void>) {
     setBusy(true); setMessage("");
     try { await work(); await refresh(); }
@@ -49,7 +60,8 @@ export function SettingsVoiceTab() {
   const tested = (value?: string) => value === "verified" ? "服务调用成功" : value === "failed" ? "最近调用失败" : "尚未测试";
   const button = "rounded-md border border-outline-variant/40 px-3 py-1.5 text-xs hover:bg-surface-container disabled:opacity-40";
   const input = "w-full rounded-md border border-outline-variant/40 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface";
-  const ready = context.allowed && !pending && runtime?.enabled && runtime.key_loaded;
+  const usesDoubao = config.asr_provider === "doubao" || config.tts_provider === "doubao";
+  const ready = context.allowed && !pending && runtime?.enabled && (!usesDoubao || runtime.key_loaded);
   async function toggle(field: "enabled" | "narration_enabled", enabled: boolean) {
     if (!config) return;
     const next = { ...config, [field]: enabled };
@@ -66,7 +78,23 @@ export function SettingsVoiceTab() {
     }
   }
   return <section className="space-y-5 max-w-2xl text-on-surface">
-    <div><h2 className="text-base font-semibold">语音</h2><p className="mt-1 text-xs text-on-surface-variant">豆包云端输入与短解说。详细内容保留在文字里；本地 SenseVoice + Kokoro 将在下一阶段接入。</p></div>
+    <div><h2 className="text-base font-semibold">语音</h2><p className="mt-1 text-xs text-on-surface-variant">输入与输出可分别选择云端豆包或本地 SenseVoice + Kokoro。详细内容保留在文字里。</p></div>
+    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
+      <h3 className="text-sm font-medium">语音来源</h3>
+      <label className="block text-xs">输入（识别）
+        <select className={`${input} mt-1`} value={config.asr_provider} disabled={busy || !context.allowed}
+          onChange={(event) => setConfig({ ...config, asr_provider: event.target.value as VoiceConfig["asr_provider"] })}>
+          <option value="doubao">豆包云端（流式，支持连续对话）</option>
+          <option value="local">本地 SenseVoice（整段识别）</option>
+        </select></label>
+      <label className="block text-xs">输出（合成）
+        <select className={`${input} mt-1`} value={config.tts_provider} disabled={busy || !context.allowed}
+          onChange={(event) => setConfig({ ...config, tts_provider: event.target.value as VoiceConfig["tts_provider"] })}>
+          <option value="doubao">豆包云端</option>
+          <option value="local">本地 Kokoro</option>
+        </select></label>
+      <p className="text-xs text-on-surface-variant">本地输入不支持连续对话，会按单段录音处理；选择本地后需先下载模型。</p>
+    </div>
     {!context.allowed && <p role="status" className="text-xs text-amber-600">候选实例未开放语音，请在主实例配置和测试。</p>}
     <div className="space-y-2">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.enabled} disabled={busy || !context.allowed}
@@ -105,6 +133,42 @@ export function SettingsVoiceTab() {
           onClick={() => void action(async () => { await setVoiceConfig(config); stopVoice(); await applyVoiceConfig(); setMessage("配置已应用，可开始测试"); })}>应用配置并重启服务</button></div>
       <p role="status" className="text-xs text-on-surface-variant">{pending ? "有待应用配置；请在任务结束后应用" : "配置已应用"}</p>
     </div>
+    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
+      <h3 className="text-sm font-medium">本地语音引擎</h3>
+      <p className="text-xs text-on-surface-variant">
+        解释器：{models?.engine_ready ? "已就绪" : "未安装"} · 模型目录：<span className="break-all">{models?.models_root ?? "…"}</span>
+      </p>
+      {models ? Object.values(models.models).map((model) => (
+        <div key={model.key} className="flex items-center justify-between gap-3 text-xs">
+          <span>{model.display_name}</span>
+          <span className={model.ready ? "text-emerald-600" : "text-amber-600"}>
+            {model.ready ? `已就绪 ${(model.total_bytes / 1048576).toFixed(0)} MB` : `缺少 ${model.missing.length} 个文件`}
+          </span>
+        </div>
+      )) : <p className="text-xs text-on-surface-variant">模型状态不可用</p>}
+      {models?.download.running && <div className="space-y-1">
+        <p className="text-xs">正在下载 {models.download.model || "模型"} · {models.download.file}</p>
+        <div className="h-1.5 w-full overflow-hidden rounded bg-surface-container">
+          <div className="h-full bg-primary transition-all"
+            style={{ width: `${models.download.total > 0 ? Math.min(100, (models.download.downloaded / models.download.total) * 100) : 0}%` }} />
+        </div>
+        <p className="text-xs text-on-surface-variant">
+          {(models.download.downloaded / 1048576).toFixed(1)} / {(models.download.total / 1048576).toFixed(0)} MB
+        </p>
+      </div>}
+      {models?.download.phase === "failed" && <p role="alert" className="text-xs text-red-500">下载失败：{models.download.error}</p>}
+      {models?.download.phase === "done" && !models.download.running && <p role="status" className="text-xs text-emerald-600">模型已就绪</p>}
+      {models && !models.engine_ready && <p role="status" className="text-xs text-amber-600">语音解释器尚未安装；模型下载完成后仍需准备独立 Python 环境。</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className={button} disabled={busy || !context.allowed || Boolean(models?.download.running)}
+          onClick={() => void action(async () => { await voiceDownloadModels(); setModels(await voiceModels()); })}>
+          {models?.download.running ? "下载中…" : "下载 / 补齐模型"}
+        </button>
+        <button className={button} onClick={() => void voiceModels().then(setModels).catch(() => setMessage("模型状态不可用"))}>刷新模型状态</button>
+      </div>
+      <p className="text-xs text-on-surface-variant">首次需联网，共约 592 MB（识别 228 MB + 合成 364 MB）；下载完成后断网可用。</p>
+    </div>
+
     <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
       <h3 className="text-sm font-medium">测试语音</h3>
       <p className="text-xs text-on-surface-variant">输入：{tested(runtime?.asr)} · 输出：{tested(runtime?.tts)}</p>

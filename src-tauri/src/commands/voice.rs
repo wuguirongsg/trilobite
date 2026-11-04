@@ -68,11 +68,25 @@ pub async fn get_voice_context(window: WebviewWindow, state: State<'_, AppState>
 #[tauri::command]
 pub fn set_voice_config(config: VoiceConfig, window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
     require_voice_window(&window, &state)?;
-    if config.asr_provider != "doubao" || config.tts_provider != "doubao"
-        || !matches!(config.doubao.asr_resource_id.as_str(), "volc.seedasr.sauc.duration" | "volc.seedasr.sauc.concurrent")
+    const PROVIDERS: [&str; 2] = ["doubao", "local"];
+    if !PROVIDERS.contains(&config.asr_provider.as_str())
+        || !PROVIDERS.contains(&config.tts_provider.as_str())
+    {
+        return Err("unsupported voice provider".into());
+    }
+    if !matches!(config.doubao.asr_resource_id.as_str(), "volc.seedasr.sauc.duration" | "volc.seedasr.sauc.concurrent")
         || config.doubao.tts_resource_id != "seed-tts-2.0"
         || config.doubao.speaker.trim().is_empty() || config.doubao.speaker.len() > 128 {
         return Err("unsupported voice configuration".into());
+    }
+    if config.local.engine_python.len() > 1024 || config.local.models_root.len() > 1024 {
+        return Err("local voice path too long".into());
+    }
+    if !(1..=8).contains(&config.local.num_threads) {
+        return Err("local voice num_threads out of range".into());
+    }
+    if !(config.local.request_timeout_seconds > 0.0 && config.local.request_timeout_seconds <= 600.0) {
+        return Err("local voice timeout out of range".into());
     }
     state.update_config(|cfg| {
         let revision = cfg.voice.credential_revision;

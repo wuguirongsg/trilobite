@@ -1,13 +1,45 @@
 import { invoke } from "@tauri-apps/api/core";
 import { sidecarUrl } from "../sidecar";
 
+export interface LocalVoiceConfig {
+  engine_python: string;
+  models_root: string;
+  num_threads: number;
+  request_timeout_seconds: number;
+}
+
 export interface VoiceConfig {
   enabled: boolean;
   narration_enabled: boolean;
   credential_revision: number;
-  asr_provider: "doubao";
-  tts_provider: "doubao";
+  asr_provider: "doubao" | "local";
+  tts_provider: "doubao" | "local";
   doubao: { asr_resource_id: string; tts_resource_id: string; speaker: string };
+  local: LocalVoiceConfig;
+}
+
+export interface LocalModelInfo {
+  key: string;
+  display_name: string;
+  ready: boolean;
+  total_bytes: number;
+  missing: string[];
+}
+
+export interface LocalVoiceModels {
+  models_root: string;
+  engine_python: string;
+  engine_ready: boolean;
+  models: Record<string, LocalModelInfo>;
+  download: {
+    running: boolean;
+    phase: string;
+    model: string;
+    file: string;
+    downloaded: number;
+    total: number;
+    error: string;
+  };
 }
 export interface VoiceContext {
   token: string;
@@ -54,6 +86,12 @@ export async function voiceFetch(connection: VoiceConnection, path: string, body
 }
 export async function voiceStatus(): Promise<VoiceStatus> {
   return (await voiceFetch(await voiceConnection(), "/status")).json();
+}
+export async function voiceModels(): Promise<LocalVoiceModels> {
+  return (await voiceFetch(await voiceConnection(), "/models")).json();
+}
+export async function voiceDownloadModels(): Promise<void> {
+  await voiceFetch(await voiceConnection(), "/models/download", {});
 }
 export function requestIdentity(connection: VoiceConnection, requestId: string) {
   return { request_id: requestId, window_id: connection.window_id };

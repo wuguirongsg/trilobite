@@ -60,6 +60,35 @@ pub struct VoiceConfig {
     pub asr_provider: String,
     pub tts_provider: String,
     pub doubao: DoubaoVoiceConfig,
+    /// 本地引擎配置；`asr_provider` / `tts_provider` 取 `local` 时生效。
+    #[serde(default)]
+    pub local: LocalVoiceConfig,
+}
+
+/// 本地语音引擎（sherpa-onnx 子进程）的配置。
+///
+/// 路径留空表示尚未安装，此时选择 `local` 会在 sidecar 侧返回
+/// `local_engine_unavailable`，而不是静默回退云端。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LocalVoiceConfig {
+    /// 语音专用解释器（独立 venv），与 sidecar 运行时分隔。
+    pub engine_python: String,
+    /// 模型根目录，其下按模型 key 分子目录。
+    pub models_root: String,
+    pub num_threads: u32,
+    pub request_timeout_seconds: f64,
+}
+
+impl Default for LocalVoiceConfig {
+    fn default() -> Self {
+        Self {
+            engine_python: String::new(),
+            models_root: String::new(),
+            num_threads: 2,
+            request_timeout_seconds: 90.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -89,6 +118,7 @@ impl Default for VoiceConfig {
             asr_provider: "doubao".into(),
             tts_provider: "doubao".into(),
             doubao: DoubaoVoiceConfig::default(),
+            local: LocalVoiceConfig::default(),
         }
     }
 }

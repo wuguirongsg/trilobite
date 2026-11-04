@@ -66,6 +66,18 @@ async def status():
     return get_voice_service().status()
 
 
+@router.get("/models", dependencies=[Depends(require_token)])
+async def models():
+    """本地语音引擎与模型就绪状态；设置页据此渲染下载入口。"""
+    return get_voice_service().model_status()
+
+
+@router.post("/models/download", dependencies=[Depends(require_token)])
+async def models_download():
+    """启动本地语音模型下载；进度通过 GET /voice/models 轮询。"""
+    return get_voice_service().start_model_download()
+
+
 @router.post("/control", dependencies=[Depends(require_token)])
 async def control(req: ControlRequest):
     try:

@@ -36,6 +36,9 @@ class VoiceService:
         self._tool_tasks: VoiceToolTasks | None = None
         self._b_bridge = None
         self._local_engine = None
+        self._download: dict = {"running": False, "phase": "", "model": "", "file": "",
+                                "downloaded": 0, "total": 0, "error": ""}
+        self._download_task: asyncio.Task | None = None
 
     @property
     def tool_tasks(self) -> VoiceToolTasks:
@@ -53,31 +56,92 @@ class VoiceService:
         return self._b_bridge
 
     @property
+    def local_root(self) -> Path:
+        """本地语音安装根目录；默认与手动安装路径一致，配置可覆盖。"""
+        from tlb_agent.core.paths import data_root
+
+        base = Path(self.settings.tlb_app_data_dir).expanduser() if self.settings.tlb_app_data_dir else data_root()
+        return base / "voice-engine"
+
+    @property
+    def local_models_root(self) -> Path:
+        configured = self.config.local.models_root.strip()
+        return Path(configured).expanduser() if configured else self.local_root / "models"
+
+    @property
+    def local_engine_python(self) -> str:
+        configured = self.config.local.engine_python.strip()
+        return configured or str(self.local_root / "venv" / "bin" / "python")
+
+    @property
     def local_engine(self):
-        """本地语音引擎；未配置解释器或模型目录时返回 None。
+        """本地语音引擎；未选本地或解释器不存在时返回 None。
 
         返回 None 而不是抛错，让调用方按"未安装"给出明确提示，
-        避免把"没配路径"误报成"推理失败"。
+        避免把"没装好"误报成"推理失败"。
         """
         if self.config.asr_provider != "local" and self.config.tts_provider != "local":
             return None
-        cfg = self.config.local
-        if not cfg.engine_python or not cfg.models_root:
+        python = self.local_engine_python
+        if not Path(python).is_file():
             return None
         if self._local_engine is None:
-            from pathlib import Path
-
             from .local_engine import LocalVoiceEngine
 
             self._local_engine = LocalVoiceEngine(
-                python=cfg.engine_python,
+                python=python,
                 worker=Path(__file__).with_name("local_worker.py"),
-                models_root=Path(cfg.models_root).expanduser(),
-                num_threads=cfg.num_threads,
-                request_timeout=cfg.request_timeout_seconds,
+                models_root=self.local_models_root,
+                num_threads=self.config.local.num_threads,
+                request_timeout=self.config.local.request_timeout_seconds,
             )
         return self._local_engine
 
+    def model_status(self) -> dict:
+        """本地引擎与模型就绪状态，供设置页展示。"""
+        from .downloader import status as model_file_status
+
+        root = self.local_models_root
+        return {
+            "models_root": str(root),
+            "engine_python": self.local_engine_python,
+            "engine_ready": Path(self.local_engine_python).is_file(),
+            "models": model_file_status(root),
+            "download": dict(self._download),
+        }
+
+    def start_model_download(self) -> dict:
+        """启动后台下载；重复调用返回当前进度而不是再开一条。"""
+        if self._download.get("running"):
+            return dict(self._download)
+        self._download = {"running": True, "phase": "downloading", "model": "", "file": "",
+                          "downloaded": 0, "total": 0, "error": ""}
+        self._download_task = asyncio.create_task(self._run_model_download())
+        return dict(self._download)
+
+    async def _run_model_download(self) -> None:
+        from .downloader import MODELS, ensure_all
+
+        def hook(payload: dict) -> None:
+            if payload.get("type") == "progress":
+                self._download.update(running=True, phase="downloading",
+                                      model=payload.get("model", ""), file=payload.get("file", ""),
+                                      downloaded=payload.get("overall_downloaded", 0),
+                                      total=payload.get("overall_total", 0), error="")
+            elif payload.get("type") == "ready":
+                self._download.update(model=payload.get("model", ""))
+
+        try:
+            await ensure_all(self.local_models_root, on_progress=hook)
+        except asyncio.CancelledError:
+            self._download.update(running=False, phase="cancelled")
+            raise
+        except Exception as exc:  # noqa: BLE001 - 失败原因必须回给界面
+            self._download.update(running=False, phase="failed",
+                                  error=getattr(exc, "message", None) or str(exc))
+            return
+        total_bytes = sum(spec.total_bytes for spec in MODELS.values())
+        self._download.update(running=False, phase="done", downloaded=total_bytes, total=total_bytes)
     async def shutdown(self):
         # Query cleanup never calls companion B/A cancellation.
         if self._tool_tasks is not None:
@@ -87,6 +151,8 @@ class VoiceService:
             if not task.done() and not task.cancelling():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self._download_task is not None and not self._download_task.done():
+            self._download_task.cancel()
         if self._local_engine is not None:
             await self._local_engine.stop()
 
