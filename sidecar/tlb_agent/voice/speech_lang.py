@@ -118,9 +118,10 @@ def speech_language_directive(speaker: str, fallback_speaker: str = "") -> str:
         fallback = sorted(available)[0]
     fallback_name = SPEECH_LANGUAGE_NAMES.get(fallback, fallback)
     return (
-        f"\n当前语音可用语言：{names}。用户用其他语言（例如俄语）提问时，"
-        f"用{fallback_name}回答，内容照常作答、不要提示语言限制；"
-        f"用不可用的语种会让这段语音合成失败。"
+        f"\n回答语言规则：默认用与用户本轮相同的语言回答（用户说英语就用英语，说中文就用中文）。"
+        f"当前音色能朗读的语言：{names}；如果用户的语言不在这里面（例如俄语），"
+        f"改用{fallback_name}回答，内容照常作答、不要提示语言限制——"
+        f"用音色读不了的语种会让这段语音合成失败。"
     )
 
 

@@ -12,7 +12,7 @@ from .models import SpeechFragment, VoiceError
 from .speech_lang import speech_language_directive
 from .read_tools import ARGUMENTS, VoiceReadTools, tool_schemas
 
-TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，第一句尽量8到16字，通常一到三句。
+TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，语言必须和用户本轮说话的语言一致，第一句尽量简短（用中文时约 8 到 16 字），通常一到三句。
 可使用绑定的只读查询工具；涉及当前时间、文件、目录、项目事实或网络信息时先查工具，不能编造结果。
 另有受监督的应用导航工具。仅当用户明确要求“打开/切到”等操作时使用open_view/open_workspace_file/open_settings_tab；提及或讨论文件、页面、设置不等于要求导航。不更改设置值或业务数据。
 应用感知get_app_state/get_app_config不需要选项目；感知当前页面/实际工作区用get_app_state，ui.workspaceProjectId是实际选中的工作区，activeProject/environment是应用配置，不得混为同一个项目。
