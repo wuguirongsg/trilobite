@@ -959,6 +959,40 @@ fn ensure_entry(
     Ok(0)
 }
 
+/// `save_conv` 重建索引条目时必须原样继承的「用户侧元数据」。
+///
+/// 漏掉任何一个字段，都会在每次对话落盘时被静默清空——REQ-175 的星标消失就是这么来的
+/// （保存消息时把 `starred` 写成了固定 `None`）。抽成独立函数是为了让单元测试直接复用
+/// 同一份逻辑，而不是各写一遍：新增字段时测试会跟着编译失败，而不是悄悄漏掉。
+type InheritedConvMeta = (
+    Option<ConversationProjectBinding>,
+    Option<ProjectFocusScope>,
+    Option<bool>,
+    Option<String>,
+    Option<i64>,
+    Option<bool>,
+    Option<String>,
+    Option<i64>,
+    Option<ConversationLlmOverride>,
+);
+
+fn inherited_conv_meta(entry: Option<&ConvMetaEntry>) -> InheritedConvMeta {
+    match entry {
+        Some(c) => (
+            c.project_binding.clone(),
+            c.project_focus.clone(),
+            c.companion_b_started,
+            c.note.clone(),
+            c.note_updated_at,
+            c.starred,
+            c.status.clone(),
+            c.archived_at,
+            c.llm_override.clone(),
+        ),
+        None => (None, None, None, None, None, None, None, None, None),
+    }
+}
+
 fn is_archived(entry: &ConvMetaEntry) -> bool {
     entry.status.as_deref() == Some("archived")
 }
@@ -1047,23 +1081,8 @@ pub fn save_conv(
         }
     }
     atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
-    let (project_binding, project_focus, companion_b_started, note, note_updated_at, status, archived_at, llm_override) =
-        index
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| {
-                (
-                    c.project_binding.clone(),
-                    c.project_focus.clone(),
-                    c.companion_b_started,
-                    c.note.clone(),
-                    c.note_updated_at,
-                    c.status.clone(),
-                    c.archived_at,
-                    c.llm_override.clone(),
-                )
-            })
-            .unwrap_or((None, None, None, None, None, None, None, None));
+    let (project_binding, project_focus, companion_b_started, note, note_updated_at, starred, status, archived_at, llm_override) =
+        inherited_conv_meta(index.iter().find(|c| c.id == id));
 
     let entry = ConvMetaEntry {
         id: id.clone(),
@@ -1079,7 +1098,7 @@ pub fn save_conv(
         companion_b_started,
         note,
         note_updated_at,
-        starred: None,
+        starred,
         status,
         archived_at,
         llm_override,
@@ -2144,22 +2163,28 @@ mod tests {
                 ..Default::default()
             }),
             companion_b_started: None,
-            note: None,
-            note_updated_at: None,
-            starred: None,
+            note: Some("便利贴".into()),
+            note_updated_at: Some(2),
+            starred: Some(true),
             status: None,
             archived_at: None,
             llm_override: None,
         }];
         write_index(&dir, &index).unwrap();
 
-        // simulate save_conv preserve logic
+        // 直接复用 save_conv 的继承函数：测试各写一份的话，实现里漏字段时它反而发现不了。
         let existing = read_index(&dir);
-        let (binding, focus) = existing
-            .iter()
-            .find(|c| c.id == "c1")
-            .map(|c| (c.project_binding.clone(), c.project_focus.clone()))
-            .unwrap();
+        let (
+            binding,
+            focus,
+            companion_b_started,
+            note,
+            note_updated_at,
+            starred,
+            status,
+            archived_at,
+            llm_override,
+        ) = inherited_conv_meta(existing.iter().find(|c| c.id == "c1"));
         index[0] = ConvMetaEntry {
             id: "c1".into(),
             owner: ConversationOwner::MainAgent,
@@ -2171,19 +2196,22 @@ mod tests {
             compressed: None,
             project_binding: binding,
             project_focus: focus,
-            companion_b_started: None,
-            note: None,
-            note_updated_at: None,
-            starred: None,
-            status: None,
-            archived_at: None,
-            llm_override: None,
+            companion_b_started,
+            note,
+            note_updated_at,
+            starred,
+            status,
+            archived_at,
+            llm_override,
         };
         write_index(&dir, &index).unwrap();
         let loaded = read_index(&dir);
         assert_eq!(loaded[0].title, "new");
         assert_eq!(loaded[0].project_binding.as_ref().unwrap().project_id, "p1");
         assert_eq!(loaded[0].project_focus.as_ref().unwrap().scope_revision, 4);
+        // REQ-175 回归点：保存消息（落盘）不得把标星与备注清掉
+        assert_eq!(loaded[0].starred, Some(true));
+        assert_eq!(loaded[0].note.as_deref(), Some("便利贴"));
         let _ = fs::remove_dir_all(&dir);
     }
 
