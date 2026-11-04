@@ -6,6 +6,12 @@ import type {
   Message,
 } from "../components/agent/types";
 import { newMessageId } from "../components/agent/messageIdentity";
+import {
+  capPendingSends,
+  loadPendingSends,
+  persistPendingSends,
+  type PendingSend,
+} from "../components/agent/pendingSends";
 
 export interface AgentDraft {
   text: string;
@@ -56,6 +62,8 @@ interface AgentStore {
   runsById: Record<string, AgentRunState>;
   activeRunByConversation: Record<string, string>;
   pendingAuthByRun: Record<string, AuthRequest[]>;
+  /** 执行期间提交、等当前回合终态后再发的消息（REQ-178）。 */
+  pendingSendsByConversation: Record<string, PendingSend[]>;
 
   /** Select cached messages; the optional snapshot only hydrates an empty bucket. */
   selectConversation: (id: string, messages?: Message[]) => void;
@@ -79,6 +87,10 @@ interface AgentStore {
   finishRun: (runId: string) => void;
   pushPendingAuth: (runId: string, auth: AuthRequest) => void;
   resolvePendingAuth: (runId: string, requestId: string) => void;
+
+  enqueuePendingSend: (conversationId: string, item: PendingSend) => void;
+  removePendingSend: (conversationId: string, id: string) => void;
+  clearPendingSends: (conversationId: string) => void;
 }
 
 const initialConversationId = (typeof window !== "undefined"
@@ -93,6 +105,7 @@ export const useAgentStore = create<AgentStore>((set) => ({
   runsById: {},
   activeRunByConversation: {},
   pendingAuthByRun: {},
+  pendingSendsByConversation: loadPendingSends(),
 
   selectConversation: (id, messages) =>
     set((state) => {
@@ -256,7 +269,44 @@ export const useAgentStore = create<AgentStore>((set) => ({
       else delete pendingAuthByRun[runId];
       return { pendingAuthByRun };
     }),
+
+  enqueuePendingSend: (conversationId, item) =>
+    set((state) => {
+      const current = state.pendingSendsByConversation[conversationId] ?? [];
+      return {
+        pendingSendsByConversation: {
+          ...state.pendingSendsByConversation,
+          [conversationId]: capPendingSends([...current, item]),
+        },
+      };
+    }),
+
+  removePendingSend: (conversationId, id) =>
+    set((state) => {
+      const current = state.pendingSendsByConversation[conversationId];
+      if (!current) return state;
+      const remaining = current.filter((item) => item.id !== id);
+      if (remaining.length === current.length) return state;
+      const pendingSendsByConversation = { ...state.pendingSendsByConversation };
+      if (remaining.length > 0) pendingSendsByConversation[conversationId] = remaining;
+      else delete pendingSendsByConversation[conversationId];
+      return { pendingSendsByConversation };
+    }),
+
+  clearPendingSends: (conversationId) =>
+    set((state) => {
+      if (!state.pendingSendsByConversation[conversationId]) return state;
+      const pendingSendsByConversation = { ...state.pendingSendsByConversation };
+      delete pendingSendsByConversation[conversationId];
+      return { pendingSendsByConversation };
+    }),
 }));
+
+// 待发队列与会话绑定并跨刷新保留。恢复项已标 restored，不会自动执行。
+useAgentStore.subscribe((state, prev) => {
+  if (state.pendingSendsByConversation === prev.pendingSendsByConversation) return;
+  persistPendingSends(state.pendingSendsByConversation);
+});
 
 export function conversationMessages(id: string): Message[] {
   return useAgentStore.getState().conversationsById[id]?.messages ?? [];

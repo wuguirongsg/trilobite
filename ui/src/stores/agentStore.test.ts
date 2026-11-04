@@ -9,6 +9,7 @@ function resetStore() {
     runsById: {},
     activeRunByConversation: {},
     pendingAuthByRun: {},
+    pendingSendsByConversation: {},
   });
 }
 
@@ -99,5 +100,55 @@ describe("run tracking", () => {
 
     useAgentStore.getState().resolvePendingAuth("r1", "a2");
     expect(useAgentStore.getState().pendingAuthByRun.r1).toBeUndefined();
+  });
+});
+
+describe("pending sends", () => {
+  it("queues per conversation and drops the cancelled item only", () => {
+    const store = useAgentStore.getState();
+    store.enqueuePendingSend("c1", { id: "p1", text: "first", mentions: [], attachments: [], createdAt: 1 });
+    store.enqueuePendingSend("c1", { id: "p2", text: "second", mentions: [], attachments: [], createdAt: 2 });
+    store.enqueuePendingSend("c2", { id: "p3", text: "other", mentions: [], attachments: [], createdAt: 3 });
+
+    expect(useAgentStore.getState().pendingSendsByConversation.c1.map((i) => i.id)).toEqual(["p1", "p2"]);
+    expect(useAgentStore.getState().pendingSendsByConversation.c2.map((i) => i.id)).toEqual(["p3"]);
+
+    useAgentStore.getState().removePendingSend("c1", "p1");
+    expect(useAgentStore.getState().pendingSendsByConversation.c1.map((i) => i.id)).toEqual(["p2"]);
+
+    useAgentStore.getState().removePendingSend("c1", "p2");
+    expect(useAgentStore.getState().pendingSendsByConversation.c1).toBeUndefined();
+    expect(useAgentStore.getState().pendingSendsByConversation.c2).toHaveLength(1);
+  });
+
+  it("keeps the newest items when a conversation queue exceeds the cap", () => {
+    for (let i = 0; i < 25; i += 1) {
+      useAgentStore.getState().enqueuePendingSend("c1", {
+        id: `p${i}`, text: `m${i}`, mentions: [], attachments: [], createdAt: i,
+      });
+    }
+    const items = useAgentStore.getState().pendingSendsByConversation.c1;
+    expect(items).toHaveLength(20);
+    expect(items[0].id).toBe("p5");
+    expect(items[19].id).toBe("p24");
+  });
+
+  it("clearPendingSends leaves other conversations untouched", () => {
+    const store = useAgentStore.getState();
+    store.enqueuePendingSend("c1", { id: "p1", text: "a", mentions: [], attachments: [], createdAt: 1 });
+    store.enqueuePendingSend("c2", { id: "p2", text: "b", mentions: [], attachments: [], createdAt: 2 });
+
+    useAgentStore.getState().clearPendingSends("c1");
+    expect(useAgentStore.getState().pendingSendsByConversation.c1).toBeUndefined();
+    expect(useAgentStore.getState().pendingSendsByConversation.c2).toHaveLength(1);
+  });
+
+  it("finishing a run leaves the queue intact for the next turn", () => {
+    const store = useAgentStore.getState();
+    store.startRun({ runId: "r1", conversationId: "c1", targetMessageId: "m1", status: "running" });
+    store.enqueuePendingSend("c1", { id: "p1", text: "next", mentions: [], attachments: [], createdAt: 1 });
+
+    useAgentStore.getState().finishRun("r1");
+    expect(useAgentStore.getState().pendingSendsByConversation.c1).toHaveLength(1);
   });
 });

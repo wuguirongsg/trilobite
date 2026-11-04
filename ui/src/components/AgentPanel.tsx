@@ -5,7 +5,6 @@ import {
   Bot,
   FileText,
   Globe,
-  Loader2,
   NotebookPen,
   PanelRightClose,
   PanelRightOpen,
@@ -50,6 +49,7 @@ import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { useThemeStore } from "../stores/themeStore";
 import { AuthAttentionQueue, type AuthAttentionItem } from "./agent/AuthAttentionQueue";
 import { AttachmentChip } from "./agent/AttachmentChip";
+import { PendingSendList } from "./agent/PendingSendList";
 import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { SessionAppsBar } from "./agent/SessionAppsBar";
 import { MessageBubble } from "./agent/MessageBubble";
@@ -69,6 +69,7 @@ import { ConversationNote } from "./agent/ConversationNote";
 import { ConversationLlmSelector } from "./agent/ConversationLlmSelector";
 import { ConversationApprovalSelector } from "./agent/ConversationApprovalSelector";
 import { ReasoningSelector } from "./agent/ReasoningSelector";
+import type { PendingSend } from "./agent/pendingSends";
 import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
@@ -137,6 +138,7 @@ function useAgentPanelWidth() {
 }
 
 const EMPTY_MESSAGES: Message[] = [];
+const EMPTY_PENDING_SENDS: PendingSend[] = [];
 const EMPTY_MENTIONS: Mention[] = [];
 const EMPTY_ATTACHMENTS: Attachment[] = [];
 const EMPTY_RESOURCES: { id: string; name: string }[] = [];
@@ -224,6 +226,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const setDraft = useAgentStore((s) => s.setDraft);
   const resolvePendingAuth = useAgentStore((s) => s.resolvePendingAuth);
   const updateRun = useAgentStore((s) => s.updateRun);
+  const pendingSends = useAgentStore(
+    (s) => s.pendingSendsByConversation[s.selectedConversationId],
+  ) ?? EMPTY_PENDING_SENDS;
+  const enqueuePendingSend = useAgentStore((s) => s.enqueuePendingSend);
+  const removePendingSend = useAgentStore((s) => s.removePendingSend);
   const loading = streaming;
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -340,7 +347,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const inputDisabled = loading || !agentOnline || !hasCredential;
+  // 执行期间不再禁用输入：提交会进待发区，等本回合终态后再发（REQ-178）。
+  // 只有引擎没启动 / 没有凭据这类真的发不出去的情况才禁用输入。
+  const inputDisabled = !agentOnline || !hasCredential;
+  // 语音链路仍按「执行期间不可用」处理：它有自己的播报/采集生命周期，
+  // 不随待发队列一起放开。
+  const voiceDisabled = inputDisabled || loading;
   function guessMime(path: string): string {
     const ext = path.split(".").pop()?.toLowerCase() ?? "";
     const map: Record<string, string> = {
@@ -696,24 +708,34 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     await startNewConversation(t);
   }
 
-  async function handleSend(overrideText?: string) {
-    const text = (overrideText ?? input).trim();
-    if (!text || loading) return;
+  /**
+   * 真正发起一轮 run。
+   *
+   * historyMessages 现读 store，而不是用渲染期的 messages：待发队列在回合
+   * 终态后补发时，渲染闭包可能已落后，复用它会漏掉上一轮刚产生的回复。
+   */
+  async function dispatchMessage(
+    payload: { text: string; mentions: Mention[]; attachments: Attachment[] },
+    options?: { keepDraft?: boolean },
+  ) {
+    const text = payload.text.trim();
+    if (!text) return;
 
     const requestConvId = convId;
-    const pendingMentions = mentions;
-    const pendingAttachments = attachments;
     const userMsg: Message = {
       role: "user",
       messageId: newMessageId(),
       turnId: newMessageId(),
       content: text,
       createdAt: Date.now(),
-      mentions: pendingMentions.length ? pendingMentions : undefined,
-      attachments: pendingAttachments.length ? pendingAttachments : undefined,
+      mentions: payload.mentions.length ? payload.mentions : undefined,
+      attachments: payload.attachments.length ? payload.attachments : undefined,
     };
-    const historyMessages = [...messages, userMsg];
-    useAgentStore.getState().resetDraft(requestConvId);
+    const historyMessages = [
+      ...(useAgentStore.getState().conversationsById[requestConvId]?.messages ?? []),
+      userMsg,
+    ];
+    if (!options?.keepDraft) useAgentStore.getState().resetDraft(requestConvId);
 
     await startChatRun({
       conversationId: requestConvId,
@@ -732,6 +754,66 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       t,
     });
   }
+
+  async function handleSend(overrideText?: string) {
+    const text = (overrideText ?? input).trim();
+    if (!text || inputDisabled) return;
+
+    const sendMentions = overrideText ? [] : mentions;
+    const sendAttachments = overrideText ? [] : attachments;
+
+    // 执行期间不并发第二个回合：先进待发区，当前回合终态后自动补发。
+    if (loading) {
+      enqueuePendingSend(convId, {
+        id: newMessageId(),
+        text,
+        mentions: sendMentions,
+        attachments: sendAttachments,
+        createdAt: Date.now(),
+      });
+      useAgentStore.getState().resetDraft(convId);
+      return;
+    }
+
+    await dispatchMessage({
+      text,
+      mentions: sendMentions,
+      attachments: sendAttachments,
+    });
+  }
+
+  /** 待发区「发送」只用于恢复项；若此刻仍在执行，就退回队列等终态。 */
+  function sendPendingNow(item: PendingSend) {
+    removePendingSend(convId, item.id);
+    if (loading) {
+      enqueuePendingSend(convId, { ...item, restored: false });
+      return;
+    }
+    void dispatchMessage(
+      { text: item.text, mentions: item.mentions, attachments: item.attachments },
+      { keepDraft: true },
+    );
+  }
+
+  // 待发队列的唯一 flush 触发点：本会话 run 终态。
+  // 只有本次页面会话内提交的项会自动补发；刷新恢复的项必须显式确认。
+  const flushingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!convId || streaming || inputDisabled) return;
+    const next = pendingSends.find((item) => !item.restored);
+    if (!next || flushingRef.current) return;
+    flushingRef.current = next.id;
+    removePendingSend(convId, next.id);
+    void dispatchMessage(
+      { text: next.text, mentions: next.mentions, attachments: next.attachments },
+      { keepDraft: true },
+    ).finally(() => {
+      flushingRef.current = null;
+    });
+    // dispatchMessage 每渲染都是新闭包，纳入依赖会让 effect 反复进入；
+    // 真正的触发条件是 streaming / 队列 / 在线状态变化。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convId, streaming, inputDisabled, pendingSends]);
 
   /**
    * L2 提交型交互：宿主侧接住按钮上报的意图。
@@ -896,6 +978,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     onClose={() => setShowMentionPicker(false)}
                   />
                 )}
+                <PendingSendList
+                  items={pendingSends}
+                  onCancel={(id) => removePendingSend(convId, id)}
+                  onSendNow={sendPendingNow}
+                />
                 {sessionApps}
                 <div className={`rounded-xl border bg-surface-container-lowest focus-within:border-primary/40 transition-colors duration-200 shadow-[0_12px_36px_rgba(26,28,27,0.045)] ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/25"}`}
                   onPaste={(e) => void handlePaste(e)}>
@@ -955,19 +1042,20 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                       <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
-                      <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
-                      {loading ? (
+                      <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={voiceDisabled} inline />
+                      {loading && (
                         <button onClick={handleStop} title="停止生成" aria-label="停止生成"
                           className="group flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
                           <Square size={10} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
                         </button>
-                      ) : (
-                        <button onClick={() => void handleSend()}
-                          disabled={!input.trim() || !agentOnline || !hasCredential}
-                          className="p-2 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex-shrink-0">
-                          <ArrowUp size={15} />
-                        </button>
                       )}
+                      <button onClick={() => void handleSend()}
+                        disabled={!input.trim() || !agentOnline || !hasCredential}
+                        title={loading ? t("agent.pending_queue") : t("agent.send")}
+                        aria-label={loading ? t("agent.pending_queue") : t("agent.send")}
+                        className={`p-2 rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex-shrink-0 ${loading ? "bg-secondary" : "bg-primary"}`}>
+                        <ArrowUp size={15} />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1098,6 +1186,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       onClose={() => setShowMentionPicker(false)}
                     />
                   )}
+                  <PendingSendList
+                    items={pendingSends}
+                    onCancel={(id) => removePendingSend(convId, id)}
+                    onSendNow={sendPendingNow}
+                    compact
+                  />
                   {sessionApps}
                   <div className={`rounded-lg bg-surface-container-lowest shadow-[0_8px_24px_rgba(26,28,27,0.035)] focus-within:border-primary/50 transition-colors border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
                     onPaste={(e) => void handlePaste(e)}>
@@ -1152,21 +1246,22 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                         <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
-                        <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
-                        {loading ? (
+                        <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={voiceDisabled} inline />
+                        {loading && (
                           <button onClick={handleStop} title="停止生成" aria-label="停止生成"
                             className="group flex h-8 w-8 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
                             <Square size={9} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
                           </button>
-                        ) : (
-                          <button
-                            onClick={() => void handleSend()}
-                            disabled={!input.trim() || !agentOnline || !hasCredential}
-                            className="p-1.5 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0"
-                          >
-                            <ArrowUp size={14} />
-                          </button>
                         )}
+                        <button
+                          onClick={() => void handleSend()}
+                          disabled={!input.trim() || !agentOnline || !hasCredential}
+                          title={loading ? t("agent.pending_queue") : t("agent.send")}
+                          aria-label={loading ? t("agent.pending_queue") : t("agent.send")}
+                          className={`p-1.5 rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 ${loading ? "bg-secondary" : "bg-primary"}`}
+                        >
+                          <ArrowUp size={14} />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1392,6 +1487,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               onClose={() => setShowMentionPicker(false)}
             />
           )}
+          <PendingSendList
+            items={pendingSends}
+            onCancel={(id) => removePendingSend(convId, id)}
+            onSendNow={sendPendingNow}
+            compact
+          />
           {sessionApps}
           <div className={`rounded-xl shadow-sm bg-surface-container-lowest focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/50 transition-all border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
             onPaste={(e) => void handlePaste(e)}>
@@ -1447,20 +1548,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                 <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
-                <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
+                <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={voiceDisabled} inline />
                 <button
                   onClick={() => void handleSend()}
-                  disabled={!input.trim() || loading || !agentOnline || !hasCredential}
-                  className="px-3 py-1.5 bg-primary text-on-primary rounded font-mono text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 glow-green-sm"
+                  disabled={!input.trim() || !agentOnline || !hasCredential}
+                  title={loading ? t("agent.pending_queue") : t("agent.send")}
+                  className={`px-3 py-1.5 text-on-primary rounded font-mono text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 ${loading ? "bg-secondary" : "bg-primary glow-green-sm"}`}
                 >
-                  {loading ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <>
-                      <span className="composer-execute-label text-[11px] tracking-wider">EXECUTE</span>
-                      <ArrowUp size={13} />
-                    </>
-                  )}
+                  <span className="composer-execute-label text-[11px] tracking-wider">
+                    {loading ? t("agent.pending_queue_short") : "EXECUTE"}
+                  </span>
+                  <ArrowUp size={13} />
                 </button>
               </div>
             </div>
