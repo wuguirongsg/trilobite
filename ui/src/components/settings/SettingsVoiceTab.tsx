@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { Cloud, Download, Info, Mic, Power, RefreshCw, Volume2, Waves } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
 import { VoiceControls } from "../agent/VoiceControls";
+
+const btn = "inline-flex items-center gap-1.5 rounded-md border border-outline-variant/25 bg-surface-container-lowest/50 px-3 py-1.5 text-xs text-on-surface transition-colors hover:border-outline-variant/45 hover:bg-surface-container disabled:opacity-40";
+const btnPrimary = "inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-40";
+const inputCls = "w-full rounded-md border border-outline-variant/25 bg-surface-container-lowest px-3 py-2 text-xs text-on-surface outline-none transition-colors focus:border-primary/45 disabled:opacity-50";
 
 export function SettingsVoiceTab() {
   const [context, setContext] = useState<VoiceContext | null>(null);
@@ -59,8 +64,6 @@ export function SettingsVoiceTab() {
   const pending = !runtime || JSON.stringify(config) !== JSON.stringify(runtime.config)
     || config.enabled !== runtime.enabled || config.narration_enabled !== runtime.narration_enabled;
   const tested = (value?: string) => value === "verified" ? "服务调用成功" : value === "failed" ? "最近调用失败" : "尚未测试";
-  const button = "rounded-md border border-outline-variant/40 px-3 py-1.5 text-xs hover:bg-surface-container disabled:opacity-40";
-  const input = "w-full rounded-md border border-outline-variant/40 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface";
   const usesDoubao = config.asr_provider === "doubao" || config.tts_provider === "doubao";
   const ready = context.allowed && !pending && runtime?.enabled && (!usesDoubao || runtime.key_loaded);
   async function toggle(field: "enabled" | "narration_enabled", enabled: boolean) {
@@ -78,110 +81,152 @@ export function SettingsVoiceTab() {
       });
     }
   }
-  return <section className="space-y-5 max-w-2xl text-on-surface">
-    <div><h2 className="text-base font-semibold">语音</h2><p className="mt-1 text-xs text-on-surface-variant">输入与输出可分别选择云端豆包或本地 SenseVoice + Kokoro。详细内容保留在文字里。</p></div>
-    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
-      <h3 className="text-sm font-medium">语音来源</h3>
-      <label className="block text-xs">输入（识别）
-        <select className={`${input} mt-1`} value={config.asr_provider} disabled={busy || !context.allowed}
-          onChange={(event) => setConfig({ ...config, asr_provider: event.target.value as VoiceConfig["asr_provider"] })}>
-          <option value="doubao">豆包云端（流式，支持连续对话）</option>
-          <option value="local">本地 SenseVoice（整段识别）</option>
-        </select></label>
-      <label className="block text-xs">输出（合成）
-        <select className={`${input} mt-1`} value={config.tts_provider} disabled={busy || !context.allowed}
-          onChange={(event) => setConfig({ ...config, tts_provider: event.target.value as VoiceConfig["tts_provider"] })}>
-          <option value="doubao">豆包云端</option>
-          <option value="local">本地 Kokoro</option>
-        </select></label>
-      <p className="text-xs text-on-surface-variant">本地输入不支持连续对话，会按单段录音处理；选择本地后需先下载模型。</p>
-    </div>
-    {!context.allowed && <p role="status" className="text-xs text-amber-600">候选实例未开放语音，请在主实例配置和测试。</p>}
-    <div className="space-y-2">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.enabled} disabled={busy || !context.allowed}
-        onChange={(event) => void action(() => toggle("enabled", event.target.checked))} />启用语音输入和输出</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.narration_enabled} disabled={busy || !context.allowed}
-        onChange={(event) => void action(() => toggle("narration_enabled", event.target.checked))} />智能体短解说（执行旁白、结束、需要确认时）</label>
-      <p className="text-xs text-on-surface-variant">开启需要应用配置；关闭会立即停止语音。录音优先于播放，默认不会自动发送转写内容。</p>
-    </div>
-    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
-      <h3 className="text-sm font-medium">豆包语音凭据</h3>
-      <p className="text-xs text-on-surface-variant">{context.key_saved ? "Key 已保存到系统凭据库" : "尚未保存 Key"} · {runtime?.key_loaded ? "服务已载入 Key" : "服务尚未载入 Key"}</p>
-      <label className="block text-xs">API Key（语音服务控制台）<input type="password" autoComplete="off" aria-label="豆包语音 API Key"
-        className={`${input} mt-1`} value={key} onChange={(event) => setKey(event.target.value)} /></label>
-      <div className="flex gap-2">
-        <button className={button} disabled={busy || !key.trim() || !context.allowed} onClick={() => void action(async () => { await api.setApiKey("voice_doubao", key.trim()); setKey(""); stopVoice(); })}>保存 Key</button>
-        <button className={button} disabled={busy || !context.key_saved || !context.allowed} onClick={() => void action(async () => {
-          stopVoice();
-          const connection = await voiceConnection().catch(() => null);
-          if (connection) await voiceFetch(connection, "/control", { enabled: false, narration_enabled: false });
-          await api.deleteApiKey("voice_doubao"); setKey("");
-        })}>删除 Key</button>
+  return <section className="mx-auto w-full max-w-3xl space-y-4 pb-6 text-on-surface">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold">语音</h2>
+        <p className="mt-1 max-w-prose text-xs leading-relaxed text-on-surface-variant/60">输入与输出可分别选择云端豆包或本地 SenseVoice + Kokoro。详细内容保留在文字里。</p>
       </div>
-    </div>
-    <div className="space-y-3">
-      <label className="block text-xs">识别模型：豆包 ASR 2.0<select className={`${input} mt-1`} value={config.doubao.asr_resource_id}
-        onChange={(event) => setConfig({ ...config, doubao: { ...config.doubao, asr_resource_id: event.target.value } })}>
-        <option value="volc.seedasr.sauc.duration">小时版（volc.seedasr.sauc.duration）</option><option value="volc.seedasr.sauc.concurrent">并发版（volc.seedasr.sauc.concurrent）</option>
-      </select></label>
-      <p className="text-xs">合成模型：豆包 TTS 2.0 · seed-tts-2.0</p>
-      <label className="block text-xs">音色 ID<input className={`${input} mt-1`} value={config.doubao.speaker} maxLength={128}
-        onChange={(event) => setConfig({ ...config, doubao: { ...config.doubao, speaker: event.target.value } })} /></label>
-      <p className="text-xs text-on-surface-variant">默认使用 vv 2.0 音色；其他音色需在账号中开通并与 TTS 2.0 匹配。</p>
-      <div className="flex items-center gap-3"><button className={button} disabled={busy || !context.allowed || !config.doubao.speaker.trim()}
-        onClick={() => void action(async () => { await setVoiceConfig(config); setMessage("配置已保存，请应用后测试"); })}>保存配置</button>
-        <button className={button} disabled={busy || !context.allowed || !context.key_saved}
-          onClick={() => void action(async () => { await setVoiceConfig(config); stopVoice(); await applyVoiceConfig(); setMessage("配置已应用，可开始测试"); })}>应用配置并重启服务</button></div>
-      <p role="status" className="text-xs text-on-surface-variant">{pending ? "有待应用配置；请在任务结束后应用" : "配置已应用"}</p>
-    </div>
-    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
-      <h3 className="text-sm font-medium">本地语音引擎</h3>
-      <p className="text-xs text-on-surface-variant">
-        解释器：{models?.engine_ready ? "已就绪" : "未安装"} · 模型目录：<span className="break-all">{models?.models_root ?? "…"}</span>
-      </p>
-      {models ? Object.values(models.models).map((model) => (
-        <div key={model.key} className="flex items-center justify-between gap-3 text-xs">
-          <span>{model.display_name}</span>
-          <span className={model.ready ? "text-emerald-600" : "text-amber-600"}>
-            {model.ready ? `已就绪 ${(model.total_bytes / 1048576).toFixed(0)} MB` : `缺少 ${model.missing.length} 个文件`}
-          </span>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <Pill tone={runtime ? "ok" : "warn"} label={runtime ? "服务在线" : "服务离线"} />
+        <Pill tone={runtime?.key_loaded ? "ok" : "idle"} label={runtime?.key_loaded ? "Key 已载入" : "Key 未载入"} />
+        <Pill tone={pending ? "warn" : "ok"} label={pending ? "配置待应用" : "配置已应用"} />
+      </div>
+    </header>
+
+    <Card icon={<Waves size={14} />} title="语音来源">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="输入（识别）">
+          <select className={inputCls} value={config.asr_provider} disabled={busy || !context.allowed}
+            onChange={(event) => setConfig({ ...config, asr_provider: event.target.value as VoiceConfig["asr_provider"] })}>
+            <option value="doubao">豆包云端（流式，支持连续对话）</option>
+            <option value="local">本地 SenseVoice（整段识别）</option>
+          </select>
+        </Field>
+        <Field label="输出（合成）">
+          <select className={inputCls} value={config.tts_provider} disabled={busy || !context.allowed}
+            onChange={(event) => setConfig({ ...config, tts_provider: event.target.value as VoiceConfig["tts_provider"] })}>
+            <option value="doubao">豆包云端</option>
+            <option value="local">本地 Kokoro</option>
+          </select>
+        </Field>
+      </div>
+      <Hint>本地输入不支持连续对话，会按单段录音处理；选择本地后需先下载模型。</Hint>
+      {!context.allowed && <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-2xs text-amber-600">候选实例未开放语音，请在主实例配置和测试。</p>}
+    </Card>
+
+    <Card icon={<Power size={14} />} title="启用与行为">
+      <div className="space-y-2">
+        <Switch label="启用语音输入和输出" checked={config.enabled} disabled={busy || !context.allowed}
+          onChange={(next) => void action(() => toggle("enabled", next))} />
+        <Switch label="智能体短解说（执行旁白、结束、需要确认时）" checked={config.narration_enabled} disabled={busy || !context.allowed}
+          onChange={(next) => void action(() => toggle("narration_enabled", next))} />
+      </div>
+      <Hint>开启需要应用配置；关闭会立即停止语音。录音优先于播放，默认不会自动发送转写内容。</Hint>
+    </Card>
+
+    <Card icon={<Cloud size={14} />} title="豆包云端"
+      meta={<Pill tone={context.key_saved ? "ok" : "idle"} label={context.key_saved ? "Key 已保存" : "未保存 Key"} />}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h4 className="text-xs font-medium text-on-surface">豆包语音凭据</h4>
+          <span className="text-2xs text-on-surface-variant/45">{context.key_saved ? "Key 已保存到系统凭据库" : "尚未保存 Key"} · {runtime?.key_loaded ? "服务已载入 Key" : "服务尚未载入 Key"}</span>
         </div>
-      )) : <p className="text-xs text-on-surface-variant">模型状态不可用</p>}
+        <Field label="API Key" hint="语音服务控制台">
+          <input type="password" autoComplete="off" aria-label="豆包语音 API Key" className={inputCls}
+            value={key} onChange={(event) => setKey(event.target.value)} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <button className={btnPrimary} disabled={busy || !key.trim() || !context.allowed} onClick={() => void action(async () => { await api.setApiKey("voice_doubao", key.trim()); setKey(""); stopVoice(); })}>保存 Key</button>
+          <button className={btn} disabled={busy || !context.key_saved || !context.allowed} onClick={() => void action(async () => {
+            stopVoice();
+            const connection = await voiceConnection().catch(() => null);
+            if (connection) await voiceFetch(connection, "/control", { enabled: false, narration_enabled: false });
+            await api.deleteApiKey("voice_doubao"); setKey("");
+          })}>删除 Key</button>
+        </div>
+      </div>
+
+      <div className="h-px bg-outline-variant/15" />
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="识别模型" hint="豆包 ASR 2.0">
+          <select className={inputCls} value={config.doubao.asr_resource_id}
+            onChange={(event) => setConfig({ ...config, doubao: { ...config.doubao, asr_resource_id: event.target.value } })}>
+            <option value="volc.seedasr.sauc.duration">小时版（volc.seedasr.sauc.duration）</option>
+            <option value="volc.seedasr.sauc.concurrent">并发版（volc.seedasr.sauc.concurrent）</option>
+          </select>
+        </Field>
+        <Field label="合成模型" hint="豆包 TTS 2.0">
+          <div className="flex h-[34px] items-center rounded-md border border-outline-variant/20 bg-surface-container/40 px-3 font-mono text-xs text-on-surface-variant/70">seed-tts-2.0</div>
+        </Field>
+      </div>
+      <Field label="音色 ID" hint="默认 zh_female_vv_uranus_bigtts">
+        <input className={inputCls} value={config.doubao.speaker} maxLength={128}
+          onChange={(event) => setConfig({ ...config, doubao: { ...config.doubao, speaker: event.target.value } })} />
+      </Field>
+      <Hint>默认使用 vv 2.0 音色；其他音色需在账号中开通并与 TTS 2.0 匹配。</Hint>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={btn} disabled={busy || !context.allowed || !config.doubao.speaker.trim()}
+          onClick={() => void action(async () => { await setVoiceConfig(config); setMessage("配置已保存，请应用后测试"); })}>保存配置</button>
+        <button className={btnPrimary} disabled={busy || !context.allowed || !context.key_saved}
+          onClick={() => void action(async () => { await setVoiceConfig(config); stopVoice(); await applyVoiceConfig(); setMessage("配置已应用，可开始测试"); })}>应用配置并重启服务</button>
+      </div>
+      <p role="status" className="text-2xs text-on-surface-variant/50">{pending ? "有待应用配置；请在任务结束后应用" : "配置已应用"}</p>
+    </Card>
+
+    <Card icon={<Download size={14} />} title="本地语音引擎"
+      meta={<Pill tone={models?.engine_ready ? "ok" : "warn"} label={models?.engine_ready ? "解释器已就绪" : "解释器未安装"} />}>
+      <div className="space-y-1 text-2xs text-on-surface-variant/50">
+        <p>解释器：{models?.engine_ready ? "已就绪" : "未安装"}</p>
+        <p className="break-all">模型目录：{models?.models_root ?? "…"}</p>
+      </div>
+      {models ? <div className="divide-y divide-outline-variant/10 overflow-hidden rounded-lg border border-outline-variant/15">
+        {Object.values(models.models).map((model) => (
+          <div key={model.key} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <span className="min-w-0 truncate">{model.display_name}</span>
+            <span className={`shrink-0 text-2xs ${model.ready ? "text-emerald-600" : "text-amber-600"}`}>
+              {model.ready ? `已就绪 ${(model.total_bytes / 1048576).toFixed(0)} MB` : `缺少 ${model.missing.length} 个文件`}
+            </span>
+          </div>
+        ))}
+      </div> : <p className="text-2xs text-on-surface-variant/50">模型状态不可用</p>}
       {models?.download.running && <div className="space-y-1">
-        <p className="text-xs">正在下载 {models.download.model || "模型"} · {models.download.file}</p>
+        <p className="text-2xs">正在下载 {models.download.model || "模型"} · {models.download.file}</p>
         <div className="h-1.5 w-full overflow-hidden rounded bg-surface-container">
           <div className="h-full bg-primary transition-all"
             style={{ width: `${models.download.total > 0 ? Math.min(100, (models.download.downloaded / models.download.total) * 100) : 0}%` }} />
         </div>
-        <p className="text-xs text-on-surface-variant">
+        <p className="text-2xs text-on-surface-variant/50">
           {(models.download.downloaded / 1048576).toFixed(1)} / {(models.download.total / 1048576).toFixed(0)} MB
         </p>
       </div>}
-      {models?.download.phase === "failed" && <p role="alert" className="text-xs text-red-500">下载失败：{models.download.error}</p>}
-      {models?.download.phase === "done" && !models.download.running && <p role="status" className="text-xs text-emerald-600">模型已就绪</p>}
-      {models && !models.engine_ready && <p role="status" className="text-xs text-amber-600">语音解释器尚未安装；模型下载完成后仍需准备独立 Python 环境。</p>}
-      {models?.engine_install.running && <p role="status" className="text-xs text-on-surface-variant">
+      {models?.download.phase === "failed" && <p role="alert" className="text-2xs text-red-500">下载失败：{models.download.error}</p>}
+      {models?.download.phase === "done" && !models.download.running && <p role="status" className="text-2xs text-emerald-600">模型已就绪</p>}
+      {models && !models.engine_ready && <p role="status" className="text-2xs text-amber-600">语音解释器尚未安装；模型下载完成后仍需准备独立 Python 环境。</p>}
+      {models?.engine_install.running && <p role="status" className="text-2xs text-on-surface-variant/50">
         {models.engine_install.message || "正在准备语音解释器…"}
       </p>}
-      {models?.engine_install.phase === "failed" && <p role="alert" className="text-xs text-red-500">解释器安装失败：{models.engine_install.error}</p>}
+      {models?.engine_install.phase === "failed" && <p role="alert" className="text-2xs text-red-500">解释器安装失败：{models.engine_install.error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={busy || !context.allowed || Boolean(models?.engine_install.running)}
+        <button className={btn} disabled={busy || !context.allowed || Boolean(models?.engine_install.running)}
           onClick={() => void action(async () => { await voiceInstallEngine(); setModels(await voiceModels()); })}>
           {models?.engine_ready ? "重新检查解释器" : "安装语音解释器"}
         </button>
-        <button className={button} disabled={busy || !context.allowed || Boolean(models?.download.running)}
+        <button className={btn} disabled={busy || !context.allowed || Boolean(models?.download.running)}
           onClick={() => void action(async () => { await voiceDownloadModels(); setModels(await voiceModels()); })}>
           {models?.download.running ? "下载中…" : "下载 / 补齐模型"}
         </button>
-        <button className={button} onClick={() => void voiceModels().then(setModels).catch(() => setMessage("模型状态不可用"))}>刷新模型状态</button>
+        <button className={btn} onClick={() => void voiceModels().then(setModels).catch(() => setMessage("模型状态不可用"))}>
+          <RefreshCw size={11} />刷新模型状态
+        </button>
       </div>
-      <p className="text-xs text-on-surface-variant">首次需联网，共约 592 MB（识别 228 MB + 合成 364 MB）；下载完成后断网可用。</p>
-    </div>
+      <Hint>首次需联网，共约 592 MB（识别 228 MB + 合成 364 MB）；下载完成后断网可用。</Hint>
+    </Card>
 
-    <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">
-      <h3 className="text-sm font-medium">测试语音</h3>
-      <p className="text-xs text-on-surface-variant">输入：{tested(runtime?.asr)} · 输出：{tested(runtime?.tts)}</p>
-      <p className="text-xs text-on-surface-variant">点击麦克风，说一句话后结束录音。录音会发送到豆包，不保存在应用中。</p>
+    <Card icon={<Mic size={14} />} title="测试语音">
+      <p className="text-2xs text-on-surface-variant/50">输入：{tested(runtime?.asr)} · 输出：{tested(runtime?.tts)}</p>
+      <p className="text-2xs leading-relaxed text-on-surface-variant/50">点击麦克风，说一句话后结束录音。录音会发送到豆包，不保存在应用中。</p>
       <VoiceControls test conversationId="voice-settings-test" draft={draft}
         onDraft={(text) => {
           setDraft(text);
@@ -189,27 +234,31 @@ export function SettingsVoiceTab() {
           // 「输入」会一直停在「尚未测试」，看起来像没测通。
           void voiceStatus().then(setRuntime).catch(() => undefined);
         }} disabled={!ready || busy} />
-      {draft && <p className="rounded-md bg-surface-container p-2 text-sm whitespace-pre-wrap">{draft}</p>}
-      <label className="block text-xs">试听语气<select aria-label="试听语气" className={`${input} mt-1`} value={testTone}
-        disabled={!ready || busy} onChange={(event) => setTestTone(event.target.value as VoiceTone)}>
-        {(["自然", "疑问", "惊喜", "轻松", "认真"] as const).map((tone) => <option key={tone} value={tone}>{tone}</option>)}
-      </select></label>
-      <p className="text-xs text-on-surface-variant">用同一句话比较当前音色的不同语气。只影响本次试听，任务旁白由模型选择。</p>
-      <div className="flex flex-wrap gap-2"><button className={button} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
-        onClick={() => void testVoiceOutput(testTone).then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}>试听音色</button>
-        <button className={button} disabled={!ready || busy || echoBusy}
+      {draft && <p className="rounded-md bg-surface-container px-3 py-2 text-xs whitespace-pre-wrap">{draft}</p>}
+      <Field label="试听语气" hint="只影响本次试听">
+        <select aria-label="试听语气" className={inputCls} value={testTone}
+          disabled={!ready || busy} onChange={(event) => setTestTone(event.target.value as VoiceTone)}>
+          {(["自然", "疑问", "惊喜", "轻松", "认真"] as const).map((tone) => <option key={tone} value={tone}>{tone}</option>)}
+        </select>
+      </Field>
+      <Hint>用同一句话比较当前音色的不同语气。只影响本次试听，任务旁白由模型选择。</Hint>
+      <div className="flex flex-wrap gap-2">
+        <button className={btnPrimary} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
+          onClick={() => void testVoiceOutput(testTone).then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}><Volume2 size={11} />试听音色</button>
+        <button className={btn} disabled={!ready || busy || echoBusy}
           onClick={() => {
             setEchoBusy(true); setEcho(null); setMessage("");
             void probeEcho(new AbortController().signal, setEchoPhase).then(setEcho)
               .catch((error) => setMessage(error instanceof Error ? error.message : "回声自检失败"))
               .finally(() => { setEchoBusy(false); setEchoPhase(null); });
-          }}>{echoBusy ? "自检中…" : "回声自检"}</button>
-        <button className={button} onClick={() => { stopVoice(); void voiceStatus().then(setRuntime).catch(() => undefined); }}>停止播放</button>
-        {speech.phase === "ready" && <button className={button} onClick={resumeVoice}>播放语音</button>}
-        <button className={button} onClick={() => void voiceStatus().then(setRuntime).catch(() => setMessage("服务不可用"))}>刷新测试状态</button></div>
-      {echoPhase === "echo" && <p role="status" className="text-xs text-on-surface-variant">保持安静，正在测播放时的回声…</p>}
-      {echoPhase === "speak" && <p role="status" className="text-xs text-amber-600">现在请随便说一句话，我需要确认你的声音能被我听见。</p>}
-      {echo && <p role="status" className={`text-xs ${echo.verdict === "leak" || echo.verdict === "muted" ? "text-amber-600" : "text-on-surface-variant"}`}>
+          }}><Waves size={11} />{echoBusy ? "自检中…" : "回声自检"}</button>
+        <button className={btn} onClick={() => { stopVoice(); void voiceStatus().then(setRuntime).catch(() => undefined); }}>停止播放</button>
+        {speech.phase === "ready" && <button className={btn} onClick={resumeVoice}>播放语音</button>}
+        <button className={btn} onClick={() => void voiceStatus().then(setRuntime).catch(() => setMessage("服务不可用"))}>刷新测试状态</button>
+      </div>
+      {echoPhase === "echo" && <p role="status" className="text-2xs text-on-surface-variant/50">保持安静，正在测播放时的回声…</p>}
+      {echoPhase === "speak" && <p role="status" className="text-2xs text-amber-600">现在请随便说一句话，我需要确认你的声音能被我听见。</p>}
+      {echo && <p role="status" className={`text-2xs leading-relaxed ${echo.verdict === "leak" || echo.verdict === "muted" ? "text-amber-600" : "text-on-surface-variant/50"}`}>
         回声自检：{echo.verdict === "ok" ? "通过，播报时你说话仍然能被听见"
           : echo.verdict === "leak" ? "检测到漏音，播报时麦克风收到了自己的声音"
           : echo.verdict === "muted" ? "播放期间麦克风被压制了，你说话它也听不见"
@@ -218,9 +267,67 @@ export function SettingsVoiceTab() {
         {echo.voiceRatio === null ? "" : `，人声约播放期的 ${Number.isFinite(echo.voiceRatio) ? echo.voiceRatio.toFixed(1) : "∞"} 倍`}
         {echo.completed ? "" : "；探针未完整跑完"}）
       </p>}
-      {speech.speechText && <p className="text-xs">{speech.speechText}</p>}
-      {speech.error && <p role="alert" className="text-xs text-red-500">{speech.error}</p>}
-    </div>
-    {message && <p role="status" className="text-xs text-primary">{message}</p>}
+      {speech.speechText && <p className="text-2xs text-on-surface-variant/60">{speech.speechText}</p>}
+      {speech.error && <p role="alert" className="text-2xs text-red-500">{speech.error}</p>}
+    </Card>
+
+    {message && <p role="status" className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-primary">{message}</p>}
   </section>;
+}
+
+function Card({ icon, title, meta, children }: { icon: ReactNode; title: string; meta?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container/20">
+      <div className="flex items-center gap-2 border-b border-outline-variant/15 px-4 py-2.5">
+        <span className="shrink-0 text-on-surface-variant/50">{icon}</span>
+        <h3 className="text-xs font-semibold text-on-surface">{title}</h3>
+        {meta ? <div className="ml-auto flex shrink-0 items-center gap-1.5">{meta}</div> : null}
+      </div>
+      <div className="space-y-3.5 px-4 py-4">{children}</div>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 flex items-baseline justify-between gap-3">
+        <span className="text-xs font-medium text-on-surface">{label}</span>
+        {hint ? <span className="truncate text-2xs text-on-surface-variant/40">{hint}</span> : null}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function Hint({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex gap-1.5 text-2xs leading-relaxed text-on-surface-variant/50">
+      <Info size={11} className="mt-0.5 shrink-0 opacity-60" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function Pill({ tone, label }: { tone: "ok" | "warn" | "idle"; label: string }) {
+  const toneClass = tone === "ok"
+    ? "border-primary/20 bg-primary/5 text-primary"
+    : tone === "warn"
+      ? "border-amber-500/30 bg-amber-500/5 text-amber-600"
+      : "border-outline-variant/25 bg-surface-container/40 text-on-surface-variant/50";
+  return <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-2xs ${toneClass}`}>{label}</span>;
+}
+
+function Switch({ label, checked, disabled, onChange }: {
+  label: string; checked: boolean; disabled: boolean; onChange: (next: boolean) => void;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between gap-4 rounded-lg border border-outline-variant/15 bg-surface-container-lowest/40 px-3 py-2.5 text-left transition-colors hover:border-outline-variant/35 disabled:cursor-not-allowed disabled:opacity-50">
+      <span className="min-w-0 text-xs font-medium text-on-surface">{label}</span>
+      <span aria-hidden="true" className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-primary" : "bg-outline-variant/40"}`}>
+        <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0"}`} />
+      </span>
+    </button>
+  );
 }
