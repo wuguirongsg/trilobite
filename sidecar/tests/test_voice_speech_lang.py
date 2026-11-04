@@ -52,7 +52,7 @@ def test_directive_names_speaker_language():
 def test_synthesize_blocks_mismatch_before_request():
     async def run():
         async with httpx.AsyncClient() as client:
-            async for _ in synthesize_stream("key", DoubaoConfig(), "Привет, кто ты?", client=client):
+            async for _ in synthesize_stream("key", DoubaoConfig(), "مرحبا، من أنت؟", client=client):
                 pass
 
     with pytest.raises(VoiceError) as info:
@@ -72,10 +72,16 @@ def test_chinese_reply_with_english_product_names_is_not_blocked():
 
 
 
-def test_vivi_supports_japanese_so_it_is_not_blocked():
-    # 官方音色表：Vivi 2.0 覆盖中文、日文、印尼、墨西哥西班牙语，日文不该被拦
+def test_japanese_routes_to_dedicated_voice():
+    # 官方音色表说 Vivi 覆盖日文，但实测 seed-tts-2.0 下合成日语只回一个没有音频帧的
+    # 200（表现为「语音合成未完整结束」）。日语必须交给专用日语音色朗读。
+    from tlb_agent.voice.speech_lang import resolve_speech_speaker
+
+    assert resolve_speech_speaker("これは何ですか、教えてください",
+                                  "zh_female_vv_uranus_bigtts") == (
+        "ja_female_bv522_uranus_bigtts", "ja")
     assert speech_language_conflict("これは何ですか、教えてください",
-                                    "zh_female_vv_uranus_bigtts") is None
+                                    "zh_female_vv_uranus_bigtts") == ("ja", "zh")
 
 
 def test_bilingual_teacher_voice_accepts_chinese_and_english():
@@ -102,14 +108,16 @@ def test_english_text_routes_to_bilingual_voice():
         "zh_female_yingyujiaoxue_uranus_bigtts", "en")
 
 
-def test_russian_text_has_no_voice_even_with_english_fallback():
-    # 兜底是「模型改用英语回答」，不是「用英语音色读俄语」——后者同样会被服务端拒
+def test_russian_routes_to_dedicated_voice():
+    # 实测：ru_female_sophie_uranus_bigtts 读俄语返回 451 KB 音频，不必再退回英语回答
     assert resolve_speech_speaker("Привет, кто ты?", "zh_female_vv_uranus_bigtts",
-                                  "zh_female_yingyujiaoxue_uranus_bigtts") is None
+                                  "zh_female_yingyujiaoxue_uranus_bigtts") == (
+        "ru_female_sophie_uranus_bigtts", "ru")
 
 
-def test_russian_without_fallback_voice_is_still_blocked():
-    assert resolve_speech_speaker("Привет, кто ты?", "zh_female_vv_uranus_bigtts", "") is None
+def test_language_without_dedicated_voice_is_still_blocked():
+    # 阿拉伯语没有专用音色，不能让中英音色硬读，仍应跳过而不是送合成换一个 502
+    assert resolve_speech_speaker("مرحبا، من أنت؟", "zh_female_vv_uranus_bigtts", "") is None
 
 
 def test_directive_uses_english_fallback_for_unsupported_languages():

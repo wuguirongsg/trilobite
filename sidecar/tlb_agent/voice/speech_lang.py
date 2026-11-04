@@ -65,8 +65,10 @@ def detect_speech_language(text: str) -> str:
 # 音色可朗读的语种。来源：火山引擎「豆包语音合成 2.0」音色表（uranus_bigtts 系列）
 # 各音色的「语种」列；表里未收录的音色退回按 ID 中的语种段推断。
 _SPEAKER_LANGUAGES: dict[str, frozenset[str]] = {
-    # Vivi 2.0：中文、日文、印尼、墨西哥西班牙语；方言四川/陕西/东北。无俄语，也不含英语。
-    "zh_female_vv_uranus_bigtts": frozenset({"zh", "ja", "id", "es"}),
+    # Vivi 2.0：中文、印尼、墨西哥西班牙语（不含英语）。
+    # 官方表标注「日文」，但实测 seed-tts-2.0 资源下合成日语返回「语音合成未完整结束」
+    # （200 却无音频帧），所以这里不声明 ja，日语交给 _LANGUAGE_SPEAKERS 的专用音色。
+    "zh_female_vv_uranus_bigtts": frozenset({"zh", "id", "es"}),
     # Tina老师 2.0：中文、英式英语——表里少见的双语中文音色。
     "zh_female_yingyujiaoxue_uranus_bigtts": frozenset({"zh", "en"}),
 }
@@ -106,6 +108,8 @@ def speech_language_conflict(text: str, speaker: str) -> tuple[str, str] | None:
 def speech_language_directive(speaker: str, fallback_speaker: str = "") -> str:
     """给语音对话提示词补一句语言约束，保证回答语言落在可用音色能力内。"""
     available = speaker_languages(speaker) | speaker_languages(fallback_speaker)
+    if available:  # 音色未知时不假设能力，维持原来的空指令
+        available |= frozenset(_LANGUAGE_SPEAKERS)
     if not available:
         return ""
     names = "、".join(SPEECH_LANGUAGE_NAMES.get(lang, lang) for lang in sorted(available))
@@ -126,6 +130,16 @@ def speech_language_directive(speaker: str, fallback_speaker: str = "") -> str:
 
 
 
+# 专用外语音色：语种编码直接写在音色 ID 里，且已用真实凭据实测可出声（各 300–460 KB）。
+# 通用音色（Vivi）官方表虽然标注「日文」，在 seed-tts-2.0 资源下合成日语会被服务端
+# 回一个没有音频帧的 200（表现为「语音合成未完整结束」），所以这些语种必须走专用音色。
+_LANGUAGE_SPEAKERS: dict[str, str] = {
+    "ja": "ja_female_bv522_uranus_bigtts",  # Hana：通用/教学/客服
+    "ru": "ru_female_sophie_uranus_bigtts",  # Ksenia：通用场景
+    "ko": "ko_female_bv546_uranus_bigtts",  # Momo：视频配音/角色扮演
+}
+
+
 def resolve_speech_speaker(text: str, primary: str, fallback: str = "") -> tuple[str, str] | None:
     """为待朗读文本挑一个能读它的音色。
 
@@ -135,6 +149,9 @@ def resolve_speech_speaker(text: str, primary: str, fallback: str = "") -> tuple
     text_lang = detect_speech_language(text)
     if not text_lang:
         return primary, ""
+    dedicated = _LANGUAGE_SPEAKERS.get(text_lang)
+    if dedicated:
+        return dedicated, text_lang
     if text_lang in speaker_languages(primary):
         return primary, text_lang
     if fallback and text_lang in speaker_languages(fallback):
