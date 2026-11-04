@@ -5,7 +5,7 @@ import pytest
 from tlb_agent.core.companion_goal_prompts import (
     CHANGE_GUIDE, DEFAULT_IMPROVEMENT_GUIDE, GOAL_GUIDE, goal_guide, purpose_for,
 )
-from tlb_agent.core.companion_review_context import NextTaskReview
+from tlb_agent.core.companion_goal_types import GoalCycleDecision
 from tlb_agent.core.companion_review_payload import ReviewPayload
 
 
@@ -38,7 +38,7 @@ def test_focused_input_keeps_authority_and_requested_originals_with_recoverable_
     payload = sample()
     before = deepcopy(payload)
     builder = ReviewPayload('review')
-    result = builder.pack({**payload, 'work_purpose': purpose}, 'guide', NextTaskReview)
+    result = builder.pack({**payload, 'work_purpose': purpose}, 'guide', GoalCycleDecision)
     for key in ('action_policy', 'human_decisions', 'runtime_state', 'read_results', 'unfamiliar_top_level'):
         assert result[key] == payload[key]
     assert result['management_context']['user_requirements'] == payload['management_context']['user_requirements']
@@ -54,7 +54,7 @@ def test_focused_input_keeps_authority_and_requested_originals_with_recoverable_
 
 def test_planning_keeps_template_and_complete_plan_indexes():
     payload = sample()
-    result = ReviewPayload('planning').pack({**payload, 'work_purpose': 'plan'}, 'guide', NextTaskReview)
+    result = ReviewPayload('planning').pack({**payload, 'work_purpose': 'plan'}, 'guide', GoalCycleDecision)
     assert len(result['plan']) == len(payload['plan'])
     assert result['procedure_templates'] == payload['procedure_templates']
 

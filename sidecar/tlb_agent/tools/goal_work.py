@@ -252,4 +252,5 @@ def build_goal_work_tools(session_id):
         # Large source snapshots stay in the Host manifest; the model sees the diff and results.
         return json.dumps({k: v for k, v in value.items() if k not in {'before', 'after'}}, ensure_ascii=False)
 
-    return [goal_work_ledger, goal_procedure, goal_change_proposal, goal_source_variant, goal_review_read]
+    from tlb_agent.tools.companion_goal import build_companion_goal_tools
+    return [goal_work_ledger, goal_procedure, goal_change_proposal, goal_source_variant, goal_review_read] + build_companion_goal_tools(session_id)

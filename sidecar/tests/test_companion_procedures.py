@@ -7,7 +7,7 @@ from tlb_agent.core.companion_goals import CompanionGoalStore, DEFAULT_GOAL_ID
 from tlb_agent.core.companion_messages import CompanionMessageStore
 from tlb_agent.core.companion_desires import CompanionDesireStore
 from tlb_agent.core.companion_goal_conversations import conversation_id, bind_speech_phase
-from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, DEFAULT_PROCEDURE
+from tlb_agent.core.companion_procedures import ProcedureStore, DEFAULT_PROCEDURE
 from tlb_agent.tools.goal_work import build_goal_work_tools
 
 
@@ -82,7 +82,7 @@ def test_old_phase_does_not_supply_or_modify_new_method(env):
         procedures.publish(goal['goal_id'], goal['phase_id'], research_procedure(), expected_revision=1, reason='迟到', request_key='late')
 
 
-def test_first_autonomous_turn_publishes_method_before_task_execution(env, monkeypatch):
+def test_b_can_save_a_method_through_the_shared_react_tools(env, monkeypatch):
     from tlb_agent.core import companion_goal_runtime, companion_autonomy
     from tlb_agent.core.companion_autonomy import CompanionAutonomyController
     from tlb_agent.core.models import ChatRequest
@@ -90,22 +90,18 @@ def test_first_autonomous_turn_publishes_method_before_task_execution(env, monke
     runtime = CompanionAutonomyController(CompanionDesireStore(goals.db_path), messages).goal_runtime
     seen = []
     async def observe(req):
+        from test_companion_shared_react import invoke
         seen.append(req.session_id)
-        yield {'type': 'token', 'content': '先核对可用资料，再按方法研究。'}
-        yield {'type': 'done'}
-    async def structured(session, config, model, guide, payload):
-        assert model is GoalProcedure
-        assert payload['react_report'] and payload['goal']['goal_id'] == goal['goal_id']
-        return GoalProcedure.model_validate(research_procedure())
+        async for event in invoke(req,'goal_procedure',{'operation':'save','procedure':research_procedure(),
+            'expected_revision':0,'reason':'研究方法','request_key':'method'}):yield event
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
-    monkeypatch.setattr(companion_autonomy, '_structured', structured)
     req = ChatRequest(messages=[], session_id=conversation_id(goal['goal_id']), run_id='preparation', turn_id='first')
     req._run_llm_config = {}
     payload = {'goal': goal, 'working_procedure': None, 'evidence': []}
     async def run(): return [e async for e in runtime.run_cycle(req, goal, None, [], payload)]
     events = asyncio.run(run())
-    assert any(e['type'] == 'companion_goal_procedure' for e in events)
+    assert any(e.get('action') == 'procedure' for e in events)
     assert procedures.current(goal['goal_id'], goal['phase_id'])['procedure']['title'] == '研究用户指定主题'
     assert goals.nodes(goal['goal_id']) == [] and messages.recent_tasks(req.session_id) == []
-    assert goals.goal(goal['goal_id'])['stage'] == 'plan'
+    assert goals.goal(goal['goal_id'])['stage'] == 'execute'
     assert messages.goal_context(goal['goal_id'], goal['phase_id'])[0]['kind'] == 'goal_procedure'

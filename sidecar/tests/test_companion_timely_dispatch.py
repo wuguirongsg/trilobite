@@ -10,7 +10,6 @@ from tlb_agent.core.companion_autonomy import CompanionAutonomyController
 from tlb_agent.core.companion_desires import CompanionDesireStore
 from tlb_agent.core.companion_goal_conversations import conversation_id
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
-from tlb_agent.core.companion_goal_runtime import GoalCycleDecision, GoalStep
 from tlb_agent.core.companion_messages import CompanionMessageStore
 from tlb_agent.core.companion_procedures import DEFAULT_PROCEDURE
 from tlb_agent.core.models import ChatRequest
@@ -55,32 +54,6 @@ def cycle(env, node):
     return req, asyncio.run(run())
 
 
-def test_ready_a_task_is_reviewed_once_then_sent_before_any_b_implementation(env, monkeypatch):
-    controller, runtime, goal, kicked = env
-    node = plan(env, project_id='project-1')
-    async def forbidden(*_):
-        raise AssertionError('A-owned execution must be handed off before B starts implementing')
-        yield
-    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', forbidden)
-    calls = []
-    from tlb_agent.core.companion_review import DispatchReview
-    async def review(*args):
-        calls.append(args[2])
-        assert args[4]['resume_brief']['current_task'] is None
-        return DispatchReview(action='dispatch', reason='最新状态与计划一致', public_update='先复审再派发')
-    monkeypatch.setattr(companion_autonomy, '_structured', review)
-    _, events = cycle(env, node)
-    owned = runtime.store.nodes(goal['goal_id'])[0]
-    assert owned['task_id'] and owned['status'] == 'running'
-    task = controller.messages.task_for_conversation(conversation_id(goal['goal_id']), owned['task_id'])
-    assert task['status'] == 'queued' and task['project_id'] == 'project-1'
-    assert kicked == [owned['task_id']]
-    assert any(e.get('action') == 'delegate_a' for e in events)
-    assert events[-1]['type'] == 'done'
-    assert runtime.store.goal(goal['goal_id'])['status'] == 'active'
-    assert calls == [DispatchReview]
-
-
 def test_b_can_investigate_then_send_during_react_and_never_reaches_late_edits(env, monkeypatch):
     from tlb_agent.agents.research_agent import _invoke_tool_with_parent_policy
     from tlb_agent.core.companion_dispatch import current_dispatch
@@ -113,64 +86,6 @@ def test_b_can_investigate_then_send_during_react_and_never_reaches_late_edits(e
     assert any(e.get('name') == 'companion_task_dispatch' for e in events)
     assert len(controller.messages.recent_tasks(req.session_id)) == 1
     assert runtime.store.nodes(goal['goal_id'])[0]['task_id'] == kicked[0]
-
-
-def test_b_can_choose_direct_work_without_an_extra_explanation_field(env, monkeypatch):
-    _, runtime, goal, kicked = env
-    GoalStep(key='b', title='核验', success_signal='真实证据', executor='b')
-    node = plan(env, project_id='project-1', executor='b')
-    seen = []
-    async def observe(req):
-        seen.append(req)
-        yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '实际证据'}
-        yield {'type': 'done'}
-    async def decide(_sid, _cfg, _schema, _guide, payload):
-        return GoalCycleDecision(action='complete', reason='核验通过', public_update='已核验',
-                                 evidence_refs=[payload['current_tools'][0]['evidence_id']])
-    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
-    monkeypatch.setattr(companion_autonomy, '_structured', decide)
-    cycle(env, node)
-    assert seen and kicked == []
-    assert runtime.store.nodes(goal['goal_id'])[0]['status'] == 'completed'
-
-
-def test_stop_during_host_scope_issue_never_creates_or_kicks_a(env, monkeypatch):
-    controller, runtime, goal, kicked = env
-    node = plan(env, project_id='project-1')
-    def issue(*_):
-        runtime.store.control(goal['goal_id'], goal['version'], 'pause')
-        return {'projectId': 'project-1', 'version': 1}
-    monkeypatch.setattr(host_client, 'issue_companion_task_scope', issue)
-    _, events = cycle(env, node)
-    assert kicked == [] and controller.messages.recent_tasks(conversation_id(goal['goal_id'])) == []
-    assert events[-1]['type'] == 'done'
-    assert runtime.store.goal(goal['goal_id'])['status'] == 'paused'
-
-
-@pytest.mark.parametrize('change', ['policy', 'procedure', 'phase'])
-def test_changed_contract_during_scope_issue_prevents_a_dispatch(env, monkeypatch, change):
-    from tlb_agent.core.companion_goal_policy import GoalPolicyStore
-    controller, runtime, goal, kicked = env
-    node = plan(env, project_id='project-1')
-    def issue(*_):
-        if change == 'policy':
-            policies = GoalPolicyStore(runtime.store.db_path)
-            policy = policies.get(goal['goal_id'])
-            version = policy.pop('version')
-            policies.save(goal['goal_id'], version, {**policy, 'file_write': 'deny'})
-        elif change == 'procedure':
-            method = runtime.procedures.current(goal['goal_id'], goal['phase_id'])
-            runtime.procedures.publish(goal['goal_id'], goal['phase_id'],
-                {**DEFAULT_PROCEDURE.model_dump(), 'mode': 'once', 'approach': '用户改为先核对来源再执行'},
-                expected_revision=method['revision'], reason='用户调整流程', request_key='updated')
-        else:
-            runtime.store.save_user(goal_id=goal['goal_id'], version=goal['version'],
-                statement='替换后的目标', success_signal='新的完成标准')
-        return {'projectId': 'project-1', 'version': 1}
-    monkeypatch.setattr(host_client, 'issue_companion_task_scope', issue)
-    _, events = cycle(env, node)
-    assert kicked == [] and controller.messages.recent_tasks(conversation_id(goal['goal_id'])) == []
-    assert events[-1]['type'] == 'done'
 
 
 def test_dispatch_channel_cannot_be_used_by_chat_a_or_a_different_phase(env):

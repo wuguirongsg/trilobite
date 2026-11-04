@@ -236,6 +236,13 @@ fn assess(
     }
     let project = req.args["project_id"].as_str().unwrap_or(&req.project_id);
     let project = project.strip_prefix("project:").unwrap_or(project);
+    let management: Vec<String> = serde_json::from_str(include_str!(
+        "../../sidecar/tlb_agent/core/companion_management_tools.json"
+    )).map_err(|_| "invalid_management_tools")?;
+    let management_tool = management.iter().any(|name| name == &req.tool);
+    if management_tool && req.task_id.is_some() {
+        return Err("b_management_tool_requires_b".into());
+    }
     if let Some((table, key, id)) = req.task_id.as_deref()
         .map(|id| ("companion_tasks", "task_id", id))
         .or_else(|| req.node_id.as_deref().map(|id| ("companion_goal_nodes", "node_id", id))) {
@@ -249,7 +256,7 @@ fn assess(
         let read_only: bool = has_mode && conn.query_row(
             &format!("SELECT access_mode='read_only' FROM {table} WHERE {key}=?"), [id], |r| r.get(0),
         ).map_err(|_| "goal_task_scope_inactive")?;
-        if read_only {
+        if read_only && !management_tool {
             let allowed: Vec<String> = serde_json::from_str(include_str!(
                 "../../sidecar/tlb_agent/core/companion_readonly_tools.json"
             )).map_err(|_| "invalid_read_only_tools")?;

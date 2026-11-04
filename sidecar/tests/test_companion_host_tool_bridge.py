@@ -115,6 +115,42 @@ def test_real_a_tool_passes_rust_gate_with_or_without_a_project(bridge, tmp_path
         assert action['execution_run_id'] == scope.run_id
 
 
+@pytest.mark.parametrize('read_only',[False,True])
+def test_b_goal_management_uses_the_real_host_gate_without_widening_a_tools(bridge,tmp_path,monkeypatch,read_only):
+    from tlb_agent.agents.research_agent import _invoke_tool_with_parent_policy
+    from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+    from tlb_agent.core.companion_autonomy import CompanionAutonomyController
+    from tlb_agent.core.models import ChatRequest
+    from tlb_agent.tools.companion_goal import GoalTurn,bind_goal_turn,build_companion_goal_tools
+    a_scope,cid=task(bridge)
+    messages,goals,calls,_=bridge
+    if read_only:
+        with goals.connect() as conn:
+            conn.execute("UPDATE companion_goal_nodes SET access_mode='read_only' WHERE node_id=?",(a_scope.node_id,))
+    runtime=CompanionAutonomyController(CompanionDesireStore(goals.db_path),messages).goal_runtime
+    supervisor=ChatRunSupervisor(goals.db_path)
+    monkeypatch.setattr('tlb_agent.core.companion_goal_runtime.get_chat_supervisor',lambda:supervisor)
+    goal=goals.goal(a_scope.goal_id);node=goals.nodes(a_scope.goal_id)[0]
+    req=ChatRequest(session_id=cid,messages=[],run_id=a_scope.run_id)
+    scope=replace(a_scope,task_id=None,task_revision=None)
+    turn=GoalTurn(runtime,req,goal,node,[],runtime.context_payload(goal,node,[]))
+    token=workspace_context.set_run_workspace(root=tmp_path,project_id='default',bound=False)
+    try:
+        with bind_execution(scope),bind_goal_turn(turn):
+            fn=next(t for t in build_companion_goal_tools(cid) if t.name=='goal_finish')
+            result=asyncio.run(_invoke_tool_with_parent_policy(fn,{'action':'wait','reason':'等待A结果'},session_id=cid))
+        assert json.loads(result)['action']=='wait'
+        assert calls[-1][0]['tool']=='goal_finish' and calls[-1][0]['task_id'] is None
+        assert calls[-1][1]['kind']=='allow'
+        # Even an exclusive A cannot impersonate a B management tool at the Host.
+        forged={**calls[-1][0],'action_id':'forged-a-management','task_id':a_scope.task_id,
+                'task_revision':a_scope.task_revision}
+        denied=host_client.check_companion_goal_action(forged)
+        assert denied['kind']=='deny' and 'b_management_tool_requires_b' in denied['reason']
+    finally:
+        workspace_context.reset_run_workspace(token)
+
+
 @pytest.mark.parametrize('forgery', ['node', 'workspace_project', 'argument_project'])
 def test_unbound_a_cannot_turn_default_bucket_into_another_project_grant(bridge, tmp_path, forgery):
     scope, cid = task(bridge)

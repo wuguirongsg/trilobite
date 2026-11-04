@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from tlb_agent.core import companion_goal_runtime, companion_autonomy
+from tlb_agent.core import companion_goal_runtime
 from tlb_agent.core.companion_autonomy import CompanionAutonomyController
 from tlb_agent.core.companion_desires import CompanionDesireStore
 from tlb_agent.core.companion_goal_conversations import conversation_id
-from tlb_agent.core.companion_goal_runtime import GoalCycleDecision, ProcedurePlanReview, GoalStep
+from tlb_agent.core.companion_goal_runtime import GoalCycleDecision
 from tlb_agent.core.companion_messages import CompanionMessageStore
 from tlb_agent.core.companion_procedures import DEFAULT_PROCEDURE
 from tlb_agent.core.models import ChatRequest
@@ -54,22 +54,21 @@ def test_changed_method_reviews_and_replaces_obsolete_route_without_retesting_co
     revise(env)
     assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status'] == 'completed'
     old = env.nodes[1]
-    calls = []
-    async def model(_sid, _cfg, schema, guide, payload):
-        calls.append(schema)
-        assert payload['plan'][0]['status'] == 'completed'
-        return ProcedurePlanReview(reason='保留客户端成果，取消过时Host必经步骤', public_update='已同步独立启动器路线',
-            retire_node_ids=[old['node_id']], steps=[GoalStep(key='launcher', title='独立启动器',
-                success_signal='一条命令启动并退出清理', depends_on=[env.nodes[0]['node_id']])])
-    monkeypatch.setattr(companion_autonomy, '_structured', model)
-    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', lambda _: pytest.fail('plan review must not rerun verification'))
+    async def observe(req):
+        import json
+        from test_companion_shared_react import invoke
+        assert json.loads(req.messages[0].content)['plan'][0]['status']=='completed'
+        async for event in invoke(req,'goal_plan',{'reason':'保留客户端成果，取消过时Host必经步骤',
+            'retire_node_ids':[old['node_id']],'steps':[{'key':'launcher','title':'独立启动器',
+            'success_signal':'一条命令启动并退出清理','depends_on':[env.nodes[0]['node_id']]}]}):yield event
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
     req = ChatRequest(messages=[], session_id=conversation_id(env.goal['goal_id']), run_id='review', turn_id='review')
     req._run_llm_config = {}
     async def run():
         return [e async for e in env.runtime.run_cycle(req, env.goal, old, [],
             {'goal': env.goal, 'current_node': old, 'evidence': env.runtime.evidence(env.goal, old, [])})]
     events = asyncio.run(run())
-    assert calls == [ProcedurePlanReview] and events[-1]['type'] == 'done'
+    assert events[-1]['type'] == 'done'
     nodes = env.runtime.store.nodes(env.goal['goal_id'])
     assert nodes[0]['status'] == 'completed' and nodes[1]['status'] == 'cancelled'
     assert nodes[2]['title'] == '独立启动器' and nodes[2]['dependencies'] == [nodes[0]['node_id']]

@@ -67,8 +67,6 @@ class ChatRequest(BaseModel):
     # Internal snapshot: callers cannot submit a pre-resolved admission target.
     _run_llm_config: dict | None = PrivateAttr(default=None)
     _b_react_report: str = PrivateAttr(default="")
-    # Set only by the trusted goal scheduler, never by a client request.
-    _isolated_goal_review: bool = PrivateAttr(default=False)
     # Internal B envelopes include history and autonomous goals. Project intent
     # checks must use the current trigger instead of that background context.
     _project_selection_text: str | None = PrivateAttr(default=None)

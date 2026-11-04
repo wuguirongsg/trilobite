@@ -17,7 +17,6 @@ from tlb_agent.core.companion_goal_conversations import conversation_id
 from tlb_agent.core.companion_goal_runtime import GoalCycleDecision
 from tlb_agent.core.companion_messages import CompanionMessageStore
 from tlb_agent.core.companion_procedures import DEFAULT_PROCEDURE
-from tlb_agent.core.companion_review_context import NextTaskReview
 
 
 def setup(path, count=8):
@@ -243,11 +242,14 @@ def test_six_a_sessions_overlap_while_b_dispatches_one_independent_node_per_turn
         return req._run_llm_config
     monkeypatch.setattr('tlb_agent.core.chat_run_supervisor.prepare_run_llm', config)
     calls = []
-    async def decide(_sid, _config, schema, _guide, payload):
-        assert schema is NextTaskReview
+    async def decide(req):
+        import json
+        from test_companion_shared_react import invoke
+        payload=json.loads(req.messages[0].content)
         calls.append(payload['current_node']['node_id'])
-        return NextTaskReview(action='delegate_a', task='只读核对当前来源并报告证据', reason='与其他来源独立')
-    monkeypatch.setattr(companion_autonomy, '_structured', decide)
+        async for event in invoke(req,'companion_task_dispatch',{'message':'只读核对当前来源并报告证据','project_id':'p1'}):
+            yield event
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', decide)
     async def exercise():
         release, started_all = asyncio.Event(), asyncio.Event()
         started = set()

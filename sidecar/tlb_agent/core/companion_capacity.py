@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS companion_runtime_settings (
 # A read-only task has no general shell, Python, browser/device, installation,
 # mutation or nested-agent escape hatch. Unknown/new tools fail closed.
 READ_ONLY_TOOLS = frozenset(json.loads(Path(__file__).with_name('companion_readonly_tools.json').read_text()))
+B_MANAGEMENT_TOOLS = frozenset(json.loads(Path(__file__).with_name('companion_management_tools.json').read_text()))
 
 
 def settings(conn) -> dict:
@@ -71,6 +72,10 @@ def goal_capacity(conn, goal_id: str) -> dict:
 
 
 def check_read_only(conn, task_id, tool: str, *, node_id=None) -> None:
+    if tool in B_MANAGEMENT_TOOLS:
+        if task_id:
+            raise ValueError('b_management_tool_requires_b')
+        return  # B's goal records do not widen an A worker's read-only tools.
     if (task_id or node_id) and tool not in READ_ONLY_TOOLS:
         row = conn.execute('SELECT access_mode FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone() if task_id else \
             conn.execute('SELECT access_mode FROM companion_goal_nodes WHERE node_id=?', (node_id,)).fetchone()

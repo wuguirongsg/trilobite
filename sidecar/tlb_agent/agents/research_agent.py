@@ -2770,7 +2770,11 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     )
     live_commentary = req.origin == "user" and commentary_enabled(settings)
     if req.origin == "inner_b":
+        from tlb_agent.tools.companion_goal import current_goal_turn
         system_prompt += (
+            "\n\n【伙伴 B】当前是自主目标推进，使用本轮提供的目标和任务工具直接提交决定；"
+            "你与主智能体共用ReAct实现，保留独立目标上下文。"
+        ) if current_goal_turn() is not None else (
             "\n\n【伙伴 B】你是用户的对话伙伴，可在本轮自主使用已授权工具完成 ReAct 调查。"
             "A 是独立运行的伙伴智能体；要给 A 派任务，请在本轮结论中提出，"
             "由会话调度器发送普通消息。不要把派任务伪装成工具调用，"
@@ -3262,10 +3266,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
             # 有工具调用：分离授权类和非授权类
             messages.append(response)
-            if any(tc["name"] in {"switch_project", "companion_task_dispatch", "companion_task_control"} for tc in response.tool_calls) and len(response.tool_calls) > 1:
+            if any(tc["name"] in {"switch_project", "companion_task_dispatch", "companion_task_control", "goal_plan", "goal_finish"} for tc in response.tool_calls) and len(response.tool_calls) > 1:
                 # A scope change must be a round boundary; execute none of a mixed batch.
                 for tc in response.tool_calls:
-                    output = "本批未执行：switch_project、companion_task_dispatch、companion_task_control 必须单独调用；切换后再用其他工具，派发后交由A独立执行，控制后重新核对状态。"
+                    output = "本批未执行：项目切换、任务派发/控制、goal_plan、goal_finish 必须单独调用；提交状态变更后重新核对，避免在旧状态上继续执行。"
                     yield _sse({"type": "tool_start", "name": tc["name"], "input": tc.get("args") or {}})
                     yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": False})
                     messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))

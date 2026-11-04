@@ -298,22 +298,15 @@ def test_real_b_delegation_and_a_admission_use_goal_parent_and_own_host_grant(en
         return req._run_llm_config
     monkeypatch.setattr('tlb_agent.core.chat_run_supervisor.prepare_run_llm', config)
     async def observe(req):
+        from test_companion_shared_react import invoke
         assert req.session_id == cid
         yield {'type': 'tool_end', 'name': 'list_projects', 'ok': True, 'output': 'p'}
-        yield {'type': 'done'}
-    decisions = []
-    async def decide(*args):
-        from tlb_agent.core.companion_review_context import NextTaskReview
-        decisions.append(args[2])
-        assert args[2] is NextTaskReview
-        return NextTaskReview(action='delegate_a', reason='核对任务仍有效', task='执行验证', success_signal=node['success_signal'])
+        async for event in invoke(req,'companion_task_dispatch',{'message':'执行验证','project_id':'p'}):yield event
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
-    monkeypatch.setattr(companion_autonomy, '_structured', decide)
     monkeypatch.setattr(companion_a, 'get_companion_a_processor', lambda: SimpleNamespace(kick=lambda *_: None))
     async def exercise():
         chat_admission.reset()
         await ctrl.goal_runtime.cycle(goal, node, [])
-        assert len(decisions) == 1
         task = messages.recent_tasks(cid)[0]
         assert calls == [(cid, task['task_id'], 'p')]
         assert goals.task_link(task['task_id'])['goal_id'] == goal['goal_id']

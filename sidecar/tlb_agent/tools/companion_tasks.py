@@ -165,6 +165,9 @@ def build_companion_task_tools(session_id: str) -> list:
             Does not create goals, change acceptance criteria, or expand permissions.
             Use companion_task_revise for an already running A task.
             """
+            from tlb_agent.tools.companion_goal import current_goal_turn
+            if turn := current_goal_turn():
+                turn.check()
             if not message.strip():
                 raise ValueError('task_message_required')
             if node_id and node_id != channel.node_id:

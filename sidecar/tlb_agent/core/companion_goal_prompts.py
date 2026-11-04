@@ -54,6 +54,21 @@ PURPOSE_GUIDES = {
 }
 DECISION_GUIDE = GOAL_GUIDE + PURPOSE_GUIDES['decision']
 
+REACT_GUIDE = (
+    '本轮是B的目标推进，直接使用与主智能体相同的ReAct工具循环，自主调查、决定和执行。'
+    'goal_status查目标与任务；companion_run_read按需读A/B公开执行过程、工具输入输出和错误；'
+    'goal_review_read可回读已有证据原文，goal_work_ledger保存详细工作笔记。'
+    '用goal_plan持久建立或调整任务图，流程改变后可用空steps核对原计划；完成后再派发对应节点。'
+    '具体工作通常通过companion_task_dispatch交A；A提问时直接答复所需需求，不规定实现步骤。'
+    '需要干预在途A可查状态后修订或控制；用户暂停不得自行恢复。'
+    'goal_finish提交complete/wait/continue。complete需真实成功工具证据，A自述和查账不算业务完成。'
+    '需要跨轮时在next_task写给自己的简短下一步需求与期望结果；它是内部交接，当前用户要求和权限优先。'
+    '当前轮次能完成的工作直接做，不必先写提示词再另开一轮。普通最终答复也可以结束本轮，系统会保存并安排后续检查。'
+    '工作方法按需用goal_procedure保存，不强制先写方法才能工作。详细历史按引用读，不反复全量复盘。'
+    'goal_plan、goal_finish或派发成功会结束本轮，调用时单独提交，避免同批在旧状态上继续执行。'
+)
+PURPOSE_GUIDES['react'] = REACT_GUIDE
+
 DEFAULT_IMPROVEMENT_GUIDE = (
     '当前是系统默认自我改进目标：仅从已授权main-run真实问题形成子目标，先归因系统/环境/用户变化/模型偶发错误。'
     '项目存在、零任务或历史重复统计本身不是缺陷；缺证据等待。自身代码/UI改进继续遵守原提案、隔离变体、'
