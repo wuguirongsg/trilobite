@@ -448,7 +448,7 @@ export function HistoryPanel() {
     return (
       <div
         key={conv.id}
-        className={`tlb-conv-row group/conv relative flex items-center gap-1.5 rounded-md py-1 pr-1.5 ${
+        className={`tlb-conv-row group/conv relative flex items-center gap-1 rounded-md py-1 pr-1.5 ${
           isCurrent
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
@@ -456,20 +456,22 @@ export function HistoryPanel() {
         onMouseEnter={(e) => showNotePreview(e, conv)}
         onMouseLeave={() => hideNotePreview(conv.id)}
       >
-        {/* 星标固定槽（REQ-175）：始终预留同一宽度，标星出现时标题不会左右跳。 */}
-        <div className="flex h-4 w-[18px] flex-shrink-0 items-center justify-center">
-          {conv.starred && (
-            <button
-              type="button"
-              onClick={(e) => handleToggleStar(e, conv)}
-              title={t("agent.unstar_conv")}
-              aria-label={t("agent.unstar_conv")}
-              aria-pressed={true}
-              className="rounded p-0.5 text-warning transition-colors hover:bg-surface-container-highest"
-            >
-              <Star size={12} fill="currentColor" />
-            </button>
-          )}
+        {/* 星标槽（REQ-175）：悬停露出空心星，标星后常驻金黄实心星；槽宽固定，切换时不推挤标题。 */}
+        <div className="flex h-4 w-3.5 flex-shrink-0 items-center justify-center">
+          <button
+            type="button"
+            onClick={(e) => handleToggleStar(e, conv)}
+            title={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
+            aria-label={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
+            aria-pressed={conv.starred ? true : false}
+            className={`rounded transition-opacity hover:opacity-80 ${
+              conv.starred
+                ? "text-[#E8B33A] opacity-100"
+                : "text-on-surface-variant opacity-0 group-hover/conv:opacity-100 focus-visible:opacity-100"
+            }`}
+          >
+            <Star size={11} fill={conv.starred ? "currentColor" : "none"} />
+          </button>
         </div>
         <button
           type="button"
@@ -479,7 +481,7 @@ export function HistoryPanel() {
         >
           <MarqueeTitle text={conv.title} />
           {conv.note && (
-            <span className="shrink-0 text-warning/80" aria-label={t("agent.note_preview")}>
+            <span className="shrink-0 text-[#E8B33A]" aria-label={t("agent.note_preview")}>
               <StickyNote size={11} />
             </span>
           )}
@@ -523,19 +525,6 @@ export function HistoryPanel() {
         >
           <button
             type="button"
-            onClick={(e) => handleToggleStar(e, conv)}
-            className="p-0.5 rounded hover:bg-surface-container-highest hover:text-warning text-on-surface-variant transition-colors"
-            title={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
-            aria-label={conv.starred ? t("agent.unstar_conv") : t("agent.star_conv")}
-          >
-            <Star
-              size={12}
-              fill={conv.starred ? "currentColor" : "none"}
-              className={conv.starred ? "text-warning" : undefined}
-            />
-          </button>
-          <button
-            type="button"
             onClick={(e) => handleRename(e, conv)}
             className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
             title={t("agent.rename_conv")}
@@ -568,7 +557,7 @@ export function HistoryPanel() {
   const unboundRows = unboundShowAll ? unbound : unbound.slice(0, GROUP_PREVIEW_LIMIT);
 
   return (
-    <div className="px-1.5 pb-2">
+    <div className="px-1 pb-2">
       {activeTotal === 0 && projects.length === 0 && (
         <div className="px-2 py-6 text-center text-xs text-on-surface-variant/45">
           {t("agent.no_history")}

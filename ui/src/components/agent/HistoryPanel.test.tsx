@@ -460,15 +460,16 @@ describe("star pinning and note markers (REQ-175 / REQ-176)", () => {
 
     const html = renderToStaticMarkup(<HistoryPanel />);
     expect(html.indexOf("非项目对话 2")).toBeLessThan(html.indexOf("非项目对话 1"));
-    // 行内左侧固定槽出现实心星标按钮；aria-pressed 只在已标星的行渲染
+    // 行首星标按钮在已标星时带 aria-pressed=true，并使用金黄色（REQ-175）
     expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("#E8B33A");
   });
 
   it("falls back to plain time order when nothing is starred", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
     expect(html.indexOf("非项目对话 1")).toBeLessThan(html.indexOf("非项目对话 2"));
-    // 未标星时左侧槽保持空占位，只有悬停工具条里的空心星（不带 aria-pressed）
-    expect(html).not.toContain("aria-pressed");
+    // 未标星时行首是悬停才露出的空心星：按钮仍在，但没有任何一行标记为已标星
+    expect(html).not.toContain('aria-pressed="true"');
   });
 
   it("marks only conversations that carry a note", () => {
