@@ -35,6 +35,7 @@ class VoiceService:
         self.tested = {"asr": "unverified", "tts": "unverified"}
         self._tool_tasks: VoiceToolTasks | None = None
         self._b_bridge = None
+        self._local_engine = None
 
     @property
     def tool_tasks(self) -> VoiceToolTasks:
@@ -51,6 +52,32 @@ class VoiceService:
             self._b_bridge = VoiceBBridge(self.tool_tasks.journal.parent / "b-delegations.sqlite3")
         return self._b_bridge
 
+    @property
+    def local_engine(self):
+        """本地语音引擎；未配置解释器或模型目录时返回 None。
+
+        返回 None 而不是抛错，让调用方按"未安装"给出明确提示，
+        避免把"没配路径"误报成"推理失败"。
+        """
+        if self.config.asr_provider != "local" and self.config.tts_provider != "local":
+            return None
+        cfg = self.config.local
+        if not cfg.engine_python or not cfg.models_root:
+            return None
+        if self._local_engine is None:
+            from pathlib import Path
+
+            from .local_engine import LocalVoiceEngine
+
+            self._local_engine = LocalVoiceEngine(
+                python=cfg.engine_python,
+                worker=Path(__file__).with_name("local_worker.py"),
+                models_root=Path(cfg.models_root).expanduser(),
+                num_threads=cfg.num_threads,
+                request_timeout=cfg.request_timeout_seconds,
+            )
+        return self._local_engine
+
     async def shutdown(self):
         # Query cleanup never calls companion B/A cancellation.
         if self._tool_tasks is not None:
@@ -60,6 +87,8 @@ class VoiceService:
             if not task.done() and not task.cancelling():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self._local_engine is not None:
+            await self._local_engine.stop()
 
     async def close_session(self, session_id: str, window_id: str):
         manager = self.tool_tasks
@@ -85,7 +114,11 @@ class VoiceService:
     def require_ready(self):
         if not self.settings.tlb_voice_allowed or not self.enabled:
             raise VoiceError("voice_disabled", "语音未启用", 409)
-        if not self.settings.tlb_voice_doubao_api_key:
+        # 只有实际走豆包的组合才需要云端凭据；纯本地组合不应被 Key 挡住。
+        needs_doubao = (
+            self.config.asr_provider == "doubao" or self.config.tts_provider == "doubao"
+        )
+        if needs_doubao and not self.settings.tlb_voice_doubao_api_key:
             raise VoiceError("credential_missing", "请保存豆包语音 Key 并应用配置", 409)
 
     def status(self):
@@ -140,7 +173,19 @@ class VoiceService:
         from .speech_text import spoken_text
         text = spoken_text(text)
         try:
-            audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text, tone=normalize_tone(tone))
+            if self.config.tts_provider == "local":
+                engine = self.local_engine
+                if engine is None:
+                    raise VoiceError(
+                        "local_engine_unavailable",
+                        "本地语音未配置解释器或模型目录",
+                        409,
+                    )
+                from .local_provider import local_synthesize
+
+                audio = await local_synthesize(engine, text, tone=normalize_tone(tone))
+            else:
+                audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text, tone=normalize_tone(tone))
         except VoiceError:
             self.tested["tts"] = "failed"
             raise

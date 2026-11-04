@@ -29,13 +29,27 @@ class DoubaoConfig(BaseModel):
     fallback_speaker: str = Field(default="zh_female_yingyujiaoxue_uranus_bigtts", min_length=1, max_length=128)
 
 
+class LocalVoiceConfig(BaseModel):
+    """本地语音引擎配置。
+
+    路径留空表示"未安装"，此时选择 local provider 会得到明确的
+    ``local_engine_unavailable`` 而不是崩溃。
+    """
+
+    engine_python: str = Field(default="", max_length=1024)
+    models_root: str = Field(default="", max_length=1024)
+    num_threads: int = Field(default=2, ge=1, le=8)
+    request_timeout_seconds: float = Field(default=90.0, gt=0, le=600)
+
+
 class VoiceConfig(BaseModel):
     enabled: bool = False
     narration_enabled: bool = False
     credential_revision: int = 0
-    asr_provider: Literal["doubao"] = "doubao"
-    tts_provider: Literal["doubao"] = "doubao"
+    asr_provider: Literal["doubao", "local"] = "doubao"
+    tts_provider: Literal["doubao", "local"] = "doubao"
     doubao: DoubaoConfig = Field(default_factory=DoubaoConfig)
+    local: LocalVoiceConfig = Field(default_factory=LocalVoiceConfig)
 
 
 class VoiceRequest(BaseModel):

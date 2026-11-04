@@ -18,6 +18,7 @@ from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationReq
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
                      SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
+from .local_provider import LocalAsrSession
 from .service import get_voice_service
 from .dialogue import encoded_reply
 
@@ -298,6 +299,69 @@ async def dialogue(req: DialogueRequest):
     return StreamingResponse(body(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
+async def _capture_local(socket: WebSocket, service, start: CaptureStart, capture_id: str) -> None:
+    """本地整段识别路径。
+
+    与豆包路径共用同一套录音契约（分包大小、实时速率、30 秒上限），
+    区别只在识别方式：SenseVoice 是非流式模型，所以不产生 partial，
+    也不支持 continuous 连续会话——后者需要流式结果，本地给不了，
+    明确拒绝好过假装支持。
+    """
+    if start.continuous:
+        raise VoiceError(
+            "local_no_streaming", "本地语音不支持连续流式识别，请改用单段录音", 409
+        )
+    engine = service.local_engine
+    if engine is None:
+        raise VoiceError(
+            "local_engine_unavailable", "本地语音未配置解释器或模型目录", 409
+        )
+
+    session = LocalAsrSession(engine)
+    await socket.send_json({"type": "ready", "capture_id": capture_id})
+    total = 0
+    begin = time.monotonic()
+    async with asyncio.timeout(50):
+        while True:
+            message = await socket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            audio = message.get("bytes")
+            if audio is not None:
+                if not audio or len(audio) % 2 or len(audio) > 6400:
+                    raise VoiceError("invalid_audio", "音频分包无效")
+                total += len(audio)
+                if total > MAX_AUDIO_BYTES or total / 32000 > time.monotonic() - begin + 1:
+                    raise VoiceError("invalid_audio", "音频超出时长或实时发送限制")
+                session.feed(audio)
+                continue
+
+            control_text = message.get("text") or "{}"
+            if len(control_text) > 4096:
+                raise VoiceError("invalid_audio", "录音控制消息过大")
+            command = json.loads(control_text)
+            if not isinstance(command, dict):
+                raise VoiceError("invalid_audio", "录音控制消息无效")
+            if command.get("type") == "cancel":
+                return
+            if command.get("type") != "finish":
+                raise VoiceError("invalid_audio", "录音控制消息无效")
+            if not total:
+                raise VoiceError("no_speech", "没有可识别的语音")
+
+            text = await session.finish()
+            if not text.strip():
+                raise VoiceError("no_speech", "没有识别到语音，请重新录制")
+            service.tested["asr"] = "verified"
+            await socket.send_json({
+                "type": "transcript",
+                "capture_id": capture_id,
+                "text": text.strip(),
+                "duration_ms": total * 1000 // 32000,
+            })
+            return
+
+
 @router.websocket("/asr")
 async def asr(socket: WebSocket):
     await socket.accept()
@@ -322,6 +386,9 @@ async def asr(socket: WebSocket):
         await service.asr_lock.acquire()
         owned = True
         service.captures.add(task)
+        if service.config.asr_provider == "local":
+            await _capture_local(socket, service, start, capture_id)
+            return
         provider = DoubaoAsr(service.settings.tlb_voice_doubao_api_key, service.config.doubao.asr_resource_id,
                              streaming=start.continuous)
         async with provider.connection() as upstream:
