@@ -1,6 +1,6 @@
 # 会话执行期待发队列（Pending Send）设计
 
-状态：planned。2026-11-04 三点语义已由用户确认；本文只设计，未改运行代码。
+状态：第一步 implemented（`4fa5b83`），第二步 implemented 但旧 plan 残留未处理（`4f29465`）。2026-11-04 三点语义已由用户确认。
 
 ## 问题
 
@@ -70,7 +70,12 @@ PendingSend = {
 
 必须处理的竞态：本地 abort 会立刻清 `activeRunByConversation`（`agentStore.ts:227`），但 cancel POST 可能仍在途、`_run` 的 `finally` 尚未 `release`（`chat_run_supervisor.py:618-623`）。此时启动会命中 `conversation_busy`，而用户消息已经进 store，等于白丢一轮。
 
-两个实现选项，第二步 定：
+两个实现选项，**已选 B**（2026-11-04 实现，`4f29465`）：
+
+- A（前端轮询）未采用：竞态窗口留在客户端，要靠退避重试掩盖，最坏情况仍是「用户消息已发出、却收到 busy」。
+- B（后端原子）落地为 `POST /chat/runs/{run_id}/replace`：服务端 cancel → `wait_for_lane`（8s 上限）→ start。`wait_for_lane` 用 `asyncio.wait` 而不是 `shield`，因为被取消的 run 会让 `shield` 把 CancelledError 抛给等待方。跨会话替换返回 409 `run_conversation_mismatch`。
+
+原选项描述（保留备查）：
 
 - **A（纯前端）**：启动前轮询 `/chat/runs/{run_id}` 至状态非 active，命中 busy 时退避重试，不落成 error 气泡。
 - **B（后端原子）**：`/chat` 增加 `replace_run_id`，服务端 cancel → 等该任务结束 → 启动新 run，前端只多传一个字段。
