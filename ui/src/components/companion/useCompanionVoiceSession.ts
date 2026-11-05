@@ -82,6 +82,11 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
    * 等用户下一句进来时才定稿落进 recentTurns，天然按轮成对。
    */
   const assistantDraft = useRef("");
+  /**
+   * 上一句用户语音送判的时刻（REQ-195）。用来判断「这句是不是紧接自己上一句的续说」：
+   * 人不会在一两秒内换个说话对象，所以这期间的「旁听」结论不可靠。
+   */
+  const lastUserTurnAt = useRef(0);
 
   const appendMessage = useCallback((message: CompanionVoiceMessage) => {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
@@ -97,6 +102,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     // 会话结束清空上文：下一次是从零开始的一段对话，不能带着上次的语境判接话。
     recentTurns.current = [];
     assistantDraft.current = "";
+    lastUserTurnAt.current = 0;
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
@@ -156,8 +162,17 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                 }
                 // 先取上文再补本句，否则这句会出现在自己的上下文里。
                 const recent = recentTurns.current.slice(-6);
-                const verdict = await judgeAddressee(trimmed, { useJev: true, recent });
+                // 距离自己上一句多久：一两秒内不可能已经换了个说话对象。
+                const continuity = Date.now() - lastUserTurnAt.current < 3000;
+                let verdict = await judgeAddressee(trimmed, { useJev: true, recent });
+                lastUserTurnAt.current = Date.now();
                 recentTurns.current = [...recentTurns.current, `用户：${trimmed}`].slice(-8);
+                // 连续性豁免（REQ-195）：分句把一句完整的话切成两半时，后半句常被判「旁听」
+                // 直接丢掉——截图上「点击提交就已经停保了」就是这么消失的。紧接自己上一句、
+                // 又只有模型给的低分时，不让它一票否决；本地规则判出的旁听（叫了别人名字）仍然算数。
+                if (!verdict.addressed && continuity && verdict.backend === "jev") {
+                  verdict = { ...verdict, addressed: true, reason: `${verdict.reason}+continuation_guard` };
+                }
                 if (!valid()) return;
                 // 判定结果回填到这条用户消息上，界面据此标出旁听/应答（REQ-195）。
                 // 判错时用户可以直接指着这一行说「这句标错了」，不必靠猜它为什么没出声。
