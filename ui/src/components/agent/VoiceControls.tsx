@@ -41,6 +41,9 @@ export function VoiceControls({ conversationId, draft, onDraft, disabled = false
     ? <p role="status" className="mt-1 text-on-surface-variant">{state.speechText}</p>
     : null;
 
+  // 内联使用时解说文字不在操作行里渲染：改由 NarrationSubtitle 以电影字幕形式浮在输入框上方。
+  const inlineSpeech = inline ? null : speechText;
+
   const previewBox = preview !== null ? <div className="mt-2 rounded-md border border-primary/20 p-2 space-y-2">
     <label className="block">转写预览（确认后再发送）<textarea aria-label="转写预览" value={preview}
       className="mt-1 w-full rounded bg-surface-container p-2 text-on-surface focus:outline-primary" rows={2}
@@ -57,9 +60,8 @@ export function VoiceControls({ conversationId, draft, onDraft, disabled = false
   if (inline) {
     return <>
       <div className="flex items-center gap-1">{buttons}</div>
-      {(speechText || previewBox) && (
+      {previewBox && (
         <div className="absolute left-2 right-2 bottom-full z-20 mb-1 rounded-md bg-surface-container-lowest p-2 shadow-lg ring-1 ring-outline-variant/30">
-          {speechText}
           {previewBox}
         </div>
       )}
@@ -68,7 +70,7 @@ export function VoiceControls({ conversationId, draft, onDraft, disabled = false
 
   return <div className="px-4 pb-2 text-xs">
     <div className="flex flex-wrap items-center gap-1">{buttons}</div>
-    {speechText}
+    {inlineSpeech}
     {previewBox}
   </div>;
 }

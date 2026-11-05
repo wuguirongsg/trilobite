@@ -1684,3 +1684,46 @@ h3 {
   .composer-actions .composer-approval-label,
   .composer-actions .composer-execute-label { display: none; }
 }
+
+/* 语音解说的「电影字幕」条：半透明深色底 + 白字阴影，浮在输入框上沿之外。
+   位置由组件用 absolute/bottom-full 决定，这里只负责观感与淡入淡出。 */
+.narration-subtitle > p {
+  max-width: min(760px, 100%);
+  margin: 0;
+  padding: 5px 14px 6px;
+  border-radius: 8px;
+  background: rgba(18, 20, 19, 0.62);
+  color: #f5f6f5;
+  font-size: 13.5px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  text-align: center;
+  text-wrap: pretty;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  animation: narration-subtitle-in 200ms ease-out both;
+}
+
+.narration-subtitle[data-leaving="true"] > p {
+  animation: narration-subtitle-out 220ms ease-in both;
+}
+
+@keyframes narration-subtitle-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes narration-subtitle-out {
+  from { opacity: 1; }
+  to { opacity: 0; transform: translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narration-subtitle > p,
+  .narration-subtitle[data-leaving="true"] > p { animation: none; }
+}

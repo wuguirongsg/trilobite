@@ -64,6 +64,7 @@ import {
 } from "./agent/ProjectAgentPicker";
 import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chatRunClient";
 import { VoiceControls } from "./agent/VoiceControls";
+import { NarrationSubtitle } from "./agent/NarrationSubtitle";
 import { ContextUsageMeter } from "./agent/ContextUsageMeter";
 import { ConversationNote } from "./agent/ConversationNote";
 import { ConversationLlmSelector } from "./agent/ConversationLlmSelector";
@@ -1004,8 +1005,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   onSendNow={sendPendingNow} notice={interruptNotice}
                 />
                 {sessionApps}
-                <div className={`rounded-xl border bg-surface-container-lowest focus-within:border-primary/40 transition-colors duration-200 shadow-[0_12px_36px_rgba(26,28,27,0.045)] ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/25"}`}
+                <div className={`relative rounded-xl border bg-surface-container-lowest focus-within:border-primary/40 transition-colors duration-200 shadow-[0_12px_36px_rgba(26,28,27,0.045)] ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/25"}`}
                   onPaste={(e) => void handlePaste(e)}>
+                  <NarrationSubtitle conversationId={convId} />
                   <textarea
                     ref={textareaRef}
                     className="w-full bg-transparent px-5 pt-4 pb-4 text-sm text-on-surface placeholder:text-on-surface-variant/35 focus:outline-none resize-none leading-relaxed min-h-[96px]"
@@ -1213,8 +1215,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     compact
                   />
                   {sessionApps}
-                  <div className={`rounded-lg bg-surface-container-lowest shadow-[0_8px_24px_rgba(26,28,27,0.035)] focus-within:border-primary/50 transition-colors border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
+                  <div className={`relative rounded-lg bg-surface-container-lowest shadow-[0_8px_24px_rgba(26,28,27,0.035)] focus-within:border-primary/50 transition-colors border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
                     onPaste={(e) => void handlePaste(e)}>
+                    <NarrationSubtitle conversationId={convId} />
                     <textarea
                       ref={textareaRef}
                       className="w-full bg-transparent p-3 pr-12 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none resize-none leading-relaxed"
@@ -1514,8 +1517,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             compact
           />
           {sessionApps}
-          <div className={`rounded-xl shadow-sm bg-surface-container-lowest focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/50 transition-all border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
+          <div className={`relative rounded-xl shadow-sm bg-surface-container-lowest focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/50 transition-all border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
             onPaste={(e) => void handlePaste(e)}>
+            <NarrationSubtitle conversationId={convId} />
             <textarea
               ref={textareaRef}
               className="w-full bg-transparent p-3 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none resize-none leading-relaxed"

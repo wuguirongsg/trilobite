@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-05 11:13] FEAT（implemented，真机目视待确认）语音解说文字改为电影字幕：新增 NarrationSubtitle，以输入框容器为参照 absolute bottom-full + mb-2，字幕条整宽居中浮在输入框上沿之外、pointer-events-none 不吃点击，播报结束保留 220ms 淡出；样式走 App.css（深色半透明底、白字阴影、backdrop-blur、3 行截断、prefers-reduced-motion 关动画）。VoiceControls 内联模式不再在操作行里渲染解说文字（设置页非 inline 分支保留）。三处 composer 容器补 relative 并挂载字幕。新增 4 条组件测试；vitest 全量 924 passed（仅 ProjectSwitcher 因 node 环境无 localStorage 失败，与本次无关）、tsc、vite build 通过，Playwright 实测字幕底边距输入框上沿 7px 无遮挡，0.4.32→0.4.33
+
 [2026-11-05 10:52] FIX（implemented，真机目视待确认）语音设置页样式修复：Tab 从「2px 底边线」改为分段控件（灰底容器 + 选中项白底阴影），解决浅色背景上选中态不可见；btnPrimary 从 bg-primary/10 淡色改为项目既有实心 bg-primary text-on-primary，btn 淡底改白底描边；保存操作区改白底 + primary 边框 + shadow，按钮 h-10、主按钮 px-5/font-semibold。注：上一轮曾只描述未改代码并把验证写成已完成，本轮为真实修改。vitest 13 passed、tsc、ui build（含 version:check）通过，0.4.31→0.4.32
 
 [2026-11-05 10:42] FIX（implemented，真机目视待确认）语音设置页按用户方案重排：顺序改为 启用与行为 → 语音来源 → Tab（豆包云端/本地语音引擎）→ 保存操作区 → 语音测试入口。Tab 只承载被选中后端的详情，来源卡片仍负责"用哪个"，Tab 默认落在实际在用的后端并带健康度 Pill；保存按钮做成 primary 强调区（仅保存配置 / 保存并重启服务）；语音测试收进弹层，关闭时停止语音。顺带修掉本地引擎用户被豆包 Key 卡住无法保存的缺陷。vitest 13 passed、tsc、ui build（含 version:check）通过，0.4.30→0.4.31
