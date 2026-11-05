@@ -11,8 +11,11 @@ import asyncio
 
 import pytest
 
+from types import SimpleNamespace
+
 from tlb_agent.voice.local_provider import LocalStreamSession
 from tlb_agent.voice.models import MAX_AUDIO_BYTES, VoiceError
+from tlb_agent.voice.routes import _capture_local_stream
 
 
 class FakeEngine:
@@ -86,3 +89,69 @@ def test_single_segment_over_limit_is_rejected() -> None:
         session.feed(b"\x00" * (MAX_AUDIO_BYTES + 2))
 
     assert excinfo.value.code == "audio_too_long"
+
+
+
+class FakeTasks:
+    """只记录 open/close 调用。"""
+
+    def __init__(self) -> None:
+        self.opened: list[tuple[str, str]] = []
+        self.closed: list[tuple[str, str]] = []
+
+
+class FakeService:
+    """路由只用到 local_engine / tool_tasks / tested / close_session。"""
+
+    def __init__(self, engine) -> None:
+        self.local_engine = engine
+        self.tested: dict[str, str] = {}
+        self.tasks = FakeTasks()
+        self._tool_tasks = object()
+
+    @property
+    def tool_tasks(self):
+        return self
+
+    def open(self, session_id: str, window_id: str) -> None:
+        self.tasks.opened.append((session_id, window_id))
+
+    async def close_session(self, session_id: str, window_id: str) -> None:
+        self.tasks.closed.append((session_id, window_id))
+
+
+class FakeSocket:
+    def __init__(self, messages: list[dict]) -> None:
+        self.messages = list(messages)
+        self.sent: list[dict] = []
+
+    async def send_json(self, payload: dict) -> None:
+        self.sent.append(payload)
+
+    async def receive(self) -> dict:
+        return self.messages.pop(0) if self.messages else {"type": "websocket.disconnect"}
+
+
+def test_stream_ready_opens_and_closes_tool_session() -> None:
+    """ready 不带 session_id 时，前端不会把它带进 /dialogue。
+
+    后端 dialogue 于是落到 plain_text 分支，模型拿不到任何工具——表现就是
+    「还没接天气和联网」。这条断言锁住 ready 必须带 session_id，且会话有开有关。
+    """
+    service = FakeService(FakeEngine(["你好"]))
+    socket = FakeSocket([
+        {"type": "websocket", "bytes": frame(100)},
+        {"type": "websocket", "text": '{"type":"finish"}'},
+    ])
+    start = SimpleNamespace(continuous=True, window_id="win-1")
+
+    asyncio.run(_capture_local_stream(socket, service, start, "cap-1"))
+
+    ready = socket.sent[0]
+    assert ready["type"] == "ready"
+    assert ready["segment_end_required"] is True
+    assert ready["session_id"]
+    assert service.tasks.opened == [(ready["session_id"], "win-1")]
+    # 断开不关会话会把工具任务作用域一直挂在 service 上。
+    assert service.tasks.closed == [(ready["session_id"], "win-1")]
+    assert [event["type"] for event in socket.sent] == ["ready", "transcript"]

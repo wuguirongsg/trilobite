@@ -392,51 +392,65 @@ async def _capture_local_stream(
     engine = service.local_engine
     assert engine is not None
     session = LocalStreamSession(engine)
-    await socket.send_json({
-        "type": "ready",
-        "capture_id": capture_id,
-        "segment_end_required": True,
-    })
-    begin = time.monotonic()
-    total = 0
-    while True:
-        message = await socket.receive()
-        if message["type"] == "websocket.disconnect":
-            return
-        audio = message.get("bytes")
-        if audio is not None:
-            if not audio or len(audio) % 2 or len(audio) > 6400:
-                raise VoiceError("invalid_audio", "音频分包无效")
-            total += len(audio)
-            # 只限制「发得比实时快」，不限制总时长：连续会话本来就该能开很久。
-            if total / 32000 > time.monotonic() - begin + 1:
-                raise VoiceError("invalid_audio", "音频超出实时发送限制")
-            session.feed(audio)
-            continue
+    # 连续会话必须同时开一个工具会话。ready 不带 session_id 时，前端不会把
+    # 后续 /dialogue 当会话请求发（它拿不到 session_id），后端 dialogue 于是
+    # 落到 plain_text 分支，模型一个工具都没有，只能回「还没接联网」。
+    # 豆包连续路径同样在发 ready 前 open，两条路径必须一致。
+    session_id = uuid.uuid4().hex
+    service.tool_tasks.open(session_id, start.window_id)
+    try:
+        await socket.send_json({
+            "type": "ready",
+            "capture_id": capture_id,
+            "session_id": session_id,
+            "segment_end_required": True,
+        })
+        begin = time.monotonic()
+        total = 0
+        while True:
+            message = await socket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            audio = message.get("bytes")
+            if audio is not None:
+                if not audio or len(audio) % 2 or len(audio) > 6400:
+                    raise VoiceError("invalid_audio", "音频分包无效")
+                total += len(audio)
+                # 只限制「发得比实时快」，不限制总时长：连续会话本来就该能开很久。
+                if total / 32000 > time.monotonic() - begin + 1:
+                    raise VoiceError("invalid_audio", "音频超出实时发送限制")
+                session.feed(audio)
+                continue
 
-        control_text = message.get("text") or "{}"
-        if len(control_text) > 4096:
-            raise VoiceError("invalid_audio", "录音控制消息过大")
-        command = json.loads(control_text)
-        if not isinstance(command, dict):
-            raise VoiceError("invalid_audio", "录音控制消息无效")
-        kind = command.get("type")
-        if kind == "cancel":
-            return
-        if kind not in {"segment_end", "finish"}:
-            raise VoiceError("invalid_audio", "录音控制消息无效")
+            control_text = message.get("text") or "{}"
+            if len(control_text) > 4096:
+                raise VoiceError("invalid_audio", "录音控制消息过大")
+            command = json.loads(control_text)
+            if not isinstance(command, dict):
+                raise VoiceError("invalid_audio", "录音控制消息无效")
+            kind = command.get("type")
+            if kind == "cancel":
+                return
+            if kind not in {"segment_end", "finish"}:
+                raise VoiceError("invalid_audio", "录音控制消息无效")
 
-        text, end_ms = await session.flush()
-        if text.strip():
-            service.tested["asr"] = "verified"
-            await socket.send_json({
-                "type": "transcript",
-                "capture_id": capture_id,
-                "text": text.strip(),
-                "end_time": end_ms,
-            })
-        if kind == "finish":
-            return
+            text, end_ms = await session.flush()
+            if text.strip():
+                service.tested["asr"] = "verified"
+                await socket.send_json({
+                    "type": "transcript",
+                    "capture_id": capture_id,
+                    "text": text.strip(),
+                    "end_time": end_ms,
+                })
+            if kind == "finish":
+                return
+    finally:
+        try:
+            if service._tool_tasks is not None:
+                await service.close_session(session_id, start.window_id)
+        except (RuntimeError, WebSocketDisconnect):
+            pass
 
 
 @router.websocket("/asr")
