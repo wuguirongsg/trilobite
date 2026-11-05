@@ -96,3 +96,47 @@ def test_evaluate_unknown_preset_rejected(monkeypatch):
         "/judgment/evaluate", json={"state": "x", "preset": "not_a_preset"}
     )
     assert resp.status_code == 400
+
+
+
+def test_parse_models_accepts_official_models_key():
+    from tlb_agent.integrations.typesafe import _parse_models
+
+    data = {"models": [{"name": "jev-latest", "description": "x"}]}
+    assert _parse_models(data)[0]["name"] == "jev-latest"
+    assert _parse_models({"data": [{"id": "a"}]})[0]["id"] == "a"
+    assert _parse_models([{"id": "b"}])[0]["id"] == "b"
+
+
+def test_parse_models_rejects_unknown_shape():
+    import pytest as _pytest
+
+    from tlb_agent.integrations.typesafe import JevError, _parse_models
+
+    with _pytest.raises(JevError):
+        _parse_models({"unexpected": 1})
+
+
+def test_preset_state_keeps_scene_and_transcript_apart():
+    state = judgment_routes._preset_state("小T，帮我看下现在几点了")
+    assert state["这句话"] == "小T，帮我看下现在几点了"
+    assert "小T" in state["场景"]
+
+
+def test_evaluate_preset_sends_structured_state(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class Stub:
+        last_elapsed_ms = 10.0
+
+        async def judge(self, state, questions):
+            captured["state"] = state
+            return {q: {"type": "noul", "noul": 0.9} for q in questions} | {"model": "jev-1.14.0"}
+
+    monkeypatch.setattr(judgment_routes, "get_jev_client", lambda model=None, base_url=None: Stub())
+    client = TestClient(_app())
+    resp = client.post("/judgment/evaluate", json={"state": "小T，几点了", "preset": "voice_addressee"})
+    assert resp.status_code == 200
+    assert isinstance(captured["state"], dict)
+    assert captured["state"]["这句话"] == "小T，几点了"
+    assert resp.json()["state_sent"]["这句话"] == "小T，几点了"

@@ -108,6 +108,30 @@ def get_jev_client(model: str | None = None, base_url: str | None = None) -> Jev
     return JevClient(api_key=key, model=model or _DEFAULT_MODEL, base_url=base_url or _DEFAULT_BASE_URL)
 
 
+def _parse_models(data: Any) -> list[dict[str, Any]]:
+    """兼容 ``{"models": [...]}`` / ``{"data": [...]}`` / 裸数组三种形态。
+
+    官方 ``GET /v1/models`` 当前返回 ``{"models": [{"name": "jev-latest", ...}]}``；
+    早期只认 ``data`` 字段，导致「测试连接」在签名正常时报「响应缺少模型列表」。
+    """
+    items: Any = data
+    if isinstance(data, dict):
+        items = data.get("models")
+        if items is None:
+            items = data.get("data")
+    if not isinstance(items, list):
+        raise JevError(f"响应缺少模型列表: {str(data)[:300]}")
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if isinstance(item, dict):
+            out.append(
+                {k: item.get(k) for k in ("id", "name", "description", "created") if item.get(k) is not None}
+            )
+        elif isinstance(item, str):
+            out.append({"id": item})
+    return out
+
+
 class JevClient:
     """异步判定客户端。一次请求并行评估全部问题（官方 speculative fan-out）。"""
 
@@ -138,16 +162,7 @@ class JevClient:
         if resp.status_code >= 400:
             raise JevError(f"API 错误 {resp.status_code}: {resp.text[:500]}")
         data = resp.json()
-        items = data.get("data") if isinstance(data, dict) else data
-        if not isinstance(items, list):
-            raise JevError(f"响应缺少模型列表: {str(data)[:300]}")
-        out: list[dict[str, Any]] = []
-        for item in items:
-            if isinstance(item, dict):
-                out.append({k: item.get(k) for k in ("id", "name", "description", "created") if item.get(k) is not None})
-            elif isinstance(item, str):
-                out.append({"id": item})
-        return out
+        return _parse_models(data)
 
     async def judge(
         self,

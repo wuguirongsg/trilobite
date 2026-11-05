@@ -31,33 +31,50 @@ YES_THRESHOLD = 0.7
 
 # 语音"是否该应答"的预设问题集。每个问题只问一个可瞬时判断的点：
 # 官方明确要求把复合判断拆成原子问题，在代码里组合，而不是让模型一次权衡。
+#
+# 注意：问题必须显式锚定「这句话」这个字段。早期把上下文与转写拼成一段文本，
+# 结果"小T，帮我看下现在几点了"被判成「在跟别人说 0.78」——state 里没有说明
+# 小T 就是在场的助手，模型把名字当成了另一个人。现在场景与转写分开给，
+# 并让 wake_name 只作用于「这句话」，避免场景里的名字把唤醒判定顶成 1。
 VOICE_ADDRESSEE_QUESTIONS: dict[str, Noul] = {
     "wake_name": Noul(
-        "会话转录里是否出现对语音助手的称呼，例如“小T”“小提”“晓T”这类近音叫法。",
-        yes_description="出现了针对助手名字或明显近音的叫法。",
-        no_description="没有出现对助手名字的叫法。",
+        "「这句话」中是否出现对语音助手的直接称呼，例如“小T”“小提”“晓T”这类近音叫法。只判断「这句话」本身，"
+        "不要因为「场景」里提到助手名字就算命中。",
+        yes_description="这句话里出现针对助手名字或明显近音的叫法。",
+        no_description="这句话里没有叫助手的名字。",
     ),
     "addressed": Noul(
-        "这句话的说话人是否在向身边在场的 AI 语音助手提问或下达请求（而不是在跟其他人讲话、自言自语或只是感叹）。",
+        "说话人是否在向「场景」里那个 AI 语音助手提问或下达请求，而不是在跟其他人讲话、自言自语或只是感叹。",
         yes_description="在向身边的助手发问、要求或求助。",
         no_description="在跟别人说话、自言自语或自言自语式感叹。",
     ),
     "third_party": Noul(
-        "这句话是否明显是讲给另一个人听的（第三人称指代、日常生活事务、转述、寒暄）。",
-        yes_description="明显在跟另一个人交流。",
-        no_description="不是在跟另一个人交流。",
+        "「这句话」是否明显是对另一个人（不是这个 AI 助手）说的：包括叫别人的名字、安排家务、转述别人的话、"
+        "日常寒暄。如果它是在向助手提问或下请求，则为否。",
+        yes_description="明显在跟另一个具体的人交流。",
+        no_description="在跟助手说话，或没有明确的第三人称对象。",
     ),
     "follows_up": Noul(
-        "这句话是否在延续或回应上一轮与助手的对话，包括省略主语的追问（例如“那后来呢”）。",
+        "「这句话」是否在延续或回应上一轮与助手的对话，包括省略主语的追问（例如“那后来呢”）。"
+        "本轮没有给出上一轮内容，无法判断时给低分。",
         yes_description="在接续上一轮与助手的对话。",
         no_description="是独立的新话题或不针对助手。",
     ),
     "urgent": Noul(
-        "这句话是否要求立刻得到回应（明确时限、求助、故障或危险信号）。",
+        "「这句话」是否要求立刻得到回应（明确时限、求助、故障或危险信号）。",
         yes_description="要求立刻回应。",
         no_description="可以稍后回应或不要求回应。",
     ),
 }
+
+
+def _preset_state(transcript: str) -> dict[str, str]:
+    """预设判定使用的结构化状态：场景与转写分开，问题才能各归各位。"""
+    return {
+        "场景": "说话人在自己家里说话；屋里有一个 AI 语音助手，用户平时叫它“小T”，可能还有其他人或电视声。",
+        "这句话": transcript,
+    }
+
 
 
 class ProbeRequest(BaseModel):
@@ -152,9 +169,11 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
     questions = _build_questions(req)
     if not questions:
         raise HTTPException(status_code=400, detail="questions 为空，且未指定 preset")
+    # 预设判定把场景与转写分开给：只给一段纯转写时，模型会猜"小T"是谁。
+    state: Any = _preset_state(req.state) if req.preset == "voice_addressee" else req.state
     client = _client_or_400(req.model, req.base_url)
     try:
-        answers = await client.judge(req.state, questions)
+        answers = await client.judge(state, questions)
     except JevError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
@@ -172,5 +191,6 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
         "model": model_used,
         "elapsed_ms": round(client.last_elapsed_ms or 0.0, 1),
         "thresholds": {"no": NO_THRESHOLD, "yes": YES_THRESHOLD},
+        "state_sent": state,
         "results": results,
     }
