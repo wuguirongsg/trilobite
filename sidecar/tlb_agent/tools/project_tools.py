@@ -31,6 +31,11 @@ class ConversationProjectBinding:
     project_id: str
     bound_at: int = 0
     binding_version: int = 1
+    #: 这份绑定从哪来。``host`` = Host 持久化的 conversation binding（唯一权威，
+    #: GUI 全路径）；``standalone`` = 独立终端模式（没有 Host）下由本进程
+    #: ``/workspace/activate`` 激活、并已在本地登记库按路径核对的只读回落。
+    #: 只有 ``standalone`` 才允许绕过 Host 快照去取本地项目根。
+    origin: str = "host"
 
 
 @dataclass
@@ -142,9 +147,60 @@ def _parse_focus(raw: dict[str, Any] | None) -> ProjectFocusScope | None:
     )
 
 
+def host_available() -> bool:
+    """Host API 是否配置在环境里（独立终端模式没有这两项，必然 False）。
+
+    只认**配置存在与否**，不做探活：Host 配好了但一时不通，仍走原来的
+    「拿不到 binding 就当未绑定」，绝不用进程级工作区冒充对话绑定。
+    """
+    from tlb_agent.core.settings import AgentSettings
+
+    settings = AgentSettings()
+    return bool(settings.tlb_host_port) and bool((settings.tlb_host_token or "").strip())
+
+
+def standalone_scope(session_id: str | None) -> ResolvedProjectScope | None:
+    """独立模式（无 Host）下的只读绑定回落；条件不成立返回 ``None``。
+
+    成立条件三件都要：
+    1. 没有 Host（否则 Host 的 conversation binding 仍是唯一权威，这里根本不进入）；
+    2. 本进程通过 ``/workspace/activate`` 激活过工作区（``TLB_VAULT_PATH`` 与
+       ``TLB_PROJECT_ID`` 都有值）；
+    3. 该 (工作区, project_id) 在**本地项目登记库**里按路径核对通过——
+       ``project_id`` 因此来自登记表，不是请求体里的前端字段。
+
+    这层回落只影响「这一轮算不算已绑定项目」，不产生任何新写权限：未登记目录仍然
+    没有 binding；项目类工具仍要经 Host，Host 不在就照旧失败并提示。
+    """
+    if host_available():
+        return None
+    from tlb_agent.core.workspace import activated_workspace, registered_project_root
+
+    activated = activated_workspace()
+    if activated is None:
+        return None
+    vault, project_id = activated
+    # project_id 由登记库按路径核对过：不在登记表里的目录不会被认成项目。
+    root = registered_project_root(vault, project_id)
+    if root is None:
+        return None
+    logger.info(
+        "resolve_scope_for_session: standalone workspace %s → project %s (%s)",
+        vault,
+        project_id,
+        root,
+    )
+    binding = ConversationProjectBinding(
+        vault_id="standalone",
+        project_id=project_id,
+        origin="standalone",
+    )
+    return ResolvedProjectScope(session_id, binding, None, "standalone")
+
+
 def resolve_scope_for_session(session_id: str | None) -> ResolvedProjectScope:
     if not session_id:
-        return ResolvedProjectScope(None, None, None, "none")
+        return standalone_scope(None) or ResolvedProjectScope(None, None, None, "none")
     override = _task_scope_session.get()
     effective_id = override[1] if override and override[0] == session_id else session_id
     try:
@@ -152,6 +208,9 @@ def resolve_scope_for_session(session_id: str | None) -> ResolvedProjectScope:
     except Exception as e:
         if override and effective_id != session_id:
             raise RuntimeError("companion_task_scope_unavailable") from e
+        fallback = standalone_scope(effective_id)
+        if fallback is not None:
+            return fallback
         logger.warning("resolve_scope_for_session failed: %s", e)
         return ResolvedProjectScope(effective_id, None, None, "none")
     binding = _parse_binding(data.get("binding"))
