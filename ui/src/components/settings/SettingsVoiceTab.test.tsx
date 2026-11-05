@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../lib/tauri", () => ({ api: { setApiKey: mocks.setKey, deleteApiKey: mocks.deleteKey } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock("../../lib/voice/client", async () => {
-  // voiceConfigPending 用真实实现：它是本次修复的核心口径，替身漂移就测不出回归。
+  // voiceConfigPending 用真实实现：它是 pending 判定的核心口径，替身漂移就测不出回归。
   const actual = await vi.importActual<typeof import("../../lib/voice/client")>("../../lib/voice/client");
   return {
     getVoiceContext: mocks.context, voiceStatus: mocks.status, setVoiceConfig: mocks.setConfig, applyVoiceConfig: mocks.apply,
@@ -26,6 +26,11 @@ const config = { enabled: true, narration_enabled: true, credential_revision: 1,
 let root: Root, container: HTMLDivElement;
 async function mount() { await act(async () => { root.render(<SettingsVoiceTab />); }); }
 function button(label: string) { return [...container.querySelectorAll("button")].find((node) => node.textContent === label)!; }
+function tab(label: string) {
+  return [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find((node) => (node.textContent ?? "").startsWith(label))!;
+}
+/** 测试控件都收在弹层里，断言前必须先打开。 */
+async function openTest() { await act(async () => { button("语音测试").click(); }); }
 beforeEach(() => {
   vi.clearAllMocks();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,11 +54,14 @@ describe("voice settings", () => {
     await mount();
     expect(container.textContent).toContain("豆包语音凭据");
     expect(container.textContent).toContain("有待应用配置");
+    await openTest();
     expect(button("录音测试").disabled).toBe(true);
   });
   it("shows independent ASR/TTS test states and never returns saved plaintext", async () => {
     await mount();
-    expect(container.textContent).toContain("输入：尚未测试 · 输出：服务调用成功");
+    await openTest();
+    expect(container.textContent).toContain("输入：尚未测试");
+    expect(container.textContent).toContain("输出：服务调用成功");
     expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("");
     expect(button("录音测试").disabled).toBe(false);
   });
@@ -61,12 +69,14 @@ describe("voice settings", () => {
     mocks.status.mockResolvedValue({ config: { ...config, credential_revision: 0 }, enabled: true, key_loaded: true });
     await mount();
     expect(container.textContent).toContain("有待应用配置");
+    await openTest();
     expect(button("录音测试").disabled).toBe(true);
     expect(button("试听音色").disabled).toBe(true);
     expect(container.querySelector<HTMLSelectElement>('[aria-label="试听语气"]')!.disabled).toBe(true);
   });
   it("uses a temporary tone for audition without saving it into voice configuration", async () => {
     await mount();
+    await openTest();
     const select = container.querySelector<HTMLSelectElement>('[aria-label="试听语气"]')!;
     expect(select.value).toBe("自然");
     expect([...select.options].map((option) => option.value)).toEqual(["自然", "疑问", "惊喜", "轻松", "认真"]);
@@ -93,6 +103,7 @@ describe("voice settings", () => {
     });
     await mount();
     expect(container.textContent).not.toContain("有待应用配置");
+    await openTest();
     expect(button("录音测试").disabled).toBe(false);
     expect(button("试听音色").disabled).toBe(false);
   });
@@ -101,11 +112,48 @@ describe("voice settings", () => {
     mocks.status.mockResolvedValue({ config, enabled: true, narration_enabled: false, key_loaded: true, asr: "unverified", tts: "unverified" });
     await mount();
     expect(container.textContent).toContain("有待应用配置");
+    await openTest();
     expect(button("录音测试").disabled).toBe(false);
   });
   it("persists the new config before requesting a service restart", async () => {
-    await mount(); await act(async () => { button("应用配置并重启服务").click(); });
+    await mount(); await act(async () => { button("保存并重启服务").click(); });
     expect(mocks.setConfig).toHaveBeenCalledWith(config);
     expect(mocks.setConfig.mock.invocationCallOrder[0]).toBeLessThan(mocks.apply.mock.invocationCallOrder[0]);
+  });
+  it("only shows the backend details of the selected tab", async () => {
+    await mount();
+    // 默认豆包：本地引擎细节不该占屏。
+    expect(container.textContent).toContain("豆包语音凭据");
+    expect(container.textContent).not.toContain("模型目录");
+    await act(async () => { tab("本地语音引擎").click(); });
+    expect(container.textContent).toContain("模型目录");
+    expect(container.textContent).not.toContain("豆包语音凭据");
+    expect(tab("本地语音引擎").getAttribute("aria-selected")).toBe("true");
+  });
+  it("defaults to the local tab when both directions already use local models", async () => {
+    const local = { ...config, asr_provider: "local" as const, tts_provider: "local" as const };
+    mocks.context.mockResolvedValue({ allowed: true, key_saved: true, config: local });
+    mocks.status.mockResolvedValue({ config: local, enabled: true, narration_enabled: true, key_loaded: true, asr: "unverified", tts: "unverified" });
+    await mount();
+    expect(tab("本地语音引擎").getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("模型目录");
+  });
+  it("allows saving and restarting on a local-only setup without a doubao key", async () => {
+    const local = { ...config, asr_provider: "local" as const, tts_provider: "local" as const };
+    mocks.context.mockResolvedValue({ allowed: true, key_saved: false, config: local });
+    mocks.status.mockResolvedValue({ config: local, enabled: true, narration_enabled: true, key_loaded: false, asr: "unverified", tts: "unverified" });
+    await mount();
+    // 只用本地引擎时不该被豆包 Key 卡住。
+    expect(button("保存并重启服务").disabled).toBe(false);
+  });
+  it("opens the testing dialog from the entry button and stops speech when closed", async () => {
+    await mount();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    await openTest();
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(container.textContent).toContain("试听语气");
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="关闭语音测试"]')!.click(); });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(mocks.stop).toHaveBeenCalledWith("voice-settings-test");
   });
 });

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-05 10:42] FIX（implemented，真机目视待确认）语音设置页按用户方案重排：顺序改为 启用与行为 → 语音来源 → Tab（豆包云端/本地语音引擎）→ 保存操作区 → 语音测试入口。Tab 只承载被选中后端的详情，来源卡片仍负责"用哪个"，Tab 默认落在实际在用的后端并带健康度 Pill；保存按钮做成 primary 强调区（仅保存配置 / 保存并重启服务）；语音测试收进弹层，关闭时停止语音。顺带修掉本地引擎用户被豆包 Key 卡住无法保存的缺陷。vitest 13 passed、tsc、ui build（含 version:check）通过，0.4.30→0.4.31
+
 [2026-11-04 23:14] FIX（implemented，真机待确认）修复语音测试永久禁用：根因是提交 974eba7 给 Python DoubaoConfig 加了 fallback_speaker，/voice/status 的 model_dump() 因此多一个键，而设置页用全量 JSON.stringify 比较 config 与 runtime.config → 永远不等 → pending 恒真 → 录音/试听/回声自检全灰，与用户配置无关（已用 sidecar venv 实跑 model_dump 验证比较结果为 False）。改用 client.ts 已有 voiceConfigPending() 统一口径，并拆分 configStale / switchStale，ready 不再受 narration 开关影响；新增 2 条回归测试（后端独有字段、旁白差异）。vitest 9 passed、tsc、ui build（含 version:check）通过，0.4.29→0.4.30
 
 [2026-11-04 23:04] FIX（implemented，真机目视待确认）语音测试区按钮灰掉时补一行原因提示：blocked 依次区分候选实例未开放 / 服务未就绪 / 配置待应用 / 未启用 / 豆包 Key 未载入，并给出对应解锁动作。已用 git show HEAD~1 核对：ready 门控与 tested 文案与重排前逐字一致，"点不了"是待应用配置的正常拦截，不是排版回归。vitest 7 passed、tsc、ui build（含 version:check）通过，0.4.28→0.4.29
