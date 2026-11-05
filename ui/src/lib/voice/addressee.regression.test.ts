@@ -57,3 +57,40 @@ describe("接话判断：真实句子回归", () => {
     expect(verdict.addressed).toBe(true);
   });
 });
+
+/**
+ * 非中文句子：词表覆盖率有限，但绝不允许误判成「在跟我说」而抢话。
+ * 括号里是同一句的 Jev 实测分数。
+ */
+describe("接话判断：英文/俄语", () => {
+  it("英文要点名别人（Honey… third_party=0.59）", () => {
+    const verdict = judgeAddresseeByRule("Honey, can you turn up the AC?");
+    expect(verdict.addressed).toBe(false);
+    expect(verdict.reason).toContain("third_party_address");
+  });
+
+  it("英文里的家电祈使句（turn up the AC）", () => {
+    expect(judgeAddresseeByRule("Turn up the AC please").addressed).toBe(false);
+  });
+
+  it("英文提问交给模型（Hey, what time is it? 实测 0.76 → 应回答）", () => {
+    const verdict = judgeAddresseeByRule("Hey, what time is it?");
+    expect(verdict.strength).toBe("weak");
+    expect(verdict.addressed).toBe(true);
+  });
+
+  it("英文自语交给模型（I think it is going to rain today. 实测 0.06 → 应沉默）", () => {
+    const verdict = judgeAddresseeByRule("I think it is going to rain today.");
+    expect(verdict.strength).toBe("weak");
+    expect(verdict.reason).toBe("non_cjk_defer_to_model");
+  });
+
+  it("俄语交给模型，而不是伪装成「没命中默认答」", () => {
+    const verdict = judgeAddresseeByRule("Сколько сейчас времени?");
+    expect(verdict.strength).toBe("weak");
+  });
+
+  it("英文短语词能匹配（空格没有被剥掉）", () => {
+    expect(judgeAddresseeByRule("Could you remind me tomorrow morning").addressed).toBe(true);
+  });
+});

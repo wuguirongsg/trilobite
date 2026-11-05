@@ -10,13 +10,34 @@
  * - 其余一律标 weak 交给可替换后端（TypeSafe Jev）读语义；纯疑问**不再是**必答理由
  *   ——「我们今天的作业怎么安排」正是被「怎么」误判成在对它说的。
  * - 没有强信号且模型也拿不准时，兜底为「对它说」：漏答比多答更让人恼火。
+ *
+ * 多语言说明：
+ * - 词表覆盖中文 + 少量英文/俄语强信号。没覆盖到的语言不会误判，会落到
+ *   `non_cjk_defer_to_model`（weak）交给模型；实测 Jev 在英/俄上判得比词表更准。
+ * - 匹配分两份文本：中文按去空格去标点的紧凑串，空格分隔语言按保留空格的原文，
+ *   否则 "can you" 这类短语词永远匹配不上。
  */
 
 /** 命中即认为是叫它（含常见同音近音，ASR 常把小 T 转成别的字）。 */
-const WAKE_TOKENS = ["小t", "小提", "晓t", "晓提", "小踢", "小铁"];
+const WAKE_TOKENS = ["小t", "小提", "晓t", "晓提", "小踢", "小铁", "hey t", "hey tiny", "ok t"];
+const WAKE_PHRASES = ["hey t", "hey tiny", "ok t"];
 
 /** 第二人称/请求语气。 */
-const SECOND_PERSON_TOKENS = ["你", "您", "帮我", "给我", "替我", "麻烦", "拜托"];
+const SECOND_PERSON_TOKENS = [
+  "你",
+  "您",
+  "帮我",
+  "给我",
+  "替我",
+  "麻烦",
+  "拜托",
+  "you",
+  "your",
+  "ты ",
+  "тебе",
+  "вы ",
+  "вам ",
+];
 
 /** 明确的请求动词（不带第二人称也可能是在对它下指令，例如「查一下明天天气」）。 */
 const REQUEST_TOKENS = [
@@ -41,17 +62,68 @@ const REQUEST_TOKENS = [
   "算算",
   "定个",
   "设个",
+  "please",
+  "can you",
+  "could you",
+  "would you",
+  "turn on",
+  "turn off",
+  "remind me",
+  "запусти",
+  "напомни",
 ];
 
 /** 疑问语气：只是「可能在问我」，不足以下结论，交给模型。 */
-const QUESTION_TOKENS = ["吗", "什么", "怎么", "几点", "多少", "多久", "是不是", "能不能", "可不可以", "为什么", "哪"];
+const QUESTION_TOKENS = [
+  "吗",
+  "什么",
+  "怎么",
+  "几点",
+  "多少",
+  "多久",
+  "是不是",
+  "能不能",
+  "可不可以",
+  "为什么",
+  "哪",
+  "what",
+  "how",
+  "when",
+  "where",
+  "why",
+  "which",
+  "как",
+  "сколько",
+  "когда",
+];
 
 /** 明显在对第三个人说话：称呼 + 家务/转述动作。 */
-const THIRD_PARTY_ADDRESS = ["老婆", "老公", "妈妈", "爸", "妈", "孩子", "儿子", "女儿", "亲爱的", "宝贝"];
+const THIRD_PARTY_ADDRESS = [
+  "老婆",
+  "老公",
+  "妈妈",
+  "爸",
+  "妈",
+  "孩子",
+  "儿子",
+  "女儿",
+  "亲爱的",
+  "宝贝",
+  "honey",
+  "dear",
+  "sweetie",
+  "babe",
+  "mom",
+  "dad",
+  "дорогая",
+  "дорогой",
+  "мама",
+  "папа",
+];
 const THIRD_PARTY_ACTION = ["拿过来", "递", "收一下", "洗", "买", "做", "去", "过来", "吃饭", "睡", "接一下", "放下"];
 
 /** 「我们」里通常不包括助手——配合家庭事务词，就是在跟家里人商量。 */
-const COLLECTIVE_TOKENS = ["我们", "咱们", "咱家"];
+const COLLECTIVE_TOKENS = ["我们", "咱们", "咱家", "we ", "us ", "our ", "мы ", "нам "];
 const FAMILY_TOPIC_TOKENS = [
   "作业",
   "安排",
@@ -67,6 +139,13 @@ const FAMILY_TOPIC_TOKENS = [
   "出去玩",
   "晚饭",
   "明天早上",
+  "homework",
+  "weekend",
+  "kids",
+  "dinner",
+  "grocery",
+  "урок",
+  "ужин",
 ];
 
 /** 屋里的家电/物理对象：让屋里人去弄这些，不是在叫助手（它也控制不了）。 */
@@ -89,6 +168,16 @@ const HOME_OBJECT_TOKENS = [
   "冰箱",
   "扫地",
   "拖地",
+  "ac ",
+  "air conditioner",
+  "light",
+  "lights",
+  "tv",
+  "window",
+  "door",
+  "heater",
+  "кондиционер",
+  "свет",
 ];
 
 /** 出现这些词要先把「他/她」的中性用法剔掉，否则「其他」会被当成第三人称。 */
@@ -115,24 +204,41 @@ export type AddresseeJudge = (
   context?: { recentTurns?: string[] },
 ) => AddresseeVerdict | Promise<AddresseeVerdict>;
 
-function normalize(text: string): string {
-  return (text ?? "")
-    .toLowerCase()
-    .replace(/[\s，。！？、,.!?~…]+/g, "")
-    .trim();
+/** 按空格分词的语言用原文匹配短语，中文用去空格的紧凑串匹配单字词。 */
+interface Forms {
+  raw: string;
+  compact: string;
+  hasCjk: boolean;
 }
 
-function containsAny(text: string, tokens: readonly string[]): string | null {
+function normalize(text: string): Forms {
+  const raw = (text ?? "").toLowerCase().trim();
+  return {
+    raw,
+    compact: raw.replace(/[\s，。！？、,.!?~…]+/g, ""),
+    hasCjk: /[\u4e00-\u9fff]/.test(raw),
+  };
+}
+
+function containsAny(forms: Forms, tokens: readonly string[]): string | null {
   for (const token of tokens) {
-    if (text.includes(token)) return token;
+    // 带空格的词是短语，只能在保留空格的原文里找。
+    const hay = token.includes(" ") ? forms.raw : forms.compact;
+    if (hay.includes(token)) return token;
   }
   return null;
 }
 
-function countThirdParty(text: string): { address: string | null; action: string | null } {
-  let stripped = text;
+function countThirdParty(forms: Forms): { address: string | null; action: string | null } {
+  let stripped = forms;
   for (const neutral of NEUTRAL_HE_TA) {
-    stripped = stripped.split(neutral).join("");
+    if (stripped.compact.includes(neutral) || stripped.raw.includes(neutral)) {
+      stripped = {
+        raw: stripped.raw.split(neutral).join(""),
+        compact: stripped.compact.split(neutral).join(""),
+        hasCjk: stripped.hasCjk,
+      };
+    }
   }
   return {
     address: containsAny(stripped, THIRD_PARTY_ADDRESS),
@@ -167,25 +273,25 @@ const unsure = (reason: string): AddresseeVerdict => ({
  * 顺序从「最强信号」到「最弱」，最后兜底为 true（宁答勿漏）。
  */
 export function judgeAddresseeByRule(text: string): AddresseeVerdict {
-  const t = normalize(text);
-  if (!t) return unsure("empty");
+  const forms = normalize(text);
+  if (!forms.compact) return unsure("empty");
 
-  const wake = containsAny(t, WAKE_TOKENS);
+  const wake = containsAny(forms, WAKE_PHRASES) ?? containsAny(forms, WAKE_TOKENS);
   if (wake) return answer(`wake:${wake}`);
 
-  const third = countThirdParty(t);
+  const third = countThirdParty(forms);
   // 明确叫了另一个人：即使句子里有「你」，那个「你」也是指这个人。
   // 这条必须排在第二人称之前，否则「老婆你把袋子拿过来」会被当成在跟它说话。
   if (third.address) return silent(`third_party_address:${third.address}`);
 
-  const secondPerson = containsAny(t, SECOND_PERSON_TOKENS);
-  const request = containsAny(t, REQUEST_TOKENS);
-  const question = containsAny(t, QUESTION_TOKENS);
+  const secondPerson = containsAny(forms, SECOND_PERSON_TOKENS);
+  const request = containsAny(forms, REQUEST_TOKENS);
+  const question = containsAny(forms, QUESTION_TOKENS);
 
   // 「我们 + 家庭事务」→ 在跟家里人商量，不是在问它。
   if (!secondPerson) {
-    const collective = containsAny(t, COLLECTIVE_TOKENS);
-    const family = collective ? containsAny(t, FAMILY_TOPIC_TOKENS) : null;
+    const collective = containsAny(forms, COLLECTIVE_TOKENS);
+    const family = collective ? containsAny(forms, FAMILY_TOPIC_TOKENS) : null;
     if (collective && family) return silent(`family_topic:${collective}+${family}`);
   }
 
@@ -193,6 +299,13 @@ export function judgeAddresseeByRule(text: string): AddresseeVerdict {
   if (secondPerson && (request || question)) {
     return answer(`second_person+${request ? "request" : "question"}`);
   }
+
+  // 让屋里的人去弄家电（「把那个空调的温度开高一点吧」「turn up the AC」）：
+  // 没称呼、没第二人称，助手也控制不了家电 —— 这不是对助手说的。
+  // 必须排在「明确请求词」之前，否则句尾一个 please 就会把它抢回去。
+  const home = containsAny(forms, HOME_OBJECT_TOKENS);
+  const homeImperative = forms.compact.includes("把") || /turn (up|down)\b/.test(forms.raw);
+  if (home && homeImperative && !secondPerson) return silent(`home_imperative:${home}`);
 
   // 明确的请求指令（不带第二人称也算），例如「查一下明天天气」。
   if (request) return answer(`request:${request}`);
@@ -202,15 +315,11 @@ export function judgeAddresseeByRule(text: string): AddresseeVerdict {
     return silent(`third_party_action:${third.action}`);
   }
 
-  // 让屋里的人去弄家电（「把那个空调的温度开高一点吧」）：没称呼、没请求词，
-  // 助手也控制不了家电 —— 这不是对助手说的。
-  const home = containsAny(t, HOME_OBJECT_TOKENS);
-  if (home && t.includes("把") && !secondPerson && !request) {
-    return silent(`home_imperative:${home}`);
-  }
-
   // 纯疑问只说明「可能在问我」，不足以下结论 —— 交给模型。
   if (question) return unsure(`question:${question}`);
+
+  // 非中文句子：词表大概率没覆盖，明确交给模型，别在日志里伪装成 default_answer。
+  if (!forms.hasCjk) return unsure("non_cjk_defer_to_model");
 
   return unsure("default_answer");
 }
