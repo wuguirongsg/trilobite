@@ -29,7 +29,14 @@ def test_verdict_uses_official_band():
 def test_preset_builds_atomic_nouls():
     req = judgment_routes.EvaluateRequest(state="随便一句话", preset="voice_addressee")
     questions = judgment_routes._build_questions(req)
-    assert set(questions) == {"wake_name", "addressed", "third_party", "follows_up", "urgent"}
+    assert set(questions) == {
+        "wake_name",
+        "addressed",
+        "third_party",
+        "follows_up",
+        "urgent",
+        "sentence_complete",
+    }
     payload = questions["addressed"].to_payload()
     assert payload["type"] == "noul"
     # 每个问题都要有明确的是/否边界，避免模型自行解释

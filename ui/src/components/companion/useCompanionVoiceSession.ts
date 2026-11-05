@@ -6,7 +6,7 @@ import { VoiceDialogue } from "../../lib/voice/dialogue";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
-import { INCOMPLETE_DEFER_MS, looksIncomplete } from "../../lib/voice/incomplete";
+import { INCOMPLETE_DEFER_MS, INCOMPLETE_TAIL_WAIT_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
@@ -99,11 +99,11 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
    *
    * 超时没等到就返回原文——宁可照常回答一句没说完的话，也绝不把它吞掉。
    */
-  const waitForTail = (text: string) => new Promise<string>((resolve) => {
+  const waitForTail = (text: string, capMs: number = INCOMPLETE_DEFER_MS) => new Promise<string>((resolve) => {
     const timer = window.setTimeout(() => {
       if (tailWaiter.current?.resolve === resolve) tailWaiter.current = null;
       resolve(text);
-    }, INCOMPLETE_DEFER_MS);
+    }, capMs);
     tailWaiter.current = { text, timer, resolve };
   });
 
@@ -196,18 +196,30 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                   recentTurns.current = [...recentTurns.current, `助手：${assistantDraft.current}`].slice(-8);
                   assistantDraft.current = "";
                 }
-                // 未完成句合并（REQ-195）：以连词/逗号收尾的多半是被切开的半句，
-                // 等后半句到了再一起判。等不到就按原样回答，绝不吞掉这句话。
-                let mergedText = trimmed;
-                if (!interrupted && looksIncomplete(trimmed)) {
-                  mergedText = await waitForTail(trimmed);
-                  if (!valid()) return;
-                }
                 // 先取上文再补本句，否则这句会出现在自己的上下文里。
                 const recent = recentTurns.current.slice(-6);
+                // 判一次同时拿到两件事：是不是在跟我说、这句说完没有。
+                let verdict = await judgeAddressee(trimmed, { useJev: true, recent });
+                if (!valid()) return;
+                // 未完成句合并（REQ-195）：规则看出话尾悬着，或判定模型读下来觉得没落地，
+                // 就先挂起等后半句。等到之后必须重判一次——半句上算出的接话结论
+                // 不能直接套到整句上。
+                let mergedText = trimmed;
+                const modelSaysIncomplete = verdict.complete === false;
+                if (!interrupted && (modelSaysIncomplete || looksIncomplete(trimmed))) {
+                  const tail = await waitForTail(
+                    trimmed,
+                    modelSaysIncomplete ? INCOMPLETE_TAIL_WAIT_MS : INCOMPLETE_DEFER_MS,
+                  );
+                  if (!valid()) return;
+                  if (tail !== trimmed) {
+                    mergedText = tail;
+                    verdict = await judgeAddressee(mergedText, { useJev: true, recent });
+                    if (!valid()) return;
+                  }
+                }
                 // 距离自己上一句多久：一两秒内不可能已经换了个说话对象。
                 const continuity = Date.now() - lastUserTurnAt.current < 3000;
-                let verdict = await judgeAddressee(mergedText, { useJev: true, recent });
                 lastUserTurnAt.current = Date.now();
                 recentTurns.current = [...recentTurns.current, `用户：${mergedText}`].slice(-8);
                 // 连续性豁免（REQ-195）：分句把一句完整的话切成两半时，后半句常被判「旁听」
