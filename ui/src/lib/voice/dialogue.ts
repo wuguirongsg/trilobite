@@ -176,6 +176,19 @@ export class VoiceDialogue {
     }
   }
 
+  /**
+   * 记一句「旁听」的话：只进上下文，不触发回复（REQ-195）。
+   *
+   * 用户跟别人说话的内容对后续对话有价值（谁在场、在做什么），但不需要助手出声。
+   * 因此把它作为普通 user 轮次写进 history，不发起 /dialogue 请求。
+   */
+  recordSideTalk(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || this.stopped) return;
+    this.history.push({ role: "user", content: `（旁听这句，未回应）${trimmed.slice(0, 500)}` });
+    this.lastActivity = Date.now();
+  }
+
   async reply(text: string, notificationId?: string, continuation = false) {
     if (this.stopped || (!text.trim() && !notificationId)) return;
     this.lastActivity = Date.now();

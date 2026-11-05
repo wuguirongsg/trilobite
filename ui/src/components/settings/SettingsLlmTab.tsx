@@ -28,6 +28,7 @@ import {
 import { useT, type I18nKey } from "../../i18n";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
+import { VoiceReplyGateToggle } from "./VoiceReplyGateToggle";
 
 interface ProviderDef {
   id: string;
@@ -1475,6 +1476,7 @@ export function SettingsLlmTab() {
         </div>
       </div>
       <JudgmentModelSettings />
+      <VoiceReplyGateToggle />
       <CompanionConcurrencySettings />
     </section>
   );
