@@ -3,15 +3,32 @@ import { judgeAddresseeByRule, type AddresseeVerdict } from "./addressee";
 
 type JudgeVerdict = "yes" | "no" | "uncertain";
 
+interface NoulAnswer {
+  type?: string;
+  noul?: number;
+}
+
 interface EvaluateResponse {
   ok: boolean;
   elapsed_ms: number;
   thresholds: { no: number; yes: number };
-  results: Record<string, { answer: Record<string, unknown>; verdict: JudgeVerdict | null }>;
+  results: Record<string, { answer: NoulAnswer; verdict: JudgeVerdict | null }>;
 }
 
 /** 判定超时：超时就按「在跟我说」处理，宁可多答一句，也不要卡着不出声。 */
 const JEV_TIMEOUT_MS = 2500;
+
+/**
+ * 判定阈值（用真实数据校准，不是拍脑袋）。
+ *
+ * 实测：现在几点了 0.76 / 帮我把灯关掉 0.88 → 明显在问它；
+ * 今天好像要下雨 0.09 / 你吃饭了没有 0.44（third 0.54）→ 明显不是在问它。
+ * 因此「≥0.7 答、≤0.35 或 third≥0.5 沉默」，中间地带才回落到规则。
+ */
+const ADDRESSED_YES = 0.7;
+const ADDRESSED_NO = 0.35;
+const THIRD_PARTY_YES = 0.5;
+const WAKE_YES = 0.5;
 
 async function askJev(text: string): Promise<EvaluateResponse | null> {
   const port = await resolveSidecarPort();
@@ -27,24 +44,27 @@ async function askJev(text: string): Promise<EvaluateResponse | null> {
   ]);
 }
 
+function noul(data: EvaluateResponse, question: string): number | null {
+  const value = data.results?.[question]?.answer?.noul;
+  return typeof value === "number" ? value : null;
+}
+
 /**
  * 接话判断（REQ-195）：规则先判，灰区再问 Jev。
  *
- * 顺序是先便宜后昂贵——规则能当场判死的（明确叫了别人、明确在提问）不再花
- * 0.8 秒问模型；只有「什么信号都没有」的句子才交给 Jev 读语义。
+ * 顺序是先便宜后昂贵——规则能当场定论的（叫名字、叫别人、明确请求、
+ * 我们+家庭事务、让屋里人弄家电）不再花 0.8 秒问模型；只有规则标 weak 的
+ * 句子才交给 Jev 读语义。
  *
- * 失败方向一律偏向「在跟我说」：Jev 没配、超时、报错、返回 uncertain，
- * 全部回落到规则结论（而规则在无信号时也判「在跟我说」）。助手可以多说一句，
- * 但绝不能因为一次判定失败就对用户沉默。
+ * 失败方向一律偏向「在跟我说」：Jev 没配、超时、报错、或落在中间地带，
+ * 全部回落到规则结论。助手可以多说一句，但绝不能因为一次判定失败就对用户沉默。
  */
 export async function judgeAddressee(
   text: string,
   options: { useJev: boolean },
 ): Promise<AddresseeVerdict> {
   const rule = judgeAddresseeByRule(text);
-  if (!options.useJev) return rule;
-  // 规则已经给出明确结论，或者已经判出「跟别人说」——不必再问模型。
-  if (!rule.addressed || rule.reason !== "default_answer") return rule;
+  if (!options.useJev || rule.strength === "strong") return rule;
 
   let data: EvaluateResponse | null = null;
   try {
@@ -55,18 +75,25 @@ export async function judgeAddressee(
   }
   if (!data || !data.ok || !data.results) return rule;
 
-  const wake = data.results.wake_name?.verdict ?? null;
-  const addressed = data.results.addressed?.verdict ?? null;
-  const thirdParty = data.results.third_party?.verdict ?? null;
+  const wake = noul(data, "wake_name");
+  const addressed = noul(data, "addressed");
+  const thirdParty = noul(data, "third_party");
 
-  // 叫了名字 / 判定在对我说话 → 一定回应。
-  if (wake === "yes" || addressed === "yes") {
-    return { addressed: true, backend: "jev", reason: "jev:addressed" };
+  // 叫了名字 → 一定回应。
+  if (wake !== null && wake >= WAKE_YES) {
+    return { addressed: true, backend: "jev", reason: "jev:wake_name", strength: "strong" };
   }
-  // 判定在跟别人说，且没有「在对我说话」的相反证据 → 沉默只记录。
-  if (addressed === "no" || thirdParty === "yes") {
-    return { addressed: false, backend: "jev", reason: "jev:third_party" };
+  if (addressed !== null && addressed >= ADDRESSED_YES) {
+    return { addressed: true, backend: "jev", reason: "jev:addressed>=0.7", strength: "strong" };
   }
-  // 全是 uncertain → 保持规则结论（在跟我说）。
+  // 在跟别人说 → 只记录不出声。先看第三人在场证据，再看「不像在跟我说」。
+  if (thirdParty !== null && thirdParty >= THIRD_PARTY_YES) {
+    return { addressed: false, backend: "jev", reason: "jev:third_party>=0.5", strength: "strong" };
+  }
+  if (addressed !== null && addressed <= ADDRESSED_NO) {
+    return { addressed: false, backend: "jev", reason: "jev:addressed<=0.35", strength: "strong" };
+  }
+
+  // 中间地带：保持规则结论（通常是在跟我说）。
   return rule;
 }
