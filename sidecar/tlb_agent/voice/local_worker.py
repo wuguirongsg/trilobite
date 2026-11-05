@@ -144,6 +144,12 @@ class LocalEngine:
             self.tts_dir,
             ["model.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt"],
         )
+        # 英文词表按需启用：v1.1-zh 只训练过中文与英文，缺英文词表时英文词会被
+        # 逐个 OOV 跳过（不报错、只输出静音），所以存在就拼进去，缺失则退回纯中文。
+        lexicons = [str(self.tts_dir / "lexicon-zh.txt")]
+        en_lexicon = self.tts_dir / "lexicon-us-en.txt"
+        if en_lexicon.is_file():
+            lexicons.insert(0, str(en_lexicon))
         started = time.time()
         config = sherpa_onnx.OfflineTtsConfig(
             model=sherpa_onnx.OfflineTtsModelConfig(
@@ -153,7 +159,7 @@ class LocalEngine:
                     tokens=str(self.tts_dir / "tokens.txt"),
                     data_dir="",
                     dict_dir=str(self.tts_dir),
-                    lexicon=str(self.tts_dir / "lexicon-zh.txt"),
+                    lexicon=",".join(lexicons),
                 ),
                 num_threads=self.num_threads,
                 provider="cpu",

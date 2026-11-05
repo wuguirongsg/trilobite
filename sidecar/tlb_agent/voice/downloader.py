@@ -73,6 +73,7 @@ KOKORO = ModelSpec(
         _file(_KOKORO_REPO, "model.onnx", 325_561_476),
         _file(_KOKORO_REPO, "voices.bin", 53_790_720),
         _file(_KOKORO_REPO, "lexicon-zh.txt", 2_120_131),
+        _file(_KOKORO_REPO, "lexicon-us-en.txt", 5_956_885),
         _file(_KOKORO_REPO, "date-zh.fst", 59_154),
         _file(_KOKORO_REPO, "number-zh.fst", 64_482),
         _file(_KOKORO_REPO, "phone-zh.fst", 88_630),

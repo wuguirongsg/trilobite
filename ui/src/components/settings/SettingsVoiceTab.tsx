@@ -146,7 +146,7 @@ export function SettingsVoiceTab() {
           </select>
         </Field>
       </div>
-      <Hint>本地输入不支持连续对话，会按单段录音处理；选择本地后需先下载模型。</Hint>
+      <Hint>本地输入不支持连续对话，会按单段录音处理；选择本地后需先下载模型。本地合成只支持中文与英文（Kokoro v1.1-zh 的训练语言），其他语言请选豆包云端。</Hint>
       {!context.allowed && <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-2xs text-amber-600">候选实例未开放语音，请在主实例配置和测试。</p>}
     </Card>
 
