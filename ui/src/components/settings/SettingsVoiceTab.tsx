@@ -8,8 +8,9 @@ import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
 import { VoiceControls } from "../agent/VoiceControls";
 
-const btn = "inline-flex items-center gap-1.5 rounded-md border border-outline-variant/25 bg-surface-container-lowest/50 px-3 py-1.5 text-xs text-on-surface transition-colors hover:border-outline-variant/45 hover:bg-surface-container disabled:opacity-40";
-const btnPrimary = "inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-40";
+// 实心主按钮沿用项目既有写法（SettingsGitTab / SettingsLlmTab 的 bg-primary text-on-primary）。
+const btn = "inline-flex items-center justify-center gap-1.5 rounded-md border border-outline-variant/40 bg-surface px-3.5 py-2 text-xs text-on-surface transition-colors hover:border-outline-variant/60 hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-40";
+const btnPrimary = "inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-medium text-on-primary shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls = "w-full rounded-md border border-outline-variant/25 bg-surface-container-lowest px-3 py-2 text-xs text-on-surface outline-none transition-colors focus:border-primary/45 disabled:opacity-50";
 
 export function SettingsVoiceTab() {
@@ -151,13 +152,15 @@ export function SettingsVoiceTab() {
 
     {/* 「来源」决定用哪个后端，Tab 只承载被选中那一侧的详细配置，避免两处入口管同一件事。 */}
     <div className="overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container/20">
-      <div role="tablist" aria-label="语音后端配置" className="flex flex-wrap items-center gap-1 border-b border-outline-variant/15 px-2 pt-1.5">
+      <div className="border-b border-outline-variant/15 px-3 py-2.5">
+        <div role="tablist" aria-label="语音后端配置" className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-container p-1">
         <TabButton active={tab === "doubao"} icon={<Cloud size={13} />} label="豆包云端"
           meta={<Pill tone={context.key_saved ? "ok" : "idle"} label={context.key_saved ? "Key 已保存" : "未保存 Key"} />}
           onClick={() => setTabOverride("doubao")} />
         <TabButton active={tab === "local"} icon={<Download size={13} />} label="本地语音引擎"
           meta={<Pill tone={models?.engine_ready ? "ok" : "warn"} label={models?.engine_ready ? "解释器已就绪" : "解释器未安装"} />}
           onClick={() => setTabOverride("local")} />
+        </div>
       </div>
       <div className="space-y-3.5 px-4 py-4">
         {tab === "doubao" ? <>
@@ -249,21 +252,21 @@ export function SettingsVoiceTab() {
     </div>
 
     {/* 保存是全局动作（作用于整个语音配置），所以不放进任一 Tab，单独做一条显眼的主操作区。 */}
-    <div className="rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="rounded-xl border border-primary/30 bg-surface p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-on-surface">{pending ? "有待应用配置" : "配置已应用"}</p>
-          <p className="mt-0.5 text-2xs leading-relaxed text-on-surface-variant/50">
+          <p className="text-sm font-semibold text-on-surface">{pending ? "有待应用配置" : "配置已应用"}</p>
+          <p className="mt-1 text-2xs leading-relaxed text-on-surface-variant/55">
             {pending ? "改动需保存并重启服务后才生效。" : "当前配置已在运行中的服务生效。"}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <button className={`${btn} h-9 px-3.5`}
+          <button className={`${btn} h-10 px-4 text-sm`}
             disabled={busy || !context.allowed || (usesDoubao && !config.doubao.speaker.trim())}
             onClick={() => void action(async () => { await setVoiceConfig(config); setMessage("配置已保存，请应用后测试"); })}>仅保存配置</button>
-          <button className={`${btnPrimary} h-9 px-4 text-sm font-semibold shadow-sm`} disabled={saveBlocked}
+          <button className={`${btnPrimary} h-10 px-5 text-sm font-semibold`} disabled={saveBlocked}
             onClick={() => void action(async () => { await setVoiceConfig(config); stopVoice(); await applyVoiceConfig(); setMessage("配置已应用，可开始测试"); })}>
-            <Save size={14} />保存并重启服务
+            <Save size={15} />保存并重启服务
           </button>
         </div>
       </div>
@@ -366,7 +369,7 @@ function TabButton({ active, icon, label, meta, onClick }: {
 }) {
   return (
     <button type="button" role="tab" aria-selected={active} onClick={onClick}
-      className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${active ? "border-primary text-on-surface" : "border-transparent text-on-surface-variant/55 hover:text-on-surface"}`}>
+      className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${active ? "bg-surface text-on-surface shadow-sm" : "text-on-surface-variant/60 hover:text-on-surface"}`}>
       <span className={active ? "text-primary" : "text-on-surface-variant/40"}>{icon}</span>
       {label}
       {meta}
