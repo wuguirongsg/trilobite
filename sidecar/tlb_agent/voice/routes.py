@@ -18,7 +18,7 @@ from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationReq
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
                      SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
-from .local_provider import LocalAsrSession
+from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
 from .dialogue import encoded_reply
 
@@ -318,22 +318,21 @@ async def dialogue(req: DialogueRequest):
 
 
 async def _capture_local(socket: WebSocket, service, start: CaptureStart, capture_id: str) -> None:
-    """本地整段识别路径。
+    """本地识别入口。
 
-    与豆包路径共用同一套录音契约（分包大小、实时速率、30 秒上限），
-    区别只在识别方式：SenseVoice 是非流式模型，所以不产生 partial，
-    也不支持 continuous 连续会话——后者需要流式结果，本地给不了，
-    明确拒绝好过假装支持。
+    单段录音沿用整段识别；连续会话转 ``_capture_local_stream``，按前端报上来的
+    段边界分段识别。两条路径共用同一套录音契约（分包大小、实时速率），区别只在
+    何时把音频送进引擎——SenseVoice 非流式，所以任何一条路径都不产生 partial。
     """
-    if start.continuous:
-        raise VoiceError(
-            "local_no_streaming", "本地语音不支持连续流式识别，请改用单段录音", 409
-        )
     engine = service.local_engine
     if engine is None:
         raise VoiceError(
             "local_engine_unavailable", "本地语音未配置解释器或模型目录", 409
         )
+
+    if start.continuous:
+        await _capture_local_stream(socket, service, start, capture_id)
+        return
 
     session = LocalAsrSession(engine)
     await socket.send_json({"type": "ready", "capture_id": capture_id})
@@ -377,6 +376,66 @@ async def _capture_local(socket: WebSocket, service, start: CaptureStart, captur
                 "text": text.strip(),
                 "duration_ms": total * 1000 // 32000,
             })
+            return
+
+
+async def _capture_local_stream(
+    socket: WebSocket, service, start: CaptureStart, capture_id: str
+) -> None:
+    """本地连续会话：按前端 VAD 报的段边界分段识别。
+
+    ready 里带 ``segment_end_required``，前端据此在每个语音段结束时发
+    ``segment_end``。服务端不重复跑一套能量 VAD：只把两次段边界之间的 PCM
+    整段送进引擎，回传 ``end_time``。两套自适应门限必然差几十到几百毫秒，
+    而前端会用 ``after_local_end`` 丢掉越界结果，所以边界只认前端那一套。
+    """
+    engine = service.local_engine
+    assert engine is not None
+    session = LocalStreamSession(engine)
+    await socket.send_json({
+        "type": "ready",
+        "capture_id": capture_id,
+        "segment_end_required": True,
+    })
+    begin = time.monotonic()
+    total = 0
+    while True:
+        message = await socket.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        audio = message.get("bytes")
+        if audio is not None:
+            if not audio or len(audio) % 2 or len(audio) > 6400:
+                raise VoiceError("invalid_audio", "音频分包无效")
+            total += len(audio)
+            # 只限制「发得比实时快」，不限制总时长：连续会话本来就该能开很久。
+            if total / 32000 > time.monotonic() - begin + 1:
+                raise VoiceError("invalid_audio", "音频超出实时发送限制")
+            session.feed(audio)
+            continue
+
+        control_text = message.get("text") or "{}"
+        if len(control_text) > 4096:
+            raise VoiceError("invalid_audio", "录音控制消息过大")
+        command = json.loads(control_text)
+        if not isinstance(command, dict):
+            raise VoiceError("invalid_audio", "录音控制消息无效")
+        kind = command.get("type")
+        if kind == "cancel":
+            return
+        if kind not in {"segment_end", "finish"}:
+            raise VoiceError("invalid_audio", "录音控制消息无效")
+
+        text, end_ms = await session.flush()
+        if text.strip():
+            service.tested["asr"] = "verified"
+            await socket.send_json({
+                "type": "transcript",
+                "capture_id": capture_id,
+                "text": text.strip(),
+                "end_time": end_ms,
+            })
+        if kind == "finish":
             return
 
 

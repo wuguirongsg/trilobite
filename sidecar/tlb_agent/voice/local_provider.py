@@ -100,3 +100,45 @@ async def local_synthesize(
     except LocalEngineError as exc:
         raise map_engine_error(exc) from exc
     return wav
+
+
+class LocalStreamSession:
+    """连续会话下的本地分段识别。
+
+    SenseVoice 是非流式模型，给不出 partial。切段交给前端已有的 VadGate：
+    它按自己的自适应基线判「这段说完了」，服务端只把这一段 PCM 整段送进引擎。
+    刻意不在服务端再跑一套能量 VAD——两套门限各自自适应，边界必然差几十到几百
+    毫秒，而前端会用 ``after_local_end`` 把越界的 transcript 丢掉，反而更难对齐。
+    """
+
+    def __init__(self, engine: LocalVoiceEngine) -> None:
+        self._engine = engine
+        self._buffer = bytearray()
+        self._offset = 0
+
+    @property
+    def bytes_received(self) -> int:
+        return self._offset
+
+    def feed(self, data: bytes) -> None:
+        """追加 PCM；超过单段上限时抛错，由路由层结束会话。"""
+        if len(self._buffer) + len(data) > MAX_LOCAL_PCM_BYTES:
+            raise VoiceError("audio_too_long", "本地语音单段音频上限为 30 秒", 413)
+        self._buffer.extend(data)
+
+    async def flush(self) -> tuple[str, int]:
+        """识别当前缓冲并清空，返回 (文本, 该段结束时的毫秒偏移)。
+
+        ``end_time`` 用已收到的音频字节数换算，因此天然单调递增，
+        与前端 ``lastTranscriptEndMs`` 的比较语义一致。
+        """
+        if not self._buffer:
+            return "", self._offset // 32
+        pcm = bytes(self._buffer)
+        self._buffer.clear()
+        self._offset += len(pcm)
+        end_ms = self._offset // 32
+        try:
+            return await self._engine.transcribe(pcm), end_ms
+        except LocalEngineError as exc:
+            raise map_engine_error(exc) from exc

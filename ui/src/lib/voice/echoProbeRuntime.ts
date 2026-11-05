@@ -35,7 +35,14 @@ export async function probeEcho(
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
   const source = context.createMediaStreamSource(stream);
+  // analyser 只挂在 source 上时，macOS 一旦开始播报，这个 context 会被挂起，
+  // getFloatTimeDomainData 全返 0，自检于是把「采集停了」误报成「麦克风被压制」。
+  // 接一个 0 增益 sink 到 destination 维持调度，又不会把麦克风放出来。
+  const sink = context.createGain();
+  sink.gain.value = 0;
   source.connect(analyser);
+  analyser.connect(sink);
+  sink.connect(context.destination);
 
   const measure = async (durationMs: number, inner: AbortSignal) => {
     const buffer = new Float32Array(analyser.fftSize);

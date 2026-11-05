@@ -9,7 +9,7 @@ import { VoiceLoop } from "./loop";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-function setup() {
+function setup(readyExtra: Record<string, unknown> = {}) {
   const track = { stop: vi.fn(), onended: null as (() => void) | null };
   const node = { connect() { return this; }, disconnect: vi.fn(), gain: { value: 0 } };
   const context = { resume: vi.fn(), close: vi.fn(async () => undefined), state: "running", audioWorklet: { addModule: vi.fn() },
@@ -43,10 +43,12 @@ function setup() {
     close = vi.fn();
     send = vi.fn((data: unknown) => {
       if (typeof data === "string") {
-        const start = JSON.parse(data);
-        expect(start.continuous).toBe(true);
-        captureId = start.capture_id;
-        queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify({ type: "ready", capture_id: captureId, session_id: "server-session" }) }));
+        const message = JSON.parse(data);
+        // 控制消息也会走同一条 send，只有 start 才带采集参数。
+        if (message.type !== "start") return;
+        expect(message.continuous).toBe(true);
+        captureId = message.capture_id;
+        queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify({ type: "ready", capture_id: captureId, session_id: "server-session", ...readyExtra }) }));
       }
     });
     constructor() { socket = this; queueMicrotask(() => socket.onopen?.()); }
@@ -186,5 +188,47 @@ describe("continuous microphone integration", () => {
     device.partial("停", 150); // previous utterance's late packet
     expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
     loop.stop();
+  });
+});
+
+
+describe("local (non-streaming) provider segmentation", () => {
+  // 本地 SenseVoice 给不出 partial，服务端要等一个明确边界才切段识别。
+  // 这里锁住「问了才发、问一次发一次」，避免豆包路径被顺带塞进控制消息。
+  function boundaries(device: ReturnType<typeof setup>) {
+    return device.socket().send.mock.calls
+      .map((call) => call[0])
+      // send 同时承载 PCM 二进制帧和 JSON 控制消息，只看后者。
+      .filter((data): data is string => typeof data === "string")
+      .map((data) => JSON.parse(data))
+      .filter((message) => message.type === "segment_end");
+  }
+
+  function speak(device: ReturnType<typeof setup>) {
+    for (let index = 0; index < 8; index += 1) device.frame(0);
+    for (let index = 0; index < 10; index += 1) device.frame(3000);
+    for (let index = 0; index < 20; index += 1) device.frame(0);
+  }
+
+  it("reports one boundary per utterance when the server asks for it", async () => {
+    const device = setup({ segment_end_required: true });
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    speak(device);
+
+    const segments = boundaries(device);
+    expect(segments).toHaveLength(1);
+    expect(segments[0].end_ms).toBeGreaterThan(0);
+  });
+
+  it("sends nothing extra when the server does not ask", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    speak(device);
+
+    expect(boundaries(device)).toHaveLength(0);
   });
 });

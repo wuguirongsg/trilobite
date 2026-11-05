@@ -74,6 +74,10 @@ export class VoiceLoop {
   private partialCount = 0;
   private finalCount = 0;
   private acceptedCount = 0;
+  /** 服务端要求由前端报段边界（本地非流式识别）。 */
+  private segmentEndRequired = false;
+  /** onSpeechEnd 只该发一次：豆包在 VAD 结束时发，本地要等 transcript 回来补发。 */
+  private speechEndNotified = false;
 
   constructor(private readonly conversationId: string, private readonly handlers: VoiceLoopHandlers) {}
 
@@ -102,9 +106,15 @@ export class VoiceLoop {
     this.resolved = connection;
     if (this.stopped) return;
     const status = await (await voiceFetch(connection, "/status")).json() as VoiceStatus;
-    if (!connection.allowed || !status.enabled || !status.key_loaded
+    // 纯本地组合不需要豆包 Key。这里必须和 sidecar 的 require_ready 同口径，
+    // 否则本地语音永远起不来机器人会话（dev 下就是这么卡住的）。
+    const needsDoubao = !status.config || status.config.asr_provider === "doubao"
+      || status.config.tts_provider === "doubao";
+    if (!connection.allowed || !status.enabled || (needsDoubao && !status.key_loaded)
       || voiceConfigPending(connection.config as VoiceConfig, status)) {
-      throw new Error("请先在语音设置中启用并应用豆包配置");
+      throw new Error(needsDoubao
+        ? "请先在语音设置中启用并应用豆包配置"
+        : "请先在语音设置中启用并应用本地语音配置");
     }
     await claimVoice();
     if (this.stopped) return;
@@ -138,6 +148,7 @@ export class VoiceLoop {
           if (message.capture_id !== id) return;
           if (message.type === "ready") {
             if (typeof message.session_id === "string") this.resolved = { ...connection, session_id: message.session_id };
+            if (message.segment_end_required === true) this.segmentEndRequired = true;
             console.debug("[voice] asr_ready", { capture_id: id });
             clearTimeout(this.timer);
             this.rejectReady = undefined;
@@ -165,6 +176,12 @@ export class VoiceLoop {
               console.debug("[voice] recognition_final", { capture_id: id, chars: text.length, audio_tail_ms: Math.max(0, Math.round(this.samples / 16 - end)) });
               this.handlers.onText(text);
               this.speechConfirmed = false;
+              // 本地路径的「说完了」要等 transcript 才能确认，这里补发一次；
+              // 豆包路径已在 VAD ended 时发过，靠 speechEndNotified 去重。
+              if (!this.speechEndNotified && Number.isFinite(this.speechEndMs)) {
+                this.speechEndNotified = true;
+                this.handlers.onSpeechEnd();
+              }
             }
           } else if (message.type === "error") {
             this.fail(message.message ?? "语音识别失败，请重试");
@@ -260,10 +277,21 @@ export class VoiceLoop {
         this.speechStartMs = this.samples / 16 - 150;
         this.speechEndMs = Number.POSITIVE_INFINITY;
         this.speechConfirmed = false;
+        this.speechEndNotified = false;
         if (this.partial) this.confirmSpeech(this.partial.text, this.partial.end);
       } else if (event === "ended") {
         this.speechEndMs = this.samples / 16;
-        if (this.speechConfirmed) this.handlers.onSpeechEnd();
+        // 本地非流式没有 partial 来确认语音，服务端又要等一个明确的边界才切段，
+        // 所以由前端在「说完了」这一刻报 segment_end，边界只认这一套 VAD。
+        if (this.segmentEndRequired) {
+          this.socket?.send(JSON.stringify({ type: "segment_end", end_ms: Math.round(this.speechEndMs) }));
+        }
+        // 本地路径此时 speechConfirmed 还是 false（transcript 还没回来），
+        // 由 transcript 分支补发 onSpeechEnd，避免重复触发。
+        if (this.speechConfirmed && !this.speechEndNotified) {
+          this.speechEndNotified = true;
+          this.handlers.onSpeechEnd();
+        }
       }
       this.socket.send(frame);
     }

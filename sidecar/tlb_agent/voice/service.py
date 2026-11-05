@@ -277,7 +277,14 @@ class VoiceService:
 
     def control(self, enabled: bool, narration_enabled: bool):
         if enabled:
-            if not self.settings.tlb_voice_allowed or not self.settings.tlb_voice_doubao_api_key:
+            # 与 require_ready 同一口径：只有真的会用到豆包时才要求 Key，
+            # 否则纯本地组合永远打不开语音开关。
+            needs_doubao = (
+                self.config.asr_provider == "doubao" or self.config.tts_provider == "doubao"
+            )
+            if not self.settings.tlb_voice_allowed or (
+                needs_doubao and not self.settings.tlb_voice_doubao_api_key
+            ):
                 raise VoiceError("credential_missing", "请先应用语音凭据配置", 409)
         self.enabled, self.narration_enabled = enabled, narration_enabled
         if not enabled:
