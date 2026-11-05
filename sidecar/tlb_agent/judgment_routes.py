@@ -56,7 +56,7 @@ VOICE_ADDRESSEE_QUESTIONS: dict[str, Noul] = {
     ),
     "follows_up": Noul(
         "「这句话」是否在延续或回应上一轮与助手的对话，包括省略主语的追问（例如“那后来呢”）。"
-        "本轮没有给出上一轮内容，无法判断时给低分。",
+        "若状态里给了「前几句」，据此判断；没有给则给低分。",
         yes_description="在接续上一轮与助手的对话。",
         no_description="是独立的新话题或不针对助手。",
     ),
@@ -72,12 +72,20 @@ VOICE_ADDRESSEE_QUESTIONS: dict[str, Noul] = {
 }
 
 
-def _preset_state(transcript: str) -> dict[str, str]:
-    """预设判定使用的结构化状态：场景与转写分开，问题才能各归各位。"""
-    return {
+def _preset_state(transcript: str, recent: list[str] | None = None) -> dict[str, Any]:
+    """预设判定使用的结构化状态：场景、上文、转写各占一列。
+
+    「前几句」必须单独成列，绝不能拼进「这句话」——早期把上下文和转写拼成一段，
+    模型会把上文当成正在说的话（"小T，现在几点"曾被判成在跟别人说）。
+    """
+    state: dict[str, Any] = {
         "场景": "说话人在自己家里说话；屋里有一个 AI 语音助手，用户平时叫它“小T”，可能还有其他人或电视声。",
         "这句话": transcript,
     }
+    lines = [line for line in (recent or []) if line][:6]
+    if lines:
+        state["前几句"] = lines
+    return state
 
 
 
@@ -105,6 +113,8 @@ class EvaluateRequest(BaseModel):
     # preset="voice_addressee" 时忽略 questions，直接跑内置的 5 个 noul
     preset: str | None = None
     questions: list[QuestionSpec] = Field(default_factory=list)
+    # 最近几轮对话（"用户：…" / "助手：…"），单独成列给模型做上下文，不拼进 state
+    recent: list[str] = Field(default_factory=list)
     model: str | None = None
     base_url: str | None = None
 
@@ -174,7 +184,7 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
     if not questions:
         raise HTTPException(status_code=400, detail="questions 为空，且未指定 preset")
     # 预设判定把场景与转写分开给：只给一段纯转写时，模型会猜"小T"是谁。
-    state: Any = _preset_state(req.state) if req.preset == "voice_addressee" else req.state
+    state: Any = _preset_state(req.state, req.recent) if req.preset == "voice_addressee" else req.state
     client = _client_or_400(req.model, req.base_url)
     try:
         answers = await client.judge(state, questions)

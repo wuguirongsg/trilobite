@@ -58,6 +58,13 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const speakingRef = useRef(false);
   /** 本段用户语音开始前是否正在播报：为真才进入续说判定。 */
   const interruptedRef = useRef(false);
+  /**
+   * 最近几句的对话快照（REQ-195），作为「前几句」交给接话判定。
+   *
+   * 没有这一列，判定只能看到孤立的一句：实测「那我们下午几点出发」单句被判成
+   * 在跟家人说（0.31），明明是在接着聊出行安排。只留最近 8 条，旧话题快速过期。
+   */
+  const recentTurns = useRef<string[]>([]);
 
   const appendMessage = useCallback((message: CompanionVoiceMessage) => {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
@@ -121,7 +128,10 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             // 接话判断（REQ-195）：开关打开时才判这句是否对它说的；关闭则一律回应。
             if (trimmed && isReplyGateEnabled()) {
               void (async () => {
-                const verdict = await judgeAddressee(trimmed, { useJev: true });
+                // 先取上文再补本句，否则这句会出现在自己的上下文里。
+                const recent = recentTurns.current.slice(-6);
+                const verdict = await judgeAddressee(trimmed, { useJev: true, recent });
+                recentTurns.current = [...recentTurns.current, `用户：${trimmed}`].slice(-8);
                 if (!valid()) return;
                 if (!verdict.addressed) {
                   if (interrupted) {

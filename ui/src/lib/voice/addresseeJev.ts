@@ -31,11 +31,12 @@ const ADDRESSED_NO = 0.25;
 const THIRD_PARTY_YES = 0.65;
 const WAKE_YES = 0.5;
 
-async function askJev(text: string): Promise<EvaluateResponse | null> {
+async function askJev(text: string, recent: string[]): Promise<EvaluateResponse | null> {
   const port = await resolveSidecarPort();
   const call = requestSidecarJson<EvaluateResponse>(port, "/judgment/evaluate", {
     method: "POST",
-    body: { state: text, preset: "voice_addressee" },
+    // recent 是「前几句」那一列，服务端单独放，不拼进 state 的「这句话」里。
+    body: { state: text, preset: "voice_addressee", recent },
   });
   return Promise.race([
     call,
@@ -62,14 +63,14 @@ function noul(data: EvaluateResponse, question: string): number | null {
  */
 export async function judgeAddressee(
   text: string,
-  options: { useJev: boolean },
+  options: { useJev: boolean; recent?: string[] },
 ): Promise<AddresseeVerdict> {
   const rule = judgeAddresseeByRule(text);
   if (!options.useJev || rule.strength === "strong") return rule;
 
   let data: EvaluateResponse | null = null;
   try {
-    data = await askJev(text);
+    data = await askJev(text, options.recent ?? []);
   } catch (error) {
     console.debug("[voice] jev_unavailable", { error: String(error) });
     return rule;
