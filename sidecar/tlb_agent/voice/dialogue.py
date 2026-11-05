@@ -4,8 +4,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import io
 import logging
 import time
+import wave
+
 import httpx
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -14,10 +17,93 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
-from .speech_lang import speech_language_directive
+from .speech_lang import SPEECH_LANGUAGE_NAMES, detect_speech_language, speech_language_directive
 from .speech_text import spoken_text
 
 logger = logging.getLogger(__name__)
+
+# 对话播报固定 24000 Hz：前端 dialogue.ts 对 sample_rate 有硬校验，本地 Kokoro
+# 正好输出这个采样率；不一致就如实报错，不在这里偷偷重采样。
+LOCAL_TTS_SAMPLE_RATE = 24000
+# Kokoro 的中英双语模型只覆盖这两种语言。其余语种与豆包音色冲突同构，
+# 都按「只跳过这一段」处理——整条回答静音，用户拿到的信息只会更少。
+LOCAL_TTS_LANGUAGES = frozenset({"zh", "en"})
+# 这些错误只影响当前段，不该把整条语音回答打断。
+SKIPPABLE_TTS_ERRORS = frozenset({"speech_language_mismatch", "local_engine_unavailable"})
+
+# 本地音色只覆盖中英。speech_lang.detect_speech_language 服务于豆包音色校验，
+# 短句宁可放行；这里漏拦的代价是 Kokoro 拿中文音素硬读外文，所以按「出现了
+# 这个文字系统的字符」判定，不看字符数。
+_FOREIGN_SCRIPT_RANGES = (
+    (0x0370, 0x03FF, "el"),  # 希腊字母
+    (0x0400, 0x04FF, "ru"),  # 西里尔字母
+    (0x0590, 0x05FF, "he"),  # 希伯来字母
+    (0x0600, 0x06FF, "ar"),  # 阿拉伯字母
+    (0x0900, 0x097F, "hi"),  # 天城文
+    (0x0E00, 0x0E7F, "th"),  # 泰文
+    (0x3040, 0x30FF, "ja"),  # 平假名 / 片假名
+    (0xAC00, 0xD7AF, "ko"),  # 谚文
+)
+
+# speech_lang 的名字表只覆盖语音链路常见语种，这里补上本地会拦到的其余几种。
+_FOREIGN_NAMES = {"el": "希腊语", "he": "希伯来语", "hi": "印地语", "th": "泰语"}
+
+
+def _foreign_script(text: str) -> str:
+    """返回文本里第一个超出中英能力的文字系统；没有则返回空串。"""
+    for char in text:
+        code = ord(char)
+        for start, end, lang in _FOREIGN_SCRIPT_RANGES:
+            if start <= code <= end:
+                return lang
+    return ""
+
+
+def _wav_to_pcm(wav: bytes) -> bytes:
+    """剥掉 WAV 头取 PCM16；格式不符直接拒绝，不把脏数据塞进 audio 事件。"""
+    try:
+        with wave.open(io.BytesIO(wav), "rb") as reader:
+            channels = reader.getnchannels()
+            width = reader.getsampwidth()
+            rate = reader.getframerate()
+            frames = reader.readframes(reader.getnframes())
+    except (wave.Error, EOFError) as exc:
+        raise VoiceError("local_audio_format", "本地语音返回的音频无法解析", 502) from exc
+    if channels != 1 or width != 2:
+        raise VoiceError("local_audio_format", "本地语音只支持单声道 16bit 音频", 502)
+    if rate != LOCAL_TTS_SAMPLE_RATE:
+        raise VoiceError(
+            "local_audio_format",
+            f"本地语音输出 {rate} Hz，对话播报需要 {LOCAL_TTS_SAMPLE_RATE} Hz",
+            502,
+        )
+    return frames
+
+
+async def _local_pcm(service, text: str) -> bytes:
+    """整句本地合成，返回 PCM16。
+
+    语种超出模型能力或引擎不可用时抛 VoiceError，由调用方按 SKIPPABLE_TTS_ERRORS
+    只跳过这一段。
+    """
+    lang = _foreign_script(text) or detect_speech_language(text)
+    text = spoken_text(text)
+    if not text:
+        raise VoiceError("empty_text", "没有可朗读的正文", 400)
+    if lang and lang not in LOCAL_TTS_LANGUAGES:
+        names = "、".join(SPEECH_LANGUAGE_NAMES.get(item, item) for item in sorted(LOCAL_TTS_LANGUAGES))
+        spoken_name = _FOREIGN_NAMES.get(lang) or SPEECH_LANGUAGE_NAMES.get(lang, lang)
+        raise VoiceError(
+            "speech_language_mismatch",
+            f"本地音色只能朗读{names}，这段文本是{spoken_name}，已跳过该段语音",
+            415,
+        )
+    engine = service.local_engine
+    if engine is None:
+        raise VoiceError("local_engine_unavailable", "本地语音未配置解释器或模型目录", 409)
+    from .local_provider import local_synthesize
+
+    return _wav_to_pcm(await local_synthesize(engine, text))
 
 PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自然的口语回答，通常一到三句，语言必须和用户本轮说话的语言一致。
 第一句尽量简短、直接切入回答（用中文时约 8 到 16 字），不说空泛的等待提示；使用短句和正常标点，不用 Markdown、代码块或列表。
@@ -159,21 +245,33 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                               "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms,
                               "public_text_ms": public_text_ms})
             tts_started = time.monotonic()
-            if client is None:
-                client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
-            stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
             skipped = ""
             try:
-                async for pcm in stream:
-                    await events.put({"type": "audio", "segment": segment, "kind": kind, "pcm": base64.b64encode(pcm).decode(),
-                                      "sample_rate": 24000, "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
+                if service.config.tts_provider == "local":
+                    pcm = await _local_pcm(service, text)
+                    await events.put({"type": "audio", "segment": segment, "kind": kind,
+                                      "pcm": base64.b64encode(pcm).decode(),
+                                      "sample_rate": LOCAL_TTS_SAMPLE_RATE,
+                                      "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
+                else:
+                    if client is None:
+                        client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
+                    stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
+                    try:
+                        async for chunk in stream:
+                            await events.put({"type": "audio", "segment": segment, "kind": kind,
+                                              "pcm": base64.b64encode(chunk).decode(),
+                                              "sample_rate": 24000,
+                                              "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
+                    finally:
+                        await stream.aclose()
             except VoiceError as error:
-                # 语种与音色冲突时只丢这一段语音，不能让整条回答随 502 一起静音。
-                if error.code != "speech_language_mismatch":
+                # 语种与音色冲突、或本地引擎不可用时只丢这一段语音：整条回答随 502
+                # 一起静音，用户得到的信号只会更少。
+                if error.code not in SKIPPABLE_TTS_ERRORS:
                     raise
                 skipped = error.code
-            finally:
-                await stream.aclose()
+                logger.warning("voice tts segment skipped: %s", error.code)
             if not skipped:
                 service.tested["tts"] = "verified"
             end_event = {"type": "sentence_end", "segment": segment}
