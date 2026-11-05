@@ -6,6 +6,7 @@ import { VoiceDialogue } from "../../lib/voice/dialogue";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
+import { INCOMPLETE_DEFER_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
@@ -87,6 +88,24 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
    * 人不会在一两秒内换个说话对象，所以这期间的「旁听」结论不可靠。
    */
   const lastUserTurnAt = useRef(0);
+  /**
+   * 正在等后半句的段落（REQ-195）。前半段以「然后」这类词收尾时挂在这里，
+   * 后半句一到就合并再判，避免前半被抢答、后半被判成旁听。
+   */
+  const tailWaiter = useRef<{ text: string; timer: number; resolve: (merged: string) => void } | null>(null);
+
+  /**
+   * 等后半句（REQ-195）。返回合并后的文本。
+   *
+   * 超时没等到就返回原文——宁可照常回答一句没说完的话，也绝不把它吞掉。
+   */
+  const waitForTail = (text: string) => new Promise<string>((resolve) => {
+    const timer = window.setTimeout(() => {
+      if (tailWaiter.current?.resolve === resolve) tailWaiter.current = null;
+      resolve(text);
+    }, INCOMPLETE_DEFER_MS);
+    tailWaiter.current = { text, timer, resolve };
+  });
 
   const appendMessage = useCallback((message: CompanionVoiceMessage) => {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
@@ -103,6 +122,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     recentTurns.current = [];
     assistantDraft.current = "";
     lastUserTurnAt.current = 0;
+    // 挂着的「等后半句」必须解开：会话都结束了，不能让那句永远悬在 await 上。
+    if (tailWaiter.current) {
+      window.clearTimeout(tailWaiter.current.timer);
+      tailWaiter.current.resolve(tailWaiter.current.text);
+      tailWaiter.current = null;
+    }
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
@@ -145,6 +170,17 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onText: (text) => {
             if (!valid()) return;
             const trimmed = text.trim();
+            // 后半句到货（REQ-195）：接在前半段后面一起判，这一次不再单独判定。
+            // 气泡仍然各自显示，因为用户确实是分两次说的。
+            if (trimmed && tailWaiter.current) {
+              const waiter = tailWaiter.current;
+              tailWaiter.current = null;
+              window.clearTimeout(waiter.timer);
+              appendMessage({ role: "user", text: trimmed });
+              setLastActivityAt(Date.now());
+              waiter.resolve(`${waiter.text}${trimmed}`);
+              return;
+            }
             const interrupted = interruptedRef.current;
             interruptedRef.current = false;
             if (trimmed) {
@@ -160,13 +196,20 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                   recentTurns.current = [...recentTurns.current, `助手：${assistantDraft.current}`].slice(-8);
                   assistantDraft.current = "";
                 }
+                // 未完成句合并（REQ-195）：以连词/逗号收尾的多半是被切开的半句，
+                // 等后半句到了再一起判。等不到就按原样回答，绝不吞掉这句话。
+                let mergedText = trimmed;
+                if (!interrupted && looksIncomplete(trimmed)) {
+                  mergedText = await waitForTail(trimmed);
+                  if (!valid()) return;
+                }
                 // 先取上文再补本句，否则这句会出现在自己的上下文里。
                 const recent = recentTurns.current.slice(-6);
                 // 距离自己上一句多久：一两秒内不可能已经换了个说话对象。
                 const continuity = Date.now() - lastUserTurnAt.current < 3000;
-                let verdict = await judgeAddressee(trimmed, { useJev: true, recent });
+                let verdict = await judgeAddressee(mergedText, { useJev: true, recent });
                 lastUserTurnAt.current = Date.now();
-                recentTurns.current = [...recentTurns.current, `用户：${trimmed}`].slice(-8);
+                recentTurns.current = [...recentTurns.current, `用户：${mergedText}`].slice(-8);
                 // 连续性豁免（REQ-195）：分句把一句完整的话切成两半时，后半句常被判「旁听」
                 // 直接丢掉——截图上「点击提交就已经停保了」就是这么消失的。紧接自己上一句、
                 // 又只有模型给的低分时，不让它一票否决；本地规则判出的旁听（叫了别人名字）仍然算数。
@@ -206,11 +249,11 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                     }
                     continueCount.current = attempt;
                     console.debug("[voice] continue_after_interruption", { reason: verdict.reason, attempt });
-                    void current.dialogue?.reply(trimmed, undefined, true);
+                    void current.dialogue?.reply(mergedText, undefined, true);
                     return;
                   }
                   // 没被打断，只是旁听 → 记进上下文，不出声。
-                  current.dialogue?.recordSideTalk(trimmed);
+                  current.dialogue?.recordSideTalk(mergedText);
                   console.debug("[voice] reply_gate_silent", {
                     backend: verdict.backend,
                     reason: verdict.reason,
