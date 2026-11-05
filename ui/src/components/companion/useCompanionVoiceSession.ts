@@ -4,6 +4,7 @@ import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
 import { VoiceDialogue } from "../../lib/voice/dialogue";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
+import { judgeAddresseeByRule } from "../../lib/voice/addressee";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 
 export interface CompanionVoiceMessage {
@@ -32,6 +33,15 @@ export interface CompanionVoiceSession {
 /** 会话里最多保留的轮次：气泡是当下对话的实时视图，滚太长的历史既没用也吃内存。 */
 const MAX_MESSAGES = 40;
 
+/**
+ * 同一轮回答最多续说几次（REQ-194）。用户定的规则是「连续 3 次被打断就暂停」，
+ * 即第 1、2 次打断后接着话题说，第 3 次就停下——所以这里的上限是 2。
+ */
+const MAX_CONTINUE = 2;
+
+/** 第 3 次被打断后的静默说明：留在气泡里可回溯，但不朗读。 */
+const CONTINUE_STOP_NOTE = "（连续被打断 3 次，我先停一下。想继续就叫我。）";
+
 /** Window-owned media session. Compact/expanded workspace mounts cannot stop it. */
 export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [state, setState] = useState<VoiceSessionState>("idle");
@@ -39,6 +49,14 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [messages, setMessages] = useState<CompanionVoiceMessage[]>([]);
   const [lastActivityAt, setLastActivityAt] = useState(0);
   const session = useRef<{ loop?: VoiceLoop; dialogue?: VoiceDialogue } | null>(null);
+  /** 连续被打断且判为旁听的次数（REQ-194）；一轮播完、针对本人插话或叫名字时归零。 */
+  const continueCount = useRef(0);
+  /** 当前是否在播报——只有播报期间被打断才可能需要续说。 */
+  const playingRef = useRef(false);
+  /** 用户是否正在说话：用于区分「自然播完」和「被打断」。 */
+  const speakingRef = useRef(false);
+  /** 本段用户语音开始前是否正在播报：为真才进入续说判定。 */
+  const interruptedRef = useRef(false);
 
   const appendMessage = useCallback((message: CompanionVoiceMessage) => {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
@@ -47,6 +65,10 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const stop = useCallback(() => {
     const previous = session.current;
     session.current = null;
+    continueCount.current = 0;
+    interruptedRef.current = false;
+    playingRef.current = false;
+    speakingRef.current = false;
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
@@ -71,6 +93,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         const loop = new VoiceLoop("voice:companion-control", {
           onSpeechStart: () => {
             if (!valid()) return;
+            speakingRef.current = true;
+            // 只有「正在播报时被插话」才可能需要续说；安静状态下开口从来不算。
+            interruptedRef.current = playingRef.current;
             current.dialogue?.setUserSpeaking(true);
             current.dialogue?.interrupt();
             setError("");
@@ -78,6 +103,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           },
           onSpeechEnd: () => {
             if (!valid()) return;
+            speakingRef.current = false;
             current.dialogue?.setUserSpeaking(false);
             setState((state) => reduceVoiceSession(state, { type: "user_speech_end" }));
           },
@@ -85,10 +111,31 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onText: (text) => {
             if (!valid()) return;
             const trimmed = text.trim();
+            const interrupted = interruptedRef.current;
+            interruptedRef.current = false;
             if (trimmed) {
               appendMessage({ role: "user", text: trimmed });
               setLastActivityAt(Date.now());
             }
+            if (trimmed && interrupted) {
+              const verdict = judgeAddresseeByRule(trimmed);
+              if (!verdict.addressed) {
+                const attempt = continueCount.current + 1;
+                if (attempt > MAX_CONTINUE) {
+                  // 连续第 3 次：不再续说，留一行可回溯的说明，不占用播报。
+                  continueCount.current = attempt;
+                  appendMessage({ role: "assistant", text: CONTINUE_STOP_NOTE });
+                  setState("listening");
+                  return;
+                }
+                continueCount.current = attempt;
+                console.debug("[voice] continue_after_interruption", { reason: verdict.reason, attempt });
+                void current.dialogue?.reply(trimmed, undefined, true);
+                return;
+              }
+            }
+            // 一句针对本人的话（或压根没被打断）→ 正常回答，并把连续计数归零。
+            continueCount.current = 0;
             void current.dialogue?.reply(text);
           },
           onError: (message) => { if (valid()) { stop(); setError(message); } },
@@ -98,7 +145,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         if (!valid()) return;
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
           onState: (phase) => { if (valid()) setState(phase); },
-          onPlaying: (playing) => loop.setPlaying(playing),
+          onPlaying: (playing) => {
+            loop.setPlaying(playing);
+            playingRef.current = playing;
+            // 一轮自然播完（用户没在说话）→ 连续打断计数归零。
+            if (!playing && !speakingRef.current) continueCount.current = 0;
+          },
           onBUpdate: () => { if (valid()) void refreshConvIndex(); },
           // 空串表示这一轮开始（先占一条空消息），随后每次句子事件回传的都是累计全文。
           onText: (generated) => {

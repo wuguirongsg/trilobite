@@ -176,14 +176,23 @@ export class VoiceDialogue {
     }
   }
 
-  async reply(text: string, notificationId?: string) {
+  async reply(text: string, notificationId?: string, continuation = false) {
     if (this.stopped || (!text.trim() && !notificationId)) return;
     this.lastActivity = Date.now();
     this.interrupt();
     const turn: Turn = { id: crypto.randomUUID(), revision: ++this.revision,
       controller: new AbortController(), heard: [], hadAudio: false, hadAnswerAudio: false, recorded: false };
     this.turn = turn;
-    if (!notificationId) this.history.push({ role: "user", content: text.slice(0, 2000) });
+    if (!notificationId) {
+      // 续说不是「用户提了新问题」，而是「刚才那句闲聊不是对你说的，接着上面说」。
+      // 旁听内容不进历史，只把一条续说指令放进上下文，模型才不会再回答一遍闲聊。
+      this.history.push({
+        role: "user",
+        content: continuation
+          ? `（刚才那句「${text.slice(0, 200)}」是旁人在跟别人说话，不是对你说的。开头先用一句很短的话自然承接（例如「好，我接着说」），然后接着你上一段的意思继续往下说；不要重复已经说过的内容，也不要评论那句闲聊。）`
+          : text.slice(0, 2000),
+      });
+    }
     this.handlers.onText("");
     this.handlers.onState("thinking");
     const signal = turn.controller.signal;
