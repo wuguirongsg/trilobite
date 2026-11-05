@@ -4,7 +4,7 @@ import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
 import { VoiceDialogue } from "../../lib/voice/dialogue";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
-import { judgeAddresseeByRule } from "../../lib/voice/addressee";
+import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 
@@ -118,32 +118,41 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
               appendMessage({ role: "user", text: trimmed });
               setLastActivityAt(Date.now());
             }
-            // 接话判断（REQ-195）：开启时才判这句是否对它说的；关闭则一律回应。
+            // 接话判断（REQ-195）：开关打开时才判这句是否对它说的；关闭则一律回应。
             if (trimmed && isReplyGateEnabled()) {
-              const verdict = judgeAddresseeByRule(trimmed);
-              if (!verdict.addressed) {
-                if (interrupted) {
-                  // 被打断，且这句是跟别人说的 → 接着上一话题继续说（REQ-194）。
-                  const attempt = continueCount.current + 1;
-                  if (attempt > MAX_CONTINUE) {
-                    // 连续第 3 次：不再续说，留一行可回溯的说明，不占用播报。
+              void (async () => {
+                const verdict = await judgeAddressee(trimmed, { useJev: true });
+                if (!valid()) return;
+                if (!verdict.addressed) {
+                  if (interrupted) {
+                    // 被打断，且这句是跟别人说的 → 接着上一话题继续说（REQ-194）。
+                    const attempt = continueCount.current + 1;
+                    if (attempt > MAX_CONTINUE) {
+                      // 连续第 3 次：不再续说，留一行可回溯的说明，不占用播报。
+                      continueCount.current = attempt;
+                      appendMessage({ role: "assistant", text: CONTINUE_STOP_NOTE });
+                      setState("listening");
+                      return;
+                    }
                     continueCount.current = attempt;
-                    appendMessage({ role: "assistant", text: CONTINUE_STOP_NOTE });
-                    setState("listening");
+                    console.debug("[voice] continue_after_interruption", { reason: verdict.reason, attempt });
+                    void current.dialogue?.reply(trimmed, undefined, true);
                     return;
                   }
-                  continueCount.current = attempt;
-                  console.debug("[voice] continue_after_interruption", { reason: verdict.reason, attempt });
-                  void current.dialogue?.reply(trimmed, undefined, true);
+                  // 没被打断，只是旁听 → 记进上下文，不出声。
+                  current.dialogue?.recordSideTalk(trimmed);
+                  console.debug("[voice] reply_gate_silent", {
+                    backend: verdict.backend,
+                    reason: verdict.reason,
+                  });
                   return;
                 }
-                // 没被打断，只是旁听 → 记进上下文，不出声。
-                current.dialogue?.recordSideTalk(trimmed);
-                console.debug("[voice] reply_gate_silent", { reason: verdict.reason });
-                return;
-              }
+                continueCount.current = 0;
+                void current.dialogue?.reply(text);
+              })();
+              return;
             }
-            // 针对本人的话（或开关关闭 / 压根没被打断）→ 正常回答，并归零连续计数。
+            // 开关关闭 → 完全回到旧行为：每句话都回应，被打断也照常回答。
             continueCount.current = 0;
             void current.dialogue?.reply(text);
           },
