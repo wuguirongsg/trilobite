@@ -102,7 +102,18 @@ export function JudgmentModelSettings() {
       await api.setApiKey("typesafe", keyDraft.trim());
       setHasKey(true);
       setKeyDraft("");
-      setFeedback("Key 已存入系统安全存储。重启 AI 引擎后生效。");
+      // 与聊天 Provider 的「保存并启用」保持一致：Key 在同一操作里注入并生效，
+      // 否则用户会误以为「保存成功但测试失败」是配置写错了。
+      setFeedback("Key 已保存，正在重启 AI 引擎以注入…");
+      try {
+        await api.restartSidecar();
+      } catch (restartError) {
+        setFeedback(
+          `Key 已保存，但重启 AI 引擎失败：${String(restartError)}。请手动点「重启 AI 引擎并重试」。`,
+        );
+        return;
+      }
+      await probe();
     } catch (error) {
       setFeedback(`保存 Key 失败：${String(error)}`);
     } finally {
