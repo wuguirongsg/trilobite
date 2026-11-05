@@ -101,6 +101,22 @@ export default function CompanionBubble({
                 className={`companion-bubble__row companion-bubble__row--${message.role}`}
               >
                 {message.text.trim() || "……"}
+                {message.judgment ? (
+                  // 接话判定的可见标记（REQ-195）：判错时用户能直接指认到哪句、哪条规则。
+                  // 用内联样式而不是新加样式表：气泡主题随表情变化，多一处配色更容易打架。
+                  <span
+                    title={`${message.judgment.backend === "jev" ? "判定模型" : "本地规则"}：${message.judgment.reason}`}
+                    style={{
+                      marginLeft: 6,
+                      fontSize: 10,
+                      opacity: message.judgment.addressed ? 0.5 : 0.75,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {message.judgment.addressed ? "· 对你说" : "· 旁听"}
+                    {`（${message.judgment.reason}）`}
+                  </span>
+                ) : null}
               </p>
             ))
           )}

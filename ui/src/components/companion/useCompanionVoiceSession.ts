@@ -8,9 +8,20 @@ import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 
+/** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
+export interface VoiceJudgment {
+  addressed: boolean;
+  /** 命中的规则名或模型结论，判错时能直接指认到哪一条。 */
+  reason: string;
+  /** rule = 本地词表；jev = 判定模型。 */
+  backend: string;
+}
+
 export interface CompanionVoiceMessage {
   role: "user" | "assistant";
   text: string;
+  /** 只在接话开关打开时存在；关掉开关就没有标记，行为回到「每句都答」。 */
+  judgment?: VoiceJudgment;
 }
 
 export interface CompanionVoiceSession {
@@ -65,6 +76,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
    * 在跟家人说（0.31），明明是在接着聊出行安排。只留最近 8 条，旧话题快速过期。
    */
   const recentTurns = useRef<string[]>([]);
+  /**
+   * 助手这一轮已经说出去的话（REQ-195）。onText 回传的是**累计全文**，
+   * 所以只能替换不能追加，否则同一句会重复进上文。
+   * 等用户下一句进来时才定稿落进 recentTurns，天然按轮成对。
+   */
+  const assistantDraft = useRef("");
 
   const appendMessage = useCallback((message: CompanionVoiceMessage) => {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
@@ -77,6 +94,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     interruptedRef.current = false;
     playingRef.current = false;
     speakingRef.current = false;
+    // 会话结束清空上文：下一次是从零开始的一段对话，不能带着上次的语境判接话。
+    recentTurns.current = [];
+    assistantDraft.current = "";
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
@@ -128,11 +148,36 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             // 接话判断（REQ-195）：开关打开时才判这句是否对它说的；关闭则一律回应。
             if (trimmed && isReplyGateEnabled()) {
               void (async () => {
+                // 助手上一轮说完的话先落进上文：省略主语的接话（「念吧」「接着」）
+                // 单看这一句永远判不出来，得让它知道自己刚说过什么。
+                if (assistantDraft.current) {
+                  recentTurns.current = [...recentTurns.current, `助手：${assistantDraft.current}`].slice(-8);
+                  assistantDraft.current = "";
+                }
                 // 先取上文再补本句，否则这句会出现在自己的上下文里。
                 const recent = recentTurns.current.slice(-6);
                 const verdict = await judgeAddressee(trimmed, { useJev: true, recent });
                 recentTurns.current = [...recentTurns.current, `用户：${trimmed}`].slice(-8);
                 if (!valid()) return;
+                // 判定结果回填到这条用户消息上，界面据此标出旁听/应答（REQ-195）。
+                // 判错时用户可以直接指着这一行说「这句标错了」，不必靠猜它为什么没出声。
+                setMessages((prev) => {
+                  const next = [...prev];
+                  for (let index = next.length - 1; index >= 0; index -= 1) {
+                    if (next[index].role === "user") {
+                      next[index] = {
+                        ...next[index],
+                        judgment: {
+                          addressed: verdict.addressed,
+                          reason: verdict.reason,
+                          backend: verdict.backend,
+                        },
+                      };
+                      return next;
+                    }
+                  }
+                  return prev;
+                });
                 if (!verdict.addressed) {
                   if (interrupted) {
                     // 被打断，且这句是跟别人说的 → 接着上一话题继续说（REQ-194）。
@@ -184,9 +229,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onText: (generated) => {
             if (!valid()) return;
             if (!generated) {
+              assistantDraft.current = "";
               appendMessage({ role: "assistant", text: "" });
               return;
             }
+            // 累计全文，替换而不是追加。
+            assistantDraft.current = generated;
             setMessages((prev) => {
               const next = [...prev];
               for (let index = next.length - 1; index >= 0; index -= 1) {
