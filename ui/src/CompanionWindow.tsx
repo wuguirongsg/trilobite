@@ -357,6 +357,8 @@ export default function CompanionWindow() {
               onClose={() => void closeBubble()}
               onSend={voice.sendText}
               onActivity={voice.touch}
+              hasPrevious={voice.hasPrevious}
+              onResumePrevious={voice.resumePrevious}
             />
           </>
         ) : (

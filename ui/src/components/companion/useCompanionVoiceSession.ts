@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
 import { VoiceDialogue } from "../../lib/voice/dialogue";
+import { requestIdentity, voiceFetch, type VoiceConnection } from "../../lib/voice/client";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
@@ -41,10 +42,30 @@ export interface CompanionVoiceSession {
   sendText(text: string): void;
   /** 用户正在输入：只刷新活动时间，让自动收起不要打断打字。 */
   touch(): void;
+  /** 是否还有更早的一段可以接着聊（REQ-196）。 */
+  hasPrevious: boolean;
+  /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
+  resumePrevious(): void;
 }
 
 /** 会话里最多保留的轮次：气泡是当下对话的实时视图，滚太长的历史既没用也吃内存。 */
 const MAX_MESSAGES = 40;
+
+/** 恢复时回填的轮次：够让人看见上次聊到哪，又不把气泡塞满。 */
+const RESTORED_MESSAGES = 6;
+
+/** /voice/thread/resume 与 /voice/thread/previous 的应答（REQ-196）。 */
+interface VoiceThreadPayload {
+  thread_id: string;
+  resumed: boolean;
+  recent: { role: "user" | "assistant"; content: string }[];
+  has_previous: boolean;
+}
+
+async function fetchVoiceThread(connection: VoiceConnection, path: string): Promise<VoiceThreadPayload> {
+  const response = await voiceFetch(connection, path, { ...requestIdentity(connection, crypto.randomUUID()) });
+  return await response.json() as VoiceThreadPayload;
+}
 
 /**
  * 同一轮回答最多续说几次（REQ-194）。用户定的规则是「连续 3 次被打断就暂停」，
@@ -61,6 +82,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<CompanionVoiceMessage[]>([]);
   const [lastActivityAt, setLastActivityAt] = useState(0);
+  /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
+  const [hasPrevious, setHasPrevious] = useState(false);
   const session = useRef<{ loop?: VoiceLoop; dialogue?: VoiceDialogue } | null>(null);
   /** 连续被打断且判为旁听的次数（REQ-194）；一轮播完、针对本人插话或叫名字时归零。 */
   const continueCount = useRef(0);
@@ -135,6 +158,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     setError("");
     // 会话结束就清空气泡内容：再开一次是从零开始的一段对话，不是接着上次。
     setMessages([]);
+    setHasPrevious(false);
     setLastActivityAt(0);
     setState("idle");
   }, []);
@@ -286,6 +310,15 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         current.loop = loop;
         await loop.start();
         if (!valid()) return;
+        // 接着上一段说（REQ-196）：先问一次「这一轮该接哪段」。取不到就当新段
+        // 从零开始——历史恢复失败不该让人开不了口。
+        const resumed = await fetchVoiceThread(loop.connection, "/thread/resume").catch(() => null);
+        if (!valid()) return;
+        setHasPrevious(Boolean(resumed?.has_previous));
+        if (resumed?.recent.length) {
+          setMessages(resumed.recent.slice(-RESTORED_MESSAGES)
+            .map((turn) => ({ role: turn.role, text: turn.content })));
+        }
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => {
@@ -320,7 +353,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           // 回答失败必须连会话一起收掉：只记错误会让人停在「我在听」——屏幕一直画麦克风、
           // 麦克风也一直在采集，而链路其实已经断了，看上去就是卡死回不到表情。
           onError: (message) => { if (valid()) { stop(); setError(message); } },
-        });
+        }, { history: resumed?.recent ?? [], threadId: resumed?.thread_id });
         current.dialogue.startNotifications();
       } catch (cause) {
         if (!valid()) return;
@@ -343,6 +376,35 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   }, [appendMessage]);
 
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
+
+  /**
+   * 接着上一段说（REQ-196）：把更早那一段的最近轮次接回当前对话。
+   *
+   * 只在用户明说时切：自动猜「你其实想聊昨天那件事」会打断当下的语境，
+   * 而真正需要的时刻用户自己最清楚。
+   */
+  const resumePrevious = useCallback(() => {
+    // 先把引用取成常量：await 之后 session.current 可能已被 stop() 换掉，
+    // 这里要保证切换的是「点下去时那一个」对话实例。
+    const sessionNow = session.current;
+    const dialogue = sessionNow?.dialogue;
+    const loop = sessionNow?.loop;
+    if (!dialogue || !loop) return;
+    void (async () => {
+      try {
+        const previous = await fetchVoiceThread(loop.connection, "/thread/previous");
+        if (!previous.thread_id || session.current?.dialogue !== dialogue) return;
+        dialogue.switchThread(previous.thread_id, previous.recent);
+        setHasPrevious(previous.has_previous);
+        setMessages(previous.recent.slice(-RESTORED_MESSAGES)
+          .map((turn) => ({ role: turn.role, text: turn.content })));
+        setLastActivityAt(Date.now());
+      } catch {
+        // 没有更早的段：保持当前会话不动，用户接着说什么就是什么。
+        setHasPrevious(false);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -369,5 +431,6 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), messages, lastActivityAt, toggle, sendText, touch };
+  return { state, error, active: isVoiceSessionActive(state), messages, lastActivityAt, toggle, sendText, touch,
+    hasPrevious, resumePrevious };
 }

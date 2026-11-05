@@ -55,6 +55,14 @@ export interface DialogueHandlers {
   onBUpdate?(): void;
 }
 
+/** 会话段的接续参数（REQ-196）：由 /voice/thread/resume 给出。 */
+export interface DialogueOptions {
+  /** 该段最近的轮次，进来就能接着上次说。 */
+  history?: readonly DialogueMessage[];
+  /** 当前段 id；后端据此把轮次归到同一段，并在跨段时注入上一段的交接。 */
+  threadId?: string;
+}
+
 interface Turn {
   id: string;
   controller: AbortController;
@@ -69,6 +77,7 @@ interface Turn {
 export class VoiceDialogue {
   private readonly player: PcmPlayer;
   private readonly history: DialogueMessage[] = [];
+  private threadId?: string;
   private turn?: Turn;
   private stopped = false;
   private revision = 0;
@@ -83,12 +92,31 @@ export class VoiceDialogue {
   private cancellation: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
-    private readonly handlers: DialogueHandlers) {
+    private readonly handlers: DialogueHandlers, options: DialogueOptions = {}) {
     this.player = new PcmPlayer(context, (playing) => {
       console.debug("[voice] playback_state", { request_id: this.turn?.id, playing, context: context.state });
       handlers.onPlaying(playing);
       if (!this.stopped) handlers.onState(playing ? "speaking" : this.turn ? "thinking" : "listening");
     });
+    if (options.threadId) this.threadId = options.threadId;
+    if (options.history?.length) this.replaceHistory(options.history);
+  }
+
+  /**
+   * 换到另一段历史（REQ-196）：打开语音时恢复上次那段，或用户点「接着上一段说」。
+   *
+   * 只带最近 20 轮：上下文要接得上话头，不必把整段都塞给模型，也不该让首字延迟
+   * 随历史长度一起涨。
+   */
+  switchThread(threadId: string, history: readonly DialogueMessage[]) {
+    this.interrupt();
+    this.threadId = threadId || undefined;
+    this.replaceHistory(history);
+    this.lastActivity = Date.now();
+  }
+
+  private replaceHistory(history: readonly DialogueMessage[]) {
+    this.history.splice(0, this.history.length, ...history.slice(-20).map((m) => ({ ...m })));
   }
 
   setUserSpeaking(speaking: boolean) {
@@ -224,6 +252,7 @@ export class VoiceDialogue {
         ...requestIdentity(this.connection, turn.id),
         messages: notificationId ? [{ role: "user", content: "播报B的公开进展" }] : this.history.slice(-20),
         ...(notificationId ? { notification_id: notificationId } : {}),
+        ...(this.threadId ? { thread_id: this.threadId } : {}),
         ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: turn.revision } : {}),
       }, signal);
       stage = "model_stream";

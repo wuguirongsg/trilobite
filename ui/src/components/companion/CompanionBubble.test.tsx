@@ -22,6 +22,8 @@ function renderBubble(overrides: Partial<BubbleProps> = {}) {
     onClose: vi.fn(),
     onSend: vi.fn(),
     onActivity: vi.fn(),
+    hasPrevious: false,
+    onResumePrevious: vi.fn(),
     ...overrides,
   };
   act(() => root.render(<CompanionBubble {...props} />));

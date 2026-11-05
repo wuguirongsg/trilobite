@@ -95,6 +95,9 @@ class DialogueRequest(VoiceRequest):
     messages: list[DialogueMessage] = Field(min_length=1, max_length=20)
     session_id: str | None = Field(default=None, min_length=1, max_length=80)
     turn_revision: int | None = Field(default=None, ge=1)
+    # 会话段（REQ-196）：由 /thread/resume 给出。缺省时后端自己解析一段，
+    # 保证老客户端也能把轮次落到某个段里，而不是散成无主记录。
+    thread_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def session_and_revision(self):

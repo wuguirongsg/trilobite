@@ -717,7 +717,8 @@ class MemoryEventExtractor:
 # ── 语音可见文本 ──────────────────────────────────────────────────────────────
 
 def record_voice_turn(root: Path, *, turn_id: str, role: str, text: str, project_id: str | None = None,
-                      created_at: float | None = None) -> MemorySource | None:
+                      created_at: float | None = None,
+                      thread_id: str | None = None) -> MemorySource | None:
     """持久化语音轮次的可见文本（不含音频）；同一 turn_id 只写一次。"""
     root = absolute_root(root)
     segment(turn_id)
@@ -734,6 +735,10 @@ def record_voice_turn(root: Path, *, turn_id: str, role: str, text: str, project
         pass
     row = {"turn_id": turn_id, "role": role, "text": text[:20000], "project_id": project_id,
            "created_at": float(created_at if created_at is not None else time.time())}
+    if thread_id:
+        # 会话段边界由 voice/threads.json 维护，这里只附带指针；旧行没有这个字段，
+        # 读取方必须容忍缺失（threads.py 就是按「匹配不上就跳过」处理的）。
+        row["thread_id"] = thread_id
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     return reader.voice_turn(turn_id)

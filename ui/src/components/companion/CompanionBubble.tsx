@@ -18,6 +18,10 @@ export interface CompanionBubbleProps {
   onClose(): void;
   onSend(text: string): void;
   onActivity(): void;
+  /** 是否还有更早的一段可以接着聊（REQ-196）。 */
+  hasPrevious: boolean;
+  /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
+  onResumePrevious(): void;
 }
 
 /**
@@ -36,6 +40,8 @@ export default function CompanionBubble({
   onClose,
   onSend,
   onActivity,
+  hasPrevious,
+  onResumePrevious,
 }: CompanionBubbleProps) {
   const [draft, setDraft] = useState("");
   const focusedRef = useRef(false);
@@ -90,9 +96,34 @@ export default function CompanionBubble({
 
         <div className="companion-bubble__list" ref={listRef} aria-live="polite">
           {messages.length === 0 ? (
-            <p className="companion-bubble__empty">
-              {voiceActive ? "我在听，说完一句就会回你；也可以在这里打字。" : status.hint}
-            </p>
+            <>
+              <p className="companion-bubble__empty">
+                {voiceActive ? "我在听，说完一句就会回你；也可以在这里打字。" : status.hint}
+              </p>
+              {hasPrevious ? (
+                // 「接着上一段说」（REQ-196）：隔了一段时间再开口，默认是新的一段，
+                // 因此给它一个显式入口回去——否则用户只能重述昨天说到哪。
+                // 内联样式与接话标记同源考虑：气泡配色随表情变化，少一处样式表更不容易撞色。
+                <button
+                  type="button"
+                  onClick={onResumePrevious}
+                  style={{
+                    margin: "0 auto 8px",
+                    padding: "4px 10px",
+                    fontSize: 11,
+                    lineHeight: 1.6,
+                    borderRadius: 999,
+                    border: "1px solid currentColor",
+                    background: "transparent",
+                    color: "inherit",
+                    opacity: 0.75,
+                    cursor: "pointer",
+                  }}
+                >
+                  接着上一段说
+                </button>
+              ) : null}
+            </>
           ) : (
             messages.map((message, index) => (
               <p

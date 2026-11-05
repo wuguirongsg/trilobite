@@ -146,7 +146,8 @@ def public_text(content: object) -> str:
     return ""
 
 
-async def reply_events(req: DialogueRequest, service, *, notification_text: str | None = None):
+async def reply_events(req: DialogueRequest, service, *, notification_text: str | None = None,
+                       carry_over: str = ""):
     """Bounded producer/consumer queues overlap LLM generation with TTS playback.
 
     Cancelling this iterator closes both provider streams, including when either
@@ -157,6 +158,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     history = await asyncio.to_thread(_history_block)
     if history:
         system = system + "\n\n" + history
+    if carry_over.strip():
+        # 新一段的头一轮才带交接：语音首字延迟敏感，这段只在跨段时多一次拼接，
+        # 不额外调用模型（抽取在 threads.carry_over_text 里是纯函数）。
+        system = system + "\n\n【上一段语音对话】以下是上一段对话的交接，用来自然接上话头。"
+        system += "它不是用户本轮说的话，也不要直接复述给用户：\n" + carry_over.strip()
     messages = [SystemMessage(content=system)] + [
         HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
         for m in req.messages
@@ -314,10 +320,17 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             await client.aclose()
 
 
-async def encoded_reply(req: DialogueRequest, service, *, notification_text: str | None = None):
+async def encoded_reply(req: DialogueRequest, service, *, notification_text: str | None = None,
+                        carry_over: str = ""):
     """NDJSON errors stay inside the stream, with no provider response/key leakage."""
     import json
-    stream = reply_events(req, service, notification_text=notification_text) if notification_text is not None else reply_events(req, service)
+    # 与 routes 同一口径：没有额外上下文就走最朴素的调用，保住既有调用契约。
+    if carry_over:
+        stream = reply_events(req, service, notification_text=notification_text, carry_over=carry_over)
+    elif notification_text is not None:
+        stream = reply_events(req, service, notification_text=notification_text)
+    else:
+        stream = reply_events(req, service)
     started = time.monotonic()
     last_event = "none"
     context = {"run_id": req.request_id, "event": "voice.dialogue"}

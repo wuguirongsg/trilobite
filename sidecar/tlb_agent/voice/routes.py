@@ -27,21 +27,56 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/voice")
 
 
-def record_dialogue_turn(req: DialogueRequest, role: str, text: str) -> None:
+def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "") -> None:
     """持久化语音轮次的可见文本（不含音频）；失败不得影响语音链路。
 
-    未持久化的旧语音历史无法回填，这里只保证从此以后可查。
+    未持久化的旧语音历史无法回填，这里只保证从此以后可查。thread_id 让这些轮次
+    归到某一段（REQ-196），恢复时才能按段取回最近几轮。
     """
     if not isinstance(text, str) or not text.strip():
         return
     try:
         from tlb_agent.core.paths import data_root
         from tlb_agent.memory.event_capture import record_voice_turn
+        from .threads import VoiceThreadStore
 
-        record_voice_turn(data_root(), turn_id=f"{req.request_id}:{role}", role=role, text=text,
-                          project_id=None, created_at=time.time())
+        root = data_root()
+        record_voice_turn(root, turn_id=f"{req.request_id}:{role}", role=role, text=text,
+                          project_id=None, created_at=time.time(), thread_id=thread_id or None)
+        if thread_id:
+            # 先正文后索引：正文丢了而计数先涨，恢复时会读到「有段没内容」。
+            VoiceThreadStore(root).record(thread_id, role, text)
     except Exception:  # noqa: BLE001 - 记忆失败不影响对话
         logger.warning("voice turn not recorded in memory", exc_info=True)
+
+
+def resolve_thread(req: DialogueRequest) -> tuple[str, str]:
+    """确定本轮属于哪一段，并取出该段开头该带的交接文本（REQ-196）。
+
+    失败一律降级成「无段、无交接」：历史接不上比语音起不来代价小得多。
+    """
+    thread_id = (req.thread_id or "").strip()
+    if not thread_id:
+        # 没带段的请求（旧客户端、B 通知轮次）保持原行为：不建段、不写索引，
+        # 轮次正文照旧落 voice-turns.jsonl。会话段由 /thread/resume 显式开启。
+        return "", ""
+    try:
+        from tlb_agent.core.paths import data_root
+        from .threads import VoiceThreadStore
+
+        return thread_id, VoiceThreadStore(data_root()).pending_carry_over(thread_id)
+    except Exception:  # noqa: BLE001 - 线程不可用不影响本轮对话
+        logger.warning("voice thread resolve failed", exc_info=True)
+        return thread_id, ""
+
+
+def thread_view_payload(view) -> dict:
+    return {
+        "thread_id": view.thread_id,
+        "resumed": view.resumed,
+        "recent": [{"role": turn.role, "content": turn.content} for turn in view.recent],
+        "has_previous": view.has_previous,
+    }
 
 
 def authenticated(token: str) -> bool:
@@ -120,6 +155,40 @@ async def interrupt(req: TurnRequest):
             service.jobs.pop(old_turn, None)
         service.dialogue_jobs.discard(old_turn)
     return {"interrupted": True}
+
+
+@router.post("/thread/resume", dependencies=[Depends(require_token)])
+async def thread_resume(req: VoiceRequest):
+    """这一轮该接哪一段，以及该段最近的原文（REQ-196）。
+
+    切换依据只有空闲间隔与容量，不看日历：跨零点接着说仍是同一段；
+    隔了一夜再开口会开新段，但带上上一段的交接。
+    """
+    from tlb_agent.core.paths import data_root
+    from .threads import VoiceThreadStore
+
+    try:
+        view = VoiceThreadStore(data_root()).resolve()
+    except Exception as error:  # noqa: BLE001 - 存储异常要如实报，不假装有空历史
+        logger.warning("voice thread resume failed", exc_info=True)
+        raise http_error(VoiceError("thread_unavailable", "语音历史暂不可用，请稍后重试", 503)) from error
+    return thread_view_payload(view)
+
+
+@router.post("/thread/previous", dependencies=[Depends(require_token)])
+async def thread_previous(req: VoiceRequest):
+    """强制续接上一条段（「接着上一段说」）。没有更早的段时返回空 thread_id。"""
+    from tlb_agent.core.paths import data_root
+    from .threads import VoiceThreadStore
+
+    try:
+        view = VoiceThreadStore(data_root()).previous()
+    except Exception:  # noqa: BLE001
+        logger.warning("voice thread previous failed", exc_info=True)
+        view = None
+    if view is None:
+        return {"thread_id": "", "resumed": False, "recent": [], "has_previous": False}
+    return thread_view_payload(view)
 
 
 @router.post("/session/close", dependencies=[Depends(require_token)])
@@ -236,7 +305,8 @@ async def dialogue(req: DialogueRequest):
         raise http_error(error) from error
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
-    record_dialogue_turn(req, "user", req.messages[-1].content)
+    thread_id, carry_over = resolve_thread(req)
+    record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
 
     def current():
         if req.session_id:
@@ -247,7 +317,14 @@ async def dialogue(req: DialogueRequest):
         return True
 
     async def produce():
-        stream = encoded_reply(req, service, notification_text=notification_text) if notification_text is not None else encoded_reply(req, service)
+        # 只在确实有额外上下文时才传关键字参数：既保住对旧调用方式的兼容，
+        # 也让每个分支的入参一眼可读（无段、无通知就是最朴素的两参数调用）。
+        if carry_over:
+            stream = encoded_reply(req, service, notification_text=notification_text, carry_over=carry_over)
+        elif notification_text is not None:
+            stream = encoded_reply(req, service, notification_text=notification_text)
+        else:
+            stream = encoded_reply(req, service)
         answer: list[str] = []
         try:
             async for data in stream:
@@ -263,7 +340,7 @@ async def dialogue(req: DialogueRequest):
                 await queue.put(data)
         finally:
             await stream.aclose()
-            record_dialogue_turn(req, "assistant", "".join(answer))
+            record_dialogue_turn(req, "assistant", "".join(answer), thread_id)
             if service.jobs.get(req.request_id) is asyncio.current_task():
                 service.jobs.pop(req.request_id, None)
             service.dialogue_jobs.discard(req.request_id)

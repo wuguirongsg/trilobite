@@ -1,0 +1,285 @@
+"""语音对话线程（REQ-196）：把语音轮次组织成可持久化的「会话段」。
+
+为什么不按天切：人心里一段对话结束于沉默和话题转向，不是零点。按天切会切断
+跨零点的连续讲述，又会把一天内不相干的多段压在一起。所以这里只有两个依据——
+空闲间隔（主）与段内容量（兜底），日历不参与切分。
+
+轮次正文不在这里复制：仍由 memory/events-v1/voice-turns.jsonl 承载（该文件
+本来就在记可见文本），本模块只在索引里维护段边界，读的时候按 thread_id 过滤。
+这样同一份对话不会有第二个副本，也不会出现两处不一致。
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# 空闲 30 分钟：短于此继续同一段，长于此认为「这段聊完了」。
+IDLE_SECONDS = 1800.0
+# 段内容量兜底：再长的连续对话，上下文也必须收口。
+MAX_TURNS = 60
+# 恢复时带回的最近轮次：够接住话头，又不把首字延迟拖长。
+RECENT_TURNS = 6
+# 交接摘要预算（字符）：core 记忆占 700，语音 prompt 还要放当前轮，
+# 400 是「交代清楚在聊什么、说到哪」而不挤占当前问题的量级。
+CARRY_OVER_CHARS = 400
+# 交接里的末尾原文句数：开头给主题，末尾给进度。
+CARRY_OVER_TAIL = 2
+_LINE_CHARS = 120
+
+_INDEX_PARTS = ("voice", "threads.json")
+_TURNS_PARTS = ("memory", "events-v1", "voice-turns.jsonl")
+
+
+@dataclass(frozen=True)
+class ThreadTurn:
+    role: str
+    content: str
+    created_at: float = 0.0
+
+
+@dataclass
+class ThreadView:
+    """「该用哪一段、带什么上下文」的答案。"""
+
+    thread_id: str
+    resumed: bool
+    recent: list[ThreadTurn] = field(default_factory=list)
+    carry_over: str = ""
+    has_previous: bool = False
+
+
+def _clip(text: str, limit: int = _LINE_CHARS) -> str:
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[: max(limit - 1, 0)] + "…"
+
+
+def carry_over_text(
+    turns: list[ThreadTurn], budget: int = CARRY_OVER_CHARS, tail: int = CARRY_OVER_TAIL
+) -> str:
+    """从一段轮次里抽交接文本：开头那条用户话 + 末尾几条原文。
+
+    确定性抽取，不调用模型——语音首字延迟经不起一次额外推理，而交接需要的只是
+    「在聊什么、说到哪」，不需要多漂亮的概括。开头那句通常交代了主题，末尾几句
+    交代了进度，中间过程交给事件检索去补。
+    """
+    said = [turn for turn in turns if str(turn.content or "").strip()]
+    if not said:
+        return ""
+    kept = max(int(tail), 1)
+    tail_start = max(len(said) - kept, 0)
+    lines: list[str] = []
+    opening = next((index for index, turn in enumerate(said) if turn.role == "user"), -1)
+    if 0 <= opening < tail_start:
+        lines.append(f"这段开头是：{_clip(said[opening].content)}")
+    for turn in said[tail_start:]:
+        who = "用户" if turn.role == "user" else "你"
+        lines.append(f"{who}：{_clip(turn.content)}")
+    text = "\n".join(lines)
+    return text if len(text) <= budget else text[: max(budget - 1, 0)] + "…"
+
+
+def render_carry_over(view: ThreadView) -> str:
+    """把交接文本包成可直接拼进 system prompt 的段落；没有就返回空串。"""
+    if not view.carry_over.strip():
+        return ""
+    return (
+        "【上一段语音对话】以下是上一段对话的交接，用来自然接上话头。"
+        "它不是用户本轮说的话，也不要直接复述给用户：\n" + view.carry_over.strip()
+    )
+
+
+class VoiceThreadStore:
+    """线程索引 + 轮次引用。
+
+    索引落在 ``voice/threads.json``（小文件、原子替换），轮次正文仍在
+    ``memory/events-v1/voice-turns.jsonl``。写入是「每轮一次索引更新」，
+    语音链路本身就是单窗口串行，不需要额外加锁。
+    """
+
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+
+    # --- 路径 -------------------------------------------------------------
+    @property
+    def index_path(self) -> Path:
+        return self.root.joinpath(*_INDEX_PARTS)
+
+    @property
+    def turns_path(self) -> Path:
+        return self.root.joinpath(*_TURNS_PARTS)
+
+    # --- 索引读写 ---------------------------------------------------------
+    def _read_index(self) -> dict:
+        try:
+            data = json.loads(self.index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # 索引缺失或损坏都按「还没有任何段」处理：宁可丢边界，不要让语音起不来。
+            return {"threads": [], "active": None}
+        if not isinstance(data, dict):
+            return {"threads": [], "active": None}
+        threads = [
+            entry
+            for entry in (data.get("threads") or [])
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]
+        ]
+        active = data.get("active")
+        return {"threads": threads, "active": active if isinstance(active, str) else None}
+
+    def _write_index(self, index: dict) -> None:
+        self.index_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.index_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+        # 原子替换：半个索引会让下一次恢复找不到段，还会把进行中的对话判成新段。
+        tmp.replace(self.index_path)
+
+    @staticmethod
+    def _entry(index: dict, thread_id: str | None) -> dict | None:
+        if not thread_id:
+            return None
+        return next((entry for entry in index["threads"] if entry.get("id") == thread_id), None)
+
+    @staticmethod
+    def _latest_other(index: dict, thread_id: str | None) -> dict | None:
+        others = [entry for entry in index["threads"] if entry.get("id") != thread_id]
+        if not others:
+            return None
+        return max(others, key=lambda entry: float(entry.get("started_at") or 0.0))
+
+    # --- 轮次读取 ---------------------------------------------------------
+    def turns(self, thread_id: str) -> list[ThreadTurn]:
+        """按 thread_id 从 voice-turns.jsonl 里取该段轮次。
+
+        旧行没有 thread_id（本需求之前写入的），自然被过滤掉；半行/坏行跳过而不是
+        整段失败——一段历史读不出来，不该让这次语音起不来。
+        """
+        if not thread_id:
+            return []
+        collected: list[ThreadTurn] = []
+        try:
+            with self.turns_path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(row, dict) or row.get("thread_id") != thread_id:
+                        continue
+                    role, text = row.get("role"), row.get("text")
+                    if role not in {"user", "assistant"} or not str(text or "").strip():
+                        continue
+                    collected.append(
+                        ThreadTurn(role, str(text), float(row.get("created_at") or 0.0))
+                    )
+        except OSError:
+            return []
+        return collected
+
+    # --- 判定 -------------------------------------------------------------
+    @staticmethod
+    def _continues(entry: dict, now: float) -> bool:
+        last_at = float(entry.get("last_at") or 0.0)
+        turns = int(entry.get("turns") or 0)
+        if turns >= MAX_TURNS:
+            return False  # 容量兜底：这一段该收了
+        gap = now - last_at
+        # gap < 0 说明时钟被回拨（休眠唤醒/改系统时间）。此时不知道过了多久，
+        # 按「继续」处理比凭空开新段更保守——上下文多带一点，好过突然失忆。
+        return gap <= IDLE_SECONDS
+
+    def resolve(self, now: float | None = None) -> ThreadView:
+        """决定这一轮属于哪一段，以及要带什么上下文。"""
+        moment = time.time() if now is None else float(now)
+        index = self._read_index()
+        entry = self._entry(index, index.get("active"))
+        if entry is not None and self._continues(entry, moment):
+            return ThreadView(
+                thread_id=entry["id"],
+                resumed=True,
+                recent=self.turns(entry["id"])[-RECENT_TURNS:],
+                has_previous=len(index["threads"]) > 1,
+            )
+        active_id = index.get("active")
+        # 打开就关的会话会留下没有轮次的空段：它们既无可恢复内容，也会让
+        # 「上一段」指向一片空白，顺手清掉。
+        index["threads"] = [entry for entry in index["threads"] if int(entry.get("turns") or 0) > 0]
+        # 要交接的「上一段」就是即将结束的这一段；它若是空段（刚被清掉），
+        # 才退回到更早的一段。
+        previous = self._entry(index, active_id) or self._latest_other(index, active_id)
+        thread_id = uuid.uuid4().hex
+        carry = carry_over_text(self.turns(previous["id"])) if previous else ""
+        entry = {"id": thread_id, "started_at": moment, "last_at": moment, "turns": 0}
+        if carry:
+            # 交接存进索引而不是只返回给调用方：真正要注入 prompt 的是 /dialogue，
+            # 它和 resolve 是两个请求，中间隔着前端一次往返。
+            entry["carry_over"] = carry
+        index["threads"].append(entry)
+        index["active"] = thread_id
+        self._write_index(index)
+        return ThreadView(
+            thread_id=thread_id,
+            resumed=False,
+            recent=[],
+            carry_over=carry,
+            has_previous=len(index["threads"]) > 1,
+        )
+
+    def pending_carry_over(self, thread_id: str) -> str:
+        """取出该段的交接文本并消耗掉（一次性）。
+
+        消耗式：同一段只该在开头注入一次，否则每轮都会把「上一段」重讲一遍。
+        """
+        if not thread_id:
+            return ""
+        index = self._read_index()
+        entry = self._entry(index, thread_id)
+        if entry is None:
+            return ""
+        carry = entry.pop("carry_over", "")
+        if not isinstance(carry, str) or not carry.strip():
+            return ""
+        self._write_index(index)
+        return carry
+
+    def previous(self, now: float | None = None) -> ThreadView | None:
+        """强制切回上一条段（「接着上一段说」）。没有更早的段就返回 None。"""
+        moment = time.time() if now is None else float(now)
+        index = self._read_index()
+        entry = self._latest_other(index, index.get("active"))
+        if entry is None:
+            return None
+        entry["last_at"] = moment
+        index["active"] = entry["id"]
+        self._write_index(index)
+        return ThreadView(
+            thread_id=entry["id"],
+            resumed=True,
+            recent=self.turns(entry["id"])[-RECENT_TURNS:],
+            has_previous=self._latest_other(index, entry["id"]) is not None,
+        )
+
+    def record(
+        self, thread_id: str, role: str, text: str, now: float | None = None
+    ) -> int:
+        """把一轮记进段内，返回该段累计轮次。正文由调用方写进 voice-turns.jsonl。"""
+        if role not in {"user", "assistant"} or not str(text or "").strip():
+            return 0
+        if not thread_id:
+            return 0
+        moment = time.time() if now is None else float(now)
+        index = self._read_index()
+        entry = self._entry(index, thread_id)
+        if entry is None:
+            entry = {"id": thread_id, "started_at": moment, "last_at": moment, "turns": 0}
+            index["threads"].append(entry)
+        entry["last_at"] = moment
+        entry["turns"] = int(entry.get("turns") or 0) + 1
+        # 记一轮就把它设为活跃段：用户主动接着上一段说时，后续轮次自然归到这里。
+        index["active"] = thread_id
+        self._write_index(index)
+        return entry["turns"]
