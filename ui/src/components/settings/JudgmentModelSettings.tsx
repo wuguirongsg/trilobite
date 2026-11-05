@@ -48,6 +48,7 @@ export function JudgmentModelSettings() {
   const [hasKey, setHasKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [probing, setProbing] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [sample, setSample] = useState("小T，帮我看下现在几点了");
@@ -106,6 +107,20 @@ export function JudgmentModelSettings() {
       setFeedback(`保存 Key 失败：${String(error)}`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function restartEngine() {
+    setRestarting(true);
+    setFeedback("正在重启 AI 引擎…");
+    try {
+      await api.restartSidecar();
+      setFeedback("AI 引擎已重启，正在重试连接…");
+      await probe();
+    } catch (error) {
+      setFeedback(`重启失败：${String(error)}`);
+    } finally {
+      setRestarting(false);
     }
   }
 
@@ -234,6 +249,14 @@ export function JudgmentModelSettings() {
           onClick={() => void probe()}
         >
           {probing ? "测试中…" : "测试连接"}
+        </button>
+        <button
+          type="button"
+          className="rounded border border-outline-variant/30 px-3 py-1.5 text-xs"
+          disabled={restarting || loading}
+          onClick={() => void restartEngine()}
+        >
+          {restarting ? "重启中…" : "重启 AI 引擎并重试"}
         </button>
       </div>
 
