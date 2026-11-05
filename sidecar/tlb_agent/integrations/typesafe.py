@@ -31,7 +31,9 @@ import httpx
 
 logger = logging.getLogger("tlb_agent.integrations.typesafe")
 
-_API_URL = "https://api.typesafe.ai/v1/systemone"
+_DEFAULT_BASE_URL = "https://api.typesafe.ai/v1"
+# 兼容旧常量名（文档/注释里仍以 _API_URL 指代判定端点）
+_API_URL = f"{_DEFAULT_BASE_URL}/systemone"
 # 生产建议锁定版本（官方 models 文档：别名会随发版漂移，响应里的 model
 # 字段会回报实际版本号，用于审计日志）。
 _DEFAULT_MODEL = "jev-latest"
@@ -89,7 +91,7 @@ class Score:
         }
 
 
-def get_jev_client() -> JevClient | None:
+def get_jev_client(model: str | None = None, base_url: str | None = None) -> JevClient | None:
     """按 TLB_* 凭据约定构造客户端；未配置 key 时返回 None（调用方降级）。
 
     兼容读取 TLB_TYPESAFE_API_KEY 与 TYPESAFE_API_KEY 两个变量名，
@@ -103,15 +105,49 @@ def get_jev_client() -> JevClient | None:
     )
     if not key:
         return None
-    return JevClient(api_key=key)
+    return JevClient(api_key=key, model=model or _DEFAULT_MODEL, base_url=base_url or _DEFAULT_BASE_URL)
 
 
 class JevClient:
     """异步判定客户端。一次请求并行评估全部问题（官方 speculative fan-out）。"""
 
-    def __init__(self, api_key: str, model: str = _DEFAULT_MODEL) -> None:
+    def __init__(self, api_key: str, model: str = _DEFAULT_MODEL, base_url: str = _DEFAULT_BASE_URL) -> None:
         self._api_key = api_key
         self._model = model
+        self._base_url = (base_url or _DEFAULT_BASE_URL).rstrip("/")
+        # 最近一次调用的耗时（毫秒），供设置页「测试连接」显示延迟
+        self.last_elapsed_ms: float | None = None
+
+    async def list_models(self) -> list[dict[str, Any]]:
+        """列出账号可用的模型（GET /v1/models），用于「测试连接」。"""
+        import time as _time
+
+        started = _time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=_TIMEOUT_S) as client:
+                resp = await client.get(
+                    f"{self._base_url}/models",
+                    headers={"Authorization": f"Bearer {self._api_key}"},
+                )
+        except httpx.HTTPError as e:
+            raise JevError(f"网络错误: {type(e).__name__}: {e}") from e
+        self.last_elapsed_ms = (_time.perf_counter() - started) * 1000.0
+
+        if resp.status_code == 401:
+            raise JevError("鉴权失败（401）：检查 TypeSafe API Key")
+        if resp.status_code >= 400:
+            raise JevError(f"API 错误 {resp.status_code}: {resp.text[:500]}")
+        data = resp.json()
+        items = data.get("data") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise JevError(f"响应缺少模型列表: {str(data)[:300]}")
+        out: list[dict[str, Any]] = []
+        for item in items:
+            if isinstance(item, dict):
+                out.append({k: item.get(k) for k in ("id", "name", "description", "created") if item.get(k) is not None})
+            elif isinstance(item, str):
+                out.append({"id": item})
+        return out
 
     async def judge(
         self,
@@ -139,10 +175,13 @@ class JevClient:
             "questions": {k: q.to_payload() for k, q in questions.items()},
         }
 
+        import time as _time
+
+        started = _time.perf_counter()
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT_S) as client:
                 resp = await client.post(
-                    _API_URL,
+                    f"{self._base_url}/systemone",
                     headers={
                         "Authorization": f"Bearer {self._api_key}",
                         "Content-Type": "application/json",
@@ -152,6 +191,8 @@ class JevClient:
         except httpx.HTTPError as e:
             # 网络层故障（DNS/TLS/超时/连接重置）统一包装，调用方只需捕获 JevError
             raise JevError(f"网络错误: {type(e).__name__}: {e}") from e
+
+        self.last_elapsed_ms = (_time.perf_counter() - started) * 1000.0
 
         if resp.status_code == 429:
             retry_after = resp.headers.get("retry-after", "?")

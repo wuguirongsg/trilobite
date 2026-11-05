@@ -28,6 +28,10 @@ pub struct AppConfig {
     /// 图片识别（Vision）配置：主模型不支持视觉时，用独立模型理解附件图片
     #[serde(default)]
     pub vision: VisionConfig,
+    /// 判断模型（TypeSafe Jev / System One）配置：只做结构化判定，不生成文本。
+    /// 非敏感部分存配置文件；API Key 只存系统安全存储。
+    #[serde(default)]
+    pub judgment: JudgmentConfig,
     /// 搜索引擎配置（非敏感部分；API Key 存 Keychain）
     #[serde(default)]
     pub search: SearchConfig,
@@ -280,6 +284,48 @@ impl Default for VisionConfig {
     }
 }
 
+/// 判断模型（TypeSafe Jev / System One）非敏感配置。
+///
+/// Jev 不是对话模型：它接受 `state` + 若干 typed question，返回概率分布，
+/// 不生成文本。因此既不能塞进 `llm_profiles`（会被对话模型下拉当成可选
+/// 聊天模型），也不能走 `get_llm()`，独立成一段配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JudgmentConfig {
+    /// 总开关；默认关闭，关闭时语音链路行为不变。
+    #[serde(default)]
+    pub enabled: bool,
+    /// 语义判定后端：`typesafe`（官方）/ `openai_compatible`（聚合渠道转发，暂未接入）。
+    #[serde(default = "default_judgment_provider")]
+    pub provider: String,
+    /// 模型 id；默认别名 `jev-latest`。要锁定行为可填版本号（如 `jev-1.14.0`）。
+    #[serde(default = "default_judgment_model")]
+    pub model: String,
+    /// 接口根地址；默认官方 `https://api.typesafe.ai/v1`。
+    #[serde(default = "default_judgment_base_url")]
+    pub base_url: String,
+}
+
+fn default_judgment_provider() -> String {
+    "typesafe".into()
+}
+fn default_judgment_model() -> String {
+    "jev-latest".into()
+}
+fn default_judgment_base_url() -> String {
+    "https://api.typesafe.ai/v1".into()
+}
+
+impl Default for JudgmentConfig {
+    fn default() -> Self {
+        JudgmentConfig {
+            enabled: false,
+            provider: default_judgment_provider(),
+            model: default_judgment_model(),
+            base_url: default_judgment_base_url(),
+        }
+    }
+}
+
 /// 搜索引擎非敏感配置（API Key 只存 Keychain，不在此结构体中）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchConfig {
@@ -326,6 +372,7 @@ impl Default for AppConfig {
             llm_model_history: HashMap::new(),
             image_generation: ImageGenerationConfig::default(),
             vision: VisionConfig::default(),
+            judgment: JudgmentConfig::default(),
             search: SearchConfig::default(),
             api_key_providers: BTreeSet::new(),
             voice: VoiceConfig::default(),

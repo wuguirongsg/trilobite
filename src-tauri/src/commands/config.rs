@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use tauri::State;
-use trilobite_runtime::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
+use trilobite_runtime::config::{ImageGenerationConfig, JudgmentConfig, LlmProfile, VisionConfig};
 use trilobite_runtime::{AppConfig, SearchConfig};
 
 use crate::keychain;
@@ -308,6 +308,31 @@ pub fn set_vision_config(
         cfg.vision.provider = provider;
         cfg.vision.model = model;
         cfg.vision.base_url = base_url.filter(|s| !s.trim().is_empty());
+    })
+}
+
+/// 读取判断模型（TypeSafe Jev）配置
+#[tauri::command]
+pub fn get_judgment_config(state: State<'_, AppState>) -> JudgmentConfig {
+    state.config.read().unwrap().judgment.clone()
+}
+
+/// 保存判断模型配置（非敏感部分；API Key 仍只写 Keychain）
+#[tauri::command]
+pub fn set_judgment_config(
+    enabled: bool,
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.judgment.enabled = enabled;
+        cfg.judgment.provider = provider;
+        cfg.judgment.model = model;
+        cfg.judgment.base_url = base_url
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| trilobite_runtime::config::JudgmentConfig::default().base_url);
     })
 }
 

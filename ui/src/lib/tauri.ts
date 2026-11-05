@@ -136,6 +136,14 @@ export interface VisionConfig {
   base_url?: string;
 }
 
+/** 判断模型（TypeSafe Jev / System One）非敏感配置；API Key 只存系统安全存储。 */
+export interface JudgmentConfig {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  base_url: string;
+}
+
 export interface SearchConfig {
   engine: string;
   google_cse_id: string;
@@ -437,6 +445,21 @@ export const api = {
     }),
 
   getVisionConfig: () => invoke<VisionConfig>("get_vision_config"),
+
+  getJudgmentConfig: () => invoke<JudgmentConfig>("get_judgment_config"),
+
+  setJudgmentConfig: (
+    enabled: boolean,
+    provider: string,
+    model: string,
+    baseUrl: string | undefined,
+  ) =>
+    invoke<void>("set_judgment_config", {
+      enabled,
+      provider,
+      model,
+      baseUrl,
+    }),
 
   setVisionConfig: (
     enabled: boolean,

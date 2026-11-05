@@ -1465,6 +1465,8 @@ pub fn run() {
             commands::config::set_image_generation_config,
             commands::config::get_vision_config,
             commands::config::set_vision_config,
+            commands::config::get_judgment_config,
+            commands::config::set_judgment_config,
             commands::config::get_search_config,
             commands::config::set_search_config,
             commands::config::get_science_config,

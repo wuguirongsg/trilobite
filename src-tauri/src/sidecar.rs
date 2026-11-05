@@ -315,6 +315,12 @@ fn bundled_sidecar_command(resource_dir: &std::path::Path) -> Result<Command, St
 }
 
 fn key_to_env_var(key_name: &str) -> Option<&'static str> {
+    // 判断模型（TypeSafe Jev）凭据单独成通道：Jev 不是对话模型，没有
+    // chat/completions 契约，因此不进 TLB_LLM_KEYS，也不进聊天 Provider 目录。
+    // 复用既有的 `load_all_keys()`，不新增任何 Keychain 读取路径。
+    if key_name == "typesafe" {
+        return Some("TLB_TYPESAFE_API_KEY");
+    }
     if let Some(name) = key_name.strip_prefix("search_") {
         return match name {
             "tavily" => Some("TLB_TAVILY_API_KEY"),

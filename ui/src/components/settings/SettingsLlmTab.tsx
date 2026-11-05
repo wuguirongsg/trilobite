@@ -27,6 +27,7 @@ import {
 } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
+import { JudgmentModelSettings } from "./JudgmentModelSettings";
 
 interface ProviderDef {
   id: string;
@@ -1473,6 +1474,7 @@ export function SettingsLlmTab() {
           </button>
         </div>
       </div>
+      <JudgmentModelSettings />
       <CompanionConcurrencySettings />
     </section>
   );
