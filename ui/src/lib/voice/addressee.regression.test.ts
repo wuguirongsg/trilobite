@@ -14,14 +14,27 @@ describe("接话判断：真实句子回归", () => {
     expect(verdict.reason).toContain("home_imperative");
   });
 
-  it("「我们」+ 家庭事务是在跟家人商量（Jev 实测 0.66 落中间地带）", () => {
+  it("「我们+作业」带疑问时规则不下结论——单句判不了，须交模型（Jev 实测 0.66 中间地带）", () => {
     const verdict = judgeAddresseeByRule("哎，那个我们今天的那个作业是怎么安排的？");
-    expect(verdict.addressed).toBe(false);
-    expect(verdict.reason).toContain("family_topic");
+    expect(verdict.strength).toBe("weak");
+    // 这正是「单句孤立判定」判不准的典型：没有上文时连模型也给不出结论。
   });
 
-  it("「我们周末去哪儿」也算家庭事务", () => {
-    expect(judgeAddresseeByRule("我们周末去哪儿玩").addressed).toBe(false);
+  it("「我们周末去哪儿」带疑问 → 不下旁听结论，交给模型", () => {
+    expect(judgeAddresseeByRule("我们周末去哪儿玩").strength).toBe("weak");
+  });
+
+  it("「我们 + 家庭事务」不带疑问才算旁听", () => {
+    expect(judgeAddresseeByRule("我们周末的安排我来定").addressed).toBe(false);
+  });
+
+  it("正常请求不能被单字动词误杀（漏答回归，曾因「做」被判旁听）", () => {
+    expect(judgeAddresseeByRule("明天把报告做一下").addressed).toBe(true);
+  });
+
+  it("孤立问句必须回答（Jev 实测 0.31/third 0.61，曾被判沉默）", () => {
+    const verdict = judgeAddresseeByRule("那我们下午几点出发？");
+    expect(verdict.addressed).toBe(true);
   });
 
   it("叫了别人优先于第二人称", () => {

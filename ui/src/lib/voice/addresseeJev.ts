@@ -21,13 +21,14 @@ const JEV_TIMEOUT_MS = 2500;
 /**
  * 判定阈值（用真实数据校准，不是拍脑袋）。
  *
+ * 沉默的门槛刻意抬得比回答高：用户实测反馈「正常问题被当成不用回答」比多答更奇怪。
  * 实测：现在几点了 0.76 / 帮我把灯关掉 0.88 → 明显在问它；
- * 今天好像要下雨 0.09 / 你吃饭了没有 0.44（third 0.54）→ 明显不是在问它。
- * 因此「≥0.7 答、≤0.35 或 third≥0.5 沉默」，中间地带才回落到规则。
+ * 今天好像要下雨 0.09 → 明显不是；你吃饭了没有 0.44(third 0.54)、
+ * 那我们下午几点出发 0.31(third 0.61) → 都是介于两者之间，一律回答。
  */
 const ADDRESSED_YES = 0.7;
-const ADDRESSED_NO = 0.35;
-const THIRD_PARTY_YES = 0.5;
+const ADDRESSED_NO = 0.25;
+const THIRD_PARTY_YES = 0.65;
 const WAKE_YES = 0.5;
 
 async function askJev(text: string): Promise<EvaluateResponse | null> {

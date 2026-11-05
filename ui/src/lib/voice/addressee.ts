@@ -120,7 +120,7 @@ const THIRD_PARTY_ADDRESS = [
   "мама",
   "папа",
 ];
-const THIRD_PARTY_ACTION = ["拿过来", "递", "收一下", "洗", "买", "做", "去", "过来", "吃饭", "睡", "接一下", "放下"];
+const THIRD_PARTY_ACTION = ["拿过来", "递过来", "收一下", "接一下", "放下"];
 
 /** 「我们」里通常不包括助手——配合家庭事务词，就是在跟家里人商量。 */
 const COLLECTIVE_TOKENS = ["我们", "咱们", "咱家", "we ", "us ", "our ", "мы ", "нам "];
@@ -288,8 +288,9 @@ export function judgeAddresseeByRule(text: string): AddresseeVerdict {
   const request = containsAny(forms, REQUEST_TOKENS);
   const question = containsAny(forms, QUESTION_TOKENS);
 
-  // 「我们 + 家庭事务」→ 在跟家里人商量，不是在问它。
-  if (!secondPerson) {
+  // 「我们 + 家庭事务」→ 在跟家里人商量。
+  // 句子里带疑问语气时不下这个结论：用户实测反馈「漏答比多答更奇怪」。
+  if (!secondPerson && !question) {
     const collective = containsAny(forms, COLLECTIVE_TOKENS);
     const family = collective ? containsAny(forms, FAMILY_TOPIC_TOKENS) : null;
     if (collective && family) return silent(`family_topic:${collective}+${family}`);
@@ -300,17 +301,22 @@ export function judgeAddresseeByRule(text: string): AddresseeVerdict {
     return answer(`second_person+${request ? "request" : "question"}`);
   }
 
-  // 让屋里的人去弄家电（「把那个空调的温度开高一点吧」「turn up the AC」）：
-  // 没称呼、没第二人称，助手也控制不了家电 —— 这不是对助手说的。
-  // 必须排在「明确请求词」之前，否则句尾一个 please 就会把它抢回去。
+  // 让屋里的人去弄家电（「把那个空调的温度开高一点吧」「turn up the AC」）。
+  // 必须同时满足：有家电词 + 祈使句式 + 没有第二人称 + 没有第一人称受益。
+  // 少了「我」这一条，「把那个文件发我」也会被误判成旁听。
   const home = containsAny(forms, HOME_OBJECT_TOKENS);
   const homeImperative = forms.compact.includes("把") || /turn (up|down)\b/.test(forms.raw);
-  if (home && homeImperative && !secondPerson) return silent(`home_imperative:${home}`);
+  const firstPerson = forms.compact.includes("我");
+  if (home && homeImperative && !secondPerson && !firstPerson && !question) {
+    return silent(`home_imperative:${home}`);
+  }
 
   // 明确的请求指令（不带第二人称也算），例如「查一下明天天气」。
   if (request) return answer(`request:${request}`);
 
-  // 只有家务动作、没有称呼也没有请求词的，是在跟屋里的人说。
+  // 只有明确的递物/家务动作、没有称呼也没有请求词的，才是跟屋里的人说。
+  // 词表故意收得很窄：早先收了「去/做/买/睡」这类高频单字动词，
+  // 会把「明天把报告做一下」这种正常请求误判成旁听——这是漏答的主要来源之一。
   if (third.action && !secondPerson && !question) {
     return silent(`third_party_action:${third.action}`);
   }
