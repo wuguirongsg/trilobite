@@ -151,18 +151,18 @@ export function SettingsVoiceTab() {
     </Card>
 
     {/* 「来源」决定用哪个后端，Tab 只承载被选中那一侧的详细配置，避免两处入口管同一件事。 */}
-    <div className="overflow-hidden rounded-xl border border-outline-variant/20 bg-surface-container/20">
-      <div className="border-b border-outline-variant/15 px-3 py-2.5">
-        <div role="tablist" aria-label="语音后端配置" className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-container p-1">
+    <div className="relative">
+      {/* tabs-lift：tab 行整体下移 1px 压在面板上边缘，选中项去掉底边框并与面板同底色，
+          那 1px 边框就被盖住，视觉上 tab 与内容共用一个轮廓。 */}
+      <div role="tablist" aria-label="语音后端配置" className="relative z-10 -mb-px flex flex-wrap items-end gap-1">
         <TabButton active={tab === "doubao"} icon={<Cloud size={13} />} label="豆包云端"
           meta={<Pill tone={context.key_saved ? "ok" : "idle"} label={context.key_saved ? "Key 已保存" : "未保存 Key"} />}
           onClick={() => setTabOverride("doubao")} />
         <TabButton active={tab === "local"} icon={<Download size={13} />} label="本地语音引擎"
           meta={<Pill tone={models?.engine_ready ? "ok" : "warn"} label={models?.engine_ready ? "解释器已就绪" : "解释器未安装"} />}
           onClick={() => setTabOverride("local")} />
-        </div>
       </div>
-      <div className="space-y-3.5 px-4 py-4">
+      <div className="space-y-3.5 rounded-xl border border-outline-variant/25 bg-surface px-4 py-4">
         {tab === "doubao" ? <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h4 className="text-xs font-medium text-on-surface">豆包语音凭据</h4>
@@ -369,7 +369,9 @@ function TabButton({ active, icon, label, meta, onClick }: {
 }) {
   return (
     <button type="button" role="tab" aria-selected={active} onClick={onClick}
-      className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${active ? "bg-surface text-on-surface shadow-sm" : "text-on-surface-variant/60 hover:text-on-surface"}`}>
+      className={`flex items-center gap-2 rounded-t-lg border text-xs font-medium transition-colors ${active
+        ? "-mb-px border-outline-variant/25 border-b-0 bg-surface px-3.5 pt-2.5 pb-2 text-on-surface"
+        : "border-transparent px-3.5 py-2 text-on-surface-variant/60 hover:bg-surface-container/60 hover:text-on-surface"}`}>
       <span className={active ? "text-primary" : "text-on-surface-variant/40"}>{icon}</span>
       {label}
       {meta}

@@ -156,4 +156,16 @@ describe("voice settings", () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(mocks.stop).toHaveBeenCalledWith("voice-settings-test");
   });
+  it("keeps the lifted tab outside any overflow-hidden ancestor so it is not clipped", async () => {
+    // 回归：tabs-lift 的选中项要凸出面板上边缘，祖先一旦有 overflow-hidden 就会被裁掉，
+    // Tab 又会退化成两个孤立的盒子。
+    await mount();
+    const list = container.querySelector('[role="tablist"]')!;
+    expect((list.nextElementSibling as HTMLElement).className).toContain("rounded-xl");
+    let node: HTMLElement | null = list.parentElement;
+    while (node && node !== container) {
+      expect(node.className).not.toContain("overflow-hidden");
+      node = node.parentElement;
+    }
+  });
 });
