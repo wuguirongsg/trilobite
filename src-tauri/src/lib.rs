@@ -680,6 +680,10 @@ fn show_companion_control(app: &tauri::AppHandle) {
         {
             cfg.transparent = true;
             cfg.shadow = false;
+            // 挂件大多数时间是非活动窗口：macOS 默认会把激活它的第一次点击整个吃掉，
+            // 于是 data-tauri-drag-region 收不到 mousedown（拖不动）、屏幕手势收不到
+            // pointerdown（要点两次才进语音）。首点穿透后两者都变成一次点击生效。
+            cfg.accept_first_mouse = true;
         }
 
         // 独立窗口必须和主窗口使用同一份可信 UI 来源：

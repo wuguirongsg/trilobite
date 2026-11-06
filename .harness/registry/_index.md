@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 15:31] FIX（implemented，真机待确认）伙伴窗口非激活时拖不动/语音要点两次：根因是 macOS 非活动窗口的首次点击被系统用于激活、不投递给 webview，data-tauri-drag-region 收不到 mousedown、屏幕手势收不到 pointerdown。companion-control 建窗时加 accept_first_mouse=true（wry 的 WryWebView 已实现 acceptsFirstMouse:，配置经 WebviewBuilder 传到 wry），cargo check 通过，0.4.35→0.4.36；一次点击的拖动与进语音待用户真机确认
+
 [2026-11-06 14:40] DECISION（用户方向确认，接线proposed）前台完整工具/取消自有后台/统一B；插话解释、改方向、新B任务与是否继续交模型提示词和用户对话，不做程序自动恢复/复杂任务调度。必要接线限于实际工具与B入口、原目标及真实工具回执跨轮传递，保留既有权限/取消/幂等；14:20草案相关机制延期。仅文档，无代码/目标/Sprint/features/版本变化 → decisions/2026-11-06-prompt-led-foreground-agent.md
 
 [2026-11-06 14:20] DECISION（proposed，未实施）前台完整工具与可抢占任务设计：普通异步查询保留，前台task/run分离与检查点/Host操作代次支持插话问答后接续；修订与换目标区分，新前台FIFO、新后台按handle管理，建议后台复用B并收敛重复RobotRuntime。B回报需经前台理解汇报，现有事件账本/直接TTS不足；F1–F4与验收待评审，不改运行代码/目标/Sprint/features/版本 → decisions/2026-11-06-foreground-agent-orchestration.md
