@@ -2696,10 +2696,10 @@
       "acceptance": "机器人直接复用主ReAct与完整工具目录，超过12轮不截断，不委托B/A；分析改文件执行测试和动态工具加载可用，前台快答及插话关闭录音不取消执行；补充要求、停止、单项授权、范围隔离、重复提交与公开进度回传回归通过，真实模型原生长短任务由用户验收。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "experimental",
+      "implementation_status": "reverted",
       "plan": "docs/design/2026-11-06-robot-owned-execution.md",
       "evidence": "docs/testing/2026-11-06-robot-owned-execution.md",
-      "note": "397后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过；真实模型/麦克风与原生长短任务待用户测试，passes保持false。第二目标PPT/UI演示未实施。 2026-11-06后续用户确认以feat-voice-prompt-led-foreground替代自有后台方案；此旧验收不置true，旧任务数据只读保留。"
+      "note": "397后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过；真实模型/麦克风与原生长短任务待用户测试，passes保持false。第二目标PPT/UI演示未实施。 2026-11-06后续用户确认以feat-voice-prompt-led-foreground替代自有后台方案；此旧验收不置true，旧任务数据只读保留。 2026-11-06用户明确要求回退，0.4.40已恢复ff3018f1父提交的12次精简语音实现；完整工具/机器人自有后台与后续等待策略已撤回，机器人UI保留。当前未实施，passes保持false；后续重启此方向需重新授权。见docs/testing/2026-11-06-voice-lightweight-rollback.md。"
     },
     {
       "id": "feat-voice-prompt-led-foreground",
@@ -2708,10 +2708,10 @@
       "acceptance": "忙闲均共享主ReAct完整工具与动态包，无12步截断；不自动创建机器人自有后台Agent；插话终止旧模型循环，已提交工具保留回执，原请求和实际结果跨轮可读；解释后不擅自恢复，明确继续不重复动作，改变方向遵循最新要求，后台任务通过B受理且不重复派发；沿用审批/范围/幂等并通过真实模型及原生语音验收。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "experimental",
+      "implementation_status": "reverted",
       "plan": "docs/design/2026-11-06-prompt-led-foreground-agent.md",
       "evidence": "docs/testing/2026-11-06-prompt-led-foreground.md",
-      "note": "前台完整主ReAct及B工具已接线，旧自有后台新建路径已删除；442后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过，0.4.36→0.4.37。真实模型的三类插话判断、语音/时延及长短任务待用户验收，passes保持false。"
+      "note": "前台完整主ReAct及B工具已接线，旧自有后台新建路径已删除；442后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过，0.4.36→0.4.37。真实模型的三类插话判断、语音/时延及长短任务待用户验收，passes保持false。 2026-11-06用户明确要求回退，0.4.40已恢复ff3018f1父提交的12次精简语音实现；完整工具/机器人自有后台与后续等待策略已撤回，机器人UI保留。当前未实施，passes保持false；后续重启此方向需重新授权。见docs/testing/2026-11-06-voice-lightweight-rollback.md。"
     }
   ]
 }
