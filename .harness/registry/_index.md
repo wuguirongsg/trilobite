@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 20:45] VERIFY 确认主动语音跨页中断：新增AppAction的view/settingsTab订阅abort与旧VoiceControls卸载stopVoice两处；播放器/动作桥为应用级，切页后发声本身未禁用，但导航期间可能被清理误停。定向38项通过（测试预期本就切页停播），跨页连贯演示未验。修正建议为显式运行语音脱离页面/输入控件生命周期；本轮仅核对未修运行代码/未增版本，已登记Bug，feature仍false → ../product/backlog.md
+
 [2026-11-06 20:41] DONE（BUILD/experimental）主Agent主动speak_text复用Host持久幂等回执/TTS/播放器，等待实际ended再接续；含语音批次按序、未播完跳过后续，打断/晚到/重载不重播，抑制重复自动旁白。机器人12次精简循环/UI不变。0511ca56，0.4.40→0.4.41；463后端/163前端/11Host动作及类型/UI/debug包、版本检查通过。真实模型/扬声器/连续逐页演示待用户原生测试，feature仍false，未启停真实目标 → sessions/2026-11-06-2041.md
 
 [2026-11-06 19:56] FIX（用户要求的选择性回退）恢复ff3018f1父提交的精简语音ReAct/12次限制/原异步查询+B确认委托，撤回本会话全工具/机器人执行与等待补丁；仅回退执行接线，机器人UI及首点响应/拖窗/滚轮独立提交保持不变（diff核对通过）。463后端/172前端语音与手势/25Host会话、TS/UI/debug包及版本检查通过，0.4.39→0.4.40；实验features仍false并标reverted，未启停真实任务/删除数据，真实语音待完整加载后复测 → ../../docs/testing/2026-11-06-voice-lightweight-rollback.md
