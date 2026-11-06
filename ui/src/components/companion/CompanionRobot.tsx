@@ -54,6 +54,24 @@ const BASE_TILT = { x: 0.1, y: -0.38 } as const;
 /** 高分辨率屏幕纹理，让小尺寸下的眼型与短通知仍然清晰。 */
 const TEXTURE_WIDTH = 384;
 const TEXTURE_HEIGHT = 276;
+
+/**
+ * 表情眼睛的基准半径：所有表情的几何都以 r 为单位构图（`r * 0.62`、`-r * 0.9`…）。
+ * 因此放大眼睛只需在 paintEye 里整体乘一次 EYE_SCALE，全部表情同步变大，
+ * 不必逐个体调坐标。
+ */
+const EYE_RADIUS = 31;
+/** 眼睛整体放大倍数（用户要求在这个模型上放大一倍）。 */
+const EYE_SCALE = 2;
+/**
+ * 眼睛中心到屏中线的水平距离与中心高度。间距原来是 57，眼型放大一倍后若等比拉宽
+ * 应为 114；这里取 116 略宽一点，同时让最宽的表情（burning 火焰眼、glare 眉线，
+ * 半宽 ≈ 0.95r + 描边 ≈ 66）在 384 宽的纹理里仍留出侧边余量，不至于贴边。
+ */
+const EYE_CENTER_X = 116;
+const EYE_CENTER_Y = 134;
+/** 眼型发光模糊：canvas 的 shadowBlur 以设备像素计、不吃 CTM 缩放，需自己跟着倍数走。 */
+const EYE_SHADOW_BLUR = 9 * EYE_SCALE;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
 /** 眼睛保留深蓝紫；外圈灯带独立使用粉色呼吸光。 */
@@ -391,10 +409,11 @@ function rgbTriplet(hex: string): string {
  * 不用 shadowBlur 代替：阴影是等距的一圈模糊，做不到内浓外透；而且下面的各个表情
  * 会改写 shadowBlur（glare / pleading 必须关掉才不糊住瞳孔）。
  *
- * 强度按屏上真实尺寸定过档：纹理 384 宽映射到屏上约 70 逻辑 px（眼直径约 11px），
- * 缩到那个尺寸后「1.7 倍半径 / 中心 0.13」才刚好是边缘一圈散开的光，
- * 再往上就变成霓虹灯，再往下就只剩抗锯齿般的柔边。横向另压到 0.86 贴合竖椭圆眼型，
- * 保证两眼光晕之间仍留暗缝，不会糊成一团亮块。
+ * 强度按基线尺寸定过档（当时纹理 384 宽映射到屏上约 70 逻辑 px、眼直径约 11px）
+ * ：「1.7 倍半径 / 中心 0.13」在那个尺寸下才刚好是边缘一圈散开的光，再往上就变成
+ * 霓虹灯，再往下就只剩抗锯齿般的柔边。眼睛整体按 EYE_SCALE 放大后光晕同比变宽、
+ * alpha 保持不变，所以观感会比基线更亮：横向另压到 0.86 贴合竖椭圆眼型，
+ * 仍保证两眼光晕之间留暗缝，不糊成一团亮块。
  */
 function paintEyeGlow(ctx: CanvasRenderingContext2D, radius: number, tone: string, strength: number): void {
   if (strength <= 0.01) return;
@@ -425,16 +444,19 @@ function paintEye(
   tone: string,
   elapsed: number,
 ): void {
-  const r = 31;
+  const r = EYE_RADIUS;
   ctx.save();
   ctx.translate(cx, cy);
+  // 唯一的放大点：整套表情都以 r 为单位，这里统一缩放（描边随 CTM 一起变粗，
+  // 眼型内部的绝对像素细节也同步放大），避免每个表情各写一套大号坐标。
+  ctx.scale(EYE_SCALE, EYE_SCALE);
   ctx.strokeStyle = tone;
   ctx.fillStyle = tone;
   ctx.lineWidth = 7;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.shadowColor = tone;
-  ctx.shadowBlur = 9;
+  ctx.shadowBlur = EYE_SHADOW_BLUR;
 
   const blinking = emotion !== "loading" && emotion !== "sleep" && emotion !== "wink" && isBlinking(elapsed);
   if (blinking) {
@@ -491,7 +513,7 @@ function paintEye(
       ctx.beginPath();
       ctx.ellipse(side === "left" ? 5 : -5, 2, 9, 12, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.shadowBlur = 9;
+      ctx.shadowBlur = EYE_SHADOW_BLUR;
       ctx.beginPath();
       ctx.moveTo(-r * 0.9, side === "left" ? -32 : -18);
       ctx.lineTo(r * 0.9, side === "left" ? -18 : -32);
@@ -895,8 +917,8 @@ function paintScreen(
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
   const breath = Math.sin(elapsed * 1.5) * 1.8;
-  paintEye(ctx, width / 2 - 57 + gazeX, 134 + gazeY + breath, emotion, "left", eyeTone, elapsed);
-  paintEye(ctx, width / 2 + 57 + gazeX, 134 + gazeY + breath, emotion, "right", eyeTone, elapsed);
+  paintEye(ctx, width / 2 - EYE_CENTER_X + gazeX, EYE_CENTER_Y + gazeY + breath, emotion, "left", eyeTone, elapsed);
+  paintEye(ctx, width / 2 + EYE_CENTER_X + gazeX, EYE_CENTER_Y + gazeY + breath, emotion, "right", eyeTone, elapsed);
   // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
   ctx.font = `500 ${NOTICE_FONT}px ${FONT_STACK}`;
   const textWidth = ctx.measureText(mood.state).width;
