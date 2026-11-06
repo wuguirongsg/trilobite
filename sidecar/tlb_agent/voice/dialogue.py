@@ -172,7 +172,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     llm = None if notification_text is not None else get_llm(
         service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
         session_id=f"voice:{req.window_id}")
-    sentences: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue(maxsize=4)
+    sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
     started = time.monotonic()
     first_token_ms = None
@@ -186,12 +186,26 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         buffer, total = "", 0
         buffer_kind = "answer"
         emitted = 0
-        async def enqueue(text: str, kind: str):
+        async def enqueue(text: str, kind: str, playback_id: str | None = None, tone: str = "自然"):
             nonlocal emitted
             text = spoken_text(text)
             if text:
-                await sentences.put((text, kind))
+                await sentences.put((text, kind, playback_id, tone))
                 emitted += 1
+            elif playback_id:
+                raise VoiceError("empty_speech", "没有可朗读的讲解文字")
+
+        async def speak_segment(text: str, playback_id: str, tone: str):
+            nonlocal buffer, total, public_text_ms
+            if total + len(text) > 1200:
+                raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
+            total += len(text)
+            if public_text_ms is None:
+                public_text_ms = int((time.monotonic() - started) * 1000)
+            if buffer.strip():
+                await enqueue(buffer.strip(), buffer_kind)
+                buffer = ""
+            await enqueue(text, "answer", playback_id, tone)
         async def plain_text():
             stream = llm.astream(messages)
             try:
@@ -210,6 +224,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = react_text(req, service, llm, messages)
         else:
             stream = plain_text()
+        speech = None
+        if req.session_id and notification_text is None:
+            from .speech import VoiceSpeech
+            speech = VoiceSpeech(req, service.tool_tasks, speak_segment)
+            service.speech_replies[req.request_id] = speech
         try:
             async for fragment in stream:
                 text = fragment.text
@@ -240,21 +259,28 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             await sentences.put(None)
         finally:
             await stream.aclose()
+            if speech is not None:
+                if service.speech_replies.get(req.request_id) is speech:
+                    service.speech_replies.pop(req.request_id, None)
+                speech.close()
 
     async def synthesize_sentences():
         nonlocal client
         segment = 0
         while (item := await sentences.get()) is not None:
-            text, kind = item
+            text, kind, playback_id, tone = item
+            identity = {"playback_id": playback_id} if playback_id else {}
             segment += 1
             await events.put({"type": "sentence", "segment": segment, "text": text, "kind": kind,
                               "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms,
-                              "public_text_ms": public_text_ms})
+                              "public_text_ms": public_text_ms, **identity})
             tts_started = time.monotonic()
             skipped = ""
+            has_audio = False
             try:
                 if service.config.tts_provider == "local":
                     pcm = await _local_pcm(service, text)
+                    has_audio = bool(pcm)
                     await events.put({"type": "audio", "segment": segment, "kind": kind,
                                       "pcm": base64.b64encode(pcm).decode(),
                                       "sample_rate": LOCAL_TTS_SAMPLE_RATE,
@@ -262,9 +288,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 else:
                     if client is None:
                         client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
-                    stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
+                    options = {"tone": tone} if playback_id else {}
+                    stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client, **options)
                     try:
                         async for chunk in stream:
+                            has_audio = has_audio or bool(chunk)
                             await events.put({"type": "audio", "segment": segment, "kind": kind,
                                               "pcm": base64.b64encode(chunk).decode(),
                                               "sample_rate": 24000,
@@ -280,7 +308,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 logger.warning("voice tts segment skipped: %s", error.code)
             if not skipped:
                 service.tested["tts"] = "verified"
-            end_event = {"type": "sentence_end", "segment": segment}
+            if playback_id:
+                service.speech_replies[req.request_id].synthesized(playback_id, has_audio, skipped)
+                if not has_audio and not skipped:
+                    skipped = "no_audio"
+            end_event = {"type": "sentence_end", "segment": segment, **identity}
             if skipped:
                 end_event["skipped"] = skipped
             await events.put(end_event)

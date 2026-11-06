@@ -1,4 +1,4 @@
-"""Small tool loop for voice; execution remains owned by VoiceToolTasks."""
+"""Small voice loop: independent query jobs and foreground playback tools."""
 from __future__ import annotations
 
 import asyncio
@@ -12,10 +12,12 @@ from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
 from .speech_lang import speech_language_directive
 from .read_tools import ARGUMENTS, VoiceReadTools, tool_schemas
+from .app_tools import APP_ACTIONS
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，语言必须和用户本轮说话的语言一致，第一句尽量简短（用中文时约 8 到 16 字），通常一到三句。
 可使用绑定的只读查询工具；涉及当前时间、文件、目录、项目事实或网络信息时先查工具，不能编造结果。
 另有受监督的应用导航工具。仅当用户明确要求“打开/切到”等操作时使用open_view/open_workspace_file/open_settings_tab；提及或讨论文件、页面、设置不等于要求导航。不更改设置值或业务数据。
+用户明确要求连续演示/逐页讲解时，可在授权范围内自己连续导航，不每页询问。先打开并依据completed回执核对当前页，再单独调用speak_text讲一两句；playback_completed=true后才能进入下一页。speak_text是本轮工具步骤，不是最终回答；每段稳定segment_id，已说过的不要重讲，最后简短收尾。失败或被打断先停下来响应用户，不盲目重播/继续翻页。普通聊天直接回答，不必调用speak_text。演示也占原12次工具预算，先做简短演示，预算不足先如实停下询问，不自动交给B演示。
 应用感知get_app_state/get_app_config不需要选项目；感知当前页面/实际工作区用get_app_state，ui.workspaceProjectId是实际选中的工作区，activeProject/environment是应用配置，不得混为同一个项目。
 导航严格依据结果内receipt.status：accepted只是入队，completed才已打开；needs_user/dirty_document提示先处理未保存内容，rejected/failed/expired如实说明。外层查询succeeded仅代表拿到回执，不代表导航完成。
 导航回执或submission_status=unknown时只能query_status查询，不能重复提交。插话不撤销已提交导航，cancel_query不能撤回它。应用快照requires_refresh需query_status或重新感知，不用旧快照断言当前页面。
@@ -149,6 +151,23 @@ def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
     }
 
 
+async def _navigation_completed(tools, result: dict, waited: set[str]) -> bool:
+    """An async query finishing is not the UI acknowledging a navigation."""
+    task_id = result.get("tool_task_id")
+    if not task_id:
+        return False
+    job = tools.manager._job(tools.current(), task_id)
+    if job.worker is not None:
+        await asyncio.shield(job.worker)  # Interruption must not cancel submitted navigation.
+    tools.current()
+    result = await tools.invoke("query_status", {"tool_task_id": task_id}, "before-speech")
+    waited.add(task_id)
+    try:
+        return json.loads(result.get("result") or "{}").get("receipt", {}).get("status") == "completed"
+    except (ValueError, TypeError):
+        return False
+
+
 async def react_text(req, service, llm, messages: list):
     tools = VoiceReadTools(req, service)
     system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
@@ -184,6 +203,8 @@ async def react_text(req, service, llm, messages: list):
     used = 0
     waited: set[str] = set()
     status_notified = False
+    last_navigation = None
+    speech_requested = False
     for round_index in range(_MAX_ROUNDS):
         tools.current()
         aggregate = None
@@ -227,34 +248,52 @@ async def react_text(req, service, llm, messages: list):
         calls = aggregate.tool_calls
         if calls:
             public_buffer = ""
+            speech_requested |= any(call["name"] == "speak_text" for call in calls)
             # 参数没生成完整和额度用尽是两回事：前者要用户重说，后者才值得提议转交。
             if _invalid_calls(calls):
                 yield SpeechFragment("这次查询参数没有完整生成，请再说一次。")
                 return
             if len(calls) > budget - used:
-                if not handoff and _offer_handoff(service, req, messages, "budget", used):
+                if speech_requested:
+                    yield SpeechFragment("这轮演示已达到步骤上限，我先停在这里。可以让我接着讲下一部分。")
+                elif not handoff and _offer_handoff(service, req, messages, "budget", used):
                     yield SpeechFragment("这次要查的比较多，先停在这儿。要不要我让 B 接着查？")
                 else:
                     yield SpeechFragment("这次查询步骤太多，请缩小一下范围后再说。")
                 return
             used += len(calls)
             messages.append(AIMessage(content="", tool_calls=calls))
+            speech_incomplete = False
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
                 started = time.monotonic()
                 try:
-                    result = await tools.invoke(call["name"], call["args"], call["id"])
+                    if speech_incomplete:
+                        result = {"ok": False, "skipped": True, "error": "speech_incomplete"}
+                    elif (call["name"] == "speak_text" and last_navigation is not None
+                          and not await _navigation_completed(tools, last_navigation, waited)):
+                        result = {"ok": False, "playback_completed": False, "error": "navigation_not_completed"}
+                    else:
+                        result = await tools.invoke(call["name"], call["args"], call["id"])
                 except VoiceError as error:
                     if error.code in {"stale_turn", "session_inactive"}:
                         raise
                     result = {"ok": False, "error": error.code, "message": error.message}
                 except Exception:
                     result = {"ok": False, "error": "query_failed"}
+                if call["name"] in APP_ACTIONS and not speech_incomplete:
+                    last_navigation = result
+                if call["name"] == "speak_text":
+                    status_notified = True
+                    speech_incomplete = result.get("playback_completed") is not True
                 # 只记模型主动发起的调用：后面那批 query_status 是给已完成任务收尾的
                 # 内部轮询，记进来会让一条链路看起来比实际长一倍。
                 service.trace_dialogue(req.request_id).append(tool_trace_entry(call, result, started))
                 messages.append(ToolMessage(content=json.dumps(result, ensure_ascii=False),
                                             tool_call_id=call["id"], name=call["name"]))
+            if speech_incomplete:
+                yield SpeechFragment("页面或讲解还没确认完成，我先停在这里。")
+                return
             # Avoid another model round just to narrate a pending receipt.
             # One short status per intent, only after the fast-result window.
             pending = [tools.manager._job(tools.current(), task_id) for task_id in tools.referenced - waited]
@@ -271,10 +310,12 @@ async def react_text(req, service, llm, messages: list):
         if public_buffer and not muted:
             yield SpeechFragment(public_buffer)
             emitted = True
-        if not emitted:
+        if not emitted and not speech_requested:
             yield SpeechFragment("这次没有生成可朗读的回答。")
         return
-    if not handoff and _offer_handoff(service, req, messages, "rounds", used):
+    if speech_requested:
+        yield SpeechFragment("这轮演示已达到步骤上限，我先停在这里。可以让我接着讲下一部分。")
+    elif not handoff and _offer_handoff(service, req, messages, "rounds", used):
         yield SpeechFragment("这轮查得比较久，要不要我让 B 接着查下去？")
     else:
         yield SpeechFragment("本轮查询已达到步骤上限，已有结果可以接着询问。")

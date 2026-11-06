@@ -120,6 +120,11 @@ class TurnRequest(SessionRequest):
     turn_revision: int = Field(ge=1)
 
 
+class PlaybackAck(TurnRequest):
+    playback_id: str = Field(min_length=1, max_length=80)
+    playback_completed: bool
+
+
 class QueryCancelRequest(SessionRequest):
     tool_task_id: str = Field(min_length=1, max_length=80)
 

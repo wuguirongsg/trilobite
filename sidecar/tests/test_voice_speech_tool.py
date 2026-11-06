@@ -1,0 +1,215 @@
+import asyncio
+import json
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessageChunk, ToolMessage
+
+from tlb_agent.core.settings import AgentSettings
+from tlb_agent.voice import dialogue, react, routes
+from tlb_agent.voice.app_tools import host_client
+from tlb_agent.voice.models import DialogueRequest, PlaybackAck, TurnRequest, VoiceError
+from tlb_agent.voice.service import VoiceService
+from tlb_agent.voice.speech import VoiceSpeech
+
+
+@pytest.fixture
+def voice(monkeypatch, tmp_path):
+    service = VoiceService(AgentSettings(tlb_app_data_dir=str(tmp_path), tlb_voice_allowed=True,
+        tlb_voice_session_token="test-token", tlb_voice_doubao_api_key="test-key",
+        tlb_voice_config='{"enabled":true}'))
+    service.tool_tasks.open("session", "companion-control")
+    req = DialogueRequest(request_id="demo", window_id="companion-control", session_id="session",
+                          turn_revision=1, messages=[{"role": "user", "content": "连续演示三个页面并讲解"}])
+    monkeypatch.setattr(routes, "get_voice_service", lambda: service)
+    monkeypatch.setattr(routes, "record_dialogue_turn", lambda *a, **kw: None)
+    monkeypatch.setattr(dialogue, "_history_block", lambda: "")
+    monkeypatch.setattr(react, "_history_block", lambda: "")
+    return service, req
+
+
+def ack(req, playback_id, **updates):
+    return PlaybackAck(**(req.model_dump(include={"request_id", "window_id", "session_id", "turn_revision"})
+                          | {"playback_id": playback_id, "playback_completed": True} | updates))
+
+
+def test_playback_identity_ready_gate_and_duplicate_segment_do_not_replay(voice):
+    service, req = voice
+    async def exercise():
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, req.request_id, req.turn_revision)
+        emitted = []
+        async def emit(*args): emitted.append(args)
+        speech = VoiceSpeech(req, service.tool_tasks, emit)
+        service.speech_replies[req.request_id] = speech
+        first = asyncio.create_task(speech.speak("这里是工作区。", "workspace"))
+        duplicate = asyncio.create_task(speech.speak("这里是工作区。", "workspace"))
+        await asyncio.sleep(0)
+        assert len(emitted) == 1 and not first.done()
+        identity = emitted[0][1]
+        with pytest.raises(VoiceError, match="尚未生成"):
+            speech.acknowledge(ack(req, identity))
+        speech.synthesized(identity, True, "")
+        for changed in [{"window_id": "main"}, {"session_id": "other"}, {"turn_revision": 2}]:
+            with pytest.raises(VoiceError, match="不属于"):
+                speech.acknowledge(ack(req, identity, **changed))
+        result = await routes.playback_ack(ack(req, identity))
+        assert result["playback_completed"]
+        assert await first == await duplicate == await speech.speak("这里是工作区。", "workspace")
+        assert len(emitted) == 1
+        assert await routes.playback_ack(ack(req, identity)) == result
+        with pytest.raises(VoiceError, match="更换内容"):
+            await speech.speak("换一段话。", "workspace")
+        service.tool_tasks.interrupt(req.session_id, req.window_id, 2)
+        with pytest.raises(HTTPException) as stale:
+            await routes.playback_ack(ack(req, identity))
+        assert stale.value.status_code == 409
+        speech.close()
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+class DemoModel:
+    def __init__(self, final_text="演示完成。"):
+        self.final_text = final_text
+
+    def bind_tools(self, schemas, **kwargs):
+        assert "speak_text" in {x["function"]["name"] for x in schemas}
+        return self
+
+    async def astream(self, messages):
+        if any(isinstance(m, ToolMessage) for m in messages):
+            yield AIMessageChunk(content=self.final_text)
+        else:
+            calls = []
+            for page in ["workspace", "gallery", "projects"]:
+                calls.extend([
+                    {"name": "open_view", "args": {"view": page, "reason": "用户要求连续演示"}, "id": page},
+                    {"name": "speak_text", "args": {"text": f"这是{page}页面。", "segment_id": page}, "id": f"speak-{page}"},
+                ])
+            yield AIMessageChunk(content="", tool_calls=calls)
+
+
+async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status="completed", model=None):
+    service, req = voice
+    opened, actions = [], {}
+    def submit(action, **kwargs):
+        opened.append(action["args"]["view"])
+        actions[action["id"]] = {"status": navigation_status, "actionId": action["id"]}
+        return actions[action["id"]]
+    monkeypatch.setattr(host_client, "submit_app_action", submit)
+    monkeypatch.setattr(host_client, "get_app_action", lambda identity, **kw: actions[identity])
+    monkeypatch.setattr(dialogue, "get_llm", lambda *a, **kw: model or DemoModel())
+    async def tts(key, config, text, **kwargs):
+        if not empty_audio or not text.startswith("这是"):
+            yield b"\x00\x00" * 24
+    monkeypatch.setattr(dialogue, "synthesize_stream", tts)
+    response = await routes.dialogue(req)
+    endings = asyncio.Queue()
+    events = []
+    async def collect():
+        async for line in response.body_iterator:
+            event = json.loads(line)
+            events.append(event)
+            if event["type"] == "sentence_end" and event.get("playback_id"):
+                await endings.put(event)
+    collector = asyncio.create_task(collect())
+    return opened, events, endings, collector
+
+
+@pytest.mark.parametrize("final_text", ["演示完成。", ""])
+def test_real_robot_loop_waits_for_each_player_ack_before_opening_next_page(voice, monkeypatch, final_text):
+    async def exercise():
+        service, req = voice
+        recorded = []
+        monkeypatch.setattr(routes, "record_dialogue_turn", lambda *a, **kw: recorded.append(kw))
+        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=DemoModel(final_text))
+        try:
+            for index in range(3):
+                event = await asyncio.wait_for(endings.get(), 2)
+                await asyncio.sleep(.02)
+                assert opened == ["workspace", "gallery", "projects"][:index + 1]
+                assert not collector.done()  # sentence_end is synthesis, not playback completion.
+                assert (await routes.playback_ack(ack(req, event["playback_id"])))["playback_completed"]
+            await asyncio.wait_for(collector, 2)
+            assert events[-1]["type"] == "done"
+            assert not any("没有生成可朗读" in e.get("text", "") for e in events)
+            assert not service.speech_replies and not service.dialogue_jobs
+            spoken = [x for x in recorded[-1]["tools"] if x["name"] == "speak_text"]
+            assert len(spoken) == 3 and all(x["ok"] and json.loads(x["output"])["playback_completed"] for x in spoken)
+            assert react._MAX_TOOL_CALLS == react._MAX_ROUNDS == 12
+        finally:
+            collector.cancel()
+            await asyncio.gather(collector, return_exceptions=True)
+            await service.shutdown()
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("cause", ["interrupt", "close"])
+def test_barge_in_cancels_pending_speech_and_never_opens_later_pages(voice, monkeypatch, cause):
+    async def exercise():
+        service, req = voice
+        opened, _, endings, collector = await start_demo(voice, monkeypatch)
+        event = await asyncio.wait_for(endings.get(), 2)
+        stop = TurnRequest(request_id="interrupt", window_id=req.window_id, session_id=req.session_id, turn_revision=2)
+        if cause == "interrupt":
+            await routes.interrupt(stop)
+        else:
+            await routes.close_session(stop)
+        await asyncio.wait_for(collector, 2)
+        assert opened == ["workspace"] and not service.speech_replies
+        with pytest.raises(HTTPException) as stale:
+            await routes.playback_ack(ack(req, event["playback_id"]))
+        assert stale.value.status_code == 409
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_playback_ack_uses_existing_auth_and_never_revives_an_old_request(voice):
+    app = FastAPI()
+    app.include_router(routes.router)
+    payload = ack(voice[1], "no-active-playback").model_dump()
+    with TestClient(app) as client:
+        assert client.post("/voice/playback/ack", json=payload).status_code == 401
+        headers = {"Authorization": "Bearer test-token"}
+        assert client.post("/voice/playback/ack", json=payload, headers=headers).status_code == 409
+        assert client.post("/voice/playback/ack", json=payload | {"playback_id": ""}, headers=headers).status_code == 422
+
+
+@pytest.mark.parametrize("many_at_once", [True, False])
+def test_demonstration_stops_at_original_budget_without_automatic_b_handoff(voice, monkeypatch, many_at_once):
+    class BudgetModel(DemoModel):
+        async def astream(self, messages):
+            count = 13 if many_at_once else 1
+            yield AIMessageChunk(content="", tool_calls=[{"name": "speak_text", "args": {
+                "text": "这是工作区。", "segment_id": "same-paragraph"}, "id": f"part-{i}"} for i in range(count)])
+    async def exercise():
+        service, req = voice
+        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=BudgetModel())
+        if not many_at_once:
+            event = await asyncio.wait_for(endings.get(), 2)
+            await routes.playback_ack(ack(req, event["playback_id"]))
+        await asyncio.wait_for(collector, 2)
+        assert not opened
+        assert any("步骤上限" in e.get("text", "") for e in events)
+        assert service.tool_tasks.take_offer(req.session_id, req.window_id) is None
+        assert len([e for e in events if e.get("playback_id") and e["type"] == "sentence"]) == (0 if many_at_once else 1)
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("empty_audio,navigation_status", [(True, "completed"), (False, "needs_user")])
+def test_missing_audio_or_unconfirmed_navigation_stops_without_false_playback(voice, monkeypatch, empty_audio, navigation_status):
+    async def exercise():
+        service, _ = voice
+        opened, events, _, collector = await start_demo(voice, monkeypatch, empty_audio=empty_audio,
+                                                       navigation_status=navigation_status)
+        await asyncio.wait_for(collector, 2)
+        assert opened == ["workspace"]
+        assert not service.speech_replies and not [e for e in events if e["type"] == "error"]
+        if empty_audio:
+            assert any(e.get("skipped") == "no_audio" for e in events)
+        else:
+            assert not any(e.get("playback_id") for e in events)
+        await service.shutdown()
+    asyncio.run(exercise())

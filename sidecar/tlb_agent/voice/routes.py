@@ -17,7 +17,7 @@ import logging
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
                      SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck,
-                     ThreadDetailRequest)
+                     ThreadDetailRequest, PlaybackAck)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
@@ -159,6 +159,17 @@ async def interrupt(req: TurnRequest):
             service.jobs.pop(old_turn, None)
         service.dialogue_jobs.discard(old_turn)
     return {"interrupted": True}
+
+
+@router.post("/playback/ack", dependencies=[Depends(require_token)])
+async def playback_ack(req: PlaybackAck):
+    try:
+        speech = get_voice_service().speech_replies.get(req.request_id)
+        if speech is None:
+            raise VoiceError("speech_not_found", "讲解请求已结束或失效", 409)
+        return speech.acknowledge(req)
+    except VoiceError as error:
+        raise http_error(error) from error
 
 
 @router.post("/thread/resume", dependencies=[Depends(require_token)])

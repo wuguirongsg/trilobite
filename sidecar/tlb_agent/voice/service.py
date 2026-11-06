@@ -13,6 +13,7 @@ from .providers import synthesize
 from .commentary import COMMENTARY_MAX_AGE_MS, normalize_tone, short_commentary, split_commentary
 from .expression import generate_expression
 from .tool_tasks import VoiceToolTasks
+from .speech import VoiceSpeech
 
 
 class VoiceService:
@@ -26,6 +27,7 @@ class VoiceService:
         self.narration_enabled = self.config.narration_enabled
         self.jobs: dict[str, asyncio.Task] = {}
         self.dialogue_jobs: set[str] = set()
+        self.speech_replies: dict[str, VoiceSpeech] = {}  # Active receipts; never persisted/replayed.
         self.captures: set[asyncio.Task] = set()
         self.asr_lock = asyncio.Lock()
         self.snapshots: OrderedDict[str, tuple] = OrderedDict()

@@ -17,6 +17,8 @@ export interface DialogueEvent {
   turn_revision?: number;
   kind?: "answer" | "status";
   public_text_ms?: number;
+  playback_id?: string;
+  skipped?: string;
 }
 
 /** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
@@ -258,6 +260,8 @@ export class VoiceDialogue {
       stage = "model_stream";
       console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
       const sentences = new Map<number, string>();
+      const audioSegments = new Set<number>();
+      const acknowledgedSpeech = new Set<string>();
       let done = false;
       let generated = "";
       for await (const event of dialogueEvents(response, signal)) {
@@ -284,9 +288,19 @@ export class VoiceDialogue {
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
           await this.player.append(pcm, signal);
+          if (current() && pcm.byteLength) audioSegments.add(event.segment!);
         } else if (event.type === "sentence_end") {
           const sentence = sentences.get(event.segment!);
-          if (sentence) this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
+          if (sentence && !event.skipped && audioSegments.has(event.segment!)) {
+            if (event.playback_id) {
+              if (!acknowledgedSpeech.has(event.playback_id)) {
+                stage = "speech_playback";
+                await this.confirmSpeech(turn, event.playback_id, sentence, 90_000 - (performance.now() - started));
+                acknowledgedSpeech.add(event.playback_id);
+                stage = "model_stream";
+              }
+            } else this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
+          }
         } else if (event.type === "done") done = true;
       }
       if (!current()) return;
@@ -318,6 +332,45 @@ export class VoiceDialogue {
       } else this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
     } finally {
       clearInterval(slowTimer);
+    }
+  }
+
+  private async confirmSpeech(turn: Turn, playbackId: string, sentence: string, remainingMs: number) {
+    const signal = turn.controller.signal;
+    const current = () => !signal.aborted && this.turn === turn && !this.stopped;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        if (error) reject(error); else resolve();
+      };
+      const abort = () => finish();
+      const timer = setTimeout(() => finish(new Error("等待讲解播放结束超时，已停止后续操作")), Math.max(0, remainingMs));
+      signal.addEventListener("abort", abort, { once: true });
+      this.player.markSentence(() => {
+        if (settled) return;
+        if (current()) turn.heard.push(sentence);
+        finish();
+      });
+      if (signal.aborted) finish();
+    });
+    if (!current()) return;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 3000);
+    try {
+      const response = await voiceFetch(this.connection, "/playback/ack", {
+        ...requestIdentity(this.connection, turn.id), session_id: this.connection.session_id,
+        turn_revision: turn.revision, playback_id: playbackId, playback_completed: true,
+      }, controller.signal);
+      if ((await response.json()).playback_completed !== true) throw new Error("讲解播放结果未确认，已停止后续操作");
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
     }
   }
 

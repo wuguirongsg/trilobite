@@ -32,6 +32,121 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+describe("robot speech tool playback receipts", () => {
+  function speechStream(body: { request_id: string; turn_revision: number }, close = false) {
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const send = (event: object) => stream.enqueue(encode({ request_id: body.request_id,
+      session_id: "session", turn_revision: body.turn_revision, ...event }));
+    const response = new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      stream = controller;
+      send({ type: "sentence", segment: 1, text: "这里是工作区。", playback_id: "paragraph" });
+      send({ type: "audio", segment: 1, pcm: "AQACAA==", sample_rate: 24000 });
+      send({ type: "sentence_end", segment: 1, playback_id: "paragraph" });
+      if (close) { send({ type: "done" }); stream.close(); }
+    } }));
+    return { response, send, close: () => stream.close() };
+  }
+
+  it("acknowledges only after the PCM marker completes, with original turn identity and no duplicate ack", async () => {
+    let channel!: ReturnType<typeof speechStream>;
+    fetchVoice.mockImplementation(async (_c, path, body) => {
+      if (path === "/dialogue") { channel = speechStream(body); return channel.response; }
+      if (path === "/playback/ack") {
+        channel.send({ type: "sentence_end", segment: 1, playback_id: "paragraph" });
+        channel.send({ type: "done" }); channel.close();
+        return new Response('{"playback_completed":true}');
+      }
+      return new Response("{}");
+    });
+    const handlers = callbacks();
+    const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+    const pending = robot.reply("逐页讲解");
+    await vi.waitFor(() => expect(players[0]?.finish).toHaveLength(1));
+    expect(fetchVoice.mock.calls.map((c) => c[1])).toEqual(["/dialogue"]);
+    players[0].finish.shift()!();
+    await pending;
+    const request = fetchVoice.mock.calls[0][2];
+    const acks = fetchVoice.mock.calls.filter((c) => c[1] === "/playback/ack");
+    expect(acks).toHaveLength(1);
+    expect(acks[0][2]).toMatchObject({ request_id: request.request_id, session_id: "session",
+      turn_revision: request.turn_revision, playback_id: "paragraph", playback_completed: true });
+    expect(handlers.onError).not.toHaveBeenCalled();
+    robot.stop();
+  });
+
+  it("barge-in releases the playback wait and a late marker cannot acknowledge old speech", async () => {
+    let channel!: ReturnType<typeof speechStream>;
+    fetchVoice.mockImplementation(async (_c, path, body) => {
+      if (path === "/dialogue") { channel = speechStream(body); return channel.response; }
+      return new Response("{}");
+    });
+    const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, callbacks());
+    const pending = robot.reply("演示页面");
+    await vi.waitFor(() => expect(players[0]?.finish).toHaveLength(1));
+    const staleMarker = players[0].finish[0];
+    robot.interrupt();
+    staleMarker();
+    await pending;
+    expect(fetchVoice.mock.calls.map((c) => c[1])).toEqual(["/dialogue", "/interrupt"]);
+    robot.stop();
+  });
+
+  it("skipped or absent audio is never acknowledged as played", async () => {
+    fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
+      ? new Response(new ReadableStream({ start(controller) {
+        for (const event of [{ type: "sentence", segment: 1, text: "没有播放的讲解。", playback_id: "empty" },
+          { type: "sentence_end", segment: 1, playback_id: "empty", skipped: "no_audio" }, { type: "done" }]) {
+          controller.enqueue(encode({ ...event, request_id: body.request_id, session_id: "session", turn_revision: body.turn_revision }));
+        }
+        controller.close();
+      } })) : new Response("{}"));
+    const handlers = callbacks();
+    const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+    await robot.reply("讲解");
+    expect(fetchVoice.mock.calls.map((c) => c[1])).toEqual(["/dialogue"]);
+    expect(players[0].finish).toHaveLength(0);
+    expect(handlers.onError).not.toHaveBeenCalled();
+    robot.stop();
+  });
+
+  it("failed receipt delivery stops the turn without replaying audio", async () => {
+    fetchVoice.mockImplementation(async (_c, path, body) => {
+      if (path === "/dialogue") return speechStream(body, true).response;
+      if (path === "/playback/ack") throw new Error("receipt unavailable");
+      return new Response("{}");
+    });
+    const handlers = callbacks();
+    const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+    const pending = robot.reply("讲解");
+    await vi.waitFor(() => expect(players[0]?.finish).toHaveLength(1));
+    players[0].finish.shift()!();
+    await pending;
+    expect(handlers.onError).toHaveBeenCalled();
+    expect(fetchVoice.mock.calls.filter((c) => c[1] === "/playback/ack")).toHaveLength(1);
+    expect(players[0].append).toHaveBeenCalledTimes(1);
+    expect(fetchVoice.mock.calls.some((c) => c[1] === "/interrupt")).toBe(true);
+    robot.stop();
+  });
+
+  it("a stalled player cannot wait past the existing turn deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
+        ? speechStream(body, true).response : new Response("{}"));
+      const handlers = callbacks();
+      const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+      const pending = robot.reply("讲解");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(players[0].finish).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(90_000);
+      await pending;
+      expect(handlers.onError).toHaveBeenCalledWith(expect.stringContaining("超时"));
+      expect(fetchVoice.mock.calls.some((c) => c[1] === "/playback/ack")).toBe(false);
+      robot.stop();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("streaming dialogue", () => {
   it("defers B notifications during user speech and acknowledges only completed playback", async () => {
     vi.useFakeTimers();
