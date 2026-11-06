@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 21:00] DESIGN（proposed）源码核对机器人主动讲解可行：保留自身精简ReAct/导航，增加机器人session/turn适配speak_text及实际播完反馈、复用原TTS/PCM/插话；现主Agent工具不能直接挂接。12次累计调用/12轮/90秒及1200字仍限制完整演示，先短三页验证再讨论演示预算。仅方案，未实施/改版本/Sprint/features/真实状态 → ../../docs/design/2026-11-06-robot-speech-tool-feasibility.md
+
 [2026-11-06 20:55] VERIFY 用户实测0.4.41连续界面讲解基本达预期，切页发言间隔略长可接受；已记入验收证据。核对旧旁白保留，首次进入speak_text后整轮按runId抑制自动旁白/结束播报以避免抢声，非全局关闭；新运行仍按原设置。仅更新反馈记录，未改运行代码/版本，剩余取消与重载组合仍待验，feature false → ../../docs/testing/2026-11-06-main-agent-speech-tool.md
 
 [2026-11-06 20:45] VERIFY 确认主动语音跨页中断：新增AppAction的view/settingsTab订阅abort与旧VoiceControls卸载stopVoice两处；播放器/动作桥为应用级，切页后发声本身未禁用，但导航期间可能被清理误停。定向38项通过（测试预期本就切页停播），跨页连贯演示未验。修正建议为显式运行语音脱离页面/输入控件生命周期；本轮仅核对未修运行代码/未增版本，已登记Bug，feature仍false → ../product/backlog.md
