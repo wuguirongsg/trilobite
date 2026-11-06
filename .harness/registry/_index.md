@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 12:22] DISCOVER（proposed，澄清覆盖上一条）机器人自己长程执行，不委托B/A；先开发闭环+适时进度语音，后PPT逐页演讲/Trilobite UI操作演示。核对已有旁白来源与实时会话互斥，需统一音频调度；进度可异步合并，演讲需播放完成/页面确认后推进。仅修订需求，未改运行代码/真实状态/Sprint/features/版本 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md
+
 [2026-11-06 12:09] DISCOVER（proposed）伙伴机器人长程操作评估：12步属语音单轮双限制，普通查询异步不等于独立可恢复任务；建议工具能力对齐/共享执行、前台快答与后台持久接续，复用B桥且授权内转后台不重复问。仅源码核对与需求记录，未实现或运行真实任务，Sprint/features/版本未改 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md
 
 [2026-11-05 11:13] FIX（implemented，真机目视待确认）语音设置 Tab 改为 tabs-lift：用户要的是 daisyUI 那种「选中项凸起在内容面板上边缘、两者共用一个轮廓」的形态，上一轮误做成分段控件。实现方式为 tablist 整体 -mb-px 压在面板上边缘、选中项 border-b-0 + bg-surface + 额外 -mb-px 盖住那 1px 边框、面板改 bg-surface 同色连通、去掉容器 overflow-hidden（否则凸起被裁）。vitest 14 passed（新增祖先无 overflow-hidden 的回归）、tsc、ui build（含 version:check）通过，0.4.33→0.4.34
