@@ -1,4 +1,4 @@
-"""Small tool loop for voice; execution remains owned by VoiceToolTasks."""
+"""Foreground query/control loop; robot execution uses the shared main ReAct."""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,7 @@ import json
 import re
 import time
 
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
 
 from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
@@ -20,7 +20,7 @@ TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答�
 导航严格依据结果内receipt.status：accepted只是入队，completed才已打开；needs_user/dirty_document提示先处理未保存内容，rejected/failed/expired如实说明。外层查询succeeded仅代表拿到回执，不代表导航完成。
 导航回执或submission_status=unknown时只能query_status查询，不能重复提交。插话不撤销已提交导航，cancel_query不能撤回它。应用快照requires_refresh需query_status或重新感知，不用旧快照断言当前页面。
 本地工具默认作用于Host核对的当前应用项目；不要从旧对话猜路径。范围不明或不可用时如实说明。
-可按需查询项目资料、已有长期记忆和全项目历史对话；明确委托可用b_delegate交给B，日常问答及只读查询不要派单。唯一例外：本轮工具额度不足以做完用户要的查询或分析时，先停下来问一句要不要交给B继续，用户同意后再派单，不要自己硬撑着收尾。不把用户讲话或关闭语音当作取消B任务。
+可按需查询项目资料、已有长期记忆和全项目历史对话；明确委托可用b_delegate交给B，日常问答及只读查询不要派单。不把用户讲话或关闭语音当作取消B任务。
 B调度与语音前台独立：派单返回accepted只代表交接，不等待B执行；用handle查b_task_status，不能把tool query succeeded当B任务完成。unknown绝不重派，只查账本。相同意图先复用已有handle，多个候选先澄清，不猜“那个任务”。
 语音没有默认工程项目。委托涉及项目工作先list_projects确认用户指明的项目，多候选要问清；不要用当前UI项目替代用户选择。只把必要任务摘要发B，不发送日常聊天或完整语音记录，不创建/开启自驱目标。
 b_task_control仅对明确的暂停/停止/恢复请求，先查最新task_id及revision；冲突先查新状态。补充和修订用b_followup交给原B，由B按权限核对处理，不能宣称提交补充就已完成修订。需要其他既有B目标状态或控制时如实说明语音桥目前只管理语音委托，提示到B目标页。
@@ -57,36 +57,14 @@ def _history_block() -> str:
         return ""
 
 
-# REQ-163：语音单轮的工具预算。耗尽不是死路——先问一句要不要交给 B 继续。
-_MAX_TOOL_CALLS = 12       # 单轮语音对话累计工具调用上限
-_MAX_ROUNDS = 12           # 单轮模型工具轮上限；不得小于调用数，否则额度还没用完就先被轮数截断
-_HANDOFF_EXTRA_CALLS = 1   # 用户同意转交时豁免的调用数，保证 b_delegate 发得出去
-
-_HANDOFF_PROMPT = """上一轮你的工具额度用尽，当时已经问过用户要不要交给 B 智能体继续。
-用户这句话若表示同意，直接调用一次 b_delegate 把没做完的查询或分析交出去，
-objective 写清要查什么、已知线索和验收标准；只读分析不涉及项目改动时可省略 project_id。
-然后一句话告诉用户已交给 B、结果出来会告知，不宣称已完成。
-用户若拒绝、改问别的或只是追问结果，就正常对话，不要派单，也不要再重复提议。"""
-
-
-def _handoff_objective(messages: list) -> str:
-    """Draft a B hand-off objective from the user's own words."""
-    for message in reversed(messages):
-        if isinstance(message, HumanMessage):
-            text = public_text(message.content).strip()
-            if text:
-                return text[:1000]
-    return ""
-
-
-def _invalid_calls(calls: list) -> bool:
+def _invalid_calls(calls: list, arguments=None) -> bool:
     """A call without an id, dict args, unknown tool, or schema-rejected args
     is a generation failure, not a budget issue. Must stay sync: invoke()
     validates via model_validate, see read_tools.invoke."""
     for c in calls:
         if not c.get("id") or not isinstance(c.get("args"), dict):
             return True
-        schema = ARGUMENTS.get(c.get("name"))
+        schema = (arguments or ARGUMENTS).get(c.get("name"))
         # 无名调用无法判定 schema，先放行，交由 invoke 按 unknown tool 拒绝。
         if schema is None:
             continue
@@ -95,19 +73,6 @@ def _invalid_calls(calls: list) -> bool:
         except Exception:  # noqa: BLE001 - any rejection means malformed args
             return True
     return False
-
-
-def _offer_handoff(service, req, messages: list, reason: str, used: int) -> bool:
-    """Park a hand-off offer on the session; False when the session is already gone."""
-    try:
-        service.tool_tasks.set_offer(req.session_id, req.window_id, {
-            "reason": reason,
-            "objective": _handoff_objective(messages),
-            "used": used,
-        })
-    except VoiceError:
-        return False
-    return True
 
 
 def add_receipts(messages: list, receipts: list[dict], key: str):
@@ -149,25 +114,16 @@ def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
     }
 
 
-async def react_text(req, service, llm, messages: list):
-    tools = VoiceReadTools(req, service)
-    system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
+async def react_text(req, service, llm, messages: list, *, tools=None, prompt=None):
+    tools = tools or VoiceReadTools(req, service)
+    system = (prompt or TOOL_PROMPT) + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     history = await asyncio.to_thread(_history_block)
     if history:
         system = system + "\n\n" + history
     messages[0] = SystemMessage(content=system)
     add_receipts(messages, await tools.receipts(), "initial")
-    # REQ-163：上一轮额度耗尽时问过用户要不要交给 B，这轮回复可能就是那句同意。
-    # 提议一次性取走，并给 b_delegate 留 1 次豁免额度，避免"问了却发不出去"。
     try:
-        handoff = service.tool_tasks.take_offer(req.session_id, req.window_id)
-    except VoiceError:
-        handoff = None
-    budget = _MAX_TOOL_CALLS + (_HANDOFF_EXTRA_CALLS if handoff else 0)
-    if handoff:
-        messages.append(SystemMessage(content=_HANDOFF_PROMPT))
-    try:
-        bound = llm.bind_tools(tool_schemas(), tool_choice="auto")
+        bound = llm.bind_tools(tools.schemas() if hasattr(tools, "schemas") else tool_schemas(), tool_choice="auto")
     except (NotImplementedError, AttributeError):
         # An unsupported model may still chat. No tools are executed and no
         # second paid invocation is made after a remote provider failure.
@@ -181,10 +137,11 @@ async def react_text(req, service, llm, messages: list):
             await stream.aclose()
         return
 
-    used = 0
     waited: set[str] = set()
     status_notified = False
-    for round_index in range(_MAX_ROUNDS):
+    round_index = 0
+    while True:
+        round_index += 1
         tools.current()
         aggregate = None
         public_buffer = ""
@@ -228,16 +185,9 @@ async def react_text(req, service, llm, messages: list):
         if calls:
             public_buffer = ""
             # 参数没生成完整和额度用尽是两回事：前者要用户重说，后者才值得提议转交。
-            if _invalid_calls(calls):
+            if _invalid_calls(calls, {**ARGUMENTS, **getattr(tools, "arguments", {})}):
                 yield SpeechFragment("这次查询参数没有完整生成，请再说一次。")
                 return
-            if len(calls) > budget - used:
-                if not handoff and _offer_handoff(service, req, messages, "budget", used):
-                    yield SpeechFragment("这次要查的比较多，先停在这儿。要不要我让 B 接着查？")
-                else:
-                    yield SpeechFragment("这次查询步骤太多，请缩小一下范围后再说。")
-                return
-            used += len(calls)
             messages.append(AIMessage(content="", tool_calls=calls))
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
@@ -274,7 +224,3 @@ async def react_text(req, service, llm, messages: list):
         if not emitted:
             yield SpeechFragment("这次没有生成可朗读的回答。")
         return
-    if not handoff and _offer_handoff(service, req, messages, "rounds", used):
-        yield SpeechFragment("这轮查得比较久，要不要我让 B 接着查下去？")
-    else:
-        yield SpeechFragment("本轮查询已达到步骤上限，已有结果可以接着询问。")

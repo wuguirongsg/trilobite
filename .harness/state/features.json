@@ -2688,6 +2688,18 @@
         "feat-voice-local-settings"
       ],
       "passes": false
+    },
+    {
+      "id": "feat-robot-owned-execution",
+      "priority": "P0",
+      "description": "伙伴机器人自身使用主工具长程执行开发任务并适时语音讲解",
+      "acceptance": "机器人直接复用主ReAct与完整工具目录，超过12轮不截断，不委托B/A；分析改文件执行测试和动态工具加载可用，前台快答及插话关闭录音不取消执行；补充要求、停止、单项授权、范围隔离、重复提交与公开进度回传回归通过，真实模型原生长短任务由用户验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-06-robot-owned-execution.md",
+      "evidence": "docs/testing/2026-11-06-robot-owned-execution.md",
+      "note": "397后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过；真实模型/麦克风与原生长短任务待用户测试，passes保持false。第二目标PPT/UI演示未实施。"
     }
   ]
 }

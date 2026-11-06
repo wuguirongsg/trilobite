@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-06] [用户·BUILD/experimental] 第一目标已实现：伙伴机器人自身ChatRun直接复用主ReAct/full工具，移除12步与机器人固定轮数截断，不委托B/A；过程语音与执行异步、插话关闭录音分离、补充/停止/单项审批及跨录音通知接续。397后端/123前端语音/26Host会话与类型/UI/debug包、版本检查通过，0.4.34→0.4.35。真实长短任务由用户测试，feature保持false，真实目标未动；PPT/UI演示暂缓 → `docs/testing/2026-11-06-robot-owned-execution.md`。
+
 - [2026-11-06] [用户澄清·DISCOVER/proposed] 长程任务必须由伙伴机器人自己执行，不交后台B。首目标是自主完成分析/改码/命令/测试并适时语音讲述；后续是PPT讲完翻页和Trilobite会话输入/设置修改的同步演示。撤回上一条“复用B委托”建议，改为机器人自身任务+共享执行/工具；进度旁白可异步合并，演讲须实际播放完成后推进，实时对话与旁白抢占需统一。仅源码核对和需求修订，未实现/操作屏幕/改真实状态 → `docs/requirements/2026-11-06-companion-long-running-operations.md`。
 
 - [2026-11-06] [用户·DISCOVER/proposed，B建议已被后续澄清替代] 伙伴机器人长程操作：希望主Agent工具能力对齐、移除12步终止、简单快答/复杂后台且前台继续对话。源码确认12为语音单轮工具/模型双限制；普通异步查询会话所有/≤30秒且pending仍等待。最初建议复用B委托已撤回，以本日最新澄清为准；仅需求评估，未改运行代码/真实目标/Sprint/features/版本 → `docs/requirements/2026-11-06-companion-long-running-operations.md`。

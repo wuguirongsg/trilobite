@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 12:53] DONE（BUILD/experimental）机器人自身ChatRun接主ReAct/full工具并取消12步/固定轮数截断，不转交B/A；过程语音与执行异步、插话关闭录音分离、补充/停止/精确审批、通知去重和重启中断。397后端/123前端语音/26Host会话及TS/UI/debug包、版本检查通过，0.4.34→0.4.35；真实长短任务待用户测试/feature false，第二目标未做，真实目标未动 → sessions/2026-11-06-1253.md
+
 [2026-11-06 12:22] DISCOVER（proposed，澄清覆盖上一条）机器人自己长程执行，不委托B/A；先开发闭环+适时进度语音，后PPT逐页演讲/Trilobite UI操作演示。核对已有旁白来源与实时会话互斥，需统一音频调度；进度可异步合并，演讲需播放完成/页面确认后推进。仅修订需求，未改运行代码/真实状态/Sprint/features/版本 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md
 
 [2026-11-06 12:09] DISCOVER（proposed）伙伴机器人长程操作评估：12步属语音单轮双限制，普通查询异步不等于独立可恢复任务；建议工具能力对齐/共享执行、前台快答与后台持久接续，复用B桥且授权内转后台不重复问。仅源码核对与需求记录，未实现或运行真实任务，Sprint/features/版本未改 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md

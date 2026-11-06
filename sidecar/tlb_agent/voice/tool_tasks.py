@@ -59,10 +59,6 @@ class QuerySession:
     turn_id: str | None = None
     closed: bool = False
     jobs: dict[tuple[str, str], QueryJob] = field(default_factory=dict)
-    # REQ-163：本轮工具额度耗尽时向用户提出的「交给 B 继续」提议。挂在 session
-    # 上而不是 job/turn 上，插话（barge-in）换了 turn 也取得到；take_offer 取出
-    # 即清，保证它只对紧接着的下一轮生效，不会无限期挂着。
-    pending_offer: dict | None = None
     events: deque = field(default_factory=lambda: deque(maxlen=128))
     seq: int = 0
     slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
@@ -106,16 +102,6 @@ class VoiceToolTasks:
         if session is None or session.closed or session.window_id != window_id:
             raise VoiceError("session_inactive", "语音会话已结束或不属于此窗口", 409)
         return session
-
-    def set_offer(self, session_id: str, window_id: str, offer: dict) -> None:
-        """Record a B hand-off offer raised when this turn's tool budget ran out."""
-        self.session(session_id, window_id).pending_offer = offer
-
-    def take_offer(self, session_id: str, window_id: str) -> dict | None:
-        """Consume the offer once; it applies only to the immediately next turn."""
-        session = self.session(session_id, window_id)
-        offer, session.pending_offer = session.pending_offer, None
-        return offer
 
     def begin_turn(self, session_id: str, window_id: str, turn_id: str, revision: int):
         session = self.session(session_id, window_id)

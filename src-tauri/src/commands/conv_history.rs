@@ -402,14 +402,15 @@ fn requested_owner(owner: Option<ConversationOwner>, id: &str) -> Result<Convers
 }
 
 fn entry_belongs_to(entry: &ConvMetaEntry, owner: ConversationOwner) -> bool {
-    entry.owner == owner
+    // Robot executions use the voice task/history surface, not the B inbox.
+    entry.owner == owner && !entry.id.starts_with("companion:robot:")
 }
 
 fn companion_entry<'a>(index: &'a [ConvMetaEntry], id: &str) -> Result<&'a ConvMetaEntry, String> {
     requested_owner(Some(ConversationOwner::Companion), id)?;
     index
         .iter()
-        .find(|entry| entry.id == id && entry.owner == ConversationOwner::Companion)
+        .find(|entry| entry.id == id && entry_belongs_to(entry, ConversationOwner::Companion))
         .ok_or_else(|| "companion conversation not found".into())
 }
 
@@ -502,7 +503,21 @@ pub(crate) async fn submit_companion_message_inner(
 pub(crate) fn register_voice_conversation(
     data_root: &std::path::Path, id: &str, project_id: Option<&str>, title: &str,
 ) -> Result<(), String> {
-    let suffix = id.strip_prefix("companion:b:voice:").ok_or("invalid voice conversation")?;
+    register_voice_entry(data_root, id, project_id, title, "companion:b:voice:", "语音委托")
+}
+
+/// Robot execution shares the tool engine, never B/A delegation or messages.
+pub(crate) fn register_robot_conversation(
+    data_root: &std::path::Path, id: &str, project_id: Option<&str>, title: &str,
+) -> Result<(), String> {
+    register_voice_entry(data_root, id, project_id, title, "companion:robot:", "机器人任务")
+}
+
+fn register_voice_entry(
+    data_root: &std::path::Path, id: &str, project_id: Option<&str>, title: &str,
+    prefix: &str, label: &str,
+) -> Result<(), String> {
+    let suffix = id.strip_prefix(prefix).ok_or("invalid voice conversation")?;
     uuid::Uuid::parse_str(suffix).map_err(|_| "invalid voice conversation")?;
     if let Some(project) = project_id {
         let conn = crate::commands::projects::open_trilobite_db(data_root)?;
@@ -516,7 +531,13 @@ pub(crate) fn register_voice_conversation(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
     if let Some(entry) = index.iter().find(|entry| entry.id == id) {
-        companion_entry(&index, id)?;
+        if prefix == "companion:robot:" {
+            if entry.owner != ConversationOwner::Companion {
+                return Err("robot conversation owner conflict".into());
+            }
+        } else {
+            companion_entry(&index, id)?;
+        }
         if entry.project_binding.as_ref().map(|b| b.project_id.as_str()) != project_id {
             return Err("voice conversation project conflict".into());
         }
@@ -524,7 +545,7 @@ pub(crate) fn register_voice_conversation(
     }
     let now = now_ms();
     let pos = ensure_entry(&mut index, id, now, ConversationOwner::Companion)?;
-    index[pos].title = format!("语音委托：{}", title.chars().take(40).collect::<String>());
+    index[pos].title = format!("{label}：{}", title.chars().take(40).collect::<String>());
     if let Some(project) = project_id {
         apply_project_bind(&mut index[pos], project, project, None, false, now)?;
     }
@@ -1679,6 +1700,27 @@ mod tests {
         assert!(!refresh_goal_title(entry, "目标原文"));
         assert_eq!(entry.title, "我的研究");
         assert!(entry.auto_title_source.is_none());
+    }
+
+    #[test]
+    fn robot_registration_is_separate_from_b_and_keeps_its_binding() {
+        let root = temp_dir();
+        let conn = crate::commands::projects::open_trilobite_db(&root).unwrap();
+        conn.execute("INSERT INTO projects(id,title,kind,created_at,updated_at) VALUES('p1','项目一','software','now','now')", []).unwrap();
+        let id = format!("companion:robot:{}", uuid::Uuid::new_v4());
+        register_robot_conversation(&root, &id, Some("p1"), "开发功能").unwrap();
+        register_robot_conversation(&root, &id, Some("p1"), "重试").unwrap();
+        assert!(register_robot_conversation(&root, &id, None, "不可改范围").is_err());
+        assert!(register_voice_conversation(&root, &id, Some("p1"), "不是B委托").is_err());
+        assert!(register_robot_conversation(&root, COMPANION_HOME_ID, None, "不是B首页").is_err());
+        let index = read_index(&crate::data_dir::conversations_dir(&root));
+        assert_eq!(index.len(), 1);
+        assert!(index[0].title.starts_with("机器人任务"));
+        assert_eq!(index[0].project_binding.as_ref().unwrap().project_id, "p1");
+        assert!(!entry_belongs_to(&index[0], ConversationOwner::Companion));
+        assert!(!entry_belongs_to(&index[0], ConversationOwner::MainAgent));
+        assert!(companion_entry(&index, &id).is_err());
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]

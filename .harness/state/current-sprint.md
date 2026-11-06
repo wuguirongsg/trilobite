@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**当前增量交付（2026-11-06 experimental）**：机器人自身执行第一阶段代码已交付：主ReAct/full工具、无固定步骤截断、公开过程语音及插话/任务分离，不转交B/A；补充、停止、精确审批、通知幂等与重启中断保留。397后端/123前端语音/26Host会话、TS/UI/debug包与版本检查通过，0.4.34→0.4.35；真实模型/麦克风/长短任务由用户验收，feat-robot-owned-execution仍false，第二目标未实施。见 `docs/testing/2026-11-06-robot-owned-execution.md`。
+
+**当前授权（2026-11-06 BUILD）**：实现伙伴机器人自身执行第一阶段：复用主智能体工具和ReAct、取消机器人12步/轮数截断、直接执行开发与测试并适时语音讲解，插话/关闭录音与任务分离，不转交B/A。第二目标PPT/UI演示暂缓，真实长短任务由用户测试；计划 `docs/design/2026-11-06-robot-owned-execution.md`，验收见 feat-robot-owned-execution。
+
 **当前增量交付（2026-11-04 BUILD，experimental）**：B定时/事件推进已共用主ReAct，移除独立模型循环；新增目标查询、A/B原始公开过程读取、计划/验收和持久下一步工具，复用原事务/检查点/调度。412伙伴/10实际Rust桥/896前端与类型、18版本测试通过；全sidecar2179通过，5项因缺z3/沙箱Chromium失败。0.4.19→0.4.20；真实模型/原生重载/长跑未验，feat-companion-shared-react仍false，未恢复真实目标。证据 `docs/testing/2026-11-04-companion-shared-react.md`。下一步加载新Host/sidecar/UI，以独立授权目标验证自然澄清/派单、接续/重启及并行分支验收。
 
 **R04交付（2026-11-03 BUILD，experimental）**：每目标A默认最大6，设置→模型与智能体中可调，B单节点决定/独立A跨轮并行；事务准入与受限只读能力、独立验收/暂停/失败归属及等待模型容量显示已接通。478伙伴/8实际桥/16Rust/78前端、类型/UI构建及Host编译通过；95629ab，0.4.15→0.4.16。共享provider容量保持，6不是六个模型同时执行保证；未启动/恢复真实目标，真实模型/原生多任务与跨项目工作区别名/整机资源组合未验，R04仍false。证据 `docs/testing/2026-11-03-companion-parallel-capacity.md`；后续先加载新Host/sidecar/UI做单目标多分支原生验收，再进入R05既有监督/预算与长跑。

@@ -206,8 +206,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         if notification_text is not None:
             stream = notice_text()
         elif req.session_id:
-            from .react import react_text
-            stream = react_text(req, service, llm, messages)
+            stream = service.robot.text(req, llm, messages)
         else:
             stream = plain_text()
         try:
@@ -222,7 +221,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                     public_text_ms = int((time.monotonic() - started) * 1000)
                 if text.strip() and not req.session_id and first_token_ms is None:
                     first_token_ms = int((time.monotonic() - started) * 1000)
-                if total + len(text) > 1200:
+                if not req.session_id and total + len(text) > 1200:
                     raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
                 total += len(text)
                 buffer += text
@@ -284,14 +283,15 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             if skipped:
                 end_event["skipped"] = skipped
             await events.put(end_event)
-        await events.put({"type": "done", "elapsed_ms": int((time.monotonic() - started) * 1000)})
+        await events.put({"type": "done", "elapsed_ms": int((time.monotonic() - started) * 1000),
+                          **({"robot_notice_id": req._robot_notice_id} if req._robot_notice_id else {})})
         await events.put(None)
 
     producer = asyncio.create_task(generate())
     consumer = asyncio.create_task(synthesize_sentences())
     pending_event = None
     try:
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(None if req.session_id and notification_text is None else 90):
             while True:
                 pending_event = asyncio.create_task(events.get())
                 # Monitor failures even when the other worker is blocked on a queue.
