@@ -36,6 +36,7 @@ class VoiceService:
         self._tool_tasks: VoiceToolTasks | None = None
         self._b_bridge = None
         self._robot = None
+        self._foreground = None
         self._local_engine = None
         self._download: dict = {"running": False, "phase": "", "model": "", "file": "",
                                 "downloaded": 0, "total": 0, "error": ""}
@@ -68,6 +69,13 @@ class VoiceService:
             from .robot import RobotRuntime
             self._robot = RobotRuntime(self)
         return self._robot
+
+    @property
+    def foreground(self):
+        if self._foreground is None:
+            from .foreground import ForegroundRuntime
+            self._foreground = ForegroundRuntime(self)
+        return self._foreground
 
     @property
     def b_bridge(self):

@@ -417,9 +417,10 @@ def test_scoped_tool_query_streams_status_audio_before_completion_then_final_evi
     from langchain_core.messages import AIMessageChunk, ToolMessage
     from tlb_agent.voice import read_tools
     from tlb_agent.voice.react import react_text
-    # This test exercises the foreground control/query path while a robot task
-    # owns execution. Shared main-engine execution is covered by test_voice_robot.
-    service._robot = SimpleNamespace(text=lambda req, llm, messages: react_text(req, service, llm, messages))
+    # Exercise the preserved query adapter and speech pipeline. The shared
+    # foreground main engine is covered by test_voice_robot.
+    service._foreground = SimpleNamespace(text=lambda req, llm, messages:
+        react_text(req, service, module.get_llm(), messages))
 
     async def exercise():
         finish = asyncio.Event()

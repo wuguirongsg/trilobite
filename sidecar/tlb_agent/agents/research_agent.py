@@ -439,8 +439,8 @@ def _request_tools(req: ChatRequest, tools: list) -> list:
     """Attach the trusted B observer, then apply request restrictions."""
     if req.browser_readonly or req.browser_operate:
         return []
-    if req._robot_context is not None:
-        extras = req._robot_context.tools()
+    if req._voice_context is not None:
+        extras = req._voice_context.tools()
         names = {t.name for t in tools}
         tools = tools + [t for t in extras if t.name not in names]
     if req.origin == 'inner_b':
@@ -869,12 +869,12 @@ async def _invoke_tool_with_parent_policy(
 
 
 async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, session_id: str,
-                                           auth_event_sink=None) -> str:
+                                           auth_event_sink=None, user_intent: str = "") -> str:
     """The same concrete-action approvals apply to ordinary and autonomous runs."""
     tool_name = str(getattr(tool, "name", ""))
     if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
         decision = await approval_policy.decide(
-            tool_name, prepared, session_id=session_id
+            tool_name, prepared, session_id=session_id, user_intent=user_intent
         )
         if decision.kind == "ask_user":
             if auth_event_sink is None:
@@ -889,6 +889,12 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
                 },
             )
             approved = await request_auth(request_id)
+            auth_event_sink("approval_decision", {
+                "name": tool_name, "request_id": request_id,
+                "decision": "allow" if approved else "deny",
+                "reason": "用户批准" if approved else "用户拒绝或授权超时",
+                "source": "user_pending", "mode": approval_policy.current_mode(),
+            })
             if not approved:
                 return "用户拒绝了执行授权，该操作已取消。"
         elif decision.kind == "deny":
@@ -2580,7 +2586,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
 
 
 async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
-    tier = "full" if req._robot_context is not None else _get_model_tier()
+    tier = "full" if req._voice_context is not None else _get_model_tier()
     settings = effective_llm_settings()
     vault_path = settings.tlb_vault_path
     # Host 持久化的 conversation binding 是唯一权限来源；不要用前端请求中的
@@ -2776,7 +2782,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         pack_prompts,
         pack_catalog,
     )
-    live_commentary = req._robot_context is not None or (req.origin == "user" and commentary_enabled(settings))
+    live_commentary = req._voice_context is not None or (req.origin == "user" and commentary_enabled(settings))
     if req.origin == "inner_b":
         from tlb_agent.tools.companion_goal import current_goal_turn
         system_prompt += (
@@ -2970,9 +2976,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # Put the current public speech contract after project/skill/process context.
     if live_commentary:
         system_prompt += "\n\n" + COMMENTARY_PROMPT
-    if req._robot_context is not None:
-        system_prompt += "\n\n" + req._robot_context.prompt
-        max_rounds = None  # Robot tasks end by outcome/user control, never a step counter.
+    if req._voice_context is not None:
+        system_prompt += "\n\n" + req._voice_context.prompt
+        max_rounds = None  # Foreground voice turns have no fixed step counter.
     messages = [SystemMessage(content=system_prompt)]
     context_msg = await asyncio.to_thread(
         _build_context_message,
@@ -3014,7 +3020,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     # 上一轮若被预算截断，模型常会复读"到达上限"并停止调用工具。本轮开头主动解除
     # 这个锁定：明确告知预算已重置、有完整额度，并从断点继续。
-    if _previous_turn_truncated(req.messages):
+    if req._voice_context is None and _previous_turn_truncated(req.messages):
         messages.append(HumanMessage(content=(
             "【系统提示】上一轮因工具调用预算被运行时截断——那不是你的能力上限，"
             + ("也不代表本轮受限。本轮没有固定工具轮数截断。" if max_rounds is None
@@ -3045,7 +3051,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             from tlb_agent.core.companion_goal_policy import goal_tool_action
             async with goal_tool_action(tc["name"], tc["args"]):
                 from tlb_agent.core.companion_execution import invoke_owned_tool
-                output = await invoke_owned_tool(fn, tc["args"])
+                if req._voice_context is not None:
+                    output = await req._voice_context.invoke_tool(tc, fn)
+                else:
+                    output = await invoke_owned_tool(fn, tc["args"])
             output_str = str(output)
             if tc["name"] == "switch_project":
                 # The owner still has to load project rules and activate this grant.
@@ -3070,9 +3079,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     try:
         rounds_used = 0
         while max_rounds is None or rounds_used < max_rounds:
-            if req._robot_context is not None:
-                for update in req._robot_context.take_updates():
-                    messages.append(HumanMessage(content=update))
+            if req._voice_context is not None:
+                req._voice_context.current()
             from tlb_agent.core.companion_goal_phases import validate_execution
             validate_execution()
             rounds_used += 1
@@ -3094,13 +3102,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 response = AIMessage(content="")
 
             response = _coerce_dsml_tool_calls(response)
-            if req._robot_context is not None:
-                updates = req._robot_context.take_updates()
-                if updates:
-                    # No call/result pair has been appended yet: discard the old
-                    # proposal before executing actions based on superseded input.
-                    messages.extend(HumanMessage(content=update) for update in updates)
-                    continue
+            if req._voice_context is not None:
+                req._voice_context.current()
 
             if not response.tool_calls:
                 # 无工具调用 → 先做协议自检，再做任务完成复盘，最后才输出正文。
@@ -3302,7 +3305,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 name = tc["name"]
                 args = _prepare_tool_args(name, tc.get("args") or {}, req.session_id)
                 tc["args"] = args
-                return _tool_needs_auth(name, args, req.session_id)
+                # Voice owns accepted atomic tools independently of the speech
+                # response. The existing parent approval policy runs inside that
+                # owned operation, including nested tools and exact-action auth.
+                return req._voice_context is None and _tool_needs_auth(name, args, req.session_id)
 
             _auth_flags = [(tc, await asyncio.to_thread(_needs_auth, tc)) for tc in response.tool_calls]
             auth_calls = [tc for tc, need in _auth_flags if need]

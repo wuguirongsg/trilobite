@@ -357,6 +357,7 @@ async def dialogue(req: DialogueRequest):
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
     thread_id, carry_over = resolve_thread(req)
+    req.thread_id = thread_id
     if not req.notification_id:
         record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
 
