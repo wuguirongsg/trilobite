@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-06] [用户·DISCOVER/proposed] 伙伴机器人长程操作：希望主Agent工具能力对齐、移除12步终止、简单快答/复杂后台且前台继续对话。源码确认12为语音单轮工具/模型双限制；普通异步查询会话所有/≤30秒且pending仍等待，B委托才独立。建议共享工具来源与ReAct、独立持久任务/检查点、授权内自动转后台，保留控制/权限/预算/副作用对账；仅需求评估，未改运行代码/真实目标/Sprint/features/版本 → `docs/requirements/2026-11-06-companion-long-running-operations.md`。
+
 - [2026-11-04] [用户·BUILD/experimental] 已按确认方向将B定时/事件入口迁移到共享ReAct，增加管理观察工具和原子持久next_task，删除专用结构化模型循环；412伙伴/10实际桥/896前端与类型、版本检查通过，0.4.19→0.4.20。真实模型/原生重载/多日长跑待验，feature仍false，真实目标启停未动 → `docs/testing/2026-11-04-companion-shared-react.md`。
 
 - [2026-11-03] [用户·DESIGN/方向确认，细节proposed] B定时分析共用主智能体ReAct，B增加A公开过程/原始结果、已授权目标任务和接续管理工具；分析结果可保存为给自身的简短下一步任务说明。建议复用当前目标/检查点/调度与事务派发，按需跨轮，不强制分析后再启动执行；内部说明不产生新授权。当前独立复审仍未迁移，仅源码核对和设计，不改运行代码/真实目标/Sprint/features/版本 → `.harness/registry/decisions/2026-11-03-companion-shared-react-continuation.md`。

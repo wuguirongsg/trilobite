@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 12:09] DISCOVER（proposed）伙伴机器人长程操作评估：12步属语音单轮双限制，普通查询异步不等于独立可恢复任务；建议工具能力对齐/共享执行、前台快答与后台持久接续，复用B桥且授权内转后台不重复问。仅源码核对与需求记录，未实现或运行真实任务，Sprint/features/版本未改 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md
+
 [2026-11-05 11:13] FIX（implemented，真机目视待确认）语音设置 Tab 改为 tabs-lift：用户要的是 daisyUI 那种「选中项凸起在内容面板上边缘、两者共用一个轮廓」的形态，上一轮误做成分段控件。实现方式为 tablist 整体 -mb-px 压在面板上边缘、选中项 border-b-0 + bg-surface + 额外 -mb-px 盖住那 1px 边框、面板改 bg-surface 同色连通、去掉容器 overflow-hidden（否则凸起被裁）。vitest 14 passed（新增祖先无 overflow-hidden 的回归）、tsc、ui build（含 version:check）通过，0.4.33→0.4.34
 
 [2026-11-05 11:13] FEAT（implemented，真机目视待确认）语音解说文字改为电影字幕：新增 NarrationSubtitle，以输入框容器为参照 absolute bottom-full + mb-2，字幕条整宽居中浮在输入框上沿之外、pointer-events-none 不吃点击，播报结束保留 220ms 淡出；样式走 App.css（深色半透明底、白字阴影、backdrop-blur、3 行截断、prefers-reduced-motion 关动画）。VoiceControls 内联模式不再在操作行里渲染解说文字（设置页非 inline 分支保留）。三处 composer 容器补 relative 并挂载字幕。新增 4 条组件测试；vitest 全量 924 passed（仅 ProjectSwitcher 因 node 环境无 localStorage 失败，与本次无关）、tsc、vite build 通过，Playwright 实测字幕底边距输入框上沿 7px 无遮挡，0.4.32→0.4.33
