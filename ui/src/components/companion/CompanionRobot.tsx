@@ -81,6 +81,26 @@ const MARQUEE_SPEED = 100;
 const ROBOT_ACCENT = "#BDE1FF";
 const LED_ACCENT = "#FF4DF2";
 
+/**
+ * 外壳配色（用户要求把原来的青蓝上盖换成荧光绿，并加一点发光）。
+ *
+ * 荧光感不能只靠 diffuse：一块高饱和的绿塑料在暗屏旁边看起来仍然只是「绿色塑料」，
+ * 要像灯管那样自己发亮，得再叠一层自发光（见 tintShell 里的 shellGlow），
+ * 所以这里是「底色 + 自发光」两个旋钮，而不是一个颜色值。
+ * 下壳保持奶白，沿用原来的上下分界。
+ */
+const SHELL_NEON = "#0a8f2e";
+const SHELL_LOWER = "#f1f4ee";
+/**
+ * 外壳荧光自发光强度。基色刻意比目标荧光绿更暗、更纯：这套光照是按白色塑料壳调的
+ * （平行光 2 + 环境 + 半球光），直接把高饱和绿当反射色会被冲成奶绿。
+ * 亮度不铺平在整块壳上，而是集中在掠射边缘（见 tintShell 的 glowFacing），
+ * 中心保持饱和、边缘发亮，才是「灯管」而不是「一块亮绿塑料」。
+ */
+const SHELL_GLOW = 1.15;
+/** 自发光用的荧光绿：比基色更亮、更偏黄绿，才是"灯管里的那层光"。 */
+const SHELL_GLOW_COLOR = "#48ff2e";
+
 /** 局部柔光跟随灯带，并裁在黑色屏幕内，不对透明窗口做全屏 Bloom。 */
 const LED_HALO_VERTEX = `
   varying vec2 vPosition;
@@ -244,17 +264,23 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
 
 /** 同一连续壳体在固定高度换材质色，避免上下壳重叠或透出黑缝。 */
 function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
-  shader.uniforms.shellUpper = { value: new THREE.Color("#078e9e") };
-  shader.uniforms.shellLower = { value: new THREE.Color("#f1f4ee") };
+  const neon = new THREE.Color(SHELL_NEON);
+  shader.uniforms.shellUpper = { value: neon };
+  shader.uniforms.shellLower = { value: new THREE.Color(SHELL_LOWER) };
+  // 自发光色直接用荧光绿，不再向白抬：抬白等于把饱和度先洗掉一半。
+  shader.uniforms.shellGlow = { value: new THREE.Color(SHELL_GLOW_COLOR).multiplyScalar(SHELL_GLOW) };
   shader.vertexShader = "varying float vShellHeight;\n" + shader.vertexShader;
   shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
     "#include <begin_vertex>\nvShellHeight = position.y;");
-  shader.fragmentShader = "varying float vShellHeight;\nuniform vec3 shellUpper;\nuniform vec3 shellLower;\n" + shader.fragmentShader;
+  shader.fragmentShader = "varying float vShellHeight;\nuniform vec3 shellUpper;\nuniform vec3 shellLower;\nuniform vec3 shellGlow;\n" + shader.fragmentShader;
   shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>",
     `#include <color_fragment>
-    float upperShell = smoothstep(-0.40, -0.38, vShellHeight);
+    float upperShell = smoothstep(-0.44, -0.36, vShellHeight);
     diffuseColor.rgb *= mix(shellLower, shellUpper, upperShell);
-    diffuseColor.a *= mix(0.68, 0.88, upperShell);`);
+    // 上盖只让绿通道参与反射：环境光与平行光都是白光，红蓝只要漏进一点点，
+    // 在强光下就会把外壳洗成薄荷奶绿（试过 0.42/0.5，仍偏白）。
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.12, 1.0, 0.22), upperShell);
+    diffuseColor.a *= mix(0.68, 0.95, upperShell);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
     "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, roughnessFactor, upperShell);");
   // 视线越贴着曲面，等效穿过塑料的路径越长，产生带色吸收而不是平面描边。
@@ -262,10 +288,24 @@ function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): vo
     `#include <normal_fragment_maps>
     float shellCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
     float shellPath = min((1.0 / shellCos - 1.0) * 0.18, 2.0);
-    vec3 shellDensity = mix(vec3(1.1, 0.95, 0.85), vec3(3.0, 1.6, 1.35), upperShell);
+    // 荧光绿的厚边该吸掉红蓝、只留绿芯；照抄原来青蓝的比例会让边缘发青。
+    vec3 shellDensity = mix(vec3(1.1, 0.95, 0.85), vec3(2.8, 1.05, 2.5), upperShell);
     diffuseColor.rgb *= exp(-shellDensity * shellPath);
     float shellEdge = smoothstep(0.35, 0.92, 1.0 - shellCos);
     diffuseColor.a = mix(diffuseColor.a, 0.98, shellEdge);`);
+  // 自发光只叠在上盖，并且压成「中间淡、边缘亮」的分布：
+  // 均匀铺亮会让整块壳进入色调映射的高亮段、被去饱和成奶绿；
+  // 掠射边缘抬起来，才是荧光灯管那种外圈先亮的效果。下壳是奶白，不参与。
+  shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>",
+    `#include <emissivemap_fragment>
+    float glowFacing = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+    totalEmissiveRadiance += shellGlow * upperShell * (0.32 + 1.9 * glowFacing * glowFacing);`);
+  // 上盖是荧光塑料、不是白水晶：按上壳削掉 clearcoat 与薄膜干涉。
+  // 不削的话，大面积的白色镜面反射会把这层绿冲成奶绿（试过只改颜色，无效）。
+  shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_fragment>",
+    `#include <lights_physical_fragment>
+    material.clearcoat *= mix(1.0, 0.16, upperShell);
+    material.iridescence *= mix(1.0, 0.0, upperShell);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
     THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
       "material.transmission = transmission * (1.0 - upperShell) * (1.0 - shellEdge * 0.65);"));
