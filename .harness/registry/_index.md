@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 14:20] DECISION（proposed，未实施）前台完整工具与可抢占任务设计：普通异步查询保留，前台task/run分离与检查点/Host操作代次支持插话问答后接续；修订与换目标区分，新前台FIFO、新后台按handle管理，建议后台复用B并收敛重复RobotRuntime。B回报需经前台理解汇报，现有事件账本/直接TTS不足；F1–F4与验收待评审，不改运行代码/目标/Sprint/features/版本 → decisions/2026-11-06-foreground-agent-orchestration.md
+
 [2026-11-06 12:53] DONE（BUILD/experimental）机器人自身ChatRun接主ReAct/full工具并取消12步/固定轮数截断，不转交B/A；过程语音与执行异步、插话关闭录音分离、补充/停止/精确审批、通知去重和重启中断。397后端/123前端语音/26Host会话及TS/UI/debug包、版本检查通过，0.4.34→0.4.35；真实长短任务待用户测试/feature false，第二目标未做，真实目标未动 → sessions/2026-11-06-1253.md
 
 [2026-11-06 12:22] DISCOVER（proposed，澄清覆盖上一条）机器人自己长程执行，不委托B/A；先开发闭环+适时进度语音，后PPT逐页演讲/Trilobite UI操作演示。核对已有旁白来源与实时会话互斥，需统一音频调度；进度可异步合并，演讲需播放完成/页面确认后推进。仅修订需求，未改运行代码/真实状态/Sprint/features/版本 → ../../docs/requirements/2026-11-06-companion-long-running-operations.md
