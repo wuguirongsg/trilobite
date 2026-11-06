@@ -18,10 +18,14 @@ from pydantic import Field
 from tlb_agent.core import host_client
 from tlb_agent.core.chat_run_supervisor import ACTIVE_STATUSES, get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.inference import InferenceOptions
+from tlb_agent.core.llm_retry import interactive_stream
 from .commentary import COMMENTARY_MAX_AGE_MS, short_commentary, split_commentary
 from .expression import generate_expression
 from .models import SpeechFragment, VoiceError
 from .read_tools import ARGUMENTS, DESCRIPTIONS, Arguments, VoiceReadTools
+
+_WAIT_NOTICE_SECONDS = 8
 
 FOREGROUND_PROMPT = """【前台机器人】你就是与用户实时交谈的小T，拥有完整主Agent工具。
 普通聊天直接简短自然回答；普通查询可自行用异步工具处理。独立持续推进的开发、分析、调研工作可用b_delegate交给既有B，再用B查询/补充/控制工具跟进。前台可见的操作和讲解由你自己执行。
@@ -154,9 +158,10 @@ class ForegroundContext:
                 try:
                     self.current()  # No queued call starts after its turn was revoked.
                     from tlb_agent.agents.research_agent import _invoke_tool_with_existing_policy
-                    result = await _invoke_tool_with_existing_policy(fn, tc["args"],
-                                session_id=self.row["conversation_id"], auth_event_sink=auth_event,
-                                user_intent=self.row["objective"])
+                    with interactive_stream(False):
+                        result = await _invoke_tool_with_existing_policy(fn, tc["args"],
+                                    session_id=self.row["conversation_id"], auth_event_sink=auth_event,
+                                    user_intent=self.row["objective"])
                     if operation["denied"]:
                         raise PermissionError(str(result))
                     runtime.emit(self.row, {"type": "voice_tool_result", "call_id": tc["id"],
@@ -284,6 +289,7 @@ class ForegroundRuntime:
         self.service.tool_tasks.current(req.session_id, req.window_id, req.request_id, req.turn_revision)
         chat = ChatRequest(session_id=conversation_id, run_id=identity, turn_id=req.request_id,
                            project_id=project_id,
+                           inference=InferenceOptions(reasoning_effort="none", tool_selection_reasoning="auto"),
                            messages=[ChatMessage(role=m.role, content=m.content) for m in req.messages])
         row = {"owner": req.window_id, "thread_id": req.thread_id or req.session_id,
                "request_id": req.request_id, "run_id": identity, "conversation_id": conversation_id,
@@ -316,12 +322,13 @@ class ForegroundRuntime:
             db.execute("INSERT INTO foreground_turns(owner,thread_id,request_id,run_id,conversation_id,objective,project_id,created_at) VALUES(?,?,?,?,?,?,?,?)", tuple(row.values()))
         from tlb_agent.core.chat_observer import observe_chat
         async def execute(request):
-            async with aclosing(observe_chat(request)) as stream:
-                async for event in stream:
-                    request._voice_context.current()
-                    if event.get("type") == "error":
-                        raise RuntimeError(str(event.get("message") or "前台执行失败"))
-                    yield event
+            with interactive_stream():
+                async with aclosing(observe_chat(request)) as stream:
+                    async for event in stream:
+                        request._voice_context.current()
+                        if event.get("type") == "error":
+                            raise RuntimeError(str(event.get("message") or "前台执行失败"))
+                        yield event
         try:
             result = await self.supervisor.start(chat, runner=execute)
             if result.run is None:
@@ -356,6 +363,7 @@ class ForegroundRuntime:
 
     async def speech(self, req, row):
         after, final, last_spoke = 0, "", float("-inf")
+        started = time.monotonic()
         while True:
             events = self.supervisor.events_after(row["run_id"], after)
             if events:
@@ -364,6 +372,12 @@ class ForegroundRuntime:
                 kind = event.get("type")
                 if kind == "token":
                     final = (final + str(event.get("content") or ""))[-16000:]
+                elif kind == "commentary" and event.get("source") == "llm_retry":
+                    # Transport notices have no prose freshness/length contract.
+                    # Never read provider JSON, URLs or a raw exception aloud.
+                    last_spoke = time.monotonic()
+                    delay = max(0, round(event.get("retry_delay") or 0))
+                    yield SpeechFragment(f"模型服务暂时没有响应，我会在{delay}秒后重试。", "status")
                 elif kind == "commentary" and time.monotonic() - last_spoke >= 8:
                     if 0 <= time.time() * 1000 - event.get("created_at_ms", 0) <= COMMENTARY_MAX_AGE_MS:
                         text = short_commentary(split_commentary(str(event.get("content") or ""))[0])
@@ -386,6 +400,17 @@ class ForegroundRuntime:
                         final = script.text if script else "本轮执行已结束，详细结果保存在执行记录中。"
                     yield SpeechFragment(final.strip() or "本轮执行已结束。")
                 elif run.status == "failed":
-                    yield SpeechFragment("这一步遇到问题：" + str(run.error or "请查询执行记录。")[:300])
+                    error = str(run.error or "")
+                    if "429" in error or "capacity" in error:
+                        text = "模型服务暂时繁忙，这次没能取得回复。请稍后重试或换一个模型。"
+                    elif "Timeout" in error or "超时" in error:
+                        text = "等待模型响应超时了，这次没有取得结果。你可以重试或换一个模型。"
+                    else:
+                        text = "这次模型请求没有完成，请查看错误记录或检查模型服务。"
+                    yield SpeechFragment(text)
                 return
+            if (run and run.status in ACTIVE_STATUSES and time.monotonic() - started >= _WAIT_NOTICE_SECONDS
+                    and last_spoke == float("-inf")):
+                last_spoke = time.monotonic()
+                yield SpeechFragment("这轮还在处理中，你可以继续说话或打断我。", "status")
             await asyncio.sleep(.05)

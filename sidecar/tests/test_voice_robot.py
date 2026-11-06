@@ -374,6 +374,66 @@ def test_preserved_async_query_adapter_waits_for_evidence_and_survives_barge_in(
     asyncio.run(exercise())
 
 
+def test_voice_capacity_retry_is_spoken_without_raw_provider_error(env, monkeypatch):
+    from tlb_agent.agents.research_agent import _retry_event
+    from tlb_agent.core.llm_retry import RetryNotice
+    async def exercise():
+        async def execute(req):
+            assert req.inference.reasoning_effort == "none"
+            assert req.inference.tool_selection_reasoning == "auto"
+            # Original failure: a long JSON/URL notice with no freshness fields
+            # silently vanished in short_commentary's ordinary-prose filter.
+            yield _retry_event(RetryNotice(2, 2, 20, '429 prefill_cap_refused https://provider.test/' + 'x'*200, 429))
+            await asyncio.Event().wait()
+        monkeypatch.setattr(chat_observer, "observe_chat", execute)
+        speech = env.front.text(request(), None, [])
+        async with asyncio.timeout(.3):
+            notice = await anext(speech)
+        assert notice.kind == "status" and "20秒" in notice.text
+        assert "prefill_cap" not in notice.text and "https" not in notice.text
+        await speech.aclose()
+    asyncio.run(exercise())
+
+
+def test_voice_wait_notice_and_atomic_tool_are_not_a_model_stream_deadline(env, monkeypatch):
+    from tlb_agent.core import llm_retry as retry
+    monkeypatch.setattr(module, "_WAIT_NOTICE_SECONDS", .01)
+    monkeypatch.setattr(retry, "INTERACTIVE_CHUNK_TIMEOUT", .01)
+    async def exercise():
+        finish = asyncio.Event()
+        class SlowToolModel:
+            async def astream(self, messages):
+                await asyncio.sleep(.04)  # Legal inside an accepted atomic tool.
+                yield "actual tool result"
+        async def operation():
+            await finish.wait()
+            return "".join([chunk async for kind, chunk in retry.astream_with_retry(SlowToolModel(), []) if kind == "chunk"])
+        tool = StructuredTool.from_function(name="calculator", description="test", coroutine=operation)
+        async def execute(req):
+            result = await req._voice_context.invoke_tool({"id": "slow", "name": tool.name, "args": {}}, tool)
+            yield {"type": "token", "content": result}
+            yield {"type": "done"}
+        monkeypatch.setattr(chat_observer, "observe_chat", execute)
+        speech = env.front.text(request(), None, [])
+        assert "处理中" in (await asyncio.wait_for(anext(speech), .3)).text
+        finish.set()
+        assert "actual tool result" in (await asyncio.wait_for(anext(speech), .3)).text
+        await speech.aclose()
+    asyncio.run(exercise())
+
+
+def test_voice_scope_context_does_not_inject_unrelated_project_brief():
+    from tlb_agent.agents.research_agent import _build_context_message
+    req = ChatRequest(messages=[{"role": "user", "content": "你好"}])
+    req._voice_context = object()
+    req._run_brief = "UNRELATED_LARGE_ENGINEERING_HISTORY" * 1000
+    voice = _build_context_message(req, is_project_bound=True, project_id="trusted")
+    assert "trusted" in voice.content and "UNRELATED_LARGE" not in voice.content
+    req._voice_context = None
+    normal = _build_context_message(req, is_project_bound=True, project_id="trusted")
+    assert "UNRELATED_LARGE" in normal.content
+
+
 def test_restart_reports_interrupted_without_replaying_unknown_actions(env):
     from tlb_agent.core.chat_run_supervisor import ChatRunRecord
     req = request()

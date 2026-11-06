@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from contextlib import aclosing, contextmanager
@@ -1782,7 +1783,10 @@ def _build_context_message(
                 + "\n\n".join(attach_parts)
             )
 
-    if is_project_bound and project_id:
+    if is_project_bound and project_id and req._voice_context is not None:
+        sections.append("【工具作用域】Host绑定的当前项目：" + project_id +
+                        "。普通聊天和天气查询无需读取项目。确实操作项目时再用项目工具查询所需事实；绑定不是额外执行授权。")
+    elif is_project_bound and project_id:
         scope = context_scope or {}
         scope_lines = [
             f"- project_id: {project_id}",
@@ -1815,7 +1819,7 @@ def _build_context_message(
         )
 
     run_brief = getattr(req, "_run_brief", None)
-    if run_brief:
+    if run_brief and req._voice_context is None:
         sections.append(run_brief)
 
     if not sections:
@@ -1915,6 +1919,13 @@ def _debug_raw_chunk(source: str, aggregate) -> None:
     )
 
 
+def _retry_event(notice):
+    return {"type": "commentary", "content": notice.describe(), "source": "llm_retry",
+            "created_at_ms": int(time.time() * 1000), "retry_attempt": notice.attempt,
+            "retry_max_attempts": notice.max_attempts, "retry_delay": notice.delay,
+            "retry_status": notice.status}
+
+
 async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = False):
     """Stream one chat-model invocation, then yield the accumulated AIMessage."""
     aggregate = None
@@ -1942,7 +1953,7 @@ async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = 
     async for kind, payload in astream_with_retry(llm, messages):
         if kind == "retry":
             # 重试要说出来：安静地等十几秒，与卡死在界面上无法区分。
-            yield {"type": "commentary", "content": payload.describe()}
+            yield _retry_event(payload)
             continue
         chunk = payload
         reasoning = _reasoning_str_from_chunk(chunk)
@@ -2185,7 +2196,7 @@ async def _astream_filtered_events(llm, messages):
             # 还没吐出任何 chunk，丢弃半成品累积再重来。
             aggregate = None
             pending = ""
-            yield {"type": "commentary", "content": payload.describe()}
+            yield _retry_event(payload)
             continue
         chunk = payload
         aggregate = chunk if aggregate is None else aggregate + chunk
@@ -2830,7 +2841,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     capability_guidance = _build_capability_guidance(tools)
     from tlb_agent.core.runtime_context import runtime_context_block
     system_prompt = system_prompt + "\n\n" + runtime_context_block()
-    if capability_guidance:
+    if capability_guidance and req._voice_context is None:
         system_prompt = system_prompt + "\n\n" + capability_guidance
     if req.browser_readonly:
         system_prompt += (
@@ -2880,7 +2891,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # 历史事件概览在所有档位注入（tiny 用更小预算），其余记忆块仍只在非 tiny 加载。
     mem_block = await asyncio.to_thread(
         _memory_prompt_blocks,
-        vault_path, user_text, settings.tlb_llm_provider, req.session_id, tier
+        vault_path, user_text, settings.tlb_llm_provider, req.session_id,
+        "voice" if req._voice_context is not None else tier
     )
     if mem_block:
         system_prompt = system_prompt + "\n\n" + mem_block
@@ -3621,4 +3633,4 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         evolution_event = evolution_lifecycle.finish(succeeded=False)
         if evolution_event is not None:
             yield _sse(evolution_event)
-        yield _sse({"type": "error", "message": str(e)})
+        yield _sse({"type": "error", "message": str(e) or type(e).__name__})

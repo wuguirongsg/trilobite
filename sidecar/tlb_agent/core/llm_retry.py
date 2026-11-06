@@ -23,7 +23,43 @@ import asyncio
 import random
 import re
 from dataclasses import dataclass
+from contextlib import contextmanager, aclosing
+from contextvars import ContextVar
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable
+
+
+# Trusted voice transport policy, not a tool/task budget. Ordinary chat keeps
+# its existing retry behavior; accepted tools are outside this stream deadline.
+_interactive_stream: ContextVar[bool] = ContextVar("interactive_llm_stream", default=False)
+INTERACTIVE_CHUNK_TIMEOUT = 15.0
+
+
+@contextmanager
+def interactive_stream(enabled: bool = True):
+    token = _interactive_stream.set(enabled)
+    try:
+        yield
+    finally:
+        _interactive_stream.reset(token)
+
+
+async def _chunks(llm, messages):
+    stream = llm.astream(messages)
+    try:
+        while True:
+            try:
+                if _interactive_stream.get():
+                    async with asyncio.timeout(INTERACTIVE_CHUNK_TIMEOUT):
+                        chunk = await anext(stream)
+                else:
+                    chunk = await anext(stream)
+            except StopAsyncIteration:
+                return
+            yield chunk
+    finally:
+        close = getattr(stream, "aclose", None)
+        if close is not None:
+            await close()
 
 # 可以重发的上游状态码。
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
@@ -244,14 +280,17 @@ async def astream_with_retry(
     """
     wait = sleep or asyncio.sleep
     attempts = max(1, int(max_attempts))
+    if _interactive_stream.get():
+        attempts = min(attempts, 2)
     attempt = 0
     while True:
         attempt += 1
         emitted = False
         try:
-            async for chunk in llm.astream(messages):
-                emitted = True
-                yield ("chunk", chunk)
+            async with aclosing(_chunks(llm, messages)) as stream:
+                async for chunk in stream:
+                    emitted = True
+                    yield ("chunk", chunk)
             return
         except asyncio.CancelledError:
             raise
@@ -265,7 +304,7 @@ async def astream_with_retry(
                     attempt=attempt + 1,
                     max_attempts=attempts,
                     delay=delay,
-                    error=str(exc),
+                    error=str(exc) or type(exc).__name__,
                     status=_first_status(exc),
                 ),
             )
