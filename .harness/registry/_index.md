@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 20:55] VERIFY 用户实测0.4.41连续界面讲解基本达预期，切页发言间隔略长可接受；已记入验收证据。核对旧旁白保留，首次进入speak_text后整轮按runId抑制自动旁白/结束播报以避免抢声，非全局关闭；新运行仍按原设置。仅更新反馈记录，未改运行代码/版本，剩余取消与重载组合仍待验，feature false → ../../docs/testing/2026-11-06-main-agent-speech-tool.md
+
 [2026-11-06 20:45] VERIFY 确认主动语音跨页中断：新增AppAction的view/settingsTab订阅abort与旧VoiceControls卸载stopVoice两处；播放器/动作桥为应用级，切页后发声本身未禁用，但导航期间可能被清理误停。定向38项通过（测试预期本就切页停播），跨页连贯演示未验。修正建议为显式运行语音脱离页面/输入控件生命周期；本轮仅核对未修运行代码/未增版本，已登记Bug，feature仍false → ../product/backlog.md
 
 [2026-11-06 20:41] DONE（BUILD/experimental）主Agent主动speak_text复用Host持久幂等回执/TTS/播放器，等待实际ended再接续；含语音批次按序、未播完跳过后续，打断/晚到/重载不重播，抑制重复自动旁白。机器人12次精简循环/UI不变。0511ca56，0.4.40→0.4.41；463后端/163前端/11Host动作及类型/UI/debug包、版本检查通过。真实模型/扬声器/连续逐页演示待用户原生测试，feature仍false，未启停真实目标 → sessions/2026-11-06-2041.md

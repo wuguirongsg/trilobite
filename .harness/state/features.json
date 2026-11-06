@@ -2723,7 +2723,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-06-main-agent-speech-tool.md",
       "evidence": "docs/testing/2026-11-06-main-agent-speech-tool.md",
-      "note": "主用户运行主动speak_text复用Host幂等回执/TTS/播放器，实际ended后完成；同批按序且语音未完成后续跳过，打断/晚到/重载不重播，自动旁白不抢播。463后端/163前端/11Host动作、TS/UI/debug包及版本检查通过，0.4.40→0.4.41。机器人12次精简循环和UI保留；真实模型/扬声器/连续逐页演示待用户原生测试，passes保持false。"
+      "note": "主用户运行主动speak_text复用Host幂等回执/TTS/播放器，实际ended后完成；同批按序且语音未完成后续跳过，打断/晚到/重载不重播，自动旁白不抢播。463后端/163前端/11Host动作、TS/UI/debug包及版本检查通过，0.4.40→0.4.41。机器人12次精简循环和UI保留。2026-11-06用户实测连续逐页讲解基本达预期，切页至开口停顿稍长但可接受；取消/静音/重载等完整原生组合仍待验，passes保持false。"
     }
   ]
 }
