@@ -2699,7 +2699,19 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-06-robot-owned-execution.md",
       "evidence": "docs/testing/2026-11-06-robot-owned-execution.md",
-      "note": "397后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过；真实模型/麦克风与原生长短任务待用户测试，passes保持false。第二目标PPT/UI演示未实施。"
+      "note": "397后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过；真实模型/麦克风与原生长短任务待用户测试，passes保持false。第二目标PPT/UI演示未实施。 2026-11-06后续用户确认以feat-voice-prompt-led-foreground替代自有后台方案；此旧验收不置true，旧任务数据只读保留。"
+    },
+    {
+      "id": "feat-voice-prompt-led-foreground",
+      "priority": "P0",
+      "description": "前台机器人共享完整主工具，插话后的继续与后台B委托由提示词主导",
+      "acceptance": "忙闲均共享主ReAct完整工具与动态包，无12步截断；不自动创建机器人自有后台Agent；插话终止旧模型循环，已提交工具保留回执，原请求和实际结果跨轮可读；解释后不擅自恢复，明确继续不重复动作，改变方向遵循最新要求，后台任务通过B受理且不重复派发；沿用审批/范围/幂等并通过真实模型及原生语音验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-06-prompt-led-foreground-agent.md",
+      "evidence": "docs/testing/2026-11-06-prompt-led-foreground.md",
+      "note": "前台完整主ReAct及B工具已接线，旧自有后台新建路径已删除；442后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过，0.4.36→0.4.37。真实模型的三类插话判断、语音/时延及长短任务待用户验收，passes保持false。"
     }
   ]
 }
