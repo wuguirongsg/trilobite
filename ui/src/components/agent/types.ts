@@ -90,6 +90,11 @@ export interface ToolCall {
   output?: string;
   status: "running" | "done" | "error";
   display?: ToolDisplay;
+  /**
+   * 单次调用耗时（毫秒）。目前只有语音历史回放提供：主 Agent 的卡片按流式事件
+   * 顺序渲染，没有逐次计时；缺省时不渲染，既有时间线外观不变。
+   */
+  durationMs?: number;
 }
 
 export type AnalysisClaimKind = "fact" | "inference" | "assumption" | "unknown";

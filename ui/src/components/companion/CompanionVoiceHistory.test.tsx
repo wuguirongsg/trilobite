@@ -79,6 +79,37 @@ describe("CompanionVoiceHistory", () => {
     expect(container.textContent).toContain("现在三点");
     expect(container.textContent).toContain("get_current_time");
     expect(container.textContent).toContain("4ms");
+    // 工具区必须复用主 Agent 的工具卡（data-tool-card 是 ToolCallBlock 自己的标记），
+    // 自绘一套样式就会和主对话界面分叉。
+    expect(container.querySelectorAll("[data-tool-card]")).toHaveLength(1);
+    expect(container.querySelector("[data-tool-status]")?.getAttribute("data-tool-status")).toBe("done");
+  });
+
+  it("失败的工具调用以 error 状态呈现，并默认展开让人看见失败", async () => {
+    voiceFetchMock.mockImplementation(async (_connection: unknown, path: string) => ({
+      json: async () => (path === "/thread/list" ? {
+        threads: [{ thread_id: "t1", started_at: BASE, last_at: BASE + 1, turns: 2,
+          preview: "查天气失败了", has_tools: true }],
+      } : {
+        turns: [
+          { role: "user", content: "深圳天气", created_at: BASE },
+          { role: "assistant", content: "没查到", created_at: BASE + 1,
+            tools: [{ name: "web_search", args: '{"query":"深圳天气"}', ok: false, error: "timeout", ms: 900 }] },
+        ],
+      }),
+    }));
+
+    const container = renderHistory();
+    await settle();
+    const row = rowButton(container, "查天气失败了");
+    await act(async () => { row!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await settle();
+
+    expect(container.querySelector("[data-tool-status]")?.getAttribute("data-tool-status")).toBe("error");
+    // 失败不藏在收起的组里：ToolCallGroup 遇到 error 会自己展开（主 Agent 的既有规则）。
+    // 第一个 aria-expanded 按钮是工具组（在工具卡之外），其后才是各个工具卡。
+    const toggles = [...container.querySelectorAll("button[aria-expanded]")];
+    expect(toggles[0]?.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("没有工具调用的轮次不渲染工具链区域", async () => {
@@ -101,7 +132,7 @@ describe("CompanionVoiceHistory", () => {
     await settle();
 
     expect(container.textContent).toContain("那就早点休息");
-    expect(container.querySelectorAll('[aria-label="工具调用链"]')).toHaveLength(0);
+    expect(container.querySelectorAll("[data-tool-card]")).toHaveLength(0);
   });
 
   it("一条记录都没有时给出空态说明，而不是空白列表", async () => {

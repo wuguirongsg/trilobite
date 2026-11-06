@@ -132,12 +132,20 @@ def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
     except (TypeError, ValueError):
         arguments = "{}"
     failed = bool(result.get("error")) or result.get("ok") is False
+    # 结果正文也留一段：主 Agent 的工具卡展开后能看见「查到了什么」，语音这边
+    # 只有参数会让人对着一堆入参猜结果。截断到 400 字符，摘要够用、又不至于
+    # 把整篇网页塞进历史文件。
+    try:
+        rendered = json.dumps(result, ensure_ascii=False)
+    except (TypeError, ValueError):
+        rendered = str(result)
     return {
         "name": str(call.get("name") or "")[:80],
         "args": arguments[:200],
         "ok": not failed,
         "error": "" if not failed else str(result.get("error") or "")[:60],
         "ms": max(int((time.monotonic() - started) * 1000), 0),
+        "output": rendered[:400],
     }
 
 

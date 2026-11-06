@@ -119,6 +119,9 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
           )}
         </span>
         <span className="shrink-0 text-[10px] text-on-surface-variant/40 font-mono">{tc.name}</span>
+        {tc.durationMs !== undefined && (
+          <span className="shrink-0 text-[10px] text-on-surface-variant/40 font-mono">{tc.durationMs}ms</span>
+        )}
         {files.length > 0 && (
           <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
             <span className="text-primary">+{totalAdded}</span>

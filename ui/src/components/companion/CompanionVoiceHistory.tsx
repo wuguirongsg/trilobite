@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessageSquare, Wrench } from "lucide-react";
 import { requestIdentity, voiceConnection, voiceFetch } from "../../lib/voice/client";
+import { ToolCallGroup } from "../agent/ToolCallBlock";
+import type { ToolCall } from "../agent/types";
 
 /** 列表里的一段语音对话（对应后端 thread）。 */
 export interface VoiceThreadSummary {
@@ -19,6 +21,8 @@ export interface VoiceToolTrace {
   ok: boolean;
   error: string;
   ms: number;
+  /** 工具返回的摘要；早期落盘的记录没有这个字段。 */
+  output?: string;
 }
 
 export interface VoiceHistoryTurn {
@@ -35,56 +39,60 @@ function formatMoment(seconds: number): string {
   });
 }
 
+function parseToolArgs(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    // 参数不是合法 JSON 时至少把原文露出来，不要静默变成空对象。
+    return { raw };
+  }
+}
+
 /**
- * 一条轮次下方的工具链。
+ * 把落盘的轨迹还原成主 Agent 的工具卡数据。
  *
- * 只在真的调用过工具时出现：绝大多数闲聊没有工具，给一个空壳区域会让每次对话
- * 都看起来「执行了什么」，反而误导。
+ * 直接复用 `ToolCallGroup` / `ToolCallBlock`：工具卡片在两处必须是同一份实现，
+ * 否则样式与行为迟早分叉——这里是数据适配层，不做任何外观定制。
  */
-function ToolChain({ tools }: { tools: readonly VoiceToolTrace[] }) {
-  if (tools.length === 0) return null;
-  return (
-    <ul className="mt-1.5 space-y-1" aria-label="工具调用链">
-      {tools.map((tool, index) => (
-        <li
-          key={`${tool.name}-${index}`}
-          className={`rounded border px-2 py-1 text-[11px] leading-5 ${
-            tool.ok ? "border-outline-variant/40" : "border-error/40 bg-error/5"
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2">
-            <Wrench size={11} aria-hidden="true" />
-            <span className="font-mono">{tool.name}</span>
-            <span className="opacity-55">{tool.ms}ms</span>
-            {!tool.ok && <span className="text-error">{tool.error || "失败"}</span>}
-          </div>
-          {tool.args && tool.args !== "{}" && (
-            <div className="mt-0.5 break-all font-mono opacity-55">{tool.args}</div>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
+function toToolCalls(tools: readonly VoiceToolTrace[]): ToolCall[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    input: parseToolArgs(tool.args),
+    output: tool.output?.trim() ? tool.output : undefined,
+    status: tool.ok ? "done" : "error",
+    durationMs: tool.ms > 0 ? tool.ms : undefined,
+  }));
 }
 
 function TurnList({ turns }: { turns: readonly VoiceHistoryTurn[] }) {
   return (
-    <ol className="space-y-4">
+    <ol className="flex flex-col gap-5">
       {turns.map((turn, index) => {
         const mine = turn.role === "user";
         return (
-          <li key={`${turn.created_at}-${index}`} className={mine ? "flex flex-col items-end" : "flex flex-col items-start"}>
-            <div className="text-[11px] opacity-50">
+          <li key={`${turn.created_at}-${index}`} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
+            <div
+              className={
+                // 与主 Agent 的气泡同一套类名：同一段对话在两个入口看起来才是一个产品。
+                mine
+                  ? "max-w-[85%] rounded-lg border border-primary/30 bg-primary/10 px-3.5 py-2 font-sans text-sm text-on-surface shadow-sm"
+                  : "w-full rounded-lg border border-outline-variant/40 bg-surface p-3.5 text-[13px] text-on-surface shadow-sm"
+              }
+            >
+              <div className="whitespace-pre-wrap leading-relaxed">{turn.content}</div>
+              {/* 工具区只在真的调用过工具时出现：闲聊给一个空壳会让人以为每次都执行了什么。 */}
+              {!mine && (turn.tools?.length ?? 0) > 0 && (
+                <div className="mt-2.5">
+                  <ToolCallGroup tools={toToolCalls(turn.tools ?? [])} />
+                </div>
+              )}
+            </div>
+            <div className="mt-1 px-1 text-[10px] text-on-surface-variant/50">
               {mine ? "你" : "机器人"} · {formatMoment(turn.created_at)}
             </div>
-            <div
-              className={`mt-1 max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-[13px] leading-6 ${
-                mine ? "bg-primary/10" : "bg-surface-container"
-              }`}
-            >
-              {turn.content}
-            </div>
-            {!mine && <div className="w-full max-w-[85%]"><ToolChain tools={turn.tools ?? []} /></div>}
           </li>
         );
       })}
