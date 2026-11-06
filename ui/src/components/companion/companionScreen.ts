@@ -2,7 +2,7 @@
  * 挂件屏幕的内容模型（REQ-157）。
  *
  * 屏幕只有 70×49 逻辑 px、物理 18.4×13.1mm，约等于一个指腹：
- * 一屏只能放一项，靠上下滑动翻页来扩展。这里只放纯数据与纯函数，
+ * 一屏只能放一项，菜单靠鼠标滚轮翻页来扩展。这里只放纯数据与纯函数，
  * 纹理绘制（CompanionRobot）与手势识别（CompanionRobotHandle）共用同一份定义，
  * 免得标签和命中规则各写一套之后漂移。
  *
@@ -95,6 +95,21 @@ export function swipeThreshold(screenHeight: number): number {
 }
 
 /**
+ * 屏内拖动窗口的起步阈值（REQ-199）。
+ *
+ * 屏幕整块现在也能拖窗，位移越过这条线就把手势交给系统拖拽，低于它仍是轻点。
+ * 比例比滑动阈值小：拖动要跟手，6px 才起步会被读成「拖了没动」。
+ */
+export const DRAG_HEIGHT_RATIO = 0.08;
+export const DRAG_MIN_THRESHOLD = 3;
+
+/** 按屏幕高度算拖动阈值；取不到高度时退回最小值，小窗口也不会拖不动。 */
+export function dragThreshold(screenHeight: number): number {
+  if (!Number.isFinite(screenHeight) || screenHeight <= 0) return DRAG_MIN_THRESHOLD;
+  return Math.max(DRAG_MIN_THRESHOLD, screenHeight * DRAG_HEIGHT_RATIO);
+}
+
+/**
  * 菜单页列表。待定决策数大于 0 时才插入一页，避免常驻一个恒为 0 的入口；
  * 数量封顶 9，不然「待定12」四个字就把标签挤爆了。
  */
@@ -176,4 +191,24 @@ export function stepMenu(index: number, total: number, direction: SwipeDirection
   const next = stepPage(current, total, direction);
   if (next === current) return { kind: "hold" };
   return { kind: "page", index: next };
+}
+
+
+/**
+ * 滚轮翻页（REQ-199）：屏幕内的滑动让位给拖窗之后，菜单导航交给鼠标滚轮。
+ *
+ * 触控板一次轻扫会连发几十个像素级 wheel 事件，所以先按像素累积、够一档才认一次翻页；
+ * 方向沿用「内容跟着走」：向下滚看下一项，与原来的上滑一致。
+ */
+export const WHEEL_STEP_PX = 40;
+/** 相邻两次翻页的最小间隔，略大于 200ms 翻页动画：惯性连滚不会一滚翻掉好几页。 */
+export const WHEEL_TURN_MS = 220;
+
+export function accumulateWheel(
+  carried: number, deltaY: number, step = WHEEL_STEP_PX,
+): { carried: number; direction: SwipeDirection } {
+  const total = (Number.isFinite(carried) ? carried : 0) + (Number.isFinite(deltaY) ? deltaY : 0);
+  if (Math.abs(total) < step) return { carried: total, direction: "none" };
+  // 够一档就清空累积：剩下的余量重新攒，避免一次长滚连着翻页。
+  return { carried: 0, direction: total > 0 ? "next" : "prev" };
 }

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DRAG_MIN_THRESHOLD,
   SCREEN_LABEL_MAX,
   SWIPE_MIN_THRESHOLD,
+  WHEEL_STEP_PX,
+  accumulateWheel,
   buildScreenPages,
   clampPage,
   clearMediaOffPage,
+  dragThreshold,
   easeOutCubic,
   markMediaEnded,
   resolveSwipe,
@@ -173,5 +177,50 @@ describe("swipe threshold scaling", () => {
 
   it("never drops below the minimum on a shrunken screen", () => {
     expect(swipeThreshold(20)).toBe(SWIPE_MIN_THRESHOLD);
+  });
+});
+
+
+describe("drag threshold scaling", () => {
+  it("falls back to the minimum when the screen height is unknown", () => {
+    expect(dragThreshold(0)).toBe(DRAG_MIN_THRESHOLD);
+    expect(dragThreshold(Number.NaN)).toBe(DRAG_MIN_THRESHOLD);
+  });
+
+  it("starts dragging earlier than the old swipe threshold", () => {
+    // 拖动要跟手：同一块屏上拖动阈值必须比原来的滑动阈值更小。
+    expect(dragThreshold(50)).toBeCloseTo(4);
+    expect(dragThreshold(50)).toBeLessThan(swipeThreshold(50));
+    expect(dragThreshold(100)).toBeCloseTo(8);
+  });
+
+  it("never drops below the minimum on a shrunken screen", () => {
+    expect(dragThreshold(20)).toBe(DRAG_MIN_THRESHOLD);
+  });
+});
+
+describe("wheel accumulation", () => {
+  it("keeps carrying small deltas until a full step is reached", () => {
+    let state = accumulateWheel(0, 15);
+    expect(state).toEqual({ carried: 15, direction: "none" });
+    state = accumulateWheel(state.carried, 15);
+    expect(state.direction).toBe("none");
+    state = accumulateWheel(state.carried, 15);
+    expect(state).toEqual({ carried: 0, direction: "next" });
+  });
+
+  it("reads wheel-down as the next page and wheel-up as the previous one", () => {
+    expect(accumulateWheel(0, WHEEL_STEP_PX).direction).toBe("next");
+    expect(accumulateWheel(0, -WHEEL_STEP_PX).direction).toBe("prev");
+  });
+
+  it("resets the carry after a page turn so a long scroll cannot bank extra pages", () => {
+    const turned = accumulateWheel(WHEEL_STEP_PX * 2, WHEEL_STEP_PX);
+    expect(turned).toEqual({ carried: 0, direction: "next" });
+  });
+
+  it("treats missing deltas as no movement", () => {
+    expect(accumulateWheel(0, Number.NaN)).toEqual({ carried: 0, direction: "none" });
+    expect(accumulateWheel(Number.NaN, WHEEL_STEP_PX).direction).toBe("next");
   });
 });

@@ -4,6 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionRobotHandle from "./CompanionRobotHandle";
 
+const { startDragging } = vi.hoisted(() => ({ startDragging: vi.fn(async () => {}) }));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ startDragging }),
+}));
+
 function pointer(target: HTMLElement, type: string, x = 20, y = 20, button = 0) {
   const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button, buttons: 1 });
   Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
@@ -12,6 +18,10 @@ function pointer(target: HTMLElement, type: string, x = 20, y = 20, button = 0) 
 
 function click(target: HTMLElement, detail = 1) {
   target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+}
+
+function wheel(target: HTMLElement, deltaY: number) {
+  target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY }));
 }
 
 describe("robot screen gestures", () => {
@@ -26,6 +36,7 @@ describe("robot screen gestures", () => {
 
   beforeEach(async () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    startDragging.mockClear();
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -52,7 +63,7 @@ describe("robot screen gestures", () => {
     button.setPointerCapture = vi.fn();
     button.releasePointerCapture = vi.fn();
     // jsdom 不做布局，clientHeight 恒为 0；按真实挂件屏高喂进去，
-    // 让滑动阈值走与真机一致的分支（49 × 0.12 ≈ 5.9px）。
+    // 让拖动阈值走与真机一致的分支（49 × 0.08 ≈ 3.9px）。
     Object.defineProperty(button, "clientHeight", { value: 49, configurable: true });
   });
 
@@ -69,40 +80,49 @@ describe("robot screen gestures", () => {
     expect(activate).toHaveBeenCalledOnce();
     expect(swipe).not.toHaveBeenCalled();
     expect(expand).not.toHaveBeenCalled();
+    expect(startDragging).not.toHaveBeenCalled();
   });
 
-  it("keeps sub-threshold movement as a tap instead of a swipe", () => {
+  it("keeps sub-threshold movement as a tap instead of a drag", async () => {
     pointer(button, "pointerdown", 20, 20);
-    pointer(button, "pointermove", 22, 24);
-    pointer(button, "pointerup", 22, 24);
+    await act(async () => pointer(button, "pointermove", 21, 22));
+    pointer(button, "pointerup", 21, 22);
     click(button);
+    expect(startDragging).not.toHaveBeenCalled();
     expect(swipe).not.toHaveBeenCalled();
     expect(activate).toHaveBeenCalledOnce();
   });
 
-  it("swipes up to the next page and suppresses the trailing click", () => {
-    pointer(button, "pointerdown", 20, 40);
-    pointer(button, "pointermove", 20, 20);
-    pointer(button, "pointerup", 20, 20);
+  it("drags the window once the pointer passes the drag threshold", async () => {
+    pointer(button, "pointerdown", 20, 30);
+    await act(async () => pointer(button, "pointermove", 20, 18));
+    expect(startDragging).toHaveBeenCalledOnce();
+    // 拖窗期间不再自己翻页，也不保留按下高亮。
+    expect(swipe).not.toHaveBeenCalled();
+    expect(pressed).toHaveBeenLastCalledWith(false);
+  });
+
+  it("drags on horizontal travel too, since the screen no longer swipes", async () => {
+    pointer(button, "pointerdown", 20, 20);
+    await act(async () => pointer(button, "pointermove", 40, 21));
+    expect(startDragging).toHaveBeenCalledOnce();
+    expect(swipe).not.toHaveBeenCalled();
+  });
+
+  it("suppresses the trailing click after a window drag", async () => {
+    pointer(button, "pointerdown");
+    await act(async () => pointer(button, "pointermove", 20, 45));
+    pointer(button, "pointerup", 20, 45);
     click(button);
-    expect(swipe).toHaveBeenCalledOnce();
-    expect(swipe).toHaveBeenCalledWith("next");
+    expect(startDragging).toHaveBeenCalledOnce();
     expect(activate).not.toHaveBeenCalled();
   });
 
-  it("swipes down to the previous page", () => {
+  it("only starts one drag per press", async () => {
     pointer(button, "pointerdown", 20, 20);
-    pointer(button, "pointermove", 20, 40);
-    pointer(button, "pointerup", 20, 40);
-    expect(swipe).toHaveBeenCalledOnce();
-    expect(swipe).toHaveBeenCalledWith("prev");
-  });
-
-  it("ignores mostly horizontal drags", () => {
-    pointer(button, "pointerdown", 20, 20);
-    pointer(button, "pointermove", 50, 24);
-    pointer(button, "pointerup", 50, 24);
-    expect(swipe).not.toHaveBeenCalled();
+    await act(async () => pointer(button, "pointermove", 20, 40));
+    await act(async () => pointer(button, "pointermove", 20, 46));
+    expect(startDragging).toHaveBeenCalledOnce();
   });
 
   it("opens the workspace on a long press and swallows the click", async () => {
@@ -132,10 +152,43 @@ describe("robot screen gestures", () => {
     expect(swipe).not.toHaveBeenCalled();
   });
 
-  it("ignores secondary-button movement", () => {
+  it("ignores secondary-button movement", async () => {
     pointer(button, "pointerdown", 20, 20, 2);
-    pointer(button, "pointermove", 20, 5, 2);
+    await act(async () => pointer(button, "pointermove", 20, 5, 2));
+    expect(startDragging).not.toHaveBeenCalled();
     expect(swipe).not.toHaveBeenCalled();
+  });
+
+  it("opens the screen menu by wheeling on the face screen", async () => {
+    await act(async () => wheel(button, 120));
+    expect(swipe).toHaveBeenCalledOnce();
+    expect(swipe).toHaveBeenCalledWith("next");
+    expect(activate).not.toHaveBeenCalled();
+    expect(startDragging).not.toHaveBeenCalled();
+  });
+
+  it("accumulates small wheel deltas before turning a page", async () => {
+    await act(async () => wheel(button, 15));
+    expect(swipe).not.toHaveBeenCalled();
+    await act(async () => wheel(button, 15));
+    expect(swipe).not.toHaveBeenCalled();
+    await act(async () => wheel(button, 15));
+    expect(swipe).toHaveBeenCalledOnce();
+    expect(swipe).toHaveBeenCalledWith("next");
+  });
+
+  it("wheels back a page on negative delta", async () => {
+    await act(async () => wheel(button, -120));
+    expect(swipe).toHaveBeenCalledWith("prev");
+  });
+
+  it("throttles inertial wheel bursts to one page turn", async () => {
+    await act(async () => {
+      wheel(button, 120);
+      wheel(button, 120);
+      wheel(button, 120);
+    });
+    expect(swipe).toHaveBeenCalledOnce();
   });
 
   it("opens the screen menu from the right-click gesture", async () => {
@@ -185,5 +238,6 @@ describe("robot screen gestures", () => {
     expect(screen.dataset.pageIndex).toBe("1");
     expect(screen.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getAttribute("aria-label")).toContain("菜单第 2/2 页 工作台");
+    expect(screen.getAttribute("title")).toContain("滚轮翻页");
   });
 });

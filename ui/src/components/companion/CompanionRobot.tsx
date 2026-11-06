@@ -1399,7 +1399,8 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   }, [menuOpen, onVoice, onExpand, onShowBubble, pages, pageIndex]);
 
   /**
-   * 上下滑动：表情态进菜单，菜单态翻页，第一页继续下滑退回表情。
+   * 菜单导航（REQ-199 起由屏幕上的鼠标滚轮触发，原先是上下滑动）：
+   * 表情态进菜单，菜单态翻页，第一页继续往前滚退回表情。
    * 每次真的换了页面都记一次过渡起点，绘制层据此做 200ms 位移动画。
    */
   const swipe = useCallback((direction: SwipeDirection) => {
@@ -1481,7 +1482,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
         onEnded={handleClipEnded}
       />
 
-      {/* 外壳原生拖动层：屏幕覆盖层只处理屏幕内部手势，不再兼职拖窗。 */}
+      {/* 外壳原生拖动层：机身（非屏幕）区域走原生拖动；屏幕自己区分轻点与拖动（REQ-199）。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
       <CompanionRobotHandle
         state={mood.state}
