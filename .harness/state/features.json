@@ -2712,6 +2712,18 @@
       "plan": "docs/design/2026-11-06-prompt-led-foreground-agent.md",
       "evidence": "docs/testing/2026-11-06-prompt-led-foreground.md",
       "note": "前台完整主ReAct及B工具已接线，旧自有后台新建路径已删除；442后端/123前端语音/26Host会话、类型/UI/debug包及版本检查通过，0.4.36→0.4.37。真实模型的三类插话判断、语音/时延及长短任务待用户验收，passes保持false。 2026-11-06用户明确要求回退，0.4.40已恢复ff3018f1父提交的12次精简语音实现；完整工具/机器人自有后台与后续等待策略已撤回，机器人UI保留。当前未实施，passes保持false；后续重启此方向需重新授权。见docs/testing/2026-11-06-voice-lightweight-rollback.md。"
+    },
+    {
+      "id": "feat-main-agent-speech-tool",
+      "priority": "P0",
+      "description": "主Agent主动调用语音工具并等待实际播放回执，支持连续界面演示讲解",
+      "acceptance": "主用户运行可调用speak_text，复用现有TTS/播放器/Host动作回执；仅播放结束回报完成，失败/静音/关闭/切换/取消/过期如实返回且不重放；语音与同批界面动作按顺序执行，自动旁白不重复抢播；机器人12次精简循环和现有UI保留；自动化及真实模型原生逐页演示验收通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-06-main-agent-speech-tool.md",
+      "evidence": "docs/testing/2026-11-06-main-agent-speech-tool.md",
+      "note": "主用户运行主动speak_text复用Host幂等回执/TTS/播放器，实际ended后完成；同批按序且语音未完成后续跳过，打断/晚到/重载不重播，自动旁白不抢播。463后端/163前端/11Host动作、TS/UI/debug包及版本检查通过，0.4.40→0.4.41。机器人12次精简循环和UI保留；真实模型/扬声器/连续逐页演示待用户原生测试，passes保持false。"
     }
   ]
 }

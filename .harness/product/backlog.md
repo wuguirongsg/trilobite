@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-06] [用户·BUILD/experimental] 主Agent已能连续操作但无法主动发声，试接speak_text直接调用现有TTS/播放器，通过Host持久回执等待实际播完再接续；同批按序/未播完跳过后续、取消晚到和重载不重播。463后端/163前端/11Host动作及类型/UI/debug包通过，0.4.40→0.4.41；机器人12次精简循环和UI不变，真实模型/扬声器/连续演示待用户测试，feature仍false → `docs/testing/2026-11-06-main-agent-speech-tool.md`。
+
 - [2026-11-06] [用户·FIX/已回退] 撤回本会话的机器人长程/full工具方案及后续等待修补，恢复最初12次限制/精简提示词/原异步查询+B委托实现；选择性回退执行接线，保留期间机器人视觉、首点、拖窗和滚轮UI改动。0.4.39→0.4.40，实验feature保持false标reverted，不自动继续按需工具改造或启停真实任务 → `docs/testing/2026-11-06-voice-lightweight-rollback.md`。
 
 - [2026-11-06] [用户·BUILD/experimental] 按轻量方案实施前台完整主工具、插话取消旧模型轮次与已提交工具回执分离，删除自有后台Agent新建路径，独立后台任务统一既有B。原目标书签与公开结果跨轮可读，解释/换方向/继续由提示词和用户决定，不做自动恢复/队列。442后端/123前端语音/26Host会话及类型/UI/debug包、版本检查通过，0.4.36→0.4.37；真实模型/麦克风待用户测试，features保持false，未启停真实目标 → `docs/testing/2026-11-06-prompt-led-foreground.md`。
@@ -680,6 +682,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-06] 演示讲解的完成必须以播放器ended并返回playback_completed=true为准，Host accepted或TTS合成成功不表示播完；打断后同批后续操作跳过、重载不重放声音 — 避免讲解尚在播放就翻页、已停止却晚到发声或重复朗读。
 
 - [2026-11-03] 用户要求A/B实际过程由模型自主判断：不能把对话轮数、管理分类、B执行理由或恢复复选框变成停工门槛。刚性检查应有明确的去重、控制权、权限、真实证据或资源依据；提示词仍要求核对中断副作用、避免无进展往返。源码回归不代替真实模型行为验收，需重载sidecar生效。见 `docs/testing/2026-11-03-companion-dialogue-guidance.md`。
 
