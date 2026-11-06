@@ -29,6 +29,19 @@ describe("looksIncomplete", () => {
     expect(looksIncomplete("it is done.")).toBe(false);
   });
 
+  it("悬空短语收尾视为没说完（REQ-198）", () => {
+    // 实际对话里的原句：被切在「最好是」，前半被抢答，「龙岗的…」另起了一轮。
+    expect(looksIncomplete("你再查一下现在的实时天气吧，最好是")).toBe(true);
+    expect(looksIncomplete("我觉得")).toBe(true);
+    expect(looksIncomplete("不如")).toBe(true);
+  });
+
+  it("带句号的悬尾仍算没说完（REQ-198）", () => {
+    // ASR 会给每段补句号，标点不能一票否决收尾词，否则这条判据等于废掉。
+    expect(looksIncomplete("我刚才试了一下，提交了一些资料，然后。")).toBe(true);
+    expect(looksIncomplete("你再查一下现在的实时天气吧，最好是。")).toBe(true);
+  });
+
   it("空串不算未完成", () => {
     expect(looksIncomplete("")).toBe(false);
     expect(looksIncomplete("   ")).toBe(false);

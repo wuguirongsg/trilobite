@@ -134,6 +134,26 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     setMessages((prev) => [...prev.slice(-(MAX_MESSAGES - 1)), message]);
   }, []);
 
+  /**
+   * 把迟到的那半句并进上一条用户气泡（REQ-198）。
+   *
+   * 合并的含义是「一句话被切成了两段」，不是「用户问了两句」——分成两条气泡，
+   * 看起来就是两次独立提问，历史里也留下两条记录，和实际发生的对不上。
+   */
+  const mergeUserTail = useCallback((suffix: string) => {
+    setMessages((prev) => {
+      const next = [...prev];
+      for (let index = next.length - 1; index >= 0; index -= 1) {
+        if (next[index].role === "user") {
+          next[index] = { ...next[index], text: `${next[index].text}${suffix}` };
+          return next;
+        }
+      }
+      // 找不到前一条（极端情况：挂起期间气泡被清过）就退化成新增，绝不吞字。
+      return [...prev.slice(-(MAX_MESSAGES - 1)), { role: "user" as const, text: suffix }];
+    });
+  }, []);
+
   const stop = useCallback(() => {
     const previous = session.current;
     session.current = null;
@@ -195,12 +215,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             if (!valid()) return;
             const trimmed = text.trim();
             // 后半句到货（REQ-195）：接在前半段后面一起判，这一次不再单独判定。
-            // 气泡仍然各自显示，因为用户确实是分两次说的。
+            // 气泡也并进上一条（REQ-198）：用户说的是一句话，分成两条会被读成两次提问。
             if (trimmed && tailWaiter.current) {
               const waiter = tailWaiter.current;
               tailWaiter.current = null;
               window.clearTimeout(waiter.timer);
-              appendMessage({ role: "user", text: trimmed });
+              mergeUserTail(trimmed);
               setLastActivityAt(Date.now());
               waiter.resolve(`${waiter.text}${trimmed}`);
               return;
@@ -297,7 +317,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                   return;
                 }
                 continueCount.current = 0;
-                void current.dialogue?.reply(text);
+                // 提交合并后的全文（REQ-198）：前面若挂起等过半句，text 只是最后那一段，
+                // 用它提交等于让模型只看见后半句，「最好是」落的那个空就补不上了。
+                void current.dialogue?.reply(mergedText);
               })();
               return;
             }
@@ -363,7 +385,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           : cause instanceof Error ? cause.message : "无法开始语音对话");
       }
     })();
-  }, [appendMessage, stop]);
+  }, [appendMessage, mergeUserTail, stop]);
 
   const sendText = useCallback((text: string) => {
     const trimmed = text.trim();

@@ -14,8 +14,15 @@
  * 把这种也延后会让每次简短应答都白等一段时间。
  */
 
-/** 等到后半句的最长时间：超过就按原样送判，绝不吞掉这句话。 */
-export const INCOMPLETE_DEFER_MS = 1300;
+/**
+ * 等到后半句的最长时间：超过就按原样送判，绝不吞掉这句话。
+ *
+ * 原来是 1300ms，实测不够（REQ-198）：用户说「…最好是」和「龙岗的，深圳龙岗横岗
+ * 这边的。」之间隔了 3 秒，1.3 秒的窗口必然先超时放行——判据命中了也没用，照样抢答。
+ * 悬尾本身是「话尾明显没落地」的强信号，这种情况下等久一点是值得的；
+ * 干等的代价远小于抢答一次（那要白跑一轮模型和工具）。
+ */
+export const INCOMPLETE_DEFER_MS = 3500;
 
 /**
  * 判定模型确认「没说完」时的等待上限（REQ-195）。
@@ -26,11 +33,21 @@ export const INCOMPLETE_DEFER_MS = 1300;
  */
 export const INCOMPLETE_TAIL_WAIT_MS = 6000;
 
-/** 收尾词：这些词后面必然还有内容，落在句末就不是一句话的终点。 */
-const TAIL_WORD = /(?:然后|就是|所以|因为|而且|但是|不过|还有|那个|这个|的话|以及|其次|另外|或者|要么|既然|如果|虽然|就算|and|but|so|because|or|then|to|of)$/i;
+/**
+ * 收尾词：这些词后面必然还有内容，落在句末就不是一句话的终点。
+ *
+ * 「最好是／我觉得／你看／不如／要不然」这一批是 REQ-198 补的：它们不像「然后」
+ * 那样是显式连词，但同样是话没落地——实测「你再查一下现在的实时天气吧，最好是」
+ * 就卡在这里，判据漏掉后直接抢答了。这条只能靠词表，判定模型对这类悬空不敏感
+ * （该句 sentence_complete 给 0.24–0.30，还跨在阈值两侧）。
+ */
+const TAIL_WORD = /(?:最好是|最好|我觉得|我看|你看|不如|要不然|要不|也就是说|怎么说呢|然后|就是|所以|因为|而且|但是|不过|还有|那个|这个|的话|以及|其次|另外|或者|要么|既然|如果|虽然|就算|and|but|so|because|or|then|to|of)$/i;
 
 /** 收尾标点：逗号类通常意味着一口气还没喘完。 */
 const TAIL_PUNCT = /[，,、：:；;]$/;
+
+/** 句末强标点：ASR 认为这句话结束了——但收尾词要优先于它判断，见 {@link looksIncomplete}。 */
+const SENTENCE_END = /[。！？!?…]$/;
 
 /** 短到这种长度的「逗号收尾」按说完处理，避免「好的，」也进等待。 */
 const SHORT_UTTERANCE = 8;
@@ -45,13 +62,16 @@ export function looksIncomplete(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
 
-  // 已经是明确的句末标点，不再等。
-  if (/[。！？!?…]$/.test(trimmed)) return false;
-
-  // 去掉尾部空白与重复的点号再判词，ASR 有时会在词后补一个「…」
-  const bare = trimmed.replace(/[\s~～—\-]+$/u, "").replace(/[…\.]+$/u, "");
+  // 先剥掉尾部标点看最后一个实词，再看标点本身。
+  // 顺序不能反：ASR 会给每段补句号，「…最好是。」「…然后。」仍然是半句——
+  // 让标点一票否决，就等于把这条判据整个废掉（REQ-198 实测就是这样漏判的）。
+  const stripped = trimmed.replace(/[\s~～—\-]+$/u, "");
+  const bare = stripped.replace(/[…\.。！？!?，,、：:；;]+$/u, "");
   if (TAIL_WORD.test(bare)) return true;
 
+  // 收尾词没命中，才轮到句末标点：这说明话确实落地了，不再等。
+  if (SENTENCE_END.test(stripped)) return false;
+
   // 逗号收尾：只有够长才说明是长句被切开，「好的，」这种短应答不等。
-  return TAIL_PUNCT.test(bare) && bare.length >= SHORT_UTTERANCE;
+  return TAIL_PUNCT.test(stripped) && stripped.length >= SHORT_UTTERANCE;
 }
