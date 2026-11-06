@@ -718,7 +718,8 @@ class MemoryEventExtractor:
 
 def record_voice_turn(root: Path, *, turn_id: str, role: str, text: str, project_id: str | None = None,
                       created_at: float | None = None,
-                      thread_id: str | None = None) -> MemorySource | None:
+                      thread_id: str | None = None,
+                      tools: list[dict] | None = None) -> MemorySource | None:
     """持久化语音轮次的可见文本（不含音频）；同一 turn_id 只写一次。"""
     root = absolute_root(root)
     segment(turn_id)
@@ -739,6 +740,10 @@ def record_voice_turn(root: Path, *, turn_id: str, role: str, text: str, project
         # 会话段边界由 voice/threads.json 维护，这里只附带指针；旧行没有这个字段，
         # 读取方必须容忍缺失（threads.py 就是按「匹配不上就跳过」处理的）。
         row["thread_id"] = thread_id
+    if tools:
+        # 工具轨迹跟结论存在同一行：回看一句回答时，能顺着它看到为这句话查了什么
+        # （REQ-197）。留 40 条上限——单轮工具额度本就更小，超出说明有异常。
+        row["tools"] = [item for item in tools if isinstance(item, dict)][:40]
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     return reader.voice_turn(turn_id)

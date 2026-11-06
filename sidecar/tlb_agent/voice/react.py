@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 
@@ -120,6 +121,26 @@ def add_receipts(messages: list, receipts: list[dict], key: str):
                     for c, r in zip(calls, receipts))
 
 
+def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
+    """一次工具调用的可读轨迹（REQ-197）。
+
+    参数只留 200 字符摘要：历史面板要回答的是「它查了什么」，不是把整份文件内容
+    再抄一遍——那既占空间，也会把正文里的敏感内容摊到列表里。
+    """
+    try:
+        arguments = json.dumps(call.get("args") or {}, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        arguments = "{}"
+    failed = bool(result.get("error")) or result.get("ok") is False
+    return {
+        "name": str(call.get("name") or "")[:80],
+        "args": arguments[:200],
+        "ok": not failed,
+        "error": "" if not failed else str(result.get("error") or "")[:60],
+        "ms": max(int((time.monotonic() - started) * 1000), 0),
+    }
+
+
 async def react_text(req, service, llm, messages: list):
     tools = VoiceReadTools(req, service)
     system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
@@ -212,6 +233,7 @@ async def react_text(req, service, llm, messages: list):
             messages.append(AIMessage(content="", tool_calls=calls))
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
+                started = time.monotonic()
                 try:
                     result = await tools.invoke(call["name"], call["args"], call["id"])
                 except VoiceError as error:
@@ -220,6 +242,9 @@ async def react_text(req, service, llm, messages: list):
                     result = {"ok": False, "error": error.code, "message": error.message}
                 except Exception:
                     result = {"ok": False, "error": "query_failed"}
+                # 只记模型主动发起的调用：后面那批 query_status 是给已完成任务收尾的
+                # 内部轮询，记进来会让一条链路看起来比实际长一倍。
+                service.trace_dialogue(req.request_id).append(tool_trace_entry(call, result, started))
                 messages.append(ToolMessage(content=json.dumps(result, ensure_ascii=False),
                                             tool_call_id=call["id"], name=call["name"]))
             # Avoid another model round just to narrate a pending receipt.

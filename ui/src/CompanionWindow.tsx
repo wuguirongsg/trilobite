@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { MessageCircle, Minimize2, Target, X } from "lucide-react";
+import { Bot, MessageCircle, Minimize2, Target, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import CompanionBubble from "./components/companion/CompanionBubble";
 import {
@@ -113,7 +113,8 @@ export default function CompanionWindow() {
    * 页签上移到窗口标题栏：状态放在窗口层，工作台按受控方式消费，
    * 「待你决定 / 待确认」徽标由工作台读账本后回抛（避免窗口层重复取数）。
    */
-  const [goalsOpen, setGoalsOpen] = useState(false);
+  /** 标题栏三页互斥：同一排页签只能有一页处于当前态（REQ-197 新增机器人对话）。 */
+  const [page, setPage] = useState<"chat" | "goals" | "voice">("chat");
   const [goalBadge, setGoalBadge] = useState({ pending: 0, proposed: false });
   const [mode, setMode] = useState<WindowMode>(readStoredMode);
   // 语音会话（REQ-VOICE-FD-1）：轻点机器人开始听，说完一句自动交给 B。
@@ -399,13 +400,16 @@ export default function CompanionWindow() {
           </div>
           <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
           <nav className="companion-window__nav" aria-label="伙伴工作台页面">
-            <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}>
+            <button type="button" aria-current={page === "chat" ? "page" : undefined} onClick={() => setPage("chat")}>
               <MessageCircle size={14} />协作对话
             </button>
-            <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}>
+            <button type="button" aria-current={page === "goals" ? "page" : undefined} onClick={() => setPage("goals")}>
               <Target size={14} />目标管理
               {goalBadge.pending > 0 && <span className="companion-window__pending">待你决定 {goalBadge.pending}</span>}
               {goalBadge.proposed && <span className="companion-window__pending">待确认</span>}
+            </button>
+            <button type="button" aria-current={page === "voice" ? "page" : undefined} onClick={() => setPage("voice")}>
+              <Bot size={14} />机器人对话
             </button>
           </nav>
           <button
@@ -427,7 +431,9 @@ export default function CompanionWindow() {
           </button>
         </header>
         <div className="min-h-0 flex-1">
-          <CompanionWorkspace goalsOpen={goalsOpen} onGoalsOpenChange={setGoalsOpen} onGoalBadge={setGoalBadge} />
+          <CompanionWorkspace goalsOpen={page === "goals"} onGoalsOpenChange={(open) => setPage(open ? "goals" : "chat")}
+            voiceOpen={page === "voice"} onVoiceOpenChange={(open) => setPage(open ? "voice" : "chat")}
+            onGoalBadge={setGoalBadge} />
         </div>
       </div>
     </main>

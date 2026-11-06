@@ -159,3 +159,69 @@ def test_corrupted_index_degrades_to_fresh_thread(tmp_path):
 
     assert view.thread_id
     assert view.resumed is False
+
+
+
+# ── REQ-197：历史列表与工具链 ───────────────────────────────────────────────
+
+def test_list_threads_orders_by_recent_activity_and_skips_empty(tmp_path):
+    store = VoiceThreadStore(tmp_path)
+    first = store.resolve(now=BASE)
+    say(tmp_path, first.thread_id, "user", "第一段聊的是部署流程", BASE)
+    later = store.resolve(now=BASE + 3600)
+    say(tmp_path, later.thread_id, "user", "第二段问的是测试情况", BASE + 3600)
+
+    items = store.list_threads()
+
+    assert [item.thread_id for item in items] == [later.thread_id, first.thread_id]
+    assert items[0].preview.startswith("第二段")
+    assert items[0].turns == 1
+    # 打开就关、没有轮次的段不进历史
+    assert all(item.turns > 0 for item in items)
+
+
+def test_tools_round_trip_with_turn(tmp_path):
+    store = VoiceThreadStore(tmp_path)
+    view = store.resolve(now=BASE)
+    record_voice_turn(tmp_path, turn_id="t1:assistant", role="assistant", text="现在三点",
+                      created_at=BASE, thread_id=view.thread_id,
+                      tools=[{"name": "get_current_time", "args": "{}", "ok": True, "error": "", "ms": 3},
+                             {"name": "read_file", "args": "{\"path\":\"a.md\"}", "ok": False,
+                              "error": "not_found", "ms": 7}])
+    store.record(view.thread_id, "assistant", "现在三点", now=BASE)
+
+    turn = store.turns(view.thread_id)[0]
+
+    assert [tool["name"] for tool in turn.tools] == ["get_current_time", "read_file"]
+    assert turn.tools[1]["ok"] is False
+    assert store.list_threads()[0].has_tools is True
+
+
+def test_legacy_turn_without_tools_reads_as_empty(tmp_path):
+    """REQ-196 之前写入的行没有 tools 字段，回看时必须照常显示。"""
+    store = VoiceThreadStore(tmp_path)
+    view = store.resolve(now=BASE)
+    say(tmp_path, view.thread_id, "user", "旧的一轮", BASE)
+
+    turn = store.turns(view.thread_id)[0]
+
+    assert turn.content == "旧的一轮"
+    assert turn.tools == ()
+    assert store.list_threads()[0].has_tools is False
+
+
+def test_tools_field_ignores_non_dict_items(tmp_path):
+    """坏数据不该让整段历史读不出来。"""
+    path = tmp_path / "memory" / "events-v1" / "voice-turns.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"turn_id": "x:assistant", "role": "assistant", "text": "好",
+                                "thread_id": "t", "tools": ["坏东西", {"name": "ok"}]},
+                               ensure_ascii=False) + "\n", encoding="utf-8")
+    (tmp_path / "voice").mkdir()
+    (tmp_path / "voice" / "threads.json").write_text(
+        json.dumps({"threads": [{"id": "t", "started_at": BASE, "last_at": BASE, "turns": 1}],
+                    "active": "t"}), encoding="utf-8")
+
+    turns = VoiceThreadStore(tmp_path).turns("t")
+
+    assert [tool["name"] for tool in turns[0].tools] == ["ok"]

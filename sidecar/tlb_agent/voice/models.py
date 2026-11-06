@@ -106,6 +106,12 @@ class DialogueRequest(VoiceRequest):
         return self
 
 
+class ThreadDetailRequest(VoiceRequest):
+    """要展开哪一段的历史（REQ-197）。"""
+
+    thread_id: str = Field(min_length=1, max_length=80)
+
+
 class SessionRequest(VoiceRequest):
     session_id: str = Field(min_length=1, max_length=80)
 

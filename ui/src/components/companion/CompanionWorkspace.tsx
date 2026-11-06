@@ -15,6 +15,7 @@ import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
 import { ConversationApprovalSelector } from "../agent/ConversationApprovalSelector";
 import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
+import CompanionVoiceHistory from "./CompanionVoiceHistory";
 import { narrationCues } from "./companionNarration";
 import { narrateRun } from "../../lib/voice/controller";
 import {
@@ -160,10 +161,14 @@ function sameTasks(previous: CompanionTask[], next: CompanionTask[]): boolean {
   });
 }
 
-export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onGoalsOpenChange, onGoalBadge }: {
+export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onGoalsOpenChange, onGoalBadge,
+  voiceOpen: controlledVoiceOpen, onVoiceOpenChange }: {
   /** 页签由独立窗口标题栏承载时改为受控；未传时保持组件内自持（测试与嵌入式使用）。 */
   goalsOpen?: boolean;
   onGoalsOpenChange?: (open: boolean) => void;
+  /** 「机器人对话」历史页（REQ-197），同样支持受控/自持。 */
+  voiceOpen?: boolean;
+  onVoiceOpenChange?: (open: boolean) => void;
   /** 把「待你决定 / 待确认」徽标上抛给标题栏页签。 */
   onGoalBadge?: (badge: { pending: number; proposed: boolean }) => void;
 } = {}) {
@@ -207,8 +212,20 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   /** A 执行台的任务目标同样只占一行，完整目标与字段按需展开（REQ-142）。 */
   const [taskBriefOpen, setTaskBriefOpen] = useState(false);
   const [localGoalsOpen, setLocalGoalsOpen] = useState(false);
+  const [localVoiceOpen, setLocalVoiceOpen] = useState(false);
   const goalsOpen = controlledGoalsOpen ?? localGoalsOpen;
-  const setGoalsOpen = (open: boolean) => { setLocalGoalsOpen(open); onGoalsOpenChange?.(open); };
+  const voiceOpen = controlledVoiceOpen ?? localVoiceOpen;
+  // 三页互斥：标题栏是同一排页签，两页同时可见会变成上下串联的怪布局。
+  const setGoalsOpen = (open: boolean) => {
+    setLocalGoalsOpen(open);
+    if (open) { setLocalVoiceOpen(false); onVoiceOpenChange?.(false); }
+    onGoalsOpenChange?.(open);
+  };
+  const setVoiceOpen = (open: boolean) => {
+    setLocalVoiceOpen(open);
+    if (open) { setLocalGoalsOpen(false); onGoalsOpenChange?.(false); }
+    onVoiceOpenChange?.(open);
+  };
   /** 标题栏页签的徽标：由工作台把目标账本里的待办数量上抛，避免窗口层重复取数。 */
   const goalPendingCount = desire?.goal_agenda?.pending_decision_count ?? 0;
   const goalHasProposed = desire?.goal_agenda?.goals.some((goal) => goal.status === "proposed") ?? false;
@@ -944,6 +961,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           {goalPendingCount > 0 && <span className="companion-shell__pending">待你决定 {goalPendingCount}</span>}
           {goalHasProposed && <span className="companion-shell__pending">待确认</span>}
         </button>
+        <button type="button" aria-current={voiceOpen ? "page" : undefined} onClick={() => setVoiceOpen(true)}><Bot size={15} />机器人对话</button>
       </nav>}
       <div className="companion-shell__page" hidden={!goalsOpen}>
         {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{desireLoadError}。当前显示最近一次读取的目标，系统会自动重试。</p>}
@@ -959,7 +977,14 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             <button type="button" onClick={() => setGoalsOpen(false)}>返回协作对话</button>
           </section>}
       </div>
-    <div hidden={goalsOpen} className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
+      {/* 机器人对话放在目标页之后：既有布局与测试都按「第一个 page 是目标管理」定位。
+          只在打开时挂载——隐藏时也挂载会让面板在后台拉一次历史，失败提示还会串到别的页。 */}
+      {voiceOpen && (
+        <div className="companion-shell__page">
+          <CompanionVoiceHistory />
+        </div>
+      )}
+    <div hidden={goalsOpen || voiceOpen} className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
       // 只剩左栏参与 flex 布局：A 执行台浮层化后由内联 right/bottom/width/height 定位（REQ-143）。
       "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
     } as CSSProperties}>

@@ -38,6 +38,20 @@ class ThreadTurn:
     role: str
     content: str
     created_at: float = 0.0
+    # 这一轮执行过的工具调用（REQ-197）。旧行没有这个字段，缺省即空。
+    tools: tuple[dict, ...] = ()
+
+
+@dataclass(frozen=True)
+class ThreadSummary:
+    """历史列表里的一行：够看出「这段是什么时候、聊了什么」即可，不带全文。"""
+
+    thread_id: str
+    started_at: float
+    last_at: float
+    turns: int
+    preview: str
+    has_tools: bool
 
 
 @dataclass
@@ -149,15 +163,16 @@ class VoiceThreadStore:
         return max(others, key=lambda entry: float(entry.get("started_at") or 0.0))
 
     # --- 轮次读取 ---------------------------------------------------------
-    def turns(self, thread_id: str) -> list[ThreadTurn]:
-        """按 thread_id 从 voice-turns.jsonl 里取该段轮次。
+    def _scan(self) -> dict[str, list[ThreadTurn]]:
+        """一次扫描按段分组。
 
-        旧行没有 thread_id（本需求之前写入的），自然被过滤掉；半行/坏行跳过而不是
+        列表页要展示很多段，逐段各自重读整个文件是 O(段数 × 行数)；这里扫一遍
+        分组，turns() 也从它取。文件本身是纯追加的小 jsonl，扫全量代价可接受。
+
+        旧行没有 thread_id（本需求之前写入的），自然被跳过；半行/坏行跳过而不是
         整段失败——一段历史读不出来，不该让这次语音起不来。
         """
-        if not thread_id:
-            return []
-        collected: list[ThreadTurn] = []
+        grouped: dict[str, list[ThreadTurn]] = {}
         try:
             with self.turns_path.open(encoding="utf-8") as handle:
                 for line in handle:
@@ -168,17 +183,54 @@ class VoiceThreadStore:
                         row = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(row, dict) or row.get("thread_id") != thread_id:
+                    if not isinstance(row, dict):
                         continue
+                    thread_id = row.get("thread_id")
                     role, text = row.get("role"), row.get("text")
+                    if not isinstance(thread_id, str) or not thread_id:
+                        continue
                     if role not in {"user", "assistant"} or not str(text or "").strip():
                         continue
-                    collected.append(
-                        ThreadTurn(role, str(text), float(row.get("created_at") or 0.0))
+                    raw_tools = row.get("tools")
+                    tools = (
+                        tuple(item for item in raw_tools if isinstance(item, dict))
+                        if isinstance(raw_tools, list)
+                        else ()
+                    )
+                    grouped.setdefault(thread_id, []).append(
+                        ThreadTurn(role, str(text), float(row.get("created_at") or 0.0), tools)
                     )
         except OSError:
+            return {}
+        return grouped
+
+    def turns(self, thread_id: str) -> list[ThreadTurn]:
+        """按 thread_id 取该段全部轮次。"""
+        if not thread_id:
             return []
-        return collected
+        return self._scan().get(thread_id, [])
+
+    def list_threads(self, limit: int = 60) -> list[ThreadSummary]:
+        """按最近活动倒序列出有内容的段（REQ-197 的历史列表）。"""
+        grouped = self._scan()
+        collected: list[ThreadSummary] = []
+        for entry in self._read_index()["threads"]:
+            turns = grouped.get(entry["id"]) or []
+            if not turns:
+                continue  # 没有轮次的段是「打开就关」的残留，不该出现在历史里
+            opening = next((turn.content for turn in turns if turn.role == "user"), turns[0].content)
+            collected.append(
+                ThreadSummary(
+                    thread_id=entry["id"],
+                    started_at=float(entry.get("started_at") or turns[0].created_at),
+                    last_at=float(entry.get("last_at") or turns[-1].created_at),
+                    turns=len(turns),
+                    preview=_clip(opening, 60),
+                    has_tools=any(turn.tools for turn in turns),
+                )
+            )
+        collected.sort(key=lambda item: item.last_at, reverse=True)
+        return collected[: max(int(limit), 1)]
 
     # --- 判定 -------------------------------------------------------------
     @staticmethod

@@ -16,7 +16,8 @@ import logging
 
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
-                     SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck)
+                     SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck,
+                     ThreadDetailRequest)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
@@ -27,11 +28,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/voice")
 
 
-def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "") -> None:
+def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "",
+                         tools: list[dict] | None = None) -> None:
     """持久化语音轮次的可见文本（不含音频）；失败不得影响语音链路。
 
     未持久化的旧语音历史无法回填，这里只保证从此以后可查。thread_id 让这些轮次
-    归到某一段（REQ-196），恢复时才能按段取回最近几轮。
+    归到某一段（REQ-196），恢复时才能按段取回最近几轮；tools 是该轮的工具轨迹
+    （REQ-197），与结论同一行存放。
     """
     if not isinstance(text, str) or not text.strip():
         return
@@ -42,7 +45,8 @@ def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: 
 
         root = data_root()
         record_voice_turn(root, turn_id=f"{req.request_id}:{role}", role=role, text=text,
-                          project_id=None, created_at=time.time(), thread_id=thread_id or None)
+                          project_id=None, created_at=time.time(), thread_id=thread_id or None,
+                          tools=tools)
         if thread_id:
             # 先正文后索引：正文丢了而计数先涨，恢复时会读到「有段没内容」。
             VoiceThreadStore(root).record(thread_id, role, text)
@@ -173,6 +177,45 @@ async def thread_resume(req: VoiceRequest):
         logger.warning("voice thread resume failed", exc_info=True)
         raise http_error(VoiceError("thread_unavailable", "语音历史暂不可用，请稍后重试", 503)) from error
     return thread_view_payload(view)
+
+
+@router.post("/thread/list", dependencies=[Depends(require_token)])
+async def thread_list(req: VoiceRequest):
+    """历史对话列表（REQ-197）：按最近活动倒序，只列有轮次的段。
+
+    读不出来时返回空列表而不是报错：面板空着比整页红字更有用，用户还能继续说话。
+    """
+    try:
+        from tlb_agent.core.paths import data_root
+        from .threads import VoiceThreadStore
+
+        items = await asyncio.to_thread(VoiceThreadStore(data_root()).list_threads)
+    except Exception:  # noqa: BLE001 - 历史不可读不该影响对话
+        logger.warning("voice thread list failed", exc_info=True)
+        items = []
+    return {"threads": [
+        {"thread_id": item.thread_id, "started_at": item.started_at, "last_at": item.last_at,
+         "turns": item.turns, "preview": item.preview, "has_tools": item.has_tools}
+        for item in items
+    ]}
+
+
+@router.post("/thread/detail", dependencies=[Depends(require_token)])
+async def thread_detail(req: ThreadDetailRequest):
+    """某一段的完整过程：双方原话 + 机器人每轮的工具链（REQ-197）。"""
+    try:
+        from tlb_agent.core.paths import data_root
+        from .threads import VoiceThreadStore
+
+        turns = await asyncio.to_thread(VoiceThreadStore(data_root()).turns, req.thread_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("voice thread detail failed", exc_info=True)
+        turns = []
+    return {"thread_id": req.thread_id, "turns": [
+        {"role": turn.role, "content": turn.content, "created_at": turn.created_at,
+         "tools": list(turn.tools)}
+        for turn in turns
+    ]}
 
 
 @router.post("/thread/previous", dependencies=[Depends(require_token)])
@@ -340,7 +383,9 @@ async def dialogue(req: DialogueRequest):
                 await queue.put(data)
         finally:
             await stream.aclose()
-            record_dialogue_turn(req, "assistant", "".join(answer), thread_id)
+            # 轨迹与结论同批落盘（REQ-197）；take 是取走即清，同一轮不会重复记两次。
+            record_dialogue_turn(req, "assistant", "".join(answer), thread_id,
+                                 tools=service.take_dialogue_trace(req.request_id))
             if service.jobs.get(req.request_id) is asyncio.current_task():
                 service.jobs.pop(req.request_id, None)
             service.dialogue_jobs.discard(req.request_id)

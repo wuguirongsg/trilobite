@@ -41,6 +41,17 @@ class VoiceService:
         self._download_task: asyncio.Task | None = None
         self._engine_install: dict = {"running": False, "phase": "", "message": "", "error": ""}
         self._engine_install_task: asyncio.Task | None = None
+        # 本轮工具轨迹暂存（REQ-197）：react 写、落盘取走，取走即删。
+        # 放内存是刻意的——它描述的是「这一次请求正在干什么」，不跨请求保留。
+        self._dialogue_traces: dict[str, list[dict]] = {}
+
+    def trace_dialogue(self, request_id: str) -> list[dict]:
+        """取本轮的工具轨迹列表（REQ-197）；react 往里追加。"""
+        return self._dialogue_traces.setdefault(request_id, [])
+
+    def take_dialogue_trace(self, request_id: str) -> list[dict]:
+        """把本轮轨迹取走并清空：同一 request_id 只会落盘一次。"""
+        return self._dialogue_traces.pop(request_id, None) or []
 
     @property
     def tool_tasks(self) -> VoiceToolTasks:
