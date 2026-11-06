@@ -56,6 +56,22 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
   }
 
   switch (action.actionType) {
+    case "voice.speak_text": {
+      const { speakAgentText } = await import("./voice/controller");
+      const controller = new AbortController();
+      const { view, settingsTab } = useUiStore.getState();
+      const unsubscribe = useUiStore.subscribe((state) => {
+        if (state.view !== view || state.settingsTab !== settingsTab) controller.abort();
+      });
+      let playback;
+      try { playback = await speakAgentText(action, controller.signal); }
+      finally { unsubscribe(); }
+      const status = playback.status === "interrupted" ? "needs_user" : playback.status;
+      const code = status === "completed" ? "ok" : status === "expired" ? "timeout"
+        : status === "needs_user" ? "user_confirmation_required" : "internal_error";
+      return outcome(status, code, playback.message, { playback_completed: playback.playback_completed,
+        interrupted: playback.status === "interrupted" });
+    }
     case "navigation.open_view": {
       const view = String(action.args.view ?? "");
       if (!VIEWS.has(view as AppView)) {
@@ -172,6 +188,13 @@ export function startAppActionBridge(): () => void {
     .then(async (pending) => {
       for (const action of pending) {
         if (stopped) return;
+        const parsed = parseAppAction(action);
+        if (seen.has(parsed.id)) continue;
+        if (parsed.actionType === "voice.speak_text") {
+          seen.add(parsed.id);
+          await acknowledge(parsed.id, outcome("expired", "stale_context", "speech is not replayed after UI reload", { playback_completed: false }));
+          continue;
+        }
         await handleAction(action, seen);
       }
     })
@@ -181,9 +204,10 @@ export function startAppActionBridge(): () => void {
   void import("@tauri-apps/api/event").then(({ listen }) => {
     if (stopped) return;
     void listen<AppAction>("tlb:app-action", (event) => {
-      void handleAction(event.payload, seen);
+      if (!stopped) void handleAction(event.payload, seen);
     }).then((fn) => {
-      unlisten = fn;
+      if (stopped) fn();
+      else unlisten = fn;
     });
   });
 

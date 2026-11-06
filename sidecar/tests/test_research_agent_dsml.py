@@ -66,7 +66,9 @@ def test_browser_readonly_skips_project_discovery_and_never_gets_tools():
     ordinary = ChatRequest(messages=req.messages, tool_allowlist=["read_file"])
     assert _request_tools(ordinary, tools) == [tools[1]]
     ordinary.tool_allowlist = None
-    assert _request_tools(ordinary, tools) is tools
+    ordinary_tools = _request_tools(ordinary, tools)
+    assert ordinary_tools[:len(tools)] == tools
+    assert [tool.name for tool in ordinary_tools[len(tools):]] == ["speak_text"]
 
 
 def test_browser_operate_skips_project_discovery_and_never_gets_tools():
@@ -93,7 +95,9 @@ def test_visible_browser_mode_uses_current_conversation_tool():
     # 浏览器模式是追加：全量工具保留，浏览器工具加在后面。
     assert names[:3] == ["playwright_browse", "playwright_interact", "shell_exec"]
     assert "visible_browser" in names and "browser_workflow" in names
-    assert _request_tools(visible, selected) == selected
+    available = _request_tools(visible, selected)
+    assert available[:len(selected)] == selected
+    assert [tool.name for tool in available[len(selected):]] == ["speak_text"]
     readonly = ChatRequest(visible_browser=True, browser_readonly=True, messages=ordinary.messages)
     assert _request_tools(readonly, _attach_visible_browser_tools(readonly, tools)) == []
 

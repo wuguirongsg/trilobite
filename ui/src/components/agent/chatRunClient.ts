@@ -1,4 +1,4 @@
-import { narrateRun, stopVoice } from "../../lib/voice/controller";
+import { narrateRun, stopRunSpeech, stopVoice } from "../../lib/voice/controller";
 import { loadAgentPlan } from "../../lib/agentPlans";
 import type { TFunction } from "../../i18n";
 import {
@@ -129,6 +129,7 @@ export function stopChatRun(runId: string): void {
   const run = activeRuns.get(runId);
   if (!run) return;
   run.stopped = true;
+  stopRunSpeech(runId);
   stopVoice(run.conversationId);
   if (run.port != null) {
     void postSidecar(

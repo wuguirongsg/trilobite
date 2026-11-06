@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const speechMocks = vi.hoisted(() => ({ speak: vi.fn() }));
+vi.mock("./voice/controller", () => ({ speakAgentText: speechMocks.speak }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 
 vi.mock("./tauri", () => ({
   api: {
@@ -28,7 +31,7 @@ vi.hoisted(() => {
 });
 
 import { api } from "./tauri";
-import { currentUiSnapshot, executeAppAction } from "./appActions";
+import { currentUiSnapshot, executeAppAction, startAppActionBridge } from "./appActions";
 import type { AppAction } from "./appControl";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore } from "../stores/uiStore";
@@ -76,6 +79,37 @@ beforeEach(() => {
 });
 
 describe("executeAppAction", () => {
+  it("does not finish a speech action until its player reports completion", async () => {
+    let ended!: (value: unknown) => void;
+    speechMocks.speak.mockImplementation(() => new Promise((resolve) => { ended = resolve; }));
+    let completed = false;
+    const pending = executeAppAction(action({ actionType: "voice.speak_text", args: { text: "介绍。", tone: "自然" } }));
+    void pending.then(() => { completed = true; });
+    await vi.waitFor(() => expect(speechMocks.speak).toHaveBeenCalledTimes(1));
+    expect(completed).toBe(false);
+    ended({ status: "completed", playback_completed: true, message: "player ended" });
+    expect(await pending).toMatchObject({ status: "completed", result: { playback_completed: true } });
+  });
+  it("interrupts speech when the page changes instead of reporting it played", async () => {
+    speechMocks.speak.mockImplementation((_action, signal: AbortSignal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve({ status: "interrupted", playback_completed: false, message: "page changed" }));
+    }));
+    const pending = executeAppAction(action({ actionType: "voice.speak_text" }));
+    await vi.waitFor(() => expect(speechMocks.speak).toHaveBeenCalledTimes(1));
+    useUiStore.setState({ view: "settings" });
+    expect(await pending).toMatchObject({ status: "needs_user", result: { playback_completed: false, interrupted: true } });
+  });
+  it("expires persisted pending speech on UI reload without replaying it", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.mocked(api.reportAppUiState).mockResolvedValue(undefined);
+    vi.mocked(api.ackAppAction).mockResolvedValue(undefined);
+    vi.mocked(api.listPendingAppActions).mockResolvedValue([action({ actionType: "voice.speak_text" })]);
+    const stop = startAppActionBridge();
+    try {
+      await vi.waitFor(() => expect(api.ackAppAction).toHaveBeenCalledWith(expect.objectContaining({ status: "expired", result: { playback_completed: false } })));
+      expect(speechMocks.speak).not.toHaveBeenCalled();
+    } finally { stop(); vi.unstubAllGlobals(); }
+  });
   it("reports the browsed workspace project separately from the application vault", () => {
     expect(currentUiSnapshot().workspaceProjectId).toBe("browsed-project");
   });

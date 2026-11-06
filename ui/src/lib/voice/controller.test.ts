@@ -17,7 +17,8 @@ vi.mock("./capture", () => ({ VoiceCapture: class {
   cancel = vi.fn(); start = vi.fn(async () => this.recording()); finish = vi.fn();
   constructor(_text: unknown, _error: unknown, private recording: () => void) { mocks.instances.push(this); }
 } }));
-import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, setRealtimeVoiceActive, stopVoice, testVoiceOutput, useVoiceStore } from "./controller";
+import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, setRealtimeVoiceActive, speakAgentText, stopRunSpeech, stopVoice, testVoiceOutput, useVoiceStore } from "./controller";
+import type { AppAction } from "../appControl";
 const config = { enabled: true, narration_enabled: true };
 const status = { enabled: true, narration_enabled: true, key_loaded: true, busy: false };
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
@@ -41,11 +42,101 @@ beforeEach(() => {
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
   useVoiceStore.setState({ muted: false, realtimeActive: false });
   useAgentStore.setState({ selectedConversationId: "c1" });
+  useAgentStore.setState({ runsById: {}, activeRunByConversation: {} });
   useAgentStore.getState().setMessages("c1", []);
   mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, port: 1234, config });
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status } : { status: 204 });
 });
 afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function speechAction(runId: string): AppAction {
+  useAgentStore.getState().startRun({ runId, conversationId: "c1", targetMessageId: "m", status: "running" });
+  return { schemaVersion: 1, id: `action-${runId}`, actionType: "voice.speak_text",
+    args: { text: "这里是工作区，用来查看和编辑文件。", tone: "自然" },
+    origin: "user_delegated", visibility: "foreground", reason: "用户要求界面演示", runId, sessionId: "c1",
+    idempotencyKey: runId, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 120000).toISOString() };
+}
+function explicitAudioResponses() {
+  mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
+    : path === "/tts" ? { blob: async () => new Blob(["wav"]) } : {});
+}
+describe("explicit main-agent speech", () => {
+  it("waits for ended, then permits the next page; synthesis alone never completes", async () => {
+    explicitAudioResponses();
+    const action = speechAction("speech-ended");
+    const pending = speakAgentText(action);
+    const duplicate = speakAgentText(action);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await settle();
+    expect(mocks.audios).toHaveLength(1);
+    expect(settled).toBe(false);
+    expect(useVoiceStore.getState().phase).toBe("playing");
+    await narrateRun(action.runId!, "c1", 4, "done");
+    expect(mocks.fetch.mock.calls.filter((c) => c[1] === "/narration")).toHaveLength(0);
+    mocks.audios[0].onended?.();
+    expect((await pending).playback_completed).toBe(true);
+    expect((await duplicate).playback_completed).toBe(true);
+    expect((await speakAgentText(action)).playback_completed).toBe(true);
+    expect(mocks.audios).toHaveLength(1);
+    await narrateRun(action.runId!, "c1", 5, "done");
+    expect(mocks.fetch.mock.calls.filter((c) => c[1] === "/narration")).toHaveLength(0);
+  });
+  it.each(["stop", "mute", "run", "conversation", "context"])("returns interrupted on %s and stops the audio", async (cause) => {
+    explicitAudioResponses();
+    const action = speechAction(`speech-interrupt-${cause}`);
+    const controller = new AbortController();
+    const pending = speakAgentText(action, controller.signal);
+    await settle();
+    expect(mocks.audios).toHaveLength(1);
+    if (cause === "stop") stopVoice();
+    if (cause === "mute") setVoiceMuted(true);
+    if (cause === "run") useAgentStore.getState().finishRun(action.runId!);
+    if (cause === "conversation") useAgentStore.getState().selectConversation("other");
+    if (cause === "context") controller.abort();
+    expect((await pending).status).toBe("interrupted");
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+  });
+  it("never plays a TTS result that arrives after interruption", async () => {
+    let deliver!: (value: unknown) => void;
+    mocks.fetch.mockImplementation(async (_c, path) => path === "/status" ? { json: async () => status }
+      : path === "/tts" ? new Promise((resolve) => { deliver = resolve; }) : {});
+    const pending = speakAgentText(speechAction("speech-late"));
+    await settle();
+    stopVoice();
+    expect((await pending).playback_completed).toBe(false);
+    deliver({ blob: async () => new Blob(["late wav"]) });
+    await settle();
+    expect(mocks.audios).toHaveLength(0);
+  });
+  it("does not take over an active capture and does not auto-enable output", async () => {
+    mocks.fetch.mockResolvedValue({ json: async () => ({ ...status, capturing: true }) });
+    const result = await speakAgentText(speechAction("speech-capture"));
+    expect(result.status).toBe("needs_user");
+    expect(mocks.claim).not.toHaveBeenCalled();
+    expect(mocks.audios).toHaveLength(0);
+  });
+  it("rejects a delayed speech event as soon as the run is cancelled", async () => {
+    explicitAudioResponses();
+    const action = speechAction("speech-cancel-race");
+    stopRunSpeech(action.runId!);
+    expect(useAgentStore.getState().runsById[action.runId!].status).toBe("running");
+    expect((await speakAgentText(action)).playback_completed).toBe(false);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("reports expiry without a completed playback receipt", async () => {
+    vi.useFakeTimers();
+    explicitAudioResponses();
+    const action = speechAction("speech-expire");
+    action.expiresAt = new Date(Date.now() + 1000).toISOString();
+    const pending = speakAgentText(action);
+    await settle();
+    await vi.advanceTimersByTimeAsync(1001);
+    expect((await pending).status).toBe("expired");
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+  });
+});
+
 describe("voice lifecycle", () => {
   it("does not let task narration interrupt a foreground dialogue", async () => {
     setRealtimeVoiceActive(true);

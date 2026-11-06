@@ -794,6 +794,13 @@ fn validate_action(
             "action type is not registered",
         ));
     };
+    if action.action_type == "voice.speak_text"
+        && (action.run_id.as_deref().unwrap_or("").is_empty()
+            || action.session_id.as_deref().unwrap_or("").is_empty()
+            || action.visibility != VisibilityPolicy::Foreground)
+    {
+        return Err(reject(ReceiptCode::InvalidArgs, "speech requires a foreground run and conversation"));
+    }
     (descriptor.validate_args)(&action.args)
         .map_err(|summary| reject(ReceiptCode::InvalidArgs, summary))?;
     Ok(descriptor)
@@ -804,6 +811,7 @@ fn descriptor(name: &str) -> Option<ActionDescriptor> {
         "navigation.open_view" => validate_open_view as fn(&Map<String, Value>) -> _,
         "workspace.open_file" => validate_open_file,
         "settings.open_tab" => validate_settings_tab,
+        "voice.speak_text" => validate_speech,
         _ => return None,
     };
     Some(ActionDescriptor {
@@ -817,7 +825,20 @@ fn action_names() -> Vec<&'static str> {
         "navigation.open_view",
         "workspace.open_file",
         "settings.open_tab",
+        "voice.speak_text",
     ]
+}
+
+fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["text", "tone"])?;
+    match args.get("text").and_then(Value::as_str) {
+        Some(text) if !text.trim().is_empty() && text.chars().count() <= 120 => {}
+        _ => return Err("speech text must contain 1 to 120 characters"),
+    }
+    match args.get("tone").and_then(Value::as_str) {
+        Some("自然" | "疑问" | "惊喜" | "轻松" | "认真") => Ok(()),
+        _ => Err("speech tone is not registered"),
+    }
 }
 
 fn validate_open_view(args: &Map<String, Value>) -> Result<(), &'static str> {
@@ -977,6 +998,29 @@ mod tests {
             assert_eq!(receipt.code, ReceiptCode::PolicyDenied);
             assert_eq!(store.get(&id).unwrap(), Some(receipt));
         }
+    }
+
+    #[test]
+    fn speech_requires_run_validates_args_and_waits_for_playback_ack() {
+        let now = Utc::now();
+        let mut candidate = action("voice.speak_text", serde_json::json!({"text":"这里是工作区。","tone":"自然"}), now);
+        assert_eq!(store().submit(candidate.clone(), now).unwrap().status, ActionStatus::Rejected);
+        candidate.run_id = Some("user-run".into());
+        let ledger = store();
+        let accepted = ledger.submit(candidate.clone(), now).unwrap();
+        assert_eq!(accepted.status, ActionStatus::Accepted);
+        assert!(accepted.executed_at.is_none());
+        assert_eq!(ledger.submit(candidate.clone(), now).unwrap(), accepted);
+        let mut changed = candidate.clone();
+        changed.args.insert("text".into(), Value::String("不能借重试换内容".into()));
+        assert_eq!(ledger.submit(changed, now).unwrap().status, ActionStatus::Rejected);
+        let played = ledger.acknowledge(&candidate.id, ActionStatus::Completed, ReceiptCode::Ok,
+            "player ended", Some(serde_json::json!({"playback_completed":true}).as_object().unwrap().clone()), now).unwrap().unwrap();
+        assert_eq!(ledger.submit(candidate.clone(), now).unwrap(), played);
+        candidate.id = Uuid::new_v4().to_string();
+        candidate.idempotency_key = Uuid::new_v4().to_string();
+        candidate.args.insert("text".into(), Value::String("字".repeat(121)));
+        assert_eq!(store().submit(candidate, now).unwrap().status, ActionStatus::Rejected);
     }
 
     #[test]

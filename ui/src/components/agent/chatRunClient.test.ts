@@ -5,6 +5,7 @@ import type { Message } from "./types";
 const mocks = vi.hoisted(() => ({
   narration: vi.fn(),
   stopVoice: vi.fn(),
+  stopRunSpeech: vi.fn(),
   postSidecar: vi.fn(),
   resolveSidecarPort: vi.fn(),
   parseSse: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("../../lib/sidecar", () => ({
   sidecarUrl: (port: number, path: string) => `http://localhost:${port}${path}`,
 }));
 
-vi.mock("../../lib/voice/controller", () => ({ narrateRun: mocks.narration, stopVoice: mocks.stopVoice }));
+vi.mock("../../lib/voice/controller", () => ({ narrateRun: mocks.narration, stopVoice: mocks.stopVoice, stopRunSpeech: mocks.stopRunSpeech }));
 
 vi.mock("../../lib/agentPlans", () => ({ loadAgentPlan: vi.fn() }));
 
@@ -265,6 +266,8 @@ describe("stopConversationRun", () => {
 
     expect(mocks.postSidecar).toHaveBeenCalledWith(1234, `/runs/${runC1}/cancel`, {});
     expect(mocks.postSidecar).not.toHaveBeenCalledWith(1234, `/runs/${runC2}/cancel`, {});
+    expect(mocks.stopRunSpeech).toHaveBeenCalledWith(runC1);
+    expect(mocks.stopRunSpeech).not.toHaveBeenCalledWith(runC2);
   });
 });
 

@@ -436,9 +436,12 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
 
 
 def _request_tools(req: ChatRequest, tools: list) -> list:
-    """Attach the trusted B observer, then apply request restrictions."""
+    """Attach request-scoped tools, then apply request restrictions."""
     if req.browser_readonly or req.browser_operate:
         return []
+    from tlb_agent.tools.speech import build_speech_tools
+    names = {tool.name for tool in tools}
+    tools = tools + [tool for tool in build_speech_tools(req) if tool.name not in names]
     if req.origin == 'inner_b':
         from tlb_agent.tools.companion_tasks import build_companion_task_tools
         tools = tools + build_companion_task_tools(req.session_id)
@@ -3045,7 +3048,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             record = tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
-            ok = record.status == "success" if tc["name"] in {"shell_exec", "shell_exec_global", "render_ui"} else True
+            ok = record.status == "success" if tc["name"] in {"shell_exec", "shell_exec_global", "render_ui", "speak_text"} else True
             return tc, output_str, ok, file_diff_channel.collect()
         except Exception as e:
             from tlb_agent.core.companion_goal_policy import GoalActionPending
@@ -3290,8 +3293,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             auth_calls = [tc for tc, need in _auth_flags if need]
             non_auth_calls = [tc for tc, need in _auth_flags if not need]
             round_executions: list[dict[str, Any]] = []
-            # 非授权工具：先广播所有 tool_start。读取型调用可并行；含笔记
-            # 写入的调用必须串行，避免同一轮中两个编辑覆盖彼此。
+            # 非授权工具：先广播所有 tool_start。读取型调用可并行；笔记
+            # 写入与语音按顺序执行，避免覆盖编辑或未播完就翻页。
             for tc in non_auth_calls:
                 evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
                 if evolution_event is not None:
@@ -3303,14 +3306,21 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             project_changed = False
             newly_loaded_packs: list[dict] = []
             pack_ids_before_execution = set(pack_state["loaded_ids"])
+            speech_interrupted = False
 
             if non_auth_calls:
                 note_write_tools = {"write_file", "edit_file"}
                 from tlb_agent.core.companion_goal_phases import current_execution
-                if current_execution() is not None or any(tc["name"] in note_write_tools for tc in non_auth_calls):
+                if current_execution() is not None or any(tc["name"] in note_write_tools | {"speak_text"} for tc in non_auth_calls):
                     results = []
                     for tc in non_auth_calls:
-                        results.append(await _run_tool(tc))
+                        if speech_interrupted:
+                            results.append((tc, '{"ok":false,"skipped":true,"reason":"语音未确认播完，本批后续操作未执行；先响应用户或核对状态。"}', False, []))
+                            continue
+                        result = await _run_tool(tc)
+                        results.append(result)
+                        if tc["name"] == "speak_text" and not result[2]:
+                            speech_interrupted = True
                 else:
                     results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
                 for tc, output, ok, display in results:
@@ -3399,6 +3409,12 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
             # 授权类工具：逐个串行弹窗等待用户确认
             for tc in auth_calls:
+                if speech_interrupted:
+                    output = '{"ok":false,"skipped":true,"reason":"语音未确认播完，本批后续操作未执行；先响应用户或核对状态。"}'
+                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"], "input": tc["args"]})
+                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"], "output": output, "ok": False})
+                    messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
+                    continue
                 fn = tool_map.get(tc["name"])
                 evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
                 if evolution_event is not None:

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { useAgentStore } from "../../stores/agentStore";
+import type { AppAction } from "../appControl";
 import { VoiceCapture } from "./capture";
 import { claimVoice, requestIdentity, voiceConfigPending, voiceConnection, voiceFetch, VoiceServiceError, type VoiceConnection } from "./client";
 
@@ -17,6 +18,10 @@ let unlisteners: (() => void)[] = [];
 let initialization: Promise<void> | undefined;
 let cancellation: Promise<unknown> = Promise.resolve();
 let disposed = false;
+let explicitSpeech: { actionId: string; runId: string; done: Promise<SpeechPlaybackResult>; cancel: () => void } | undefined;
+const explicitSpeechResults = new Map<string, SpeechPlaybackResult>();
+const explicitSpeechRuns = new Set<string>();
+const cancelledSpeechRuns = new Set<string>();
 const heard = new Set<string>();
 export type NarrationKind = "commentary" | "start" | "done" | "error" | "auth_required";
 export type VoiceTone = "自然" | "疑问" | "惊喜" | "轻松" | "认真";
@@ -50,6 +55,7 @@ function clearNarrationQueue() {
  * 会把整条会话一起关掉，用户说完话就再也没人听了。
  */
 export function interruptVoicePlayback() {
+  explicitSpeech?.cancel();
   if (!audio && !activeNarration && !pendingNarration) return;
   clearNarrationQueue();
   releaseAudio();
@@ -59,6 +65,7 @@ export function interruptVoicePlayback() {
 
 export function stopVoice(conversationId?: string) {
   if (conversationId && useVoiceStore.getState().conversationId !== conversationId) return;
+  explicitSpeech?.cancel();
   epoch++;
   clearNarrationQueue();
   capture?.cancel(); capture = undefined;
@@ -69,6 +76,12 @@ export function stopVoice(conversationId?: string) {
   }
   releaseAudio();
   useVoiceStore.setState({ phase: "idle", conversationId: null, speechText: "", error: "" });
+}
+/** Close the output race before the cancelled run disappears from the stream store. */
+export function stopRunSpeech(runId: string) {
+  cancelledSpeechRuns.add(runId);
+  if (cancelledSpeechRuns.size > 256) cancelledSpeechRuns.delete(cancelledSpeechRuns.values().next().value!);
+  if (explicitSpeech?.runId === runId) stopVoice();
 }
 /** Foreground conversation owns the output; task narration must not interleave. */
 export function setRealtimeVoiceActive(active: boolean) {
@@ -119,15 +132,108 @@ export async function beginCapture(conversationId: string, onText: (text: string
 export function finishCapture() { void capture?.finish(); }
 function safeError(error: unknown) { return error instanceof Error ? error.message : "语音失败，请检查设置与网络"; }
 
-async function play(blob: Blob, version: number, speechText: string) {
+async function play(blob: Blob, version: number, speechText: string, finished?: (error?: string) => void) {
   if (version !== epoch) return;
   audioUrl = URL.createObjectURL(blob);
   audio = new Audio(audioUrl);
-  audio.onended = () => finishAudio(version);
-  audio.onerror = () => finishAudio(version, "音频播放失败，请重新试听");
+  audio.onended = () => { finishAudio(version); finished?.(); };
+  audio.onerror = () => { finishAudio(version, "音频播放失败，请重新试听"); finished?.("音频播放失败"); };
   useVoiceStore.setState({ phase: "playing", speechText });
   try { await audio.play(); }
-  catch { if (version === epoch) useVoiceStore.setState({ phase: "ready", error: "浏览器需要点击才能播放语音" }); }
+  catch { if (version === epoch) {
+    useVoiceStore.setState({ phase: "ready", error: "浏览器需要点击才能播放语音" });
+    finished?.("浏览器阻止了自动播放，请先由用户启用播放");
+  } }
+}
+
+export interface SpeechPlaybackResult {
+  status: "completed" | "interrupted" | "failed" | "needs_user" | "expired";
+  playback_completed: boolean;
+  message: string;
+}
+
+/** Explicit main-agent output. Resolve only on playback, interruption or failure. */
+export async function speakAgentText(action: AppAction, signal?: AbortSignal): Promise<SpeechPlaybackResult> {
+  const runId = action.runId, conversationId = action.sessionId;
+  const text = action.args.text, tone = action.args.tone;
+  const result = (status: SpeechPlaybackResult["status"], message: string): SpeechPlaybackResult =>
+    ({ status, playback_completed: status === "completed", message });
+  if (typeof text !== "string" || !text.trim() || [...text].length > 120
+      || !["自然", "疑问", "惊喜", "轻松", "认真"].includes(String(tone))) {
+    return result("failed", "讲解文字或语气无效");
+  }
+  const previous = explicitSpeechResults.get(action.id);
+  if (previous) return previous;
+  if (explicitSpeech?.actionId === action.id) return explicitSpeech.done;
+  const live = () => Boolean(runId && !cancelledSpeechRuns.has(runId) && conversationId && useAgentStore.getState().selectedConversationId === conversationId
+    && useAgentStore.getState().runsById[runId]?.conversationId === conversationId
+    && useAgentStore.getState().runsById[runId]?.status === "running");
+  if (!live()) return result("needs_user", "原主Agent运行或当前会话已变化，未播放");
+  if (signal?.aborted) return result("interrupted", "讲解已被打断，未播放");
+  if (explicitSpeech || useVoiceStore.getState().muted || useVoiceStore.getState().realtimeActive
+      || (typeof document !== "undefined" && document.hidden)) {
+    return result("needs_user", "语音被静音、占用或窗口不可见，未播放");
+  }
+  const remaining = Date.parse(action.expiresAt) - Date.now();
+  if (!Number.isFinite(remaining) || remaining <= 0) return result("expired", "讲解请求已过期");
+
+  stopVoice();
+  const version = epoch;
+  let settled = false;
+  let complete!: (value: SpeechPlaybackResult) => void;
+  const completion = new Promise<SpeechPlaybackResult>((resolve) => { complete = resolve; });
+  const finish = (status: SpeechPlaybackResult["status"], message: string) => {
+    if (settled) return;
+    settled = true;
+    const receipt = result(status, message);
+    explicitSpeechResults.set(action.id, receipt);
+    if (explicitSpeechResults.size > 256) explicitSpeechResults.delete(explicitSpeechResults.keys().next().value!);
+    complete(receipt);
+  };
+  const owner = { actionId: action.id, runId: runId!, done: completion, cancel: () => finish("interrupted", "讲解被打断，尚未确认完整播完") };
+  explicitSpeech = owner;
+  explicitSpeechRuns.add(runId!);
+  if (explicitSpeechRuns.size > 128) explicitSpeechRuns.delete(explicitSpeechRuns.values().next().value!);
+  const check = () => {
+    if (!live()) stopVoice();
+  };
+  const unsubscribe = useAgentStore.subscribe(check);
+  const abort = () => stopVoice();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => { finish("expired", "等待播放结束超时，未确认播完"); stopVoice(); }, remaining);
+  useVoiceStore.setState({ phase: "generating", conversationId: conversationId!, speechText: text, error: "" });
+  const valid = () => !settled && version === epoch && live();
+  void (async () => {
+    await initializeVoice();
+    await cancellation;
+    const connection = await voiceConnection();
+    if (!valid()) return;
+    const status = await (await voiceFetch(connection, "/status")).json();
+    if (!valid()) return;
+    if (connection.window_id !== "main" || !connection.allowed || !status.enabled
+        || voiceConfigPending(connection.config, status) || status.busy || status.capturing) {
+      finish("needs_user", "请启用并应用语音输出，或先结束正在进行的语音会话");
+      return;
+    }
+    await claimVoice();
+    if (!valid()) return;
+    const id = crypto.randomUUID(), controller = new AbortController();
+    job = { connection, id, controller };
+    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text, tone }, controller.signal);
+    const blob = await response.blob();
+    if (!valid()) return;
+    job = undefined;
+    await play(blob, version, text, (error) => finish(error ? "failed" : "completed", error || "播放器已确认本段播放结束"));
+  })().catch((error) => finish("failed", safeError(error)));
+  try {
+    return await completion;
+  } finally {
+    clearTimeout(timer);
+    unsubscribe();
+    signal?.removeEventListener("abort", abort);
+    if (explicitSpeech === owner) explicitSpeech = undefined;
+    if (version === epoch) stopVoice();
+  }
 }
 function finishAudio(version: number, error = "", speechText = "") {
   if (version !== epoch) return;
@@ -168,7 +274,7 @@ export async function testVoiceOutput(tone: VoiceTone = "自然") {
 
 function canNarrate(conversationId: string, owner: NarrationOwner = "agent") {
   const owned = owner === "companion" || useAgentStore.getState().selectedConversationId === conversationId;
-  return owned && !useVoiceStore.getState().muted && !useVoiceStore.getState().realtimeActive
+  return !explicitSpeech && owned && !useVoiceStore.getState().muted && !useVoiceStore.getState().realtimeActive
     && (typeof document === "undefined" || !document.hidden);
 }
 function expired(item: NarrationItem) {
@@ -178,7 +284,7 @@ function expired(item: NarrationItem) {
 /** 主对话的 fresh /chat 消费者与伙伴窗口的运行轨迹都会调用它。Keep at most one active and one latest pending item. */
 export async function narrateRun(runId: string, conversationId: string, sourceSeq: number,
   kind: NarrationKind, createdAtMs = Date.now(), owner: NarrationOwner = "agent") {
-  if (!canNarrate(conversationId, owner) || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
+  if (explicitSpeechRuns.has(runId) || !canNarrate(conversationId, owner) || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
   const item = { runId, conversationId, sourceSeq, kind, createdAtMs, owner };
   if (expired(item)) return;
   // Settings playback has its own owner; background narration must not interrupt it.
