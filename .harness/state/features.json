@@ -2724,6 +2724,18 @@
       "plan": "docs/design/2026-11-06-main-agent-speech-tool.md",
       "evidence": "docs/testing/2026-11-06-main-agent-speech-tool.md",
       "note": "主用户运行主动speak_text复用Host幂等回执/TTS/播放器，实际ended后完成；同批按序且语音未完成后续跳过，打断/晚到/重载不重播，自动旁白不抢播。463后端/163前端/11Host动作、TS/UI/debug包及版本检查通过，0.4.40→0.4.41。机器人12次精简循环和UI保留。2026-11-06用户实测连续逐页讲解基本达预期，切页至开口停顿稍长但可接受；取消/静音/重载等完整原生组合仍待验，passes保持false。"
+    },
+    {
+      "id": "feat-robot-speech-tool",
+      "priority": "P0",
+      "description": "机器人自身精简ReAct主动语音工具与实际播放完成回执",
+      "acceptance": "复用机器人TTS/PCM主动逐页讲解，播完才继续；会话/轮次/段落身份与幂等正确，插话/关闭/失败不继续翻页或重播；普通应用导航不关闭独立语音会话；12次调用/12轮/90秒/1200字和精简工具/B边界保持，纯聊天及查询回归通过；真实模型/麦克风三页连续演示与打断验收通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-06-robot-speech-tool-feasibility.md",
+      "evidence": "docs/testing/2026-11-06-robot-speech-tool.md",
+      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。"
     }
   ]
 }

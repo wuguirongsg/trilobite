@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**当前授权（2026-11-06 BUILD，机器人主动语音试接）**：用户确认先将speak_text适配到机器人自身精简ReAct，验证短程逐页演示。复用原TTS/PCM与插话，增加实际播完反馈；保持12次调用/12轮/90秒/1200字，不接全量主工具、不新建后台Agent。feat-robot-speech-tool初始false，设计 `docs/design/2026-11-06-robot-speech-tool-feasibility.md`。
+
+**本次交付（experimental，0.4.42）**：机器人自身主动讲解与实际播完ack已接通，导航先核对completed、语音不完整跳过后续；插话/关闭/回执失效不继续。原12调用/12轮/90秒/1200字保留，演示到限提示停下、普通查询的B提议保持。473后端/174前端与类型/UI/debug包、版本检查通过，0.4.41→0.4.42。真实模型/麦克风/独立窗口三页演示待用户完整加载新包验收，feat-robot-speech-tool仍false。见 `docs/testing/2026-11-06-robot-speech-tool.md`。
+
 **当前授权（2026-11-06 BUILD，主Agent语音工具试验）**：用户提出主Agent已能连续操作但缺主动发声，授权试接speak_text工具。复用Host应用动作回执与现有TTS/播放器，等待播放结束后返回，提示模型按页核对/讲解/接续；不重启全量机器人方案、不改12次精简语音循环、不新增后台Agent。真实演示由加载新包后验证。见 `docs/design/2026-11-06-main-agent-speech-tool.md`。
 
 **本次交付（experimental）**：主Agent主动speak_text及播放完成回执已接通；同批按序、打断后不继续后续操作，取消/晚到/重载与幂等沿用既有Host和播放器。463后端/163前端/11Host动作、类型/UI/debug包及版本检查通过，0.4.40→0.4.41。机器人语音循环/UI未改，真实模型和原生连续演示待用户加载新包测试，feat-main-agent-speech-tool仍false。见 `docs/testing/2026-11-06-main-agent-speech-tool.md`。
