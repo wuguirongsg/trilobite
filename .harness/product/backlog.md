@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-06] [VERIFY→FIX/implemented，真实讲解待复测] 用户实测0.4.42在半句停播；实际日志显示先停声、几十秒后用户继续才取消，后端sentence_end无播放ack。独立WKWebView+真实HTTP路由/PCM静音复现8包只播3包；持续读流与顺序播放解耦后8秒播完ack/正常结束，2秒插话无旧声/ack复活。前端原始预读有8MiB上限、取消清理和网络失败传播；12调用/90秒不改，B/模型/UI组件不改。178前端/10后端工具及原生隔离协议通过，0.4.42→0.4.43；用户真实TTS/麦克风三页复测待验，feature仍false → `docs/testing/2026-11-06-voice-http-playback-stall.md`。
+
 - [2026-11-06] [用户授权·BUILD/experimental] 机器人自身精简ReAct试接speak_text，复用原流式TTS/PCM、实际播完ack及session/turn/段落幂等；导航未确认/无音频/插话/关闭不继续派生操作，旧回执不复活。保持12调用/12轮/90秒/1200字，到限停下不自动转B，普通查询与B桥保留。473后端/174前端与类型/UI/debug包通过，0.4.41→0.4.42；真实三页演示/麦克风打断待用户测试，feature仍false → `docs/testing/2026-11-06-robot-speech-tool.md`。
 
 - [2026-11-06] [用户·DESIGN/proposed] 询问将speak_text接入机器人自身精简循环以连续打开页面/播完/进入下一页。源码确认已有导航，但主Agent工具身份与机器人输出通道不兼容，需语音session/turn/段落适配及实际播放完成回执，复用现有TTS/PCM/插话，不另建Agent。现12次累计调用/12轮/90秒与1200字仍约束完整演示（此前主Agent截图20次工具调用）；建议先短三页验证，再确认演示预算/期限。仅方案讨论，未改代码/版本/Sprint/features或真实状态 → `docs/design/2026-11-06-robot-speech-tool-feasibility.md`。

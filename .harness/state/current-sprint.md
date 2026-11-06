@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**最新修复（2026-11-06 FIX，0.4.43）**：用户0.4.42半句停播已通过实际日志与独立WKWebView/真实HTTP/静音PCM复现，原读取网络与播放背压耦合导致音频尾部/结束回执等待停滞。现改持续有界预读、顺序播放与取消清理；原生8秒播完ack及2秒插话通过，178前端/10后端工具通过。12次/90秒、模型/B/导航和UI组件不改；真实讲解仍待用户重载复测，feature false。证据 `docs/testing/2026-11-06-voice-http-playback-stall.md`。
+
 **当前授权（2026-11-06 BUILD，机器人主动语音试接）**：用户确认先将speak_text适配到机器人自身精简ReAct，验证短程逐页演示。复用原TTS/PCM与插话，增加实际播完反馈；保持12次调用/12轮/90秒/1200字，不接全量主工具、不新建后台Agent。feat-robot-speech-tool初始false，设计 `docs/design/2026-11-06-robot-speech-tool-feasibility.md`。
 
 **本次交付（experimental，0.4.42）**：机器人自身主动讲解与实际播完ack已接通，导航先核对completed、语音不完整跳过后续；插话/关闭/回执失效不继续。原12调用/12轮/90秒/1200字保留，演示到限提示停下、普通查询的B提议保持。473后端/174前端与类型/UI/debug包、版本检查通过，0.4.41→0.4.42。真实模型/麦克风/独立窗口三页演示待用户完整加载新包验收，feat-robot-speech-tool仍false。见 `docs/testing/2026-11-06-robot-speech-tool.md`。

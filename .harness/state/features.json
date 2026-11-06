@@ -2735,7 +2735,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-06-robot-speech-tool-feasibility.md",
       "evidence": "docs/testing/2026-11-06-robot-speech-tool.md",
-      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。"
+      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。"
     }
   ]
 }

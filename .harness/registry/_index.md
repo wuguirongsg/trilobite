@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-06 21:55] FIX（implemented，真实讲解待复测）实际日志确认半句停播先于用户后续插话；独立WKWebView+真实HTTP/PCM静音复现8包只播3包，修复读流/播放等待耦合后8秒完整ack与结束，2秒插话不复活旧声。持续有界预读8MiB、reader取消/失败清理及末尾/ack日志，12次/90秒/模型/B/UI组件不变。2a585552，0.4.42→0.4.43；178前端/10后端工具、原生隔离验证、类型/UI/debug包/版本检查通过；包二进制含最终companion资源哈希键。feature仍false，未重启用户应用或重放真实任务，探针已清理 → ../../docs/testing/2026-11-06-voice-http-playback-stall.md
+
 [2026-11-06 21:20] DONE（BUILD/experimental）机器人自身精简ReAct接speak_text/原流式TTS与PCM，实际播完ack才继续；导航核对completed，未播完跳过后续，身份/幂等/插话关闭/晚到与无音频保护。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，外观手势/主Agent语音/B桥未改。ce6316d0，0.4.41→0.4.42；473后端/174前端与类型/UI/debug包、版本检查通过。真实三页演示/麦克风待用户加载新包验收，feature仍false，未重启或启停真实目标 → sessions/2026-11-06-2120.md
 
 [2026-11-06 21:00] DESIGN（proposed）源码核对机器人主动讲解可行：保留自身精简ReAct/导航，增加机器人session/turn适配speak_text及实际播完反馈、复用原TTS/PCM/插话；现主Agent工具不能直接挂接。12次累计调用/12轮/90秒及1200字仍限制完整演示，先短三页验证再讨论演示预算。仅方案，未实施/改版本/Sprint/features/真实状态 → ../../docs/design/2026-11-06-robot-speech-tool-feasibility.md
