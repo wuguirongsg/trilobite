@@ -32,6 +32,61 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+describe("HTTP reading independent of playback", () => {
+  it("drains incoming audio while the event consumer is paused, and closes the reader on return", async () => {
+    let pulled = 0;
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({
+      pull(controller) {
+        if (pulled < 8) controller.enqueue(encode({ type: "audio", request_id: "r", segment: ++pulled }));
+        // Keep the HTTP reply open, as a server awaiting playback ack does.
+      }, cancel,
+    }));
+    const events = dialogueEvents(response, new AbortController().signal);
+    expect((await events.next()).value?.segment).toBe(1);
+    await vi.waitFor(() => expect(pulled).toBe(8));
+    await events.return(undefined);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(response.body!.locked).toBe(false);
+  });
+
+  it("abort releases a pending network read without requiring EOF", async () => {
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({ cancel }));
+    const controller = new AbortController();
+    const events = dialogueEvents(response, controller.signal);
+    const waiting = events.next();
+    controller.abort();
+    expect((await waiting).done).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(response.body!.locked).toBe(false);
+  });
+
+  it("limits queued data instead of accumulating an unbounded playback backlog", async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream<Uint8Array>({ start(c) { source = c; }, cancel }));
+    const events = dialogueEvents(response, new AbortController().signal);
+    source.enqueue(encode({ type: "audio", request_id: "r", segment: 1 }));
+    await events.next();
+    source.enqueue(new Uint8Array(8 * 1024 * 1024 + 1));
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    await expect(events.next()).rejects.toThrow("积压");
+    expect(response.body!.locked).toBe(false);
+  });
+
+  it("propagates network failure while the playback consumer is paused", async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream<Uint8Array>({ start(c) { source = c; } }));
+    const events = dialogueEvents(response, new AbortController().signal);
+    source.enqueue(encode({ type: "audio", request_id: "r" }));
+    await events.next();
+    source.error(new Error("network interrupted"));
+    await expect(events.next()).rejects.toThrow("network interrupted");
+    expect(response.body!.locked).toBe(false);
+  });
+});
+
 describe("robot speech tool playback receipts", () => {
   function speechStream(body: { request_id: string; turn_revision: number }, close = false) {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -188,7 +243,7 @@ describe("streaming dialogue", () => {
     await vi.waitFor(() => expect(fetchVoice).toHaveBeenCalled());
     dialogue.setUserSpeaking(true);
     dialogue.interrupt();
-    stream!.close();
+    expect(() => stream!.close()).toThrow(); // Interruption immediately closes the HTTP reader.
     await pending;
     expect(fetchVoice.mock.calls.map((c) => c[1])).toEqual(["/dialogue", "/interrupt"]);
     dialogue.stop();
@@ -259,8 +314,8 @@ describe("streaming dialogue", () => {
     expect(fetchVoice).toHaveBeenCalledWith(scoped, "/interrupt", expect.objectContaining({ session_id: "session", turn_revision: 2 }));
     expect(fetchVoice.mock.calls.some((call) => call[1] === "/queries/cancel" || call[1] === "/session/close")).toBe(false);
     await dialogue.reply("先告诉我现在几点");
-    oldStream!.enqueue(encode({ type: "audio", pcm: "AQACAA==", sample_rate: 24000,
-      request_id: firstId, session_id: "session", turn_revision: 1 }));
+    expect(() => oldStream!.enqueue(encode({ type: "audio", pcm: "AQACAA==", sample_rate: 24000,
+      request_id: firstId, session_id: "session", turn_revision: 1 }))).toThrow();
     await oldReply;
     expect(players[0].append).toHaveBeenCalledOnce(); // only the new answer played
     const requests = fetchVoice.mock.calls.filter((call) => call[1] === "/dialogue");
@@ -332,7 +387,7 @@ describe("streaming dialogue", () => {
     expect(oldSignal!.aborted).toBe(true);
     expect(players[0].stop).toHaveBeenCalled();
     // A late chunk from an aborted HTTP stream must never reach the player.
-    oldStream!.enqueue(encode({ type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment: 1, request_id: firstId }));
+    expect(() => oldStream!.enqueue(encode({ type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment: 1, request_id: firstId }))).toThrow();
     await oldReply;
     expect(players[0].append).toHaveBeenCalledTimes(1);
     await dialogue.reply("新问题");

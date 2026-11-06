@@ -21,18 +21,58 @@ export interface DialogueEvent {
   skipped?: string;
 }
 
-/** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
+/** Keep draining WebKit's HTTP reader while PCM playback applies backpressure.
+ * Pausing network reads until audio plays can strand the final audio/end marker
+ * in a still-open reply whose server is waiting for our playback receipt.
+ */
 export async function* dialogueEvents(response: Response, signal: AbortSignal): AsyncGenerator<DialogueEvent> {
   if (!response.body) throw new Error("语音响应没有流式内容");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
+  const maxQueuedBytes = 8 * 1024 * 1024;
+  let queuedBytes = 0;
+  let ended = false;
+  let stopped = false;
+  let failed = false;
+  let failure: unknown;
+  let wake: (() => void) | undefined;
+  const notify = () => { wake?.(); wake = undefined; };
+  let cancellation: Promise<void> | undefined;
+  const cancel = () => {
+    notify();
+    cancellation ??= reader.cancel().catch(() => undefined);
+    return cancellation;
+  };
+  const pump = (async () => {
+    try {
+      while (!stopped && !signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (stopped || signal.aborted) break;
+        queuedBytes += value.byteLength;
+        if (queuedBytes > maxQueuedBytes) throw new Error("语音数据积压过多，已停止播放，请缩短讲解后重试");
+        chunks.push(value);
+        notify();
+      }
+    } catch (error) {
+      if (!stopped && !signal.aborted) { failed = true; failure = error; }
+      void cancel();
+    } finally { ended = true; notify(); }
+  })();
+  signal.addEventListener("abort", cancel, { once: true });
   let pending = "";
   try {
     while (!signal.aborted) {
-      const { value, done } = await reader.read();
+      if (!chunks.length && !ended && !failed) await new Promise<void>((resolve) => { wake = resolve; });
+      if (signal.aborted) break;
+      if (failed) throw failure;
+      const value = chunks.shift();
+      if (value) queuedBytes -= value.byteLength;
+      const done = value === undefined && ended;
       pending += decoder.decode(value, { stream: !done });
       let lineEnd: number;
-      while ((lineEnd = pending.indexOf("\n")) >= 0) {
+      while (!signal.aborted && (lineEnd = pending.indexOf("\n")) >= 0) {
         const line = pending.slice(0, lineEnd);
         pending = pending.slice(lineEnd + 1);
         if (line.trim()) yield JSON.parse(line) as DialogueEvent;
@@ -44,7 +84,11 @@ export async function* dialogueEvents(response: Response, signal: AbortSignal): 
       }
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    stopped = true;
+    signal.removeEventListener("abort", cancel);
+    await cancel();
+    await pump;
+    chunks.length = 0;
     reader.releaseLock();
   }
 }
@@ -287,10 +331,14 @@ export class VoiceDialogue {
           }
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
+          stage = "audio_playback";
           await this.player.append(pcm, signal);
+          stage = "tts_stream";
           if (current() && pcm.byteLength) audioSegments.add(event.segment!);
         } else if (event.type === "sentence_end") {
           const sentence = sentences.get(event.segment!);
+          console.debug("[voice] sentence_end", { request_id: turn.id, segment: event.segment,
+            playback_id: event.playback_id, has_audio: audioSegments.has(event.segment!), skipped: event.skipped });
           if (sentence && !event.skipped && audioSegments.has(event.segment!)) {
             if (event.playback_id) {
               if (!acknowledgedSpeech.has(event.playback_id)) {
@@ -368,6 +416,7 @@ export class VoiceDialogue {
         turn_revision: turn.revision, playback_id: playbackId, playback_completed: true,
       }, controller.signal);
       if ((await response.json()).playback_completed !== true) throw new Error("讲解播放结果未确认，已停止后续操作");
+      console.debug("[voice] speech_ack", { request_id: turn.id, playback_id: playbackId, playback_completed: true });
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
