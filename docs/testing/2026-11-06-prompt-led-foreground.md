@@ -1,5 +1,7 @@
 # 提示词主导的前台机器人改造
 
+> 历史记录：相关执行代码已在0.4.40按用户要求回退到12次精简语音实现。当前状态以 `docs/testing/2026-11-06-voice-lightweight-rollback.md` 与 features.json 为准。
+
 日期：2026-11-06。状态：implemented code / experimental acceptance。版本：0.4.36 → 0.4.37。
 
 用户已明确授权按轻量方案改造。本轮提高前台真实执行能力和跨插话的工作连续性；不增加任务意图分类器、自动恢复、前台队列或独立机器人后台Agent。

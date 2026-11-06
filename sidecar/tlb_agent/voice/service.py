@@ -35,8 +35,6 @@ class VoiceService:
         self.tested = {"asr": "unverified", "tts": "unverified"}
         self._tool_tasks: VoiceToolTasks | None = None
         self._b_bridge = None
-        self._robot = None
-        self._foreground = None
         self._local_engine = None
         self._download: dict = {"running": False, "phase": "", "model": "", "file": "",
                                 "downloaded": 0, "total": 0, "error": ""}
@@ -62,20 +60,6 @@ class VoiceService:
             root = Path(self.settings.tlb_app_data_dir).expanduser() if self.settings.tlb_app_data_dir else data_root()
             self._tool_tasks = VoiceToolTasks(root / "voice" / "query-jobs.sqlite3")
         return self._tool_tasks
-
-    @property
-    def robot(self):
-        if self._robot is None:
-            from .robot import RobotRuntime
-            self._robot = RobotRuntime(self)
-        return self._robot
-
-    @property
-    def foreground(self):
-        if self._foreground is None:
-            from .foreground import ForegroundRuntime
-            self._foreground = ForegroundRuntime(self)
-        return self._foreground
 
     @property
     def b_bridge(self):

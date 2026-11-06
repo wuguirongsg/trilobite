@@ -126,27 +126,6 @@ async fn voice_companion_message(
     ).await.map(Json).map_err(bad_request)
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RobotConversation {
-    conversation_id: String,
-    project_id: Option<String>,
-    title: String,
-}
-
-async fn robot_conversation(
-    State(host): State<HostState>, Json(req): Json<RobotConversation>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if req.title.trim().is_empty() || req.title.chars().count() > 120 {
-        return Err(bad_request("invalid robot task title".into()));
-    }
-    let state = host.app.state::<AppState>();
-    crate::commands::conv_history::register_robot_conversation(
-        &state.app_data_dir, &req.conversation_id, req.project_id.as_deref(), &req.title,
-    ).map_err(bad_request)?;
-    Ok(Json(serde_json::json!({"conversation_id": req.conversation_id})))
-}
-
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })
 }
@@ -546,7 +525,6 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::companion_task_scope),
         )
         .route("/companion/voice/messages", post(voice_companion_message))
-        .route("/voice/robot/conversation", post(robot_conversation))
         .route("/companion/home", get(crate::host_projects::companion_home))
         .route("/companion/goal-conversation", post(crate::host_projects::companion_goal_conversation))
         .route("/companion/home/started", post(crate::host_projects::companion_home_started))

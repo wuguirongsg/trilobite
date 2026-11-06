@@ -64,8 +64,6 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    # Trusted voice-run adapter only; never accepted from an HTTP request body.
-    _voice_context: object | None = PrivateAttr(default=None)
     # Internal snapshot: callers cannot submit a pre-resolved admission target.
     _run_llm_config: dict | None = PrivateAttr(default=None)
     _b_react_report: str = PrivateAttr(default="")

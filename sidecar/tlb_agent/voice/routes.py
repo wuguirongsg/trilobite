@@ -261,7 +261,6 @@ async def cancel_query(req: QueryCancelRequest):
         raise http_error(error) from error
 
 
-@router.post("/notifications", dependencies=[Depends(require_token)])
 @router.post("/b/notifications", dependencies=[Depends(require_token)])
 async def b_notifications(req: SessionRequest):
     service = get_voice_service()
@@ -269,22 +268,17 @@ async def b_notifications(req: SessionRequest):
         service.tool_tasks.session(req.session_id, req.window_id)
         with service.b_bridge.connect() as db:
             revision = db.execute("SELECT COALESCE(MAX(created_at),0) FROM delegations").fetchone()[0]
-        return {"notifications": service.robot.notifications(req) + service.b_bridge.events(req.session_id),
-                "directory_revision": revision}
+        return {"notifications": service.b_bridge.events(req.session_id), "directory_revision": revision}
     except VoiceError as error:
         raise http_error(error) from error
 
 
-@router.post("/notifications/ack", dependencies=[Depends(require_token)])
 @router.post("/b/notifications/ack", dependencies=[Depends(require_token)])
 async def b_notification_ack(req: BNotificationAck):
     service = get_voice_service()
     try:
         service.tool_tasks.session(req.session_id, req.window_id)
-        if req.notification_id.startswith("robot:"):
-            service.robot.ack(req, req.notification_id)
-        else:
-            service.b_bridge.ack(req.session_id, req.notification_id)
+        service.b_bridge.ack(req.session_id, req.notification_id)
         return {"acked": True}
     except VoiceError as error:
         raise http_error(error) from error
@@ -345,9 +339,7 @@ async def dialogue(req: DialogueRequest):
             if not req.session_id:
                 raise VoiceError("session_required", "任务通知需要有效语音会话", 409)
             service.tool_tasks.session(req.session_id, req.window_id)
-            notification_text = (service.robot.notification(req, req.notification_id)
-                                 if req.notification_id.startswith("robot:")
-                                 else service.b_bridge.notification(req.session_id, req.notification_id))
+            notification_text = service.b_bridge.notification(req.session_id, req.notification_id)
         if req.messages[-1].role != "user":
             raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
         if req.session_id:
@@ -357,9 +349,7 @@ async def dialogue(req: DialogueRequest):
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
     thread_id, carry_over = resolve_thread(req)
-    req.thread_id = thread_id
-    if not req.notification_id:
-        record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
+    record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
 
     def current():
         if req.session_id:

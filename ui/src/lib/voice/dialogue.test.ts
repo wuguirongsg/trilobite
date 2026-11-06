@@ -33,48 +33,12 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
 describe("streaming dialogue", () => {
-  it("acknowledges a directly spoken robot result only after playback drains", async () => {
-    let finish!: () => void;
-    const drained = new Promise<void>((resolve) => { finish = resolve; });
-    const scoped = { ...connection, session_id: "session" };
-    fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
-      ? finishReply(body.request_id, "实际测试通过。", { session_id: "session", turn_revision: body.turn_revision,
-        robot_notice_id: "robot:run:12" }) : new Response("{}"));
-    const dialogue = new VoiceDialogue(scoped, {} as AudioContext, callbacks(), { threadId: "history" });
-    (players[0] as unknown as { drain: () => Promise<void> }).drain = () => drained;
-    const reply = dialogue.reply("开发这个功能");
-    await vi.waitFor(() => expect(players[0].append).toHaveBeenCalled());
-    expect(fetchVoice.mock.calls.map((call) => call[1])).toEqual(["/dialogue"]);
-    finish();
-    await reply;
-    const ack = fetchVoice.mock.calls[fetchVoice.mock.calls.length - 1];
-    expect(ack[1]).toBe("/notifications/ack");
-    expect(ack[2]).toMatchObject({ notification_id: "robot:run:12", thread_id: "history" });
-    dialogue.stop();
-  });
-
-  it("does not acknowledge a robot result whose audio was skipped", async () => {
-    fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
-      ? new Response(new ReadableStream({ start(controller) {
-        for (const event of [
-          { type: "sentence", text: "尚未读出。", segment: 1 },
-          { type: "sentence_end", segment: 1, skipped: "speaker_language_mismatch" },
-          { type: "done", robot_notice_id: "robot:run:12" },
-        ]) controller.enqueue(encode({ ...event, request_id: body.request_id, session_id: "session", turn_revision: body.turn_revision }));
-        controller.close();
-      } })) : new Response("{}"));
-    const dialogue = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, callbacks());
-    await dialogue.reply("问进度");
-    expect(fetchVoice.mock.calls.map((call) => call[1])).toEqual(["/dialogue"]);
-    dialogue.stop();
-  });
-
   it("defers B notifications during user speech and acknowledges only completed playback", async () => {
     vi.useFakeTimers();
     try {
       const scoped = { ...connection, session_id: "session" };
       fetchVoice.mockImplementation(async (_c, path, body) => {
-        if (path === "/notifications") return new Response(JSON.stringify({ notifications: [{ notification_id: "notice" }] }));
+        if (path === "/b/notifications") return new Response(JSON.stringify({ notifications: [{ notification_id: "notice" }] }));
         if (path === "/dialogue") return finishReply(body.request_id, "B检查完成。", { session_id: "session", turn_revision: body.turn_revision });
         return new Response("{}");
       });
@@ -86,7 +50,7 @@ describe("streaming dialogue", () => {
       dialogue.setUserSpeaking(false);
       await vi.advanceTimersByTimeAsync(2000);
       const paths = fetchVoice.mock.calls.map((c) => c[1]);
-      expect(paths).toEqual(["/notifications", "/dialogue", "/notifications/ack"]);
+      expect(paths).toEqual(["/b/notifications", "/dialogue", "/b/notifications/ack"]);
       expect(fetchVoice.mock.calls[1][2]).toMatchObject({ notification_id: "notice" });
       expect(players[0].append).toHaveBeenCalledOnce();
       dialogue.stop();
@@ -120,8 +84,8 @@ describe("streaming dialogue", () => {
     try {
       let ackCalls = 0;
       fetchVoice.mockImplementation(async (_c, path, body) => {
-        if (path === "/notifications/ack" && ++ackCalls === 1) throw new Error("lost ack");
-        if (path === "/notifications") return new Response(JSON.stringify({ notifications: ackCalls ? [] : [{ notification_id: "notice" }] }));
+        if (path === "/b/notifications/ack" && ++ackCalls === 1) throw new Error("lost ack");
+        if (path === "/b/notifications") return new Response(JSON.stringify({ notifications: ackCalls ? [] : [{ notification_id: "notice" }] }));
         if (path === "/dialogue") return finishReply(body.request_id, "B完成。", { session_id: "session", turn_revision: body.turn_revision });
         return new Response("{}");
       });

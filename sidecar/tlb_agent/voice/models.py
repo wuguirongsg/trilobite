@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 from dataclasses import dataclass
-from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 MAX_AUDIO_BYTES = 16000 * 2 * 30
 MAX_PCM_BYTES = 1024 * 1024
@@ -90,7 +90,6 @@ class DialogueMessage(BaseModel):
 
 
 class DialogueRequest(VoiceRequest):
-    _robot_notice_id: str | None = PrivateAttr(default=None)
     # Foreground history stays separate from the B inbox.
     notification_id: str | None = Field(default=None, min_length=1, max_length=128)
     messages: list[DialogueMessage] = Field(min_length=1, max_length=20)
@@ -115,7 +114,6 @@ class ThreadDetailRequest(VoiceRequest):
 
 class SessionRequest(VoiceRequest):
     session_id: str = Field(min_length=1, max_length=80)
-    thread_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class TurnRequest(SessionRequest):

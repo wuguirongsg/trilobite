@@ -23,7 +23,6 @@ import os
 import re
 import sys
 import threading
-import time
 import uuid
 from collections import OrderedDict
 from contextlib import aclosing, contextmanager
@@ -440,10 +439,6 @@ def _request_tools(req: ChatRequest, tools: list) -> list:
     """Attach the trusted B observer, then apply request restrictions."""
     if req.browser_readonly or req.browser_operate:
         return []
-    if req._voice_context is not None:
-        extras = req._voice_context.tools()
-        names = {t.name for t in tools}
-        tools = tools + [t for t in extras if t.name not in names]
     if req.origin == 'inner_b':
         from tlb_agent.tools.companion_tasks import build_companion_task_tools
         tools = tools + build_companion_task_tools(req.session_id)
@@ -870,12 +865,12 @@ async def _invoke_tool_with_parent_policy(
 
 
 async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, session_id: str,
-                                           auth_event_sink=None, user_intent: str = "") -> str:
+                                           auth_event_sink=None) -> str:
     """The same concrete-action approvals apply to ordinary and autonomous runs."""
     tool_name = str(getattr(tool, "name", ""))
     if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
         decision = await approval_policy.decide(
-            tool_name, prepared, session_id=session_id, user_intent=user_intent
+            tool_name, prepared, session_id=session_id
         )
         if decision.kind == "ask_user":
             if auth_event_sink is None:
@@ -890,12 +885,6 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
                 },
             )
             approved = await request_auth(request_id)
-            auth_event_sink("approval_decision", {
-                "name": tool_name, "request_id": request_id,
-                "decision": "allow" if approved else "deny",
-                "reason": "用户批准" if approved else "用户拒绝或授权超时",
-                "source": "user_pending", "mode": approval_policy.current_mode(),
-            })
             if not approved:
                 return "用户拒绝了执行授权，该操作已取消。"
         elif decision.kind == "deny":
@@ -1783,10 +1772,7 @@ def _build_context_message(
                 + "\n\n".join(attach_parts)
             )
 
-    if is_project_bound and project_id and req._voice_context is not None:
-        sections.append("【工具作用域】Host绑定的当前项目：" + project_id +
-                        "。普通聊天和天气查询无需读取项目。确实操作项目时再用项目工具查询所需事实；绑定不是额外执行授权。")
-    elif is_project_bound and project_id:
+    if is_project_bound and project_id:
         scope = context_scope or {}
         scope_lines = [
             f"- project_id: {project_id}",
@@ -1819,7 +1805,7 @@ def _build_context_message(
         )
 
     run_brief = getattr(req, "_run_brief", None)
-    if run_brief and req._voice_context is None:
+    if run_brief:
         sections.append(run_brief)
 
     if not sections:
@@ -1919,13 +1905,6 @@ def _debug_raw_chunk(source: str, aggregate) -> None:
     )
 
 
-def _retry_event(notice):
-    return {"type": "commentary", "content": notice.describe(), "source": "llm_retry",
-            "created_at_ms": int(time.time() * 1000), "retry_attempt": notice.attempt,
-            "retry_max_attempts": notice.max_attempts, "retry_delay": notice.delay,
-            "retry_status": notice.status}
-
-
 async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = False):
     """Stream one chat-model invocation, then yield the accumulated AIMessage."""
     aggregate = None
@@ -1953,7 +1932,7 @@ async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = 
     async for kind, payload in astream_with_retry(llm, messages):
         if kind == "retry":
             # 重试要说出来：安静地等十几秒，与卡死在界面上无法区分。
-            yield _retry_event(payload)
+            yield {"type": "commentary", "content": payload.describe()}
             continue
         chunk = payload
         reasoning = _reasoning_str_from_chunk(chunk)
@@ -2196,7 +2175,7 @@ async def _astream_filtered_events(llm, messages):
             # 还没吐出任何 chunk，丢弃半成品累积再重来。
             aggregate = None
             pending = ""
-            yield _retry_event(payload)
+            yield {"type": "commentary", "content": payload.describe()}
             continue
         chunk = payload
         aggregate = chunk if aggregate is None else aggregate + chunk
@@ -2597,7 +2576,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
 
 
 async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
-    tier = "full" if req._voice_context is not None else _get_model_tier()
+    tier = _get_model_tier()
     settings = effective_llm_settings()
     vault_path = settings.tlb_vault_path
     # Host 持久化的 conversation binding 是唯一权限来源；不要用前端请求中的
@@ -2793,7 +2772,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         pack_prompts,
         pack_catalog,
     )
-    live_commentary = req._voice_context is not None or (req.origin == "user" and commentary_enabled(settings))
+    live_commentary = req.origin == "user" and commentary_enabled(settings)
     if req.origin == "inner_b":
         from tlb_agent.tools.companion_goal import current_goal_turn
         system_prompt += (
@@ -2841,7 +2820,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     capability_guidance = _build_capability_guidance(tools)
     from tlb_agent.core.runtime_context import runtime_context_block
     system_prompt = system_prompt + "\n\n" + runtime_context_block()
-    if capability_guidance and req._voice_context is None:
+    if capability_guidance:
         system_prompt = system_prompt + "\n\n" + capability_guidance
     if req.browser_readonly:
         system_prompt += (
@@ -2891,8 +2870,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # 历史事件概览在所有档位注入（tiny 用更小预算），其余记忆块仍只在非 tiny 加载。
     mem_block = await asyncio.to_thread(
         _memory_prompt_blocks,
-        vault_path, user_text, settings.tlb_llm_provider, req.session_id,
-        "voice" if req._voice_context is not None else tier
+        vault_path, user_text, settings.tlb_llm_provider, req.session_id, tier
     )
     if mem_block:
         system_prompt = system_prompt + "\n\n" + mem_block
@@ -2988,9 +2966,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # Put the current public speech contract after project/skill/process context.
     if live_commentary:
         system_prompt += "\n\n" + COMMENTARY_PROMPT
-    if req._voice_context is not None:
-        system_prompt += "\n\n" + req._voice_context.prompt
-        max_rounds = None  # Foreground voice turns have no fixed step counter.
     messages = [SystemMessage(content=system_prompt)]
     context_msg = await asyncio.to_thread(
         _build_context_message,
@@ -3032,12 +3007,11 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     # 上一轮若被预算截断，模型常会复读"到达上限"并停止调用工具。本轮开头主动解除
     # 这个锁定：明确告知预算已重置、有完整额度，并从断点继续。
-    if req._voice_context is None and _previous_turn_truncated(req.messages):
+    if _previous_turn_truncated(req.messages):
         messages.append(HumanMessage(content=(
             "【系统提示】上一轮因工具调用预算被运行时截断——那不是你的能力上限，"
-            + ("也不代表本轮受限。本轮没有固定工具轮数截断。" if max_rounds is None
-             else f"也不代表本轮受限。本轮你有完整的 {max_rounds} 次工具调用预算。")
-            + "请直接从上次的断点继续执行任务；不要复述“到达上限”，"
+            f"也不代表本轮受限。本轮你有完整的 {max_rounds} 次工具调用预算。"
+            "请直接从上次的断点继续执行任务；不要复述“到达上限”，"
             "也不要要求用户回复任何特定词句。"
         )))
 
@@ -3063,10 +3037,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             from tlb_agent.core.companion_goal_policy import goal_tool_action
             async with goal_tool_action(tc["name"], tc["args"]):
                 from tlb_agent.core.companion_execution import invoke_owned_tool
-                if req._voice_context is not None:
-                    output = await req._voice_context.invoke_tool(tc, fn)
-                else:
-                    output = await invoke_owned_tool(fn, tc["args"])
+                output = await invoke_owned_tool(fn, tc["args"])
             output_str = str(output)
             if tc["name"] == "switch_project":
                 # The owner still has to load project rules and activate this grant.
@@ -3090,9 +3061,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     try:
         rounds_used = 0
-        while max_rounds is None or rounds_used < max_rounds:
-            if req._voice_context is not None:
-                req._voice_context.current()
+        while rounds_used < max_rounds:
             from tlb_agent.core.companion_goal_phases import validate_execution
             validate_execution()
             rounds_used += 1
@@ -3114,8 +3083,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 response = AIMessage(content="")
 
             response = _coerce_dsml_tool_calls(response)
-            if req._voice_context is not None:
-                req._voice_context.current()
 
             if not response.tool_calls:
                 # 无工具调用 → 先做协议自检，再做任务完成复盘，最后才输出正文。
@@ -3124,7 +3091,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 unexecuted_tool_text = _has_unexecuted_tool_call_text(
                     final_preview, set(tool_map)
                 )
-                if unexecuted_tool_text and text_tool_call_retries < 1 and (max_rounds is None or rounds_used < max_rounds):
+                if unexecuted_tool_text and text_tool_call_retries < 1 and rounds_used < max_rounds:
                     text_tool_call_retries += 1
                     messages.append(response)
                     messages.append(HumanMessage(content=(
@@ -3317,10 +3284,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 name = tc["name"]
                 args = _prepare_tool_args(name, tc.get("args") or {}, req.session_id)
                 tc["args"] = args
-                # Voice owns accepted atomic tools independently of the speech
-                # response. The existing parent approval policy runs inside that
-                # owned operation, including nested tools and exact-action auth.
-                return req._voice_context is None and _tool_needs_auth(name, args, req.session_id)
+                return _tool_needs_auth(name, args, req.session_id)
 
             _auth_flags = [(tc, await asyncio.to_thread(_needs_auth, tc)) for tc in response.tool_calls]
             auth_calls = [tc for tc, need in _auth_flags if need]
@@ -3633,4 +3597,4 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         evolution_event = evolution_lifecycle.finish(succeeded=False)
         if evolution_event is not None:
             yield _sse(evolution_event)
-        yield _sse({"type": "error", "message": str(e) or type(e).__name__})
+        yield _sse({"type": "error", "message": str(e)})

@@ -2,8 +2,6 @@ import asyncio
 
 import pytest
 
-from tlb_agent.core import llm_retry as retry_module
-
 from tlb_agent.core.llm_retry import (
     RetryNotice,
     ainvoke_with_retry,
@@ -86,50 +84,6 @@ def test_upstream_capacity_marker_is_retryable_even_without_status():
 
 def test_cancellation_is_never_retried():
     assert is_retryable_error(asyncio.CancelledError()) is False
-
-
-def test_interactive_stalled_sdk_is_closed_and_does_not_hide_minutes_of_retries(monkeypatch):
-    monkeypatch.setattr(retry_module, "INTERACTIVE_CHUNK_TIMEOUT", .01)
-    calls, closed, notices = [], [], []
-    class HangingSDK:
-        async def astream(self, messages):
-            calls.append(1)
-            try:
-                await asyncio.Event().wait()  # SDK internal retries/first frame never return.
-                yield "unreachable"
-            finally:
-                closed.append(1)
-    async def exercise():
-        with retry_module.interactive_stream():
-            with pytest.raises(TimeoutError):
-                async for kind, payload in astream_with_retry(HangingSDK(), [], base_delay=0):
-                    if kind == "retry":
-                        notices.append(payload)
-    asyncio.run(exercise())
-    assert len(calls) == len(closed) == 2
-    assert len(notices) == 1 and notices[0].max_attempts == 2
-    assert notices[0].error == "TimeoutError"
-
-
-def test_interactive_idle_timeout_after_a_chunk_never_replays_partial_answer(monkeypatch):
-    monkeypatch.setattr(retry_module, "INTERACTIVE_CHUNK_TIMEOUT", .01)
-    calls, chunks, closed = [], [], []
-    class Partial:
-        async def astream(self, messages):
-            calls.append(1)
-            try:
-                yield "first"
-                await asyncio.Event().wait()
-            finally:
-                closed.append(1)
-    async def exercise():
-        with retry_module.interactive_stream():
-            with pytest.raises(TimeoutError):
-                async for kind, payload in astream_with_retry(Partial(), []):
-                    assert kind == "chunk"
-                    chunks.append(payload)
-    asyncio.run(exercise())
-    assert calls == closed == [1] and chunks == ["first"]
 
 
 def test_wrapped_error_is_classified_by_its_cause():

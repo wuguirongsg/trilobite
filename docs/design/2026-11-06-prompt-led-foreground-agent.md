@@ -1,5 +1,7 @@
 # 提示词主导的前台机器人：轻量方案
 
+> 历史记录：相关执行代码已在0.4.40按用户要求回退到12次精简语音实现。当前状态以 `docs/testing/2026-11-06-voice-lightweight-rollback.md` 与 features.json 为准。
+
 日期：2026-11-06 14:40。阶段：DESIGN。
 
 状态：**用户已授权并完成代码首版（0.4.37，experimental），真实模型/原生语音验收待用户测试。** 以下保留14:40设计时的评估；实施结果见 `docs/testing/2026-11-06-prompt-led-foreground.md`。

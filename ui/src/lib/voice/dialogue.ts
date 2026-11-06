@@ -17,8 +17,6 @@ export interface DialogueEvent {
   turn_revision?: number;
   kind?: "answer" | "status";
   public_text_ms?: number;
-  robot_notice_id?: string;
-  skipped?: string;
 }
 
 /** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
@@ -144,9 +142,8 @@ export class VoiceDialogue {
         await this.ackNotification(this.pendingAck);
         this.pendingAck = undefined;
       }
-      const response = await voiceFetch(this.connection, "/notifications", {
+      const response = await voiceFetch(this.connection, "/b/notifications", {
         ...requestIdentity(this.connection, crypto.randomUUID()), session_id: this.connection.session_id,
-        ...(this.threadId ? { thread_id: this.threadId } : {}),
       }, controller.signal);
       const data = await response.json() as { notifications: { notification_id: string }[]; directory_revision?: number };
       if (this.stopped) return;
@@ -168,10 +165,9 @@ export class VoiceDialogue {
   }
 
   private async ackNotification(id: string) {
-    await voiceFetch(this.connection, "/notifications/ack", {
+    await voiceFetch(this.connection, "/b/notifications/ack", {
       ...requestIdentity(this.connection, crypto.randomUUID()), session_id: this.connection.session_id,
       notification_id: id,
-      ...(this.threadId ? { thread_id: this.threadId } : {}),
     }, AbortSignal.timeout(3000));
   }
 
@@ -262,10 +258,7 @@ export class VoiceDialogue {
       stage = "model_stream";
       console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
       const sentences = new Map<number, string>();
-      const audioSegments = new Set<number>();
-      let unspoken = false;
       let done = false;
-      let robotNoticeId: string | undefined;
       let generated = "";
       for await (const event of dialogueEvents(response, signal)) {
         if (!current()) return;
@@ -289,18 +282,12 @@ export class VoiceDialogue {
             console.debug("[voice] first_answer_audio", { request_id: turn.id, reply_ms: Math.round(performance.now() - started) });
           }
           turn.hadAudio = true;
-          audioSegments.add(event.segment!);
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
           await this.player.append(pcm, signal);
         } else if (event.type === "sentence_end") {
           const sentence = sentences.get(event.segment!);
-          if (sentence && !event.skipped && audioSegments.has(event.segment!)) {
-            this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
-          } else unspoken = true;
-        } else if (event.type === "done") {
-          done = true;
-          robotNoticeId = event.robot_notice_id;
-        }
+          if (sentence) this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
+        } else if (event.type === "done") done = true;
       }
       if (!current()) return;
       if (!done) throw new Error("语音回答连接提前结束，请重试");
@@ -309,15 +296,12 @@ export class VoiceDialogue {
       await this.player.drain(signal);
       if (!current()) return;
       this.record(turn, false);
-      const playedNotice = notificationId ?? robotNoticeId;
-      if (playedNotice && !unspoken && turn.hadAudio) {
+      if (notificationId) {
         // Only fully played notifications are acknowledged. Keep a failed ack
         // locally so polling retries the ack, never the already heard audio.
-        this.pendingAck = playedNotice;
-        try { await this.ackNotification(playedNotice); this.pendingAck = undefined; }
+        this.pendingAck = notificationId;
+        try { await this.ackNotification(notificationId); this.pendingAck = undefined; }
         catch { console.debug("[voice] b_notification_ack_pending"); }
-      } else if (playedNotice) {
-        this.notificationBackoffUntil = Date.now() + 10000;
       }
       if (!current()) return;
       console.debug("[voice] reply_completed", { request_id: turn.id, elapsed_ms: Math.round(performance.now() - started) });

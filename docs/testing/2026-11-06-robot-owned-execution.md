@@ -1,5 +1,7 @@
 # 机器人自身长程执行第一阶段
 
+> 历史记录：相关执行代码已在0.4.40按用户要求回退到12次精简语音实现。当前状态以 `docs/testing/2026-11-06-voice-lightweight-rollback.md` 与 features.json 为准。
+
 日期：2026-11-06。版本：0.4.34 → 0.4.35。
 
 状态：**experimental：实现和自动化通过，真实模型、麦克风及原生长短任务待用户测试**。`feat-robot-owned-execution.passes=false`。未启动真实任务或恢复任何已有目标；第二阶段PPT/UI演示未实施。
