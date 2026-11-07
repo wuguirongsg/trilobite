@@ -241,7 +241,7 @@ def test_running_deadline_waits_for_cleanup_before_publishing_expired(tmp_path):
     asyncio.run(exercise())
 
 
-def test_session_and_job_capacity_refuse_without_starting_extra_operations(tmp_path):
+def test_session_capacity_remains_bounded_but_query_count_can_exceed_128(tmp_path):
     async def exercise():
         manager = registry(tmp_path)
         for i in range(7):
@@ -252,10 +252,9 @@ def test_session_and_job_capacity_refuse_without_starting_extra_operations(tmp_p
         async def operation():
             calls.append(1)
             return "done"
-        for i in range(128):
+        for i in range(129):
             post(manager, operation, str(i))
-        with pytest.raises(VoiceError, match="数量"):
-            post(manager, operation, "129th")
+        assert len(manager.sessions["session"].jobs) == 129
         assert not calls
         await manager.shutdown()
         assert not calls and not manager.sessions

@@ -343,7 +343,7 @@ export class VoiceDialogue {
             if (event.playback_id) {
               if (!acknowledgedSpeech.has(event.playback_id)) {
                 stage = "speech_playback";
-                await this.confirmSpeech(turn, event.playback_id, sentence, 90_000 - (performance.now() - started));
+                await this.confirmSpeech(turn, event.playback_id, sentence);
                 acknowledgedSpeech.add(event.playback_id);
                 stage = "model_stream";
               }
@@ -383,7 +383,7 @@ export class VoiceDialogue {
     }
   }
 
-  private async confirmSpeech(turn: Turn, playbackId: string, sentence: string, remainingMs: number) {
+  private async confirmSpeech(turn: Turn, playbackId: string, sentence: string) {
     const signal = turn.controller.signal;
     const current = () => !signal.aborted && this.turn === turn && !this.stopped;
     await new Promise<void>((resolve, reject) => {
@@ -396,7 +396,7 @@ export class VoiceDialogue {
         if (error) reject(error); else resolve();
       };
       const abort = () => finish();
-      const timer = setTimeout(() => finish(new Error("等待讲解播放结束超时，已停止后续操作")), Math.max(0, remainingMs));
+      const timer = setTimeout(() => finish(new Error("等待讲解播放结束超时，已停止后续操作")), 120_000);
       signal.addEventListener("abort", abort, { once: true });
       this.player.markSentence(() => {
         if (settled) return;

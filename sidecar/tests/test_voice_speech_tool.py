@@ -137,7 +137,6 @@ def test_real_robot_loop_waits_for_each_player_ack_before_opening_next_page(voic
             assert not service.speech_replies and not service.dialogue_jobs
             spoken = [x for x in recorded[-1]["tools"] if x["name"] == "speak_text"]
             assert len(spoken) == 3 and all(x["ok"] and json.loads(x["output"])["playback_completed"] for x in spoken)
-            assert react._MAX_TOOL_CALLS == react._MAX_ROUNDS == 12
         finally:
             collector.cancel()
             await asyncio.gather(collector, return_exceptions=True)
@@ -177,23 +176,63 @@ def test_playback_ack_uses_existing_auth_and_never_revives_an_old_request(voice)
 
 
 @pytest.mark.parametrize("many_at_once", [True, False])
-def test_demonstration_stops_at_original_budget_without_automatic_b_handoff(voice, monkeypatch, many_at_once):
-    class BudgetModel(DemoModel):
+def test_long_demonstration_exceeds_old_calls_rounds_and_text_budget(voice, monkeypatch, many_at_once):
+    paragraph = "这里是工作区，可以查看并编辑当前项目中的文件。" * 5
+    class LongModel(DemoModel):
+        def __init__(self): self.parts = 0
         async def astream(self, messages):
-            count = 13 if many_at_once else 1
-            yield AIMessageChunk(content="", tool_calls=[{"name": "speak_text", "args": {
-                "text": "这是工作区。", "segment_id": "same-paragraph"}, "id": f"part-{i}"} for i in range(count)])
+            if self.parts >= 14:
+                yield AIMessageChunk(content="演示完成。")
+                return
+            count = 14 if many_at_once else 1
+            calls = [{"name": "speak_text", "args": {"text": paragraph,
+                      "segment_id": f"paragraph-{i}"}, "id": f"part-{i}"}
+                     for i in range(self.parts, self.parts + count)]
+            self.parts += count
+            yield AIMessageChunk(content="", tool_calls=calls)
     async def exercise():
         service, req = voice
-        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=BudgetModel())
-        if not many_at_once:
-            event = await asyncio.wait_for(endings.get(), 2)
-            await routes.playback_ack(ack(req, event["playback_id"]))
-        await asyncio.wait_for(collector, 2)
-        assert not opened
-        assert any("步骤上限" in e.get("text", "") for e in events)
-        assert service.tool_tasks.take_offer(req.session_id, req.window_id) is None
-        assert len([e for e in events if e.get("playback_id") and e["type"] == "sentence"]) == (0 if many_at_once else 1)
+        timeouts = []
+        timeout = asyncio.timeout
+        def observe_timeout(delay):
+            timeouts.append(delay)
+            return timeout(delay)
+        monkeypatch.setattr(asyncio, "timeout", observe_timeout)
+        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=LongModel())
+        try:
+            for _ in range(14):
+                event = await asyncio.wait_for(endings.get(), 2)
+                await routes.playback_ack(ack(req, event["playback_id"]))
+            await asyncio.wait_for(collector, 2)
+            assert not opened
+            assert events[-1]["type"] == "done"
+            assert None in timeouts and 90 not in timeouts
+            spoken = [e for e in events if e.get("playback_id") and e["type"] == "sentence"]
+            assert len(spoken) == 14 and sum(len(e["text"]) for e in spoken) > 1200
+            assert not any("步骤上限" in e.get("text", "") for e in events)
+        finally:
+            collector.cancel()
+            await asyncio.gather(collector, return_exceptions=True)
+            await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_missing_playback_ack_times_out_one_segment_without_replay(voice, monkeypatch):
+    import tlb_agent.voice.speech as speech_module
+    monkeypatch.setattr(speech_module, "PLAYBACK_TIMEOUT_SECONDS", .02)
+    async def exercise():
+        service, req = voice
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, req.request_id, req.turn_revision)
+        emitted = []
+        async def emit(*args): emitted.append(args)
+        speech = VoiceSpeech(req, service.tool_tasks, emit)
+        result = await speech.speak("正在核对页面。", "progress")
+        assert result["playback_completed"] is False and "超时" in result["message"]
+        speech.synthesized(result["playback_id"], True, "")
+        assert speech.acknowledge(ack(req, result["playback_id"])) == result
+        assert await speech.speak("正在核对页面。", "progress") == result
+        assert len(emitted) == 1
+        speech.close()
         await service.shutdown()
     asyncio.run(exercise())
 

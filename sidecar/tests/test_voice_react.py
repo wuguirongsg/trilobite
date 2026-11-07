@@ -194,16 +194,19 @@ def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait
     asyncio.run(exercise())
 
 
-def test_tool_call_budget_and_incomplete_or_textual_protocol_never_execute_unvalidated_arguments(tmp_path):
+def test_long_tool_loop_and_incomplete_or_textual_protocol_never_execute_unvalidated_arguments(tmp_path):
     async def exercise():
         service, req = setup(tmp_path)
         counter = []
         async def planner(_history):
             counter.append(1)
-            yield call("current_time", {}, f"clock-{len(counter)}")
+            if len(counter) <= 16:
+                yield call("current_time", {}, f"clock-{len(counter)}")
+            else:
+                yield AIMessageChunk(content="查询完成。")
         spoken = [text async for text in react_text(req, service, Model(planner), messages())]
-        assert len(service.tool_tasks.sessions["session"].jobs) == 12
-        assert "要不要我让 B 接着查" in "".join(spoken)
+        assert len(service.tool_tasks.sessions["session"].jobs) == 16
+        assert "查询完成。" == "".join(spoken)
         await service.shutdown()
         service, req = setup(tmp_path)
         async def invalid(_history):

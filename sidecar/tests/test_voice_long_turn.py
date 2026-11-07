@@ -1,4 +1,4 @@
-"""REQ-163：语音工具额度耗尽时向用户提出转交 B 智能体兜底。"""
+"""前台长程工具循环不再因固定预算自动转交 B。"""
 import asyncio
 
 from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
@@ -69,64 +69,16 @@ async def collect(stream) -> list[str]:
     return [fragment.text async for fragment in stream]
 
 
-def test_budget_exhaustion_offers_b_handoff(tmp_path, monkeypatch):
+def test_many_calls_and_rounds_finish_without_budget_handoff(tmp_path, monkeypatch):
     async def run():
-        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(13)])
+        service, req, llm, messages, tools = setup(
+            tmp_path, monkeypatch, [calls(13), *[calls(1) for _ in range(15)], "检查完成。"])
         texts = await collect(react.react_text(req, service, llm, messages))
-        assert "要不要我让 B 接着查" in texts[-1]
-        offer = service.tool_tasks.sessions["session"].pending_offer
-        assert offer["reason"] == "budget"
-        assert offer["objective"] == QUESTION
-        assert tools.invoked == [], "额度不够时不该先跑一半工具再问"
+        assert "".join(texts) == "检查完成。"
+        assert len(tools.invoked) == 28
+        assert len(llm.seen) == 17
+        assert "b_delegate" not in tools.invoked
         await service.shutdown()
-
-    asyncio.run(run())
-
-
-def test_handoff_turn_grants_one_extra_call(tmp_path, monkeypatch):
-    """用户确认那一轮豁免 1 次：13 个调用不再被判超额，b_delegate 才发得出去。"""
-
-    async def run():
-        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(13), "已经交给 B 了。"])
-        service.tool_tasks.set_offer("session", "companion-control", {"reason": "budget"})
-        texts = await collect(react.react_text(req, service, llm, messages))
-        joined = "".join(texts)
-        assert "已经交给 B 了" in joined
-        assert "步骤太多" not in joined
-        assert len(tools.invoked) == 13
-        assert any(isinstance(m, SystemMessage) and "额度用尽" in str(m.content) for m in llm.seen[0])
-        await service.shutdown()
-
-    asyncio.run(run())
-
-
-def test_offer_is_consumed_once(tmp_path):
-    async def run():
-        service = VoiceService(AgentSettings(tlb_app_data_dir=str(tmp_path)))
-        service.tool_tasks.open("session", "companion-control")
-        service.tool_tasks.set_offer("session", "companion-control", {"reason": "budget"})
-        assert service.tool_tasks.take_offer("session", "companion-control") == {"reason": "budget"}
-        assert service.tool_tasks.take_offer("session", "companion-control") is None
-        await service.shutdown()
-
-    asyncio.run(run())
-
-
-def test_offer_survives_barge_in_and_rounds_reason_is_recorded(tmp_path):
-    async def run():
-        service = VoiceService(AgentSettings(tlb_app_data_dir=str(tmp_path)))
-        service.tool_tasks.open("session", "companion-control")
-        service.tool_tasks.begin_turn("session", "companion-control", "turn-1", 1)
-        assert react._offer_handoff(service, DialogueRequest(
-            request_id="t", window_id="companion-control", session_id="session", turn_revision=1,
-            messages=[{"role": "user", "content": QUESTION}]),
-            [HumanMessage(content=QUESTION)], "rounds", 6)
-        # 插话会开新 turn，session 不变，提议必须还在。
-        service.tool_tasks.begin_turn("session", "companion-control", "turn-2", 2)
-        offer = service.tool_tasks.take_offer("session", "companion-control")
-        assert offer == {"reason": "rounds", "objective": QUESTION, "used": 6}
-        await service.shutdown()
-
     asyncio.run(run())
 
 
@@ -143,7 +95,7 @@ def test_invalid_arguments_never_offer_handoff(tmp_path, monkeypatch):
         llm = BrokenLLM([])
         texts = await collect(react.react_text(req, service, llm, messages))
         assert "参数没有完整生成" in texts[-1]
-        assert service.tool_tasks.sessions["session"].pending_offer is None
+        assert tools.invoked == []
         await service.shutdown()
 
     asyncio.run(run())

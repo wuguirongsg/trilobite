@@ -11,6 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .models import VoiceError
 
 
+# Per paragraph, never a deadline for the whole demonstration.
+PLAYBACK_TIMEOUT_SECONDS = 120
+
+
 class SpeakTextArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=120, description="本段短口语，最多120字，不含代码或Markdown。")
@@ -39,6 +43,7 @@ class VoiceSpeech:
     async def speak(self, text: str, segment_id: str, tone: str = "自然") -> dict:
         self.current()
         segment = self.segments.get(segment_id)
+        created = segment is None
         if segment:
             if (segment.text, segment.tone) != (text, tone):
                 raise VoiceError("speech_segment_changed", "同一讲解段落不能更换内容")
@@ -47,8 +52,15 @@ class VoiceSpeech:
                 raise VoiceError("empty_speech", "讲解内容不能为空")
             segment = Segment(text, tone, uuid.uuid4().hex, asyncio.get_running_loop().create_future())
             self.segments[segment_id] = segment
-            await self.emit(text, segment.playback_id, tone)
-        result = await segment.result
+        try:
+            async with asyncio.timeout(PLAYBACK_TIMEOUT_SECONDS):
+                # Only the creator enqueues speech; duplicates await the same receipt.
+                if created:
+                    await self.emit(text, segment.playback_id, tone)
+                result = await asyncio.shield(segment.result)
+        except TimeoutError:
+            self.finish(segment.playback_id, False, "等待本段讲解播放确认超时")
+            result = segment.result.result()
         self.current()
         return result
 

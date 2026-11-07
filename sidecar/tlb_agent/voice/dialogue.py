@@ -151,8 +151,8 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     """Bounded producer/consumer queues overlap LLM generation with TTS playback.
 
     Cancelling this iterator closes both provider streams, including when either
-    queue is full. Only public speech enters TTS. Scoped sessions use the bounded
-    read-only tool loop; legacy requests keep their direct no-tool path.
+    queue is full. Only public speech enters TTS. Scoped sessions use the interruptible
+    foreground tool loop; legacy requests keep their direct no-tool path.
     """
     system = PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     history = await asyncio.to_thread(_history_block)
@@ -174,6 +174,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
+    foreground = bool(req.session_id) and notification_text is None
     started = time.monotonic()
     first_token_ms = None
     public_text_ms = None
@@ -197,7 +198,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
 
         async def speak_segment(text: str, playback_id: str, tone: str):
             nonlocal buffer, total, public_text_ms
-            if total + len(text) > 1200:
+            if not foreground and total + len(text) > 1200:
                 raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
             total += len(text)
             if public_text_ms is None:
@@ -241,7 +242,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                     public_text_ms = int((time.monotonic() - started) * 1000)
                 if text.strip() and not req.session_id and first_token_ms is None:
                     first_token_ms = int((time.monotonic() - started) * 1000)
-                if total + len(text) > 1200:
+                if not foreground and total + len(text) > 1200:
                     raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
                 total += len(text)
                 buffer += text
@@ -323,7 +324,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     consumer = asyncio.create_task(synthesize_sentences())
     pending_event = None
     try:
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(None if foreground else 90):
             while True:
                 pending_event = asyncio.create_task(events.get())
                 # Monitor failures even when the other worker is blocked on a queue.

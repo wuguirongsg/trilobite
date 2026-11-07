@@ -183,7 +183,45 @@ describe("robot speech tool playback receipts", () => {
     robot.stop();
   });
 
-  it("a stalled player cannot wait past the existing turn deadline", async () => {
+  it("continues later paragraphs after the old whole-turn deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
+    try {
+      let channel!: ReturnType<typeof speechStream>;
+      let acknowledged = 0;
+      fetchVoice.mockImplementation(async (_c, path, body) => {
+        if (path === "/dialogue") { channel = speechStream(body); return channel.response; }
+        if (path === "/playback/ack") {
+          acknowledged++;
+          if (acknowledged === 3) { channel.send({ type: "done" }); channel.close(); }
+          else {
+            const segment = acknowledged + 1;
+            channel.send({ type: "sentence", segment, text: "继续讲解下一部分。", playback_id: `part-${segment}` });
+            channel.send({ type: "audio", segment, pcm: "AQACAA==", sample_rate: 24000 });
+            channel.send({ type: "sentence_end", segment, playback_id: `part-${segment}` });
+          }
+          return new Response('{"playback_completed":true}');
+        }
+        return new Response("{}");
+      });
+      const handlers = callbacks();
+      const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+      const pending = robot.reply("连续讲解");
+      await vi.advanceTimersByTimeAsync(1);
+      for (let i = 0; i < 3; i++) {
+        expect(players[0].finish).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(handlers.onError).not.toHaveBeenCalled();
+        players[0].finish.shift()!();
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      await pending;
+      expect(acknowledged).toBe(3);
+      expect(handlers.onError).not.toHaveBeenCalled();
+      robot.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a stalled player has a per-paragraph timeout", async () => {
     vi.useFakeTimers();
     try {
       fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
@@ -193,7 +231,7 @@ describe("robot speech tool playback receipts", () => {
       const pending = robot.reply("讲解");
       await vi.advanceTimersByTimeAsync(1);
       expect(players[0].finish).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(90_000);
+      await vi.advanceTimersByTimeAsync(120_000);
       await pending;
       expect(handlers.onError).toHaveBeenCalledWith(expect.stringContaining("超时"));
       expect(fetchVoice.mock.calls.some((c) => c[1] === "/playback/ack")).toBe(false);
