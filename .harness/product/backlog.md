@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-07] [VERIFY·用户实测] 取消整轮预算后仍几步卡住：22:29轮已收到sentence_end且playing=false但无ack；22:32轮第三段停声后无前端结束事件/ack，后端取消last_event=sentence_end；均在用户插话/关闭前已等待。确认是播放结束/回执链路停滞，不是5次上限；PCM时钟比较漏回调已条件模拟复现，实际底层时序仍需原生验证。只读诊断未改运行代码/版本，feature仍false → `docs/testing/2026-11-07-robot-playback-ack-stall-audit.md`。
+
 - [2026-11-07] [用户·FIX/implemented] 青蓝内胆加柔和持续自发光，透过透明厚壳可见，保留曲面明暗；睡眠粉灯继续独立控制。真实WebGL开关对比、去环境光自发光证明和浅深底/小尺寸确认，原生观感待确认。0.4.51→0.4.52，见 `docs/testing/2026-11-07-companion-core-emission.md`。
 
 - [2026-11-07] [用户·FIX/implemented] 前面板外框双边来自独立透明前框与机身叠合，现合成连续圆弧曲面，去掉内部盖板及台阶接缝；前侧转头/深底及118×102和封闭网格验证通过，原生观感待确认。0.4.50→0.4.51，见 `docs/testing/2026-11-07-companion-smooth-front-rim.md`。
