@@ -36,7 +36,7 @@ import "./companionMedia.css";
 
 /** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
 const BODY = { width: 2.8, height: 2.15, depth: 2.0, radius: 0.52, segments: 28 } as const;
-const BEZEL = { width: 2.67, height: 2.02, depth: 0.22, radius: 0.52 } as const;
+const FRONT_RIM = { width: 2.67, height: 2.02, z: 0.77, radius: 0.52, segments: 12 } as const;
 const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.34 } as const;
 const SCREEN = { width: 2.26, height: 1.6, radius: 0.3, z: 0.792 } as const;
 const LED = {
@@ -192,11 +192,26 @@ function traceRoundedRect(
   target.quadraticCurveTo(x, y, x + r, y);
 }
 
-/** 上下按椭圆弧收拢，左右近似平行，保留正常转头时可见的后壳宽度。 */
-function createTaperedShellGeometry(): THREE.BufferGeometry {
+/** 上下按椭圆弧收拢；透明外壳用连续圆弧接入前面板，内胆保留原轮廓。 */
+function createTaperedShellGeometry(withFrontRim = false): THREE.BufferGeometry {
   const points = 96;
   const vertices: number[] = [];
   const indices: number[] = [];
+  const rings: { width: number; height: number; bottom: number; radius: number; z: number }[] = [];
+  if (withFrontRim) {
+    // 四分之一椭圆：前端与面板相切，后端与机身侧壁相切，不再叠两块有台阶的玻璃。
+    for (let ring = 0; ring < FRONT_RIM.segments; ring += 1) {
+      const angle = ring / FRONT_RIM.segments * Math.PI / 2;
+      const spread = Math.sin(angle);
+      const width = THREE.MathUtils.lerp(FRONT_RIM.width, BODY.width, spread);
+      const height = THREE.MathUtils.lerp(FRONT_RIM.height, BODY.height, spread);
+      rings.push({
+        width, height, bottom: -height / 2,
+        radius: THREE.MathUtils.lerp(FRONT_RIM.radius, BODY.radius, spread),
+        z: THREE.MathUtils.lerp(FRONT_RIM.z, 0.64, 1 - Math.cos(angle)),
+      });
+    }
+  }
   for (let ring = 0; ring <= BODY.segments; ring += 1) {
     const angle = ring / BODY.segments * Math.PI / 2;
     const t = Math.sin(angle);
@@ -205,12 +220,15 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
     const top = BODY.height / 2 - 1.4 * taper;
     const bottom = -BODY.height / 2 + 0.25 * taper;
     const height = top - bottom;
+    rings.push({ width, height, bottom, radius: BODY.radius, z: 0.64 - BODY.depth * t });
+  }
+  rings.forEach(({ width, height, bottom, radius, z }, ring) => {
     const shape = new THREE.Shape();
     traceRoundedRect(shape, -width / 2, bottom, width, height,
-      Math.min(BODY.radius, height * 0.45, width * 0.4), false);
+      Math.min(radius, height * 0.45, width * 0.4), false);
     const contour = shape.getSpacedPoints(points);
     for (let i = 0; i < points; i += 1) {
-      vertices.push(contour[i].x, contour[i].y, 0.64 - BODY.depth * t);
+      vertices.push(contour[i].x, contour[i].y, z);
     }
     if (ring > 0) {
       for (let i = 0; i < points; i += 1) {
@@ -222,13 +240,13 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
         indices.push(a, c, b, b, c, d);
       }
     }
-  }
-  // 前后封口，前盖被奶白屏框遮住，后盖保留柔和的圆角轮廓。
-  for (const ring of [0, BODY.segments]) {
+  });
+  // 只封最前和最后一圈；前框与机身的接合处没有内部盖板或重叠面。
+  for (const ring of [0, rings.length - 1]) {
     const start = ring * points;
     const center = vertices.length / 3;
-    const t = ring / BODY.segments;
-    vertices.push(0, -0.575 * t, 0.64 - BODY.depth * t);
+    const profile = rings[ring];
+    vertices.push(0, profile.bottom + profile.height / 2, profile.z);
     for (let i = 0; i < points; i += 1) {
       const next = (i + 1) % points;
       if (ring === 0) indices.push(center, start + i, start + next);
@@ -1037,8 +1055,7 @@ function RobotShell({
     () => ({
       core: createTaperedShellGeometry(),
       foot: new RoundedBoxGeometry(1.12, 0.17, 0.78, 5, 0.08),
-      body: createTaperedShellGeometry(),
-      bezel: createRoundedPanelGeometry(BEZEL),
+      body: createTaperedShellGeometry(true),
       glass: createRoundedPanelGeometry(GLASS),
       led: createLedFrameGeometry(),
       shadow: createShadowTexture(),
@@ -1051,7 +1068,6 @@ function RobotShell({
       geometries.core.dispose();
       geometries.foot.dispose();
       geometries.body.dispose();
-      geometries.bezel.dispose();
       geometries.glass.dispose();
       geometries.led.dispose();
       geometries.shadow.dispose();
@@ -1131,26 +1147,6 @@ function RobotShell({
             transparent
             opacity={0.3}
             emissiveIntensity={0}
-          />
-        </mesh>
-
-        <mesh geometry={geometries.bezel} position={[0, 0, 0.66]}>
-          <meshPhysicalMaterial
-            color="#ffffff"
-            onBeforeCompile={shadeCrystalEdges}
-            metalness={0}
-            roughness={0.1}
-            transparent
-            opacity={0.3}
-            transmission={0.95}
-            thickness={BEZEL.depth}
-            ior={1.48}
-            attenuationColor="#efffff"
-            attenuationDistance={1.4}
-            clearcoat={1}
-            clearcoatRoughness={0.06}
-            envMapIntensity={0.8}
-            depthWrite={false}
           />
         </mesh>
 
