@@ -1121,7 +1121,10 @@ function RobotShell({
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
         {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
         <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
-          <meshStandardMaterial color="#078e9e" roughness={0.3} />
+          <meshStandardMaterial
+            color="#078e9e" roughness={0.3}
+            emissive="#12b9d0" emissiveIntensity={0.65}
+          />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
           <meshPhysicalMaterial color="#ffffff" onBeforeCompile={shadeCrystalEdges} roughness={0.1} clearcoat={1}
