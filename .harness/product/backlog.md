@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-07] [用户·FIX/implemented] 水晶外壳加厚并缩小内胆，增强透明边缘、折射与内外层间隙；前框实体深度0.22、机身光学厚度0.32、内胆缩至外壳84%。青蓝/乳白造型保留，真实WebGL前侧/深底及118×102确认，原生最终观感待确认。0.4.47→0.4.48，见 `docs/testing/2026-11-07-companion-crystal-thickness.md`。
+
 - [2026-11-06] [VERIFY→FIX/implemented，真实讲解待复测] 用户实测0.4.42在半句停播；实际日志显示先停声、几十秒后用户继续才取消，后端sentence_end无播放ack。独立WKWebView+真实HTTP路由/PCM静音复现8包只播3包；持续读流与顺序播放解耦后8秒播完ack/正常结束，2秒插话无旧声/ack复活。前端原始预读有8MiB上限、取消清理和网络失败传播；12调用/90秒不改，B/模型/UI组件不改。178前端/10后端工具及原生隔离协议通过，0.4.42→0.4.43；用户真实TTS/麦克风三页复测待验，feature仍false → `docs/testing/2026-11-06-voice-http-playback-stall.md`。
 
 - [2026-11-06] [用户授权·BUILD/experimental] 机器人自身精简ReAct试接speak_text，复用原流式TTS/PCM、实际播完ack及session/turn/段落幂等；导航未确认/无音频/插话/关闭不继续派生操作，旧回执不复活。保持12调用/12轮/90秒/1200字，到限停下不自动转B，普通查询与B桥保留。473后端/174前端与类型/UI/debug包通过，0.4.41→0.4.42；真实三页演示/麦克风打断待用户测试，feature仍false → `docs/testing/2026-11-06-robot-speech-tool.md`。

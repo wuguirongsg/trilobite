@@ -36,7 +36,7 @@ import "./companionMedia.css";
 
 /** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
 const BODY = { width: 2.8, height: 2.15, depth: 2.0, radius: 0.52, segments: 28 } as const;
-const BEZEL = { width: 2.67, height: 2.02, depth: 0.16, radius: 0.52 } as const;
+const BEZEL = { width: 2.67, height: 2.02, depth: 0.22, radius: 0.52 } as const;
 const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.34 } as const;
 const SCREEN = { width: 2.26, height: 1.6, radius: 0.3, z: 0.792 } as const;
 const LED = {
@@ -254,21 +254,21 @@ function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): vo
     `#include <color_fragment>
     float upperShell = smoothstep(-0.40, -0.38, vShellHeight);
     diffuseColor.rgb *= mix(shellLower, shellUpper, upperShell);
-    diffuseColor.a *= mix(0.68, 0.88, upperShell);`);
+    diffuseColor.a *= mix(0.68, 0.84, upperShell);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
     "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, roughnessFactor, upperShell);");
   // 视线越贴着曲面，等效穿过塑料的路径越长，产生带色吸收而不是平面描边。
   shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
     `#include <normal_fragment_maps>
     float shellCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
-    float shellPath = min((1.0 / shellCos - 1.0) * 0.18, 2.0);
+    float shellPath = min((1.0 / shellCos - 1.0) * 0.24, 2.0);
     vec3 shellDensity = mix(vec3(1.1, 0.95, 0.85), vec3(3.0, 1.6, 1.35), upperShell);
     diffuseColor.rgb *= exp(-shellDensity * shellPath);
     float shellEdge = smoothstep(0.35, 0.92, 1.0 - shellCos);
     diffuseColor.a = mix(diffuseColor.a, 0.98, shellEdge);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
     THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
-      "material.transmission = transmission * (1.0 - upperShell) * (1.0 - shellEdge * 0.65);"));
+      "material.transmission = transmission * mix(1.0, 0.2, upperShell) * (1.0 - shellEdge * 0.65);"));
 }
 
 /** 无色水晶也有烟灰厚边；只衰减体色，物理反射高光仍由原材质计算。 */
@@ -276,7 +276,7 @@ function shadeCrystalEdges(shader: Parameters<THREE.Material["onBeforeCompile"]>
   shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
     `#include <normal_fragment_maps>
     float crystalCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
-    float crystalPath = min((1.0 / crystalCos - 1.0) * 0.16, 1.8);
+    float crystalPath = min((1.0 / crystalCos - 1.0) * 0.22, 1.8);
     diffuseColor.rgb *= exp(-vec3(1.25, 1.05, 0.95) * crystalPath);
     float crystalEdge = smoothstep(0.35, 0.92, 1.0 - crystalCos);
     diffuseColor.a = mix(diffuseColor.a, 0.96, crystalEdge);`);
@@ -1142,7 +1142,8 @@ function RobotShell({
       </mesh>
 
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
-        <mesh geometry={geometries.core} scale={[0.94, 0.94, 0.94]}>
+        {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
+        <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
           <meshStandardMaterial color="#638e8c" roughness={0.45} onBeforeCompile={trimShellCore} />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
@@ -1156,7 +1157,7 @@ function RobotShell({
             color="#ffffff"
             onBeforeCompile={tintShell}
             transmission={0.45}
-            thickness={0.16}
+            thickness={0.32}
             ior={1.48}
             attenuationColor="#efffff"
             attenuationDistance={1.4}
