@@ -3,7 +3,7 @@ import { PcmPlayer } from "./pcmPlayer";
 
 export interface DialogueMessage { role: "user" | "assistant"; content: string }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "done" | "error";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error";
   request_id: string;
   segment?: number;
   text?: string;
@@ -29,9 +29,10 @@ export async function* dialogueEvents(response: Response, signal: AbortSignal): 
   if (!response.body) throw new Error("语音响应没有流式内容");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const chunks: Uint8Array[] = [];
+  const events: { event: DialogueEvent; bytes: number }[] = [];
   const maxQueuedBytes = 8 * 1024 * 1024;
   let queuedBytes = 0;
+  let pending = "";
   let ended = false;
   let stopped = false;
   let failed = false;
@@ -44,16 +45,37 @@ export async function* dialogueEvents(response: Response, signal: AbortSignal): 
     cancellation ??= reader.cancel().catch(() => undefined);
     return cancellation;
   };
+  const parse = (value?: Uint8Array, done = false) => {
+    pending += decoder.decode(value, { stream: !done });
+    let lineEnd: number;
+    while ((lineEnd = pending.indexOf("\n")) >= 0) {
+      const line = pending.slice(0, lineEnd);
+      pending = pending.slice(lineEnd + 1);
+      const bytes = new TextEncoder().encode(line + "\n").byteLength;
+      if (!line.trim()) { queuedBytes -= bytes; continue; }
+      const event = JSON.parse(line) as DialogueEvent;
+      if (event.type === "sentence_end") console.debug("[voice] sentence_end_received", {
+        request_id: event.request_id, segment: event.segment, playback_id: event.playback_id,
+        queued_bytes: queuedBytes,
+      });
+      // Heartbeats maintain transport liveness, never a playback receipt. Drop
+      // them here so they cannot fill the queue while playback is suspended.
+      if (event.type === "heartbeat") { queuedBytes -= bytes; continue; }
+      events.push({ event, bytes });
+    }
+    if (pending.length > 2_000_000) throw new Error("语音响应过大");
+    if (done && pending.trim()) throw new Error("语音响应未完整结束");
+  };
   const pump = (async () => {
     try {
       while (!stopped && !signal.aborted) {
         const { value, done } = await reader.read();
-        if (done) break;
         if (stopped || signal.aborted) break;
-        queuedBytes += value.byteLength;
+        queuedBytes += value?.byteLength ?? 0;
         if (queuedBytes > maxQueuedBytes) throw new Error("语音数据积压过多，已停止播放，请缩短讲解后重试");
-        chunks.push(value);
+        parse(value, done);
         notify();
+        if (done) break;
       }
     } catch (error) {
       if (!stopped && !signal.aborted) { failed = true; failure = error; }
@@ -61,34 +83,23 @@ export async function* dialogueEvents(response: Response, signal: AbortSignal): 
     } finally { ended = true; notify(); }
   })();
   signal.addEventListener("abort", cancel, { once: true });
-  let pending = "";
   try {
     while (!signal.aborted) {
-      if (!chunks.length && !ended && !failed) await new Promise<void>((resolve) => { wake = resolve; });
+      if (!events.length && !ended && !failed) await new Promise<void>((resolve) => { wake = resolve; });
       if (signal.aborted) break;
       if (failed) throw failure;
-      const value = chunks.shift();
-      if (value) queuedBytes -= value.byteLength;
-      const done = value === undefined && ended;
-      pending += decoder.decode(value, { stream: !done });
-      let lineEnd: number;
-      while (!signal.aborted && (lineEnd = pending.indexOf("\n")) >= 0) {
-        const line = pending.slice(0, lineEnd);
-        pending = pending.slice(lineEnd + 1);
-        if (line.trim()) yield JSON.parse(line) as DialogueEvent;
-      }
-      if (pending.length > 2_000_000) throw new Error("语音响应过大");
-      if (done) {
-        if (pending.trim()) throw new Error("语音响应未完整结束");
-        break;
-      }
+      const next = events.shift();
+      if (next) {
+        queuedBytes -= next.bytes;
+        yield next.event;
+      } else if (ended) break;
     }
   } finally {
     stopped = true;
     signal.removeEventListener("abort", cancel);
     await cancel();
     await pump;
-    chunks.length = 0;
+    events.length = 0;
     reader.releaseLock();
   }
 }
@@ -398,8 +409,10 @@ export class VoiceDialogue {
       const abort = () => finish();
       const timer = setTimeout(() => finish(new Error("等待讲解播放结束超时，已停止后续操作")), 120_000);
       signal.addEventListener("abort", abort, { once: true });
+      console.debug("[voice] playback_marker_registered", { request_id: turn.id, playback_id: playbackId });
       this.player.markSentence(() => {
         if (settled) return;
+        console.debug("[voice] playback_marker_completed", { request_id: turn.id, playback_id: playbackId });
         if (current()) turn.heard.push(sentence);
         finish();
       });

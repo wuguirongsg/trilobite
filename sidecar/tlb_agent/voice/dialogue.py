@@ -375,6 +375,10 @@ async def encoded_reply(req: DialogueRequest, service, *, notification_text: str
             if event["type"] == "sentence":
                 logger.info("Voice sentence segment=%s elapsed_ms=%s first_token_ms=%s",
                             event.get("segment"), event.get("elapsed_ms"), event.get("model_first_token_ms"), extra=context)
+            elif event["type"] == "sentence_end":
+                logger.info("Voice sentence_end generated segment=%s playback_id=%s elapsed_ms=%s",
+                            event.get("segment"), event.get("playback_id"),
+                            int((time.monotonic() - started) * 1000), extra=context)
             elif event["type"] == "done":
                 logger.info("Voice stream completed elapsed_ms=%s", event.get("elapsed_ms"), extra=context)
             yield json.dumps(event | identity, ensure_ascii=False) + "\n"

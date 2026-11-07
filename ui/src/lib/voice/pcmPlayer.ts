@@ -1,8 +1,9 @@
 /** Bounded PCM16 scheduler. stop() synchronously silences every scheduled node. */
 export class PcmPlayer {
-  private nodes = new Set<AudioBufferSourceNode>();
+  private nodes = new Map<AudioBufferSourceNode, number>();
+  private scheduled = 0;
   private tail = 0;
-  private markers: { end: number; complete: () => void }[] = [];
+  private markers: { through: number; complete: () => void }[] = [];
   private generation = 0;
 
   constructor(private readonly context: AudioContext, private readonly onPlaying: (playing: boolean) => void) {}
@@ -29,12 +30,16 @@ export class PcmPlayer {
       const at = Math.max(this.context.currentTime + 0.01, this.tail);
       this.tail = at + buffer.duration;
       const wasPlaying = this.playing;
-      this.nodes.add(source);
+      this.nodes.set(source, ++this.scheduled);
       source.onended = () => {
         if (generation !== this.generation) return;
-        this.nodes.delete(source);
+        if (!this.nodes.delete(source)) return;
         source.disconnect();
-        const finished = this.markers.filter((marker) => marker.end <= this.context.currentTime + 0.002);
+        // AudioContext.currentTime can trail a node's ended event by a render
+        // quantum. Only ended callbacks prove completion, including if they
+        // arrive out of order. Later sentences cannot hold earlier markers.
+        const through = (this.nodes.values().next().value ?? this.scheduled + 1) - 1;
+        const finished = this.markers.filter((marker) => marker.through <= through);
         this.markers = this.markers.filter((marker) => !finished.includes(marker));
         finished.forEach((marker) => marker.complete());
         if (!this.playing) this.onPlaying(false);
@@ -45,8 +50,8 @@ export class PcmPlayer {
   }
 
   markSentence(complete: () => void) {
-    if (this.tail <= this.context.currentTime && !this.playing) complete();
-    else this.markers.push({ end: this.tail, complete });
+    if (!this.playing) complete();
+    else this.markers.push({ through: this.scheduled, complete });
   }
 
   async drain(signal: AbortSignal) {
@@ -55,7 +60,7 @@ export class PcmPlayer {
 
   stop() {
     this.generation++;
-    for (const source of this.nodes) {
+    for (const source of this.nodes.keys()) {
       source.onended = null;
       source.stop();
       source.disconnect();
@@ -63,6 +68,7 @@ export class PcmPlayer {
     this.nodes.clear();
     this.markers = [];
     this.tail = 0;
+    this.scheduled = 0;
     this.onPlaying(false);
   }
 }

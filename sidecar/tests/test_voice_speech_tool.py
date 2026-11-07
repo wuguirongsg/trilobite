@@ -252,3 +252,54 @@ def test_missing_audio_or_unconfirmed_navigation_stops_without_false_playback(vo
             assert not any(e.get("playback_id") for e in events)
         await service.shutdown()
     asyncio.run(exercise())
+
+
+def test_heartbeats_leave_pending_end_event_waiter_intact_and_never_confirm_speech(voice, monkeypatch):
+    monkeypatch.setattr(routes, "DIALOGUE_HEARTBEAT_SECONDS", .01)
+    async def exercise():
+        service, req = voice
+        release = asyncio.Event()
+        async def encoded(*args, **kwargs):
+            yield json.dumps({"type": "sentence", "request_id": req.request_id, "text": "测试", "kind": "answer"}) + "\n"
+            await release.wait()
+            yield json.dumps({"type": "sentence_end", "request_id": req.request_id, "segment": 1}) + "\n"
+            yield json.dumps({"type": "done", "request_id": req.request_id}) + "\n"
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        response = await routes.dialogue(req)
+        stream = response.body_iterator
+        try:
+            assert json.loads(await anext(stream))["type"] == "sentence"
+            for _ in range(3):
+                beat = json.loads(await asyncio.wait_for(anext(stream), .2))
+                assert beat == {"type": "heartbeat", "request_id": req.request_id,
+                                "session_id": req.session_id, "turn_revision": req.turn_revision}
+                assert req.request_id in service.dialogue_jobs
+            release.set()
+            remaining = [json.loads(line)["type"] async for line in stream]
+            assert remaining == ["sentence_end", "done"]
+            assert not service.dialogue_jobs
+            assert response.headers["x-accel-buffering"] == "no"
+        finally:
+            await stream.aclose()
+            await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_closing_heartbeat_stream_cancels_its_worker_and_queue_waiter(voice, monkeypatch):
+    monkeypatch.setattr(routes, "DIALOGUE_HEARTBEAT_SECONDS", .01)
+    async def exercise():
+        service, req = voice
+        closed = asyncio.Event()
+        async def encoded(*args, **kwargs):
+            try:
+                await asyncio.Event().wait()
+                yield ""
+            finally:
+                closed.set()
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        response = await routes.dialogue(req)
+        assert json.loads(await anext(response.body_iterator))["type"] == "heartbeat"
+        await response.body_iterator.aclose()
+        assert closed.is_set() and not service.dialogue_jobs and req.request_id not in service.jobs
+        await service.shutdown()
+    asyncio.run(exercise())

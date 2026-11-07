@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/voice")
 
+# Transport liveness only: never speech, playback completion, or task progress.
+DIALOGUE_HEARTBEAT_SECONDS = 2.0
+
 
 def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "",
                          tools: list[dict] | None = None) -> None:
@@ -415,28 +418,48 @@ async def dialogue(req: DialogueRequest):
 
     worker.add_done_callback(release)
 
+    def output(data: str) -> str:
+        # One metadata record per paragraph, no speech text or PCM payload.
+        event = json.loads(data)
+        if event.get("type") == "sentence_end":
+            logger.info("Voice sentence_end output segment=%s playback_id=%s bytes=%s",
+                        event.get("segment"), event.get("playback_id"), len(data.encode("utf-8")),
+                        extra={"run_id": req.request_id, "event": "voice.dialogue"})
+        return data
+
     async def body():
         pending = None
         try:
-            while True:
-                if not current():
-                    break
-                if worker.done():
+            while current():
+                if pending is None:
+                    # Drain already queued events before considering worker EOF.
+                    # Keep this same waiter across heartbeats: cancelling/replacing
+                    # it can strand or consume a paragraph's final event.
                     if not queue.empty():
-                        yield queue.get_nowait()
+                        yield output(queue.get_nowait())
                         continue
-                    if not worker.cancelled():
-                        worker.result()
-                    break
-                pending = asyncio.create_task(queue.get())
-                await asyncio.wait((pending, worker), return_when=asyncio.FIRST_COMPLETED)
+                    if worker.done():
+                        if not worker.cancelled():
+                            worker.result()
+                        break
+                    pending = asyncio.create_task(queue.get())
+                done, _ = await asyncio.wait((pending, worker), timeout=DIALOGUE_HEARTBEAT_SECONDS,
+                                             return_when=asyncio.FIRST_COMPLETED)
                 if not current():
                     break
                 if pending.done():
-                    yield pending.result()
+                    data = pending.result()
+                    pending = None
+                    yield output(data)
+                elif not done:
+                    # Keep the HTTP stream moving while the model/PCM receipt is
+                    # pending. No synthesized/played claim and no new tool call.
+                    identity = {"session_id": req.session_id, "turn_revision": req.turn_revision} if req.session_id else {}
+                    yield json.dumps({"type": "heartbeat", "request_id": req.request_id} | identity) + "\n"
                 else:
                     pending.cancel()
                     await asyncio.gather(pending, return_exceptions=True)
+                    pending = None
         finally:
             if pending is not None:
                 pending.cancel()
@@ -447,7 +470,8 @@ async def dialogue(req: DialogueRequest):
                 service.jobs.pop(req.request_id, None)
             service.dialogue_jobs.discard(req.request_id)
 
-    return StreamingResponse(body(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+    return StreamingResponse(body(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 async def _capture_local(socket: WebSocket, service, start: CaptureStart, capture_id: str) -> None:

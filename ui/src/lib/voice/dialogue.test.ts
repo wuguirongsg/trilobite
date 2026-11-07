@@ -50,6 +50,32 @@ describe("HTTP reading independent of playback", () => {
     expect(response.body!.locked).toBe(false);
   });
 
+  it("parses split UTF-8 and end markers while playback is paused, without surfacing heartbeats", async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream<Uint8Array>({ start(c) { source = c; } }));
+    const logged = vi.spyOn(console, "debug").mockImplementation(() => {});
+    try {
+      const events = dialogueEvents(response, new AbortController().signal);
+      source.enqueue(encode({ type: "audio", request_id: "r", segment: 1 }));
+      expect((await events.next()).value?.type).toBe("audio");
+      const bytes = encode({ type: "sentence", request_id: "r", segment: 2, text: "讲解页面" });
+      // Split inside a multibyte Chinese character, then split the end event.
+      const character = bytes.indexOf(0xe8);
+      source.enqueue(bytes.slice(0, character + 1));
+      source.enqueue(bytes.slice(character + 1));
+      const ending = encode({ type: "sentence_end", request_id: "r", segment: 2, playback_id: "p" });
+      source.enqueue(ending.slice(0, 23));
+      source.enqueue(ending.slice(23));
+      for (let i = 0; i < 3; i++) source.enqueue(encode({ type: "heartbeat", request_id: "r" }));
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("[voice] sentence_end_received",
+        expect.objectContaining({ request_id: "r", playback_id: "p" })));
+      expect((await events.next()).value?.text).toBe("讲解页面");
+      expect((await events.next()).value?.type).toBe("sentence_end");
+      source.close();
+      expect((await events.next()).done).toBe(true);
+    } finally { logged.mockRestore(); }
+  });
+
   it("abort releases a pending network read without requiring EOF", async () => {
     const cancel = vi.fn();
     const response = new Response(new ReadableStream({ cancel }));
