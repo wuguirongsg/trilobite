@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-07 22:58] FIX 语音ack按实际PCM节点ended/段落边界确认，修复毫秒时钟差导致漏回调；网络pump独立解析、2秒无声心跳和generated/output/received/marker日志补齐。受控6ms偏差原生旧版卡住、修复版14段36160ms全ack，约2.7秒打断无旧ack；473后端/184前端、TS/UI/debug包及版本检查通过，0.4.52→0.4.53，9461f173。真实供应商/麦克风仍待重载复测，feature false；用户应用/目标/机器人外观未改 → ../../docs/testing/2026-11-07-voice-playback-ack-fix.md
+
 [2026-11-07 22:39] VERIFY 机器人连续讲解停滞确认落在语音结束/播放ack：22:29已end且playing=false无ack，22:32第三段后端end但前端未消费；约113秒仍等待，非工具次数/整轮90秒。PCM时钟比较漏回调条件模拟复现，真实两种停滞底层仍待查；未改运行代码/版本/UI，保留Cargo.lock → ../../docs/testing/2026-11-07-robot-playback-ack-stall-audit.md
 
 [2026-11-07 22:11] FIX 青蓝内胆新增柔和持续自发光#12b9d0/0.65，保留基色#078e9e及明暗，不加额外光源/全屏泛光；透明壳透出内胆亮度，睡眠灯带规则保持。WebGL开关对比/去环境光证明与浅深底小尺寸、TS/版本检查通过，0.4.51→0.4.52，features不变 → ../../docs/testing/2026-11-07-companion-core-emission.md

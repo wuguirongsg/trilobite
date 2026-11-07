@@ -2735,7 +2735,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-06-robot-speech-tool-feasibility.md",
       "evidence": "docs/testing/2026-11-07-robot-long-turn.md",
-      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。 2026-11-07用户新授权覆盖原12次/12轮/90秒/1200字约束；0.4.50取消前台整轮限制及会话128查询累计上限，模型适时speak_text汇报真实进度，删除预算转B提议；每段120字/120秒与播完ack、导航/插话保持。471后端/179前端、类型/UI/debug包与版本检查通过，0306459f；真实长演示及旧TTS尾部等待仍待验，passes保持false。见docs/testing/2026-11-07-robot-long-turn.md。"
+      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。 2026-11-07用户新授权覆盖原12次/12轮/90秒/1200字约束；0.4.50取消前台整轮限制及会话128查询累计上限，模型适时speak_text汇报真实进度，删除预算转B提议；每段120字/120秒与播完ack、导航/插话保持。471后端/179前端、类型/UI/debug包与版本检查通过，0306459f；真实长演示及旧TTS尾部等待仍待验，passes保持false。见docs/testing/2026-11-07-robot-long-turn.md。 2026-11-07用户授权修复回执停滞，0.4.53按实际PCM节点ended及段落边界确认，独立解析/心跳/分层结束事件日志补齐。受控6ms偏差原生旧版失败、修复版14段约36秒完整ack，打断不确认旧语音；473后端/184前端通过。真实供应商/麦克风连续演示仍待用户重载验收，passes保持false。见docs/testing/2026-11-07-voice-playback-ack-fix.md。"
     }
   ]
 }

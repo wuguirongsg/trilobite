@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-07] [用户·FIX/implemented，真实供应商待验] 修复机器人语音播放ack漏回调：按实际音频节点ended和每段边界确认，不再一次比较时钟；HTTP独立解析结束事件、2秒无声传输心跳与生成/输出/收到/播放日志补齐。受控6ms偏差下旧版原生卡住、修复版14段36160ms全部ack，打断不复活；473后端/184前端通过，0.4.52→0.4.53，真实麦克风/TTS长演示仍待用户重载复测 → `docs/testing/2026-11-07-voice-playback-ack-fix.md`。
+
 - [2026-11-07] [VERIFY·用户实测] 取消整轮预算后仍几步卡住：22:29轮已收到sentence_end且playing=false但无ack；22:32轮第三段停声后无前端结束事件/ack，后端取消last_event=sentence_end；均在用户插话/关闭前已等待。确认是播放结束/回执链路停滞，不是5次上限；PCM时钟比较漏回调已条件模拟复现，实际底层时序仍需原生验证。只读诊断未改运行代码/版本，feature仍false → `docs/testing/2026-11-07-robot-playback-ack-stall-audit.md`。
 
 - [2026-11-07] [用户·FIX/implemented] 青蓝内胆加柔和持续自发光，透过透明厚壳可见，保留曲面明暗；睡眠粉灯继续独立控制。真实WebGL开关对比、去环境光自发光证明和浅深底/小尺寸确认，原生观感待确认。0.4.51→0.4.52，见 `docs/testing/2026-11-07-companion-core-emission.md`。
@@ -706,6 +708,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-07] PCM播放完成以本段实际节点ended为准，AudioContext.currentTime与排程结束时刻可能有毫秒级偏差；末次onended漏掉marker后没有后续事件可补发。传输heartbeat只保持HTTP活动，绝不能用来确认播放或代替任务进度。受控原生复现见 `docs/testing/2026-11-07-voice-playback-ack-fix.md`。
 
 - [2026-11-06] 演示讲解的完成必须以播放器ended并返回playback_completed=true为准，Host accepted或TTS合成成功不表示播完；打断后同批后续操作跳过、重载不重放声音 — 避免讲解尚在播放就翻页、已停止却晚到发声或重复朗读。
 
