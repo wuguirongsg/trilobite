@@ -242,35 +242,6 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-/** 同一连续壳体在固定高度换材质色，避免上下壳重叠或透出黑缝。 */
-function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
-  shader.uniforms.shellUpper = { value: new THREE.Color("#078e9e") };
-  shader.uniforms.shellLower = { value: new THREE.Color("#f1f4ee") };
-  shader.vertexShader = "varying float vShellHeight;\n" + shader.vertexShader;
-  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\nvShellHeight = position.y;");
-  shader.fragmentShader = "varying float vShellHeight;\nuniform vec3 shellUpper;\nuniform vec3 shellLower;\n" + shader.fragmentShader;
-  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>",
-    `#include <color_fragment>
-    float upperShell = smoothstep(-0.40, -0.38, vShellHeight);
-    diffuseColor.rgb *= mix(shellLower, shellUpper, upperShell);
-    diffuseColor.a *= mix(0.68, 0.84, upperShell);`);
-  shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
-    "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, roughnessFactor, upperShell);");
-  // 视线越贴着曲面，等效穿过塑料的路径越长，产生带色吸收而不是平面描边。
-  shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
-    `#include <normal_fragment_maps>
-    float shellCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
-    float shellPath = min((1.0 / shellCos - 1.0) * 0.24, 2.0);
-    vec3 shellDensity = mix(vec3(1.1, 0.95, 0.85), vec3(3.0, 1.6, 1.35), upperShell);
-    diffuseColor.rgb *= exp(-shellDensity * shellPath);
-    float shellEdge = smoothstep(0.35, 0.92, 1.0 - shellCos);
-    diffuseColor.a = mix(diffuseColor.a, 0.98, shellEdge);`);
-  shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
-    THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
-      "material.transmission = transmission * mix(1.0, 0.2, upperShell) * (1.0 - shellEdge * 0.65);"));
-}
-
 /** 无色水晶也有烟灰厚边；只衰减体色，物理反射高光仍由原材质计算。 */
 function shadeCrystalEdges(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
   shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
@@ -283,16 +254,6 @@ function shadeCrystalEdges(shader: Parameters<THREE.Material["onBeforeCompile"]>
   shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
     THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
       "material.transmission = transmission * (1.0 - crystalEdge * 0.65);"));
-}
-
-/** 下壳保持空透，避免同形实心内胆把水晶材质重新填成白色塑料。 */
-function trimShellCore(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
-  shader.vertexShader = "varying float vCoreHeight;\n" + shader.vertexShader;
-  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\nvCoreHeight = position.y;");
-  shader.fragmentShader = "varying float vCoreHeight;\n" + shader.fragmentShader;
-  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>",
-    "#include <color_fragment>\nif (vCoreHeight < -0.39) discard;");
 }
 
 /** 薄面板用二维轮廓挤出：圆角不受面板厚度限制，边缘另加细小倒角。 */
@@ -1131,7 +1092,7 @@ function RobotShell({
 
   return (
     <>
-      {/* 柔亮的塑料壳与奶白边框：避免低照明下又变成一块黑色金属。 */}
+      {/* 柔光棚照亮透明厚壳与青蓝内胆，保留曲面的折射和边缘高光。 */}
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
@@ -1144,53 +1105,51 @@ function RobotShell({
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
         {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
         <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
-          <meshStandardMaterial color="#638e8c" roughness={0.45} onBeforeCompile={trimShellCore} />
+          <meshStandardMaterial color="#078e9e" roughness={0.3} />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
-          <meshPhysicalMaterial color="#e6f5f2" onBeforeCompile={shadeCrystalEdges} roughness={0.1} clearcoat={1}
-            clearcoatRoughness={0.06} transparent opacity={0.68} transmission={0.45}
+          <meshPhysicalMaterial color="#ffffff" onBeforeCompile={shadeCrystalEdges} roughness={0.1} clearcoat={1}
+            clearcoatRoughness={0.06} transparent opacity={0.3} transmission={0.95}
             thickness={0.17} ior={1.48} attenuationColor="#efffff" attenuationDistance={1.4}
             depthWrite={false} />
         </mesh>
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
             color="#ffffff"
-            onBeforeCompile={tintShell}
-            transmission={0.45}
+            onBeforeCompile={shadeCrystalEdges}
+            transmission={1}
             thickness={0.32}
             ior={1.48}
             attenuationColor="#efffff"
             attenuationDistance={1.4}
             depthWrite={false}
-            metalness={0.02}
-            roughness={0.19}
-            clearcoat={1}
-            clearcoatRoughness={0.14}
+            metalness={0}
+            roughness={0.1}
+            clearcoat={0.65}
+            clearcoatRoughness={0.06}
+            envMapIntensity={0.65}
             transparent
-            opacity={1}
-            iridescence={0.3}
-            iridescenceIOR={1.3}
-            iridescenceThicknessRange={[180, 420]}
+            opacity={0.3}
             emissiveIntensity={0}
           />
         </mesh>
 
         <mesh geometry={geometries.bezel} position={[0, 0, 0.66]}>
           <meshPhysicalMaterial
-            color="#e6f5f2"
+            color="#ffffff"
             onBeforeCompile={shadeCrystalEdges}
             metalness={0}
             roughness={0.1}
             transparent
-            opacity={0.68}
-            transmission={0.45}
+            opacity={0.3}
+            transmission={0.95}
             thickness={BEZEL.depth}
             ior={1.48}
             attenuationColor="#efffff"
             attenuationDistance={1.4}
             clearcoat={1}
             clearcoatRoughness={0.06}
-            envMapIntensity={1.2}
+            envMapIntensity={0.8}
             depthWrite={false}
           />
         </mesh>
