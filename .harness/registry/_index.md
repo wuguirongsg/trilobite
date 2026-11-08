@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-08 11:56] DECISION DESIGN/proposed Logo伙伴形态03：手板前后加厚，拆分上臂/勾形前臂，肩肘双轴夹片/轴芯和连接间隙；预览可点击转动，保留加粗推进脚/下喷气与无天线。真实WebGL两姿态/118×144及轴角变化确认，独立静态审阅ship/文档核对通过，正式版本/features不改 → ../../docs/design/2026-11-08-logo-companion-proposal.md
+
 [2026-11-07 22:58] FIX 语音ack按实际PCM节点ended/段落边界确认，修复毫秒时钟差导致漏回调；网络pump独立解析、2秒无声心跳和generated/output/received/marker日志补齐。受控6ms偏差原生旧版卡住、修复版14段36160ms全ack，约2.7秒打断无旧ack；473后端/184前端、TS/UI/debug包及版本检查通过，0.4.52→0.4.53，9461f173。真实供应商/麦克风仍待重载复测，feature false；用户应用/目标/机器人外观未改 → ../../docs/testing/2026-11-07-voice-playback-ack-fix.md
 
 [2026-11-07 22:39] VERIFY 机器人连续讲解停滞确认落在语音结束/播放ack：22:29已end且playing=false无ack，22:32第三段后端end但前端未消费；约113秒仍等待，非工具次数/整轮90秒。PCM时钟比较漏回调条件模拟复现，真实两种停滞底层仍待查；未改运行代码/版本/UI，保留Cargo.lock → ../../docs/testing/2026-11-07-robot-playback-ack-stall-audit.md
