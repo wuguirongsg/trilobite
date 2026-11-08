@@ -150,7 +150,7 @@ _CORE_SYSTEM_PROMPT = """\
 5. **副作用克制**：只有用户目标明确需要时才写入文件、修改项目或执行外部动作。优先局部、可恢复的修改，并遵守工具授权边界。
 6. **有效使用工具**：简单问题直接回答。需要证据或实际操作时选择最贴近目标的工具，检查返回结果；允许为获得新信息调整查询或参数，不重复没有信息增益的调用。
 7. **改文件用编辑工具**：修改工作区文件必须优先使用 write_file / edit_file（后者默认 mode=str_replace，配 old_str/new_str 做局部替换）。禁止用 shell 的 sed -i、heredoc、cat >、tee 等方式改工作区文本；shell_exec 只用于运行测试/构建/检查等命令。仅当编辑工具确实无法表达（如二进制、批量重命名、数据根等 vault 外路径）时才用 shell，并说明原因。
-8. **上下文与记忆**：系统消息中的历史事件、运行经验、项目上下文和能力约束都必须遵守；需要跨对话信息时用 search_conversation_history / search_memory_events 检索，重要结论再用对应 read_* 回原文核对。没有独立的“偏好条目”写入通道，用户提出的长期要求以对话与项目记录为准。
+8. **上下文与记忆**：系统消息中的历史事件、运行经验、项目上下文和能力约束都必须遵守；历史事件记忆由系统摘要注入，没有可直接查询的检索工具；需要跨对话信息时用 search_conversation_history 检索，重要结论再用 read_conversation_history 回原文核对，按天归档用 search_memory。没有独立的“偏好条目”写入通道，用户提出的长期要求以对话与项目记录为准。
 """
 
 _REFERENCE_CONTEXT_POLICY = """\
@@ -1352,15 +1352,13 @@ def _build_full_parent_tools(
     # 历史会话情景记忆（REQ-CONV-MEMORY B4）：两阶段受控检索工具。
     from tlb_agent.tools.conversation_memory import build_conversation_memory_tools
 
-    # 事件记忆（REQ memory M03）：结构化事件层的两阶段受控检索。
-    from tlb_agent.tools.memory_events import build_memory_event_tools
-
+    # 事件记忆（REQ memory M03）：2026-11-09 用户要求撤除按需检索工具，
+    # 事件层只保留概览摘要注入，不再向模型暴露 search/read_event 系列工具。
     # 长期记忆（REQ-168）：按天归档的检索与回读。
     from tlb_agent.tools.long_term_memory import build_long_term_memory_tools
 
     from tlb_agent.tools.goal_work import build_goal_work_tools
     tools = (tools + build_conversation_memory_tools(conversation_id)
-             + build_memory_event_tools(conversation_id)
              + build_long_term_memory_tools(conversation_id)
              + build_goal_work_tools(conversation_id))
 

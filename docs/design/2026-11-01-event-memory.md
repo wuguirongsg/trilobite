@@ -76,7 +76,7 @@ SQLite保存事件正文、来源、修订、游标、队列、摘要版本、�
 
 检索同时支持语义、关键词/专名、时间/项目/事件类型/actor过滤；先按可信访问范围过滤再取top-k，避免全库top-k后过滤造成漏召回。返回简洁事件、发生时间、来源、核验状态及原文入口。LanceDB支持预过滤，参考[官方过滤文档](https://docs.lancedb.com/search/filtering/)；实际API以仓库安装版本测试为准。
 
-保留第一版的按需工具：`search_memory_events`、`read_memory_event`、`read_memory_source`。在检索结果后仍按当前目标、适用条件、重复和时效筛选，向量命中不意味着必须注入。关键项目约束/未完成承诺另有结构化候选通道，不能只靠词向量相似性找回。
+**2026-11-09 更新（用户决策）**：撤除按需检索工具 `search_memory_events`、`read_memory_event`、`read_memory_source`，事件记忆不再提供模型可调用的查询入口，只经总体记忆摘要注入上下文。`tools/memory_events.py` 的检索/回读实现与 `build_memory_event_tools` 保留，供后台概览与测试使用；检索仍按可信范围先过滤再取 top-k，关键项目约束/未完成承诺继续依赖结构化候选通道，不能只靠词向量相似性找回。
 
 ## 5. 总体记忆与周期更新
 

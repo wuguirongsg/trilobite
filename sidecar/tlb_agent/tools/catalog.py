@@ -274,15 +274,6 @@ def build_tools_catalog() -> dict[str, Any]:
         "tools": [_tool_entry(t, ["conditional"]) for t in
                   build_unbound_project_discovery_tools("__catalog__") + build_conversation_memory_tools("__catalog__")],
     })
-    from tlb_agent.tools.memory_events import build_memory_event_tools
-
-    groups.append({
-        "id": "conditional:event-memory",
-        "name": "历史事件记忆",
-        "kind": "conditional",
-        "description": "按当前会话的项目范围检索结构化历史事件，并可回读来源原文。",
-        "tools": [_tool_entry(t, ["conditional"]) for t in build_memory_event_tools("__catalog__")],
-    })
     from tlb_agent.tools.long_term_memory import build_long_term_memory_tools
 
     groups.append({

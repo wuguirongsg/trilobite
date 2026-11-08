@@ -293,6 +293,24 @@ def get_pack_meta(pack_id: str) -> dict[str, Any] | None:
     return {"id": pack.id, "name": pack.name, "description": pack.description}
 
 
+def _tool_brief(tool: BaseTool, limit: int = 16) -> str:
+    """取工具用途的首句短语，供目录做「能干什么」判断，不搬运参数。"""
+    text = " ".join((tool.description or "").strip().split())
+    text = re.sub(r"（[^）]*）", "", text).strip()
+    for sep in ("。", "；", "，", "：", " - "):
+        head = text.split(sep, 1)[0].strip()
+        if len(head) >= 4:
+            text = head
+            break
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    # 截断落在英文/路径中间时回退到前一个空格，避免留下 "agent-scratch/da…" 这类噪音。
+    if re.search(r"[A-Za-z0-9/_.-]$", cut) and " " in cut:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip() + "…"
+
+
 def build_pack_catalog(loaded_ids: set[str]) -> str:
     lines = [
         "## 工具包目录",
@@ -301,6 +319,11 @@ def build_pack_catalog(loaded_ids: set[str]) -> str:
     for pack_id, pack in PACK_CATALOG.items():
         loaded = " [已加载]" if pack_id in loaded_ids else ""
         lines.append(f"- {pack_id}{loaded} — {pack.description}")
+        briefs: list[str] = []
+        for tool in pack.tools:
+            brief = _tool_brief(tool)
+            briefs.append(f"{tool.name}（{brief}）" if brief else tool.name)
+        lines.append(f"  - 工具：{'、'.join(briefs)}")
     return "\n".join(lines)
 
 

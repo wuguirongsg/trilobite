@@ -2441,8 +2441,8 @@
     {
       "id": "feat-memory-event-retrieval",
       "priority": "P0",
-      "description": "事件向量与关键词检索、过滤及明细原文工具",
-      "acceptance": "独立LanceDB投影可重建，先范围过滤再取top-k；专名/日期/项目/修订/约束检索及原文一致性通过；工具标历史参考，索引失败不阻断chat。",
+      "description": "事件向量与关键词检索、过滤（供概览注入；按需查询工具已于 2026-11-09 撤除）",
+      "acceptance": "独立LanceDB投影可重建，先范围过滤再取top-k；专名/日期/项目/修订/约束检索及原文一致性通过；索引失败不阻断chat。2026-11-09 起不再向模型暴露 search_memory_events/read_memory_event/read_memory_source，事件记忆只经概览摘要注入。",
       "depends_on": [
         "feat-memory-event-capture"
       ],
@@ -2456,7 +2456,7 @@
       "id": "feat-memory-overview-context",
       "priority": "P0",
       "description": "周期总体记忆与主聊天B/A语音上下文装配",
-      "acceptance": "概览正文不超过2000字符、有来源水位/版本和失败状态，空闲不调用、纠正删除撤权失效、各入口及tiny覆盖；历史仅供参考和按需查询，真实模型相关/无关/冲突/历史命令对照无无关操作。",
+      "acceptance": "概览正文不超过2000字符、有来源水位/版本和失败状态，空闲不调用、纠正删除撤权失效、各入口及tiny覆盖；历史仅供参考、不提供按需查询工具，真实模型相关/无关/冲突/历史命令对照无无关操作。",
       "depends_on": [
         "feat-memory-event-retrieval"
       ],
