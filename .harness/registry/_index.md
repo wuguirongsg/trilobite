@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-08 12:19] DECISION DESIGN/proposed 机械手尖由平切矩形改圆弧微勾指腹，末端略收窄并倒圆，左右镜像/厚度/浅银灰/关节保持；浏览器正侧/姿态切换与缩略图确认。仅预览，版本/features不变 → ../../docs/design/2026-11-08-logo-companion-proposal.md
+
 [2026-11-08 12:12] DECISION DESIGN/proposed Logo伙伴配色：原绿色手板及圆柱舱体改浅银灰#A2A8AD，关节/侧壁/喷嘴统一深灰#3B5157；保留水晶头部/青蓝喷气与可动关节，真实浏览器确认及截图。仅预览，正式代码/版本/features不变 → ../../docs/design/2026-11-08-logo-companion-proposal.md
 
 [2026-11-08 11:56] DECISION DESIGN/proposed Logo伙伴形态03：手板前后加厚，拆分上臂/勾形前臂，肩肘双轴夹片/轴芯和连接间隙；预览可点击转动，保留加粗推进脚/下喷气与无天线。真实WebGL两姿态/118×144及轴角变化确认，独立静态审阅ship/文档核对通过，正式版本/features不改 → ../../docs/design/2026-11-08-logo-companion-proposal.md
