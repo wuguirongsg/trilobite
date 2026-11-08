@@ -105,10 +105,10 @@ async fn show_quick_capture_window(app: tauri::AppHandle) {
  */
 const COMPANION_EXPANDED_SIZE: (f64, f64) = (1180.0, 780.0);
 const COMPANION_EXPANDED_MIN: (f64, f64) = (960.0, 640.0);
-const COMPANION_COMPACT_SIZE: (f64, f64) = (118.0, 102.0);
+const COMPANION_COMPACT_SIZE: (f64, f64) = (118.0, 144.0);
 /// 挂件允许缩放的边界：默认尺寸的 1/2 与 2 倍（REQ-158）。
-const COMPANION_COMPACT_MIN: (f64, f64) = (59.0, 51.0);
-const COMPANION_COMPACT_MAX: (f64, f64) = (236.0, 204.0);
+const COMPANION_COMPACT_MIN: (f64, f64) = (59.0, 72.0);
+const COMPANION_COMPACT_MAX: (f64, f64) = (236.0, 288.0);
 /// 气泡态窗口的下限：再小就没法同时放下机器人和一块可读的气泡（REQ-173）。
 const COMPANION_BUBBLE_MIN: (f64, f64) = (240.0, 168.0);
 
@@ -121,7 +121,7 @@ struct CompanionWindowMemory {
     compact_size: Option<(f64, f64)>,
     compact: bool,
     /// 气泡态（REQ-173）：窗口临时放大成「机器人 + 气泡」的包围盒。
-    /// 等比纠偏与光标跟随都以挂件窗口本身为基准，放大后必须让路，否则会把布局拉回 118:102。
+    /// 等比纠偏与光标跟随都以挂件窗口本身为基准，放大后必须让路，否则会把布局拉回 118:144。
     bubble: bool,
     /// 进入气泡前机器人的屏幕物理矩形 (x, y, w, h)，退出时按它复原。
     bubble_robot: Option<(i32, i32, u32, u32)>,
@@ -222,7 +222,7 @@ fn keep_companion_compact_aspect(app: &tauri::AppHandle) {
         companion_window_memory(|memory| (memory.compact, memory.bubble, memory.compact_size));
     if !compact || bubble {
         // 工作台是自由比例、气泡态是「机器人 + 气泡」的包围盒（REQ-173）：
-        // 两者的 Resized 都不该被拉回挂件的 118:102。
+        // 两者的 Resized 都不该被拉回挂件的 118:144。
         return;
     }
     let Ok(size) = window.inner_size() else {
@@ -335,7 +335,7 @@ fn apply_companion_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(),
                     COMPANION_COMPACT_MAX.1,
                 )))
                 .map_err(|error| error.to_string())?;
-            // 系统级比例约束：拖动时由 AppKit 实时保持 118:102，拖任意一条边都成立。
+            // 系统级比例约束：拖动时由 AppKit 实时保持 118:144，拖任意一条边都成立。
             set_companion_compact_aspect(&window, true)?;
             // 常驻挂件要压在其他窗口之上；展开回工作台时再取消。
             window
@@ -516,7 +516,7 @@ fn apply_companion_bubble_frame(
             window
                 .set_always_on_top(true)
                 .map_err(|error| error.to_string())?;
-            // 挂件的等比约束会把放大后的窗口按 118:102 拉回来，必须先解除。
+            // 挂件的等比约束会把放大后的窗口按 118:144 拉回来，必须先解除。
             set_companion_compact_aspect(&window, false)?;
             window
                 .set_max_size(None::<tauri::LogicalSize<f64>>)

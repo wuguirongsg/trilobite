@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import CompanionRobotLimbs from "./CompanionRobotLimbs";
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
 import {
@@ -332,30 +332,6 @@ function createScreenGeometry(): THREE.ShapeGeometry {
   }
   uv.needsUpdate = true;
   return geometry;
-}
-
-/** 机身下方的柔和落影：一张径向渐变贴图，替代不存在的系统投影。 */
-function createShadowTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 96;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(128, 48, 6, 128, 48, 120);
-    gradient.addColorStop(0, "rgba(0, 0, 0, 0.55)");
-    gradient.addColorStop(0.55, "rgba(0, 0, 0, 0.22)");
-    gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = gradient;
-    ctx.save();
-    ctx.translate(128, 48);
-    ctx.scale(1, 0.38);
-    ctx.translate(-128, -48);
-    ctx.fillRect(0, 0, 256, 96);
-    ctx.restore();
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 function isBlinking(elapsed: number): boolean {
@@ -1054,11 +1030,9 @@ function RobotShell({
   const geometries = useMemo(
     () => ({
       core: createTaperedShellGeometry(),
-      foot: new RoundedBoxGeometry(1.12, 0.17, 0.78, 5, 0.08),
       body: createTaperedShellGeometry(true),
       glass: createRoundedPanelGeometry(GLASS),
       led: createLedFrameGeometry(),
-      shadow: createShadowTexture(),
     }),
     [],
   );
@@ -1066,11 +1040,9 @@ function RobotShell({
   useEffect(
     () => () => {
       geometries.core.dispose();
-      geometries.foot.dispose();
       geometries.body.dispose();
       geometries.glass.dispose();
       geometries.led.dispose();
-      geometries.shadow.dispose();
     },
     [geometries],
   );
@@ -1112,12 +1084,6 @@ function RobotShell({
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
-      {/* 落影画在机身之后：没有系统窗口阴影时，这一层让它看起来是浮着的。 */}
-      <mesh position={[0, -1.12, -0.85]}>
-        <planeGeometry args={[2.5, 0.95]} />
-        <meshBasicMaterial map={geometries.shadow} transparent depthWrite={false} toneMapped={false} />
-      </mesh>
-
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
         {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
         <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
@@ -1126,12 +1092,7 @@ function RobotShell({
             emissive="#12b9d0" emissiveIntensity={0.65}
           />
         </mesh>
-        <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
-          <meshPhysicalMaterial color="#ffffff" onBeforeCompile={shadeCrystalEdges} roughness={0.1} clearcoat={1}
-            clearcoatRoughness={0.06} transparent opacity={0.3} transmission={0.95}
-            thickness={0.17} ior={1.48} attenuationColor="#efffff" attenuationDistance={1.4}
-            depthWrite={false} />
-        </mesh>
+        <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
             color="#ffffff"
@@ -1437,20 +1398,22 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     >
       <Canvas
         className="companion-robot__canvas"
-        camera={{ position: [0, 0, 4.8], fov: 38 }}
+        camera={{ position: [0, 0, 6.5], fov: 38 }}
         frameloop={visible ? "always" : "never"}
         gl={{ alpha: true, antialias: true }}
         dpr={[1, 2]}
       >
-        {/* 明亮的塑料材质，保留暗屏对比。 */}
+        {/* 棚照保留水晶头部透射与金属手脚的反射层次。 */}
         <StudioEnvironment />
         <ambientLight intensity={0.35} />
         <hemisphereLight intensity={0.6} groundColor="#8bbdb6" color="#fff9ed" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
-        <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
-          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion}
-          videoRef={videoRef} />
+        <group position={[0, 0.35, 0]}>
+          <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
+            pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion}
+            videoRef={videoRef} />
+        </group>
       </Canvas>
 
       {/*

@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-08] [用户·BUILD/implemented] 用户采纳方案03并授权正式接入：浅银灰加厚微勾机械手/肩肘关节/圆柱推进器已进入正式组件，接近抬手；挂件118×144、缩放及屏幕命中区/气泡比例同步。86前端/35原生回归与WebGL检查通过，0.4.53→0.4.54；真实桌面需新包重载验收，features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。
+
 - [2026-11-08] [用户·DESIGN/proposed追加] 两侧机械手尖改略向内勾、收窄并倒圆的圆弧指腹，保留浅银灰及板件厚度。预览正侧/姿态切换及小尺寸实看，正式集成仍planned；版本/features不变。见 `docs/design/2026-11-08-logo-companion-proposal.md`。
 
 - [2026-11-08] [用户·DESIGN/proposed追加] 原绿色手板/推进器舱体最终改浅银灰#A2A8AD，关节/侧壁/喷嘴深金属灰#3B5157；替代绿色和全深灰方案。现有预览已更新并实看，正式集成仍planned，版本/features不变。见 `docs/design/2026-11-08-logo-companion-proposal.md`。

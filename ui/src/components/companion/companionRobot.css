@@ -38,15 +38,15 @@ html.companion-compact body {
   cursor: grabbing;
 }
 
-/* 屏幕命中区：对齐 3D 屏幕的投影位置（随挂件等比缩放，居中）。
+/* 屏幕命中区：对齐118×144全身构图中偏上的屏幕，手脚留给原生拖动。
    屏内既能拖窗、也能轻点（REQ-199）：位移越过阈值算拖动，原地松开仍算轻点，
    所以光标用抓取型而不是手型。整块屏即唯一命中区。 */
 .companion-robot__screen {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: 43%;
   width: 68%;
-  height: 58%;
+  height: 38%;
   padding: 0;
   transform: translate(-50%, -50%);
   border: 0;

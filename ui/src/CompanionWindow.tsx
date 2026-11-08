@@ -42,10 +42,10 @@ type WindowMode = "expanded" | "compact";
 const MODE_STORAGE_KEY = "companion:window-mode";
 
 /**
- * 挂件窗口的宽高比：与宿主 `COMPANION_COMPACT_SIZE`（118×102）保持一致。
+ * 挂件窗口的宽高比：与宿主 `COMPANION_COMPACT_SIZE`（118×144）保持一致。
  * 挂件态受系统级等比约束，所以这个比例本身就是「窗口还在挂件态」的判据。
  */
-const COMPANION_ASPECT = 118 / 102;
+const COMPANION_ASPECT = 118 / 144;
 
 /** 宿主返回的屏幕度量：物理像素，机器人矩形在气泡态下仍是进入前的那一块。 */
 interface ScreenMetrics {
@@ -164,7 +164,7 @@ export default function CompanionWindow() {
     try {
       // 上一版竞态可能把窗口留在放大态（窗口放大了、气泡却没留下）：这里先按挂件复原一次。
       // 不复原的话，下面测到的「机器人矩形」就是那整块放大窗口，机器人只会继续被放大。
-      // 挂件态受 118:102 的等比约束，只有异常态才会脱离这个比例。
+      // 挂件态受 118:144 的等比约束，只有异常态才会脱离这个比例。
       const viewportAspect = window.innerWidth / Math.max(1, window.innerHeight);
       if (Math.abs(viewportAspect - COMPANION_ASPECT) > 0.08) {
         await invoke("set_companion_bubble_frame", { frame: null }).catch(() => {});

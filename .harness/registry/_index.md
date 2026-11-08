@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-08 13:20] DONE BUILD Logo伙伴方案03正式接入：浅银灰加厚微勾手/肩肘轴/推进器、接近抬手，挂件118×144与屏幕命中区/气泡适配；86前端/35原生及真实WebGL通过，debug app/内嵌资源核对通过，0.4.53→0.4.54。待新包重载后原生体验确认，features不变 → sessions/2026-11-08-1320.md
+
 [2026-11-08 12:19] DECISION DESIGN/proposed 机械手尖由平切矩形改圆弧微勾指腹，末端略收窄并倒圆，左右镜像/厚度/浅银灰/关节保持；浏览器正侧/姿态切换与缩略图确认。仅预览，版本/features不变 → ../../docs/design/2026-11-08-logo-companion-proposal.md
 
 [2026-11-08 12:12] DECISION DESIGN/proposed Logo伙伴配色：原绿色手板及圆柱舱体改浅银灰#A2A8AD，关节/侧壁/喷嘴统一深灰#3B5157；保留水晶头部/青蓝喷气与可动关节，真实浏览器确认及截图。仅预览，正式代码/版本/features不变 → ../../docs/design/2026-11-08-logo-companion-proposal.md

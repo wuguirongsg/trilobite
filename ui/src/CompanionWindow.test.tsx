@@ -63,7 +63,7 @@ describe("CompanionWindow 气泡形态", () => {
     mocks.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
       if (command === "get_companion_screen_metrics") {
         return {
-          robot: { x: 100, y: 200, width: 236, height: 204 },
+          robot: { x: 100, y: 200, width: 236, height: 288 },
           workArea: { x: 0, y: 0, width: 2880, height: 1800 },
           scaleFactor: 2,
         };
@@ -115,17 +115,17 @@ describe("CompanionWindow 气泡形态", () => {
     expect(dialog).toBeTruthy();
 
     const robotBox = container.querySelector<HTMLElement>("[data-testid='robot']")!.parentElement!;
-    // 进入前的挂件是 236×204 物理 / scale 2 = 118×102 逻辑。
+    // 进入前的挂件是 236×288 物理 / scale 2 = 118×144 逻辑。
     expect(robotBox.style.width).toBe("118px");
-    expect(robotBox.style.height).toBe("102px");
+    expect(robotBox.style.height).toBe("144px");
   });
 
-  it("窗口放大与气泡必须成对：放大后的 frame 就是「机器人 118×102 + 气泡 340×268」", async () => {
+  it("窗口放大与气泡必须成对：放大后的 frame 就是「机器人 118×144 + 气泡 340×268」", async () => {
     await openBubble();
 
-    // robot 逻辑矩形 118×102 @ (50,100)，工作区 1440×900 → 右侧富余最多（632 > 420）。
-    // 窗口 = 118 + 10 + 340 宽、max(102,268) 高；窗口原点抵消掉机器人的内偏移。
-    expect(FRAMES[FRAMES.length - 1]).toEqual({ width: 468, height: 268, x: 100, y: 34 });
+    // robot 逻辑矩形 118×144 @ (50,100)，工作区 1440×900 → 右侧富余最多（632 > 420）。
+    // 窗口 = 118 + 10 + 340 宽、max(144,268) 高；窗口原点抵消掉机器人的内偏移。
+    expect(FRAMES[FRAMES.length - 1]).toEqual({ width: 468, height: 268, x: 100, y: 76 });
     expect(container.querySelector("[aria-label='语音对话']")).toBeTruthy();
   });
 

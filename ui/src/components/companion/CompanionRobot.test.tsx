@@ -65,7 +65,7 @@ describe("robot animation after render-clock reset", () => {
     // Effects (Host polling and environment-map setup) intentionally do not run here.
     renderToStaticMarkup(<CompanionRobot onExpand={() => {}} onVoice={() => {}}
       onShowBubble={() => {}} voiceState={voiceState} />);
-    expect(frames).toHaveLength(2);
+    expect(frames).toHaveLength(4);
   }
 
   function frame(seconds: number, renderSeconds: number) {
