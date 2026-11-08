@@ -2,8 +2,22 @@ import { Send, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { bubbleIdleExpired, type BubbleSide } from "./companionBubbleLayout";
 import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
+import type { VoiceAuthRequest } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import "./companionBubble.css";
+
+/** 授权卡片上的按钮：气泡配色随表情变化，内联样式比新增一份样式表更不容易撞色。 */
+const authButtonStyle: CSSProperties = {
+  flex: 1,
+  padding: "4px 8px",
+  fontSize: 12,
+  lineHeight: 1.6,
+  borderRadius: 999,
+  border: "1px solid currentColor",
+  background: "transparent",
+  color: "inherit",
+  cursor: "pointer",
+};
 
 export interface CompanionBubbleProps {
   /** 气泡相对机器人的方位：决定指针三角朝哪一边。 */
@@ -22,6 +36,10 @@ export interface CompanionBubbleProps {
   hasPrevious: boolean;
   /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
   onResumePrevious(): void;
+  /** 待用户点按的授权请求（REQ-204）；有它时气泡不会因空闲自动收起。 */
+  authRequest?: VoiceAuthRequest | null;
+  /** 回传授权决定。 */
+  onAuthDecide?(approved: boolean): void;
 }
 
 /**
@@ -42,6 +60,8 @@ export default function CompanionBubble({
   onActivity,
   hasPrevious,
   onResumePrevious,
+  authRequest,
+  onAuthDecide,
 }: CompanionBubbleProps) {
   const [draft, setDraft] = useState("");
   const focusedRef = useRef(false);
@@ -62,13 +82,16 @@ export default function CompanionBubble({
     closingRef.current = false;
     const timer = window.setInterval(() => {
       if (closingRef.current) return;
+      // 有待点按的授权时永不自动收起：收起来等于替用户按了「不允许」，
+      // 而他可能只是还没看到。
+      if (authRequest) return;
       const typing = focusedRef.current || draftRef.current.trim().length > 0;
       if (!bubbleIdleExpired(lastActivityAt, Date.now(), typing)) return;
       closingRef.current = true;
       onClose();
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [lastActivityAt, onClose]);
+  }, [lastActivityAt, onClose, authRequest]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -93,6 +116,56 @@ export default function CompanionBubble({
             <X size={13} />
           </button>
         </header>
+
+        {authRequest ? (
+          // 授权卡片（REQ-204）：放在消息列表上方，不混进对话正文——
+          // 它不是机器人说的话，而是一个必须由人做的决定。
+          <div
+            role="alertdialog"
+            aria-label="需要你确认的操作"
+            style={{
+              margin: "0 8px 8px",
+              padding: "8px 10px",
+              borderRadius: 10,
+              border: "1px solid currentColor",
+              background: "rgba(0,0,0,0.06)",
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            <div style={{ fontWeight: 600 }}>{authRequest.tool || "需要确认的操作"}</div>
+            {authRequest.summary ? (
+              <pre
+                style={{
+                  margin: "4px 0",
+                  padding: "4px 6px",
+                  borderRadius: 6,
+                  background: "rgba(0,0,0,0.08)",
+                  fontSize: 11,
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-all",
+                  maxHeight: 96,
+                  overflow: "auto",
+                }}
+              >
+                {authRequest.summary}
+              </pre>
+            ) : null}
+            <div style={{ opacity: 0.75 }}>{authRequest.reason || "这个操作会执行命令或获取画面"}</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button type="button" onClick={() => onAuthDecide?.(false)} style={authButtonStyle}>
+                不允许
+              </button>
+              <button
+                type="button"
+                onClick={() => onAuthDecide?.(true)}
+                style={{ ...authButtonStyle, fontWeight: 600 }}
+              >
+                允许一次
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="companion-bubble__list" ref={listRef} aria-live="polite">
           {messages.length === 0 ? (

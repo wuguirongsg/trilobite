@@ -37,6 +37,8 @@ class VoiceService:
         self.tested = {"asr": "unverified", "tts": "unverified"}
         self._tool_tasks: VoiceToolTasks | None = None
         self._b_bridge = None
+        # 语音侧授权桥（REQ-204）：需要人工批准的工具调用在这里等待点按。
+        self._auth_bridge = None
         self._local_engine = None
         self._download: dict = {"running": False, "phase": "", "model": "", "file": "",
                                 "downloaded": 0, "total": 0, "error": ""}
@@ -69,6 +71,19 @@ class VoiceService:
             from .b_bridge import VoiceBBridge
             self._b_bridge = VoiceBBridge(self.tool_tasks.journal.parent / "b-delegations.sqlite3")
         return self._b_bridge
+
+    @property
+    def auth_bridge(self):
+        """语音侧授权桥（REQ-204）。
+
+        惰性构造而不是在 __init__ 里建：不需要授权的会话（纯聊天、只读查询）
+        完全不该碰这条通路。
+        """
+        if self._auth_bridge is None:
+            from .auth_bridge import VoiceAuthBridge
+
+            self._auth_bridge = VoiceAuthBridge()
+        return self._auth_bridge
 
     @property
     def local_root(self) -> Path:
@@ -246,6 +261,9 @@ class VoiceService:
             self.cancel(turn_id)
         if self._b_bridge is not None:
             self._b_bridge.close(session_id)
+        if self._auth_bridge is not None:
+            # 会话已经没了，卡在授权上的调用立刻按「未批准」收尾，不等超时。
+            self._auth_bridge.cancel_session(session_id)
         await manager.close(session_id, window_id)
         if task:
             await asyncio.gather(asyncio.shield(task), return_exceptions=True)

@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
-import { VoiceDialogue } from "../../lib/voice/dialogue";
+import { VoiceDialogue, type VoiceAuthRequest } from "../../lib/voice/dialogue";
 import { requestIdentity, voiceFetch, type VoiceConnection } from "../../lib/voice/client";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
@@ -46,6 +46,10 @@ export interface CompanionVoiceSession {
   hasPrevious: boolean;
   /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
   resumePrevious(): void;
+  /** 待用户点按的授权请求（REQ-204）；null 表示当前没有。 */
+  pendingAuth: VoiceAuthRequest | null;
+  /** 回传授权决定：批准只对当前这条请求生效，失效时给出错误提示。 */
+  decideAuth(approved: boolean): Promise<void>;
 }
 
 /** 会话里最多保留的轮次：气泡是当下对话的实时视图，滚太长的历史既没用也吃内存。 */
@@ -84,6 +88,10 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [lastActivityAt, setLastActivityAt] = useState(0);
   /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
   const [hasPrevious, setHasPrevious] = useState(false);
+  /** 待点按的授权请求（REQ-204）：同时只会有一条，后到的覆盖前一条。 */
+  const [pendingAuth, setPendingAuth] = useState<VoiceAuthRequest | null>(null);
+  const pendingAuthRef = useRef<VoiceAuthRequest | null>(null);
+  pendingAuthRef.current = pendingAuth;
   const session = useRef<{ loop?: VoiceLoop; dialogue?: VoiceDialogue } | null>(null);
   /** 连续被打断且判为旁听的次数（REQ-194）；一轮播完、针对本人插话或叫名字时归零。 */
   const continueCount = useRef(0);
@@ -179,6 +187,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     // 会话结束就清空气泡内容：再开一次是从零开始的一段对话，不是接着上次。
     setMessages([]);
     setHasPrevious(false);
+    // 会话结束，卡在授权上的那条立刻作废：界面不再留一个点不动的按钮。
+    setPendingAuth(null);
     setLastActivityAt(0);
     setState("idle");
   }, []);
@@ -350,6 +360,13 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             if (!playing && !speakingRef.current) continueCount.current = 0;
           },
           onBUpdate: () => { if (valid()) void refreshConvIndex(); },
+          // 授权请求（REQ-204）：先亮出卡片再等点按。不接这个回调的话后端会按
+          // 未批准处理，所以这里的 setState 不是「顺便刷新界面」而是链路的一环。
+          onAuthRequest: (request) => {
+            if (!valid()) return;
+            setPendingAuth(request);
+            setLastActivityAt(Date.now());
+          },
           // 空串表示这一轮开始（先占一条空消息），随后每次句子事件回传的都是累计全文。
           onText: (generated) => {
             if (!valid()) return;
@@ -398,6 +415,24 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   }, [appendMessage]);
 
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
+
+  /**
+   * 回传一次授权决定（REQ-204）。
+   *
+   * 先清掉卡片再发请求：重复点按不会发出第二次决策，也避免界面停在一个
+   * 已经处理过的按钮上。后端说失效时（409）用错误提示如实告知。
+   */
+  const decideAuth = useCallback(async (approved: boolean) => {
+    const request = pendingAuthRef.current;
+    const dialogue = session.current?.dialogue;
+    if (!request || !dialogue) return;
+    setPendingAuth(null);
+    try {
+      await dialogue.decideAuth(request.authId, approved);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "这条授权请求已失效");
+    }
+  }, []);
 
   /**
    * 接着上一段说（REQ-196）：把更早那一段的最近轮次接回当前对话。
@@ -454,5 +489,5 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   }, [stop]);
 
   return { state, error, active: isVoiceSessionActive(state), messages, lastActivityAt, toggle, sendText, touch,
-    hasPrevious, resumePrevious };
+    hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }

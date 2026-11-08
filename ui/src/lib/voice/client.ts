@@ -102,6 +102,14 @@ export async function voiceDownloadModels(): Promise<void> {
 export async function voiceInstallEngine(): Promise<void> {
   await voiceFetch(await voiceConnection(), "/models/engine", {});
 }
+/** 回传一次语音授权决定（REQ-204）。已超时或已取消的请求由后端返回 409。 */
+export async function voiceDecideAuth(
+  connection: VoiceConnection, requestId: string, authId: string, approved: boolean,
+): Promise<void> {
+  await voiceFetch(connection, "/auth/decision", {
+    ...requestIdentity(connection, requestId), auth_id: authId, approved,
+  });
+}
 export function requestIdentity(connection: VoiceConnection, requestId: string) {
   return { request_id: requestId, window_id: connection.window_id };
 }

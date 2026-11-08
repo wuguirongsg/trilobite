@@ -1,9 +1,9 @@
-import { requestIdentity, voiceFetch, type VoiceConnection } from "./client";
+import { requestIdentity, voiceFetch, voiceDecideAuth, type VoiceConnection } from "./client";
 import { PcmPlayer } from "./pcmPlayer";
 
 export interface DialogueMessage { role: "user" | "assistant"; content: string }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required";
   request_id: string;
   segment?: number;
   text?: string;
@@ -19,6 +19,21 @@ export interface DialogueEvent {
   public_text_ms?: number;
   playback_id?: string;
   skipped?: string;
+  /** 授权请求（REQ-204）：与上面几项无关，只在这一类事件上出现。 */
+  auth_id?: string;
+  tool?: string;
+  summary?: string;
+  reason?: string;
+  expires_in_ms?: number;
+}
+
+/** 一条等用户点按的授权请求（REQ-204）。 */
+export interface VoiceAuthRequest {
+  authId: string;
+  tool: string;
+  summary: string;
+  reason: string;
+  expiresInMs: number;
 }
 
 /** Keep draining WebKit's HTTP reader while PCM playback applies backpressure.
@@ -110,6 +125,8 @@ export interface DialogueHandlers {
   onText(text: string): void;
   onError(message: string): void;
   onBUpdate?(): void;
+  /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
+  onAuthRequest?(request: VoiceAuthRequest): void;
 }
 
 /** 会话段的接续参数（REQ-196）：由 /voice/thread/resume 给出。 */
@@ -326,6 +343,15 @@ export class VoiceDialogue {
           throw new Error("语音回答轮次已失效");
         }
         if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
+        if (event.type === "auth_required") {
+          // 请求先于对应工具执行到达：这里只转给界面，决策由 decideAuth 回传。
+          // 不 continue 的话会掉进下面的 sentence 分支，把空文本当成一句话。
+          if (event.auth_id) this.handlers.onAuthRequest?.({
+            authId: event.auth_id, tool: event.tool ?? "", summary: event.summary ?? "",
+            reason: event.reason ?? "", expiresInMs: event.expires_in_ms ?? 0,
+          });
+          continue;
+        }
         if (event.type === "sentence") {
           sentences.set(event.segment!, event.text ?? "");
           generated += event.text ?? "";
@@ -392,6 +418,16 @@ export class VoiceDialogue {
     } finally {
       clearInterval(slowTimer);
     }
+  }
+
+  /**
+   * 回传一次授权决定（REQ-204）。
+   *
+   * 批准只对这一个 auth_id 生效：请求已超时、已取消或会话已换时后端返回 409，
+   * 这里如实抛出，让界面显示「点了但没生效」而不是假装成功。
+   */
+  async decideAuth(authId: string, approved: boolean): Promise<void> {
+    await voiceDecideAuth(this.connection, authId, authId, approved);
   }
 
   private async confirmSpeech(turn: Turn, playbackId: string, sentence: string) {

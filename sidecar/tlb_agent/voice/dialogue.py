@@ -182,6 +182,14 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     # handshake for every phrase. The client closes on completion or interruption.
     client = None
 
+    async def emit_event(event: dict) -> None:
+        """把非语音事件插进输出流（REQ-204）。
+
+        目前只有 ``auth_required``：它必须先于对应工具执行到达前端，所以走和
+        sentence/audio 同一个队列，由同一条 NDJSON 流按序送出。
+        """
+        await events.put(event)
+
     async def generate():
         nonlocal first_token_ms, public_text_ms
         buffer, total = "", 0
@@ -222,7 +230,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = notice_text()
         elif req.session_id:
             from .react import react_text
-            stream = react_text(req, service, llm, messages)
+            stream = react_text(req, service, llm, messages, emit_event=emit_event)
         else:
             stream = plain_text()
         speech = None

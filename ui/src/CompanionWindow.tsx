@@ -264,6 +264,13 @@ export default function CompanionWindow() {
     void openBubble();
   }, [voice.messages, mode, bubble, openBubble]);
 
+  // 授权请求必须被看见（REQ-204）：挂件态下不弹气泡，用户根本没有机会点，
+  // 60 秒后它就按未批准超时了——那等于把「没人看见」当成「用户拒绝」。
+  useEffect(() => {
+    if (!voice.pendingAuth || mode !== "compact" || bubble) return;
+    void openBubble();
+  }, [voice.pendingAuth, mode, bubble, openBubble]);
+
   /**
    * 会话结束（点机器人收掉、切走语音所有权、出错）就收气泡：没有内容可看了。
    *
@@ -360,6 +367,8 @@ export default function CompanionWindow() {
               onActivity={voice.touch}
               hasPrevious={voice.hasPrevious}
               onResumePrevious={voice.resumePrevious}
+              authRequest={voice.pendingAuth}
+              onAuthDecide={(approved) => void voice.decideAuth(approved)}
             />
           </>
         ) : (

@@ -17,7 +17,7 @@ import logging
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
                      SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck,
-                     ThreadDetailRequest, PlaybackAck)
+                     ThreadDetailRequest, PlaybackAck, AuthDecision)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
@@ -173,6 +173,19 @@ async def playback_ack(req: PlaybackAck):
         return speech.acknowledge(req)
     except VoiceError as error:
         raise http_error(error) from error
+
+
+@router.post("/auth/decision", dependencies=[Depends(require_token)])
+async def auth_decision(req: AuthDecision):
+    """用户对一条语音授权请求的决定（REQ-204）。
+
+    已超时、已取消或根本不存在的请求返回 409：晚到的决策既不能放行任何东西，
+    也不该让前端以为它批准的那次调用还会执行。
+    """
+    resolved = get_voice_service().auth_bridge.resolve(req.auth_id, req.approved)
+    if not resolved:
+        raise http_error(VoiceError("auth_stale", "这条授权请求已失效", 409))
+    return {"resolved": True, "auth_id": req.auth_id, "approved": req.approved}
 
 
 @router.post("/thread/resume", dependencies=[Depends(require_token)])

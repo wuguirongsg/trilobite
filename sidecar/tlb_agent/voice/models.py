@@ -135,3 +135,15 @@ class QueryResultsRequest(TurnRequest):
 
 class BNotificationAck(SessionRequest):
     notification_id: str = Field(min_length=1, max_length=128)
+
+
+
+class AuthDecision(VoiceRequest):
+    """用户对一条语音授权请求的决定（REQ-204）。
+
+    只带 auth_id 与结论：工具名和参数摘要已经在下发的 ``auth_required`` 事件里，
+    再传一遍就等于给了前端改掉「批准的是哪一件事」的机会。
+    """
+
+    auth_id: str = Field(min_length=1, max_length=80)
+    approved: bool
