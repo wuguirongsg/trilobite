@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-08] [用户·DESIGN/proposed追加] 原绿色手板/推进器舱体最终改浅银灰#A2A8AD，关节/侧壁/喷嘴深金属灰#3B5157；替代绿色和全深灰方案。现有预览已更新并实看，正式集成仍planned，版本/features不变。见 `docs/design/2026-11-08-logo-companion-proposal.md`。
+
 - [2026-11-08] [用户·DESIGN/proposed] Logo伙伴无天线、平板内勾机械手、中央圆柱推进器和向下喷气；最新将手板前后加厚，增加肩/肘独立转轴、夹片轴芯和分段活动。方案03支持预览按钮切换姿态，真实WebGL和118×144确认；正式集成/原生适配仍planned。本次版本/features不改，见 `docs/design/2026-11-08-logo-companion-proposal.md`。
 
 - [2026-11-07] [用户·FIX/implemented，真实供应商待验] 修复机器人语音播放ack漏回调：按实际音频节点ended和每段边界确认，不再一次比较时钟；HTTP独立解析结束事件、2秒无声传输心跳与生成/输出/收到/播放日志补齐。受控6ms偏差下旧版原生卡住、修复版14段36160ms全部ack，打断不复活；473后端/184前端通过，0.4.52→0.4.53，真实麦克风/TTS长演示仍待用户重载复测 → `docs/testing/2026-11-07-voice-playback-ack-fix.md`。
