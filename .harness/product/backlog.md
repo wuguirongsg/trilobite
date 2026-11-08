@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-08] [用户·FIX/implemented] 手部去掉向上回钩，改自然下垂、圆钝末端与轻微内弧，避免武器感；保持板厚/机械关节/银灰/金属底板/推进器及交互。20前端、类型/UI构建及真实WebGL正侧确认，0.4.57→0.4.58；features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。
+
 - [2026-11-08] [用户追加·FIX/implemented] 屏幕下沿改为不透明银灰金属承托底板，双臂与加粗推进器嵌入底板，上方水晶外壳保留；同轮廓分体封闭网格与接缝验证通过，正式WebGL正侧确认。并入本次0.4.55，features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。
 
 - [2026-11-08] [用户·FIX/implemented] 按绿色轮廓将双臂从机身侧面移至底部，直板下伸后内勾；推进器横截面加粗35%，保持银灰/关节/指腹及118×144。WebGL正侧/三档尺寸与20前端回归通过，0.4.54→0.4.55，原生新包观感待重载；features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。

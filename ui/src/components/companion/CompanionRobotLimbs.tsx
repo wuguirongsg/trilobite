@@ -5,7 +5,7 @@ import * as THREE from "three";
 const SILVER = "#a2a8ad";
 const DARK_METAL = "#3b5157";
 
-/** 加厚平板手：上臂和微勾指腹分别围绕肩轴、肘轴活动。 */
+/** 加厚平板手：自然下垂，末端只保留轻微向内的圆润弧度。 */
 function createArmPlate(lower: boolean) {
   const shape = new THREE.Shape();
   if (!lower) {
@@ -17,22 +17,20 @@ function createArmPlate(lower: boolean) {
     shape.lineTo(-0.085, -0.32);
     shape.quadraticCurveTo(-0.115, -0.32, -0.115, -0.29);
   } else {
-    shape.moveTo(1.39, -1.23);
-    shape.lineTo(1.62, -1.23);
-    shape.lineTo(1.62, -1.32);
-    shape.bezierCurveTo(1.62, -1.59, 1.45, -1.73, 1.25, -1.70);
-    shape.bezierCurveTo(1.08, -1.67, 0.94, -1.54, 0.91, -1.39);
-    shape.quadraticCurveTo(0.90, -1.34, 0.95, -1.32);
-    shape.quadraticCurveTo(1.00, -1.30, 1.04, -1.35);
-    shape.bezierCurveTo(1.11, -1.44, 1.16, -1.47, 1.26, -1.47);
-    shape.quadraticCurveTo(1.39, -1.47, 1.39, -1.30);
+    // 从肘部向下延伸，末端轻收内侧并倒圆，不向上回勾。
+    shape.moveTo(-0.115, -0.08);
+    shape.lineTo(0.115, -0.08);
+    shape.bezierCurveTo(0.115, -0.27, 0.07, -0.43, -0.015, -0.535);
+    shape.quadraticCurveTo(-0.055, -0.59, -0.115, -0.585);
+    shape.quadraticCurveTo(-0.185, -0.58, -0.18, -0.515);
+    shape.bezierCurveTo(-0.17, -0.395, -0.115, -0.28, -0.115, -0.08);
   }
   shape.closePath();
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: 0.20, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018,
     bevelSegments: 3, curveSegments: 24, steps: 1,
   });
-  geometry.translate(lower ? -1.505 : 0, lower ? 1.15 : 0, -0.10);
+  geometry.translate(0, 0, -0.10);
   return geometry;
 }
 
