@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-08 22:53] DONE BUILD 工作区 HTML 应用内嵌预览（REQ-209）：isHtmlFile + HtmlPreview（已保存走 asset src、草稿走 srcdoc + base 注入）+ FileWorkspace 源码/预览切换默认预览，sandbox 无 allow-same-origin；18 例新单测、tsc 0 错、全量 1022 passed/1 既有失败、生产构建通过，0.4.58→0.4.59，08a77e6e。真实 Tauri asset+iframe 渲染待用户重载新包确认 → sessions/2026-11-08-2253.md
+
 [2026-11-08 17:11] FIX 手部改自然下垂与轻微内弧、圆钝末端，去掉向上回钩；保留银灰厚板/关节/金属底板和推进器。20前端/类型/UI/debug app/内嵌资源及版本检查、WebGL正侧确认，0.4.57→0.4.58，features不变，原生观感待新包重载 → ../../docs/testing/2026-11-08-logo-companion-integration.md
 
 [2026-11-08 13:44] FIX 底部出臂/推进器横截面×1.35，下沿改不透明银灰金属承托底板，双臂根部与喷口顶环嵌入同一底板，上方保留水晶；20前端/封闭网格/零缝隙与WebGL正侧及三档尺寸通过，UI/debug app/版本及内嵌资源核对通过，0.4.54→0.4.55，features不变，原生新包观感待重载 → ../../docs/testing/2026-11-08-logo-companion-integration.md
