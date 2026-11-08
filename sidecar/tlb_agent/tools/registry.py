@@ -3,21 +3,23 @@
 内置工具（always-on，不可关闭）：
   get_current_time, calculator, search_workspace_semantic
   list_dir, read_file, search_files, write_file, edit_file
-  fetch_webpage, read_pdf, read_word, read_excel, read_pptx, read_text
+  fetch_webpage, read_document（PDF/Word/Excel/PPT/文本统一入口）
   web_search, search_arxiv, search_github, search_wikipedia
   shell_exec        — vault 内 shell（无需授权）
   python_repl       — Python 执行（高权限；不是隔离沙箱）
-  playwright_browse — 只读浏览器抓取（无需授权）
+  search_tools      — 在按需包里检索具体工具（工具级发现）
 
 需用户实时授权（auth_required SSE 弹窗）：
   shell_exec_global  — 任意目录 shell
   curl_fetch         — curl 网络请求
   wget_download      — wget 下载
-  playwright_interact — 浏览器交互（click/fill/evaluate）
+  playwright_interact / capture_* / inspect_* — 已移入按需包 browser / capture，仍属授权类
 
 按需加载的工具包（tool_packs，见 tool_packs.py）：
-  academic  — search_datacite, search_openalex, save_data_file, …
+  academic  — search_academic, save_data_file, get_world_bank_indicator
   media     — generate_image, search_image, generate_video_script
+  browser   — browser_observe/act/tabs, playwright_browse/interact
+  capture   — capture_screen/inspect_screen, capture_camera/inspect_camera
   database  — list_databases, query_database, insert_rows, …
   graph     — note_graph_status, search_entities, query_graph_cypher, …
   logic     — solve_with_z3 / start_z3_job（Z3 约束求解；长任务用异步 job）
@@ -48,17 +50,12 @@ from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_ta
 from tlb_agent.tools.article_preview import fetch_article_previews
 from tlb_agent.tools.crawler import fetch_webpage
 from tlb_agent.tools.datasource import fetch_json
-from tlb_agent.tools.documents import (
-    read_excel,
-    read_pdf,
-    read_pptx,
-    read_text,
-    read_word,
-)
+from tlb_agent.tools.documents import read_document
 from tlb_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
 from tlb_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
 from tlb_agent.tools.logs import read_logs
 from tlb_agent.tools.vision import read_image
+from tlb_agent.tools.tool_search import search_tools
 from tlb_agent.tools.device_capture import (
     capture_camera,
     capture_screen,
@@ -97,11 +94,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     # 通用只读 JSON 数据源（REQ-107）：带 TTL 缓存与来源/时刻回填，不登记任何业务品类
     fetch_json,
     fetch_article_previews,
-    read_pdf,
-    read_word,
-    read_excel,
-    read_pptx,
-    read_text,
+    read_document,
     read_image,
     # 网络搜索
     web_search,
@@ -115,21 +108,14 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     start_python_job,
     check_job,
     kill_job,
-    # 浏览器（只读，无需授权）
-    playwright_browse,
-    # 浏览器窗口（Agent 直驱用户正在看的那个页面；未打开或用户已接管时明确拒绝）
-    browser_observe,
-    browser_act,
-    browser_tabs,
+    # 工具级检索：不确定能力在哪个包时先搜，再用 load_tool_pack 加载。
+    search_tools,
     # 需授权的工具（也是 always-on，但 research_agent 在调用前会先发 auth_required）
     shell_exec_global,
     curl_fetch,
     wget_download,
-    playwright_interact,
-    capture_screen,
-    inspect_screen,
-    capture_camera,
-    inspect_camera,
+    # 浏览器与屏幕/摄像头已改为按需包（tool_packs: browser / capture）。
+    # 工具名仍保留在 AUTH_REQUIRED_TOOLS / HIGH_PRIVILEGE 中，授权判定不受影响。
 ]
 
 # 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）

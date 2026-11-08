@@ -55,7 +55,7 @@ print(result)  # print() 输出会返回给用户
 
 `python_repl` 预装了 json / csv / statistics / collections 等 Python 标准库：
 
-1. 用 `search_datacite` / `search_openalex` 找到目标数据集
+1. 用 `search_academic(query, source="datacite")` 或 `source="openalex"` 找到目标数据集
 2. 用 `save_data_file` 下载数据到 agent-scratch/data/ 目录
 3. 用 python_repl 读取并分析：
    - CSV：`csv.DictReader` → `statistics.mean/median/stdev` → print()

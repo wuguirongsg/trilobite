@@ -10,11 +10,10 @@ version: "1.0.0"
 以下 API 已封装为专用工具，**比 web_search 更精准、更可靠**（自动处理分页与速率限制）。遇到对应场景优先调用工具：
 
 **学术论文与数据集**
-- `search_semantic_scholar(query, limit)` — 跨学科论文搜索（自动处理速率限制）
-- `search_crossref(query, limit)` — DOI 元数据、引用数、期刊（自动判断关键词/DOI 模式）
-- `search_europe_pmc(query, limit)` — 生物医学文献
-- `search_datacite(query, resource_type)` — 研究数据集 DOI 搜索（专精数据集发现）
-- `search_openalex(query, filter_type, sort)` — 学术作品搜索（含引用关系 + 全文 PDF 可用性）
+- `search_academic(query, source, limit)` — 统一学术检索入口，用 `source` 切换库：
+  `openalex`（全学科，含引用与全文可用性）、`crossref`（DOI/引用/期刊）、
+  `datacite`（研究数据集）、`semantic_scholar`（跨学科含摘要）、`europe_pmc`（生物医学）。
+  分库工具已合并，不要再按库名调用。
 
 **开放数据**
 - `get_world_bank_indicator(indicator_code, country_code)` — 国家发展指标（GDP/人口/碳排放等）；工具描述含常用 indicator 速查表，不确定代码时先看工具说明。

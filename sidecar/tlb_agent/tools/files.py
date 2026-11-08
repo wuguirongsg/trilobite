@@ -329,7 +329,7 @@ def read_file(
       即可从该行内断点无缝续读，不重复、不遗漏。
     unit="char"：offset/limit 为字符语义（兼容旧调用）。
     长文看 has_more / next_line（或 unit=char 时的 next_offset）。outline_only 仅对 Markdown 返回标题大纲。
-    二进制文档请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
+    二进制文档统一改用 read_document（按扩展名分派），图片改用 read_image。
     """
     try:
         target = _safe_any(path)
@@ -341,7 +341,7 @@ def read_file(
             return "not a file"
         size = target.stat().st_size
         if size > MAX_TEXT_BYTES:
-            return "too large：请改用 read_pdf / read_word 等文档工具或缩小范围"
+            return "too large：请改用 read_document 或缩小范围"
         raw = target.read_bytes()
         digest = _sha256(raw)
         try:

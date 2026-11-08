@@ -11,11 +11,15 @@ from langchain_core.tools import BaseTool
 from tlb_agent.tools.academic import (
     get_world_bank_indicator,
     save_data_file,
-    search_crossref,
-    search_datacite,
-    search_europe_pmc,
-    search_openalex,
-    search_semantic_scholar,
+    search_academic,
+)
+from tlb_agent.tools.browser import playwright_browse, playwright_interact
+from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_tabs
+from tlb_agent.tools.device_capture import (
+    capture_camera,
+    capture_screen,
+    inspect_camera,
+    inspect_screen,
 )
 from tlb_agent.tools.database import DATABASE_TOOLS
 from tlb_agent.tools.image_generation import generate_image
@@ -33,12 +37,8 @@ GAME_THEORY_ASYNC_TOOLS = (start_openspiel_job,)
 
 
 ACADEMIC_TOOLS = (
-    search_datacite,
-    search_openalex,
+    search_academic,
     save_data_file,
-    search_semantic_scholar,
-    search_crossref,
-    search_europe_pmc,
     get_world_bank_indicator,
 )
 
@@ -49,7 +49,11 @@ MEDIA_TOOLS = (
     render_tikz,
 )
 
-ACADEMIC_PACK_PROMPT = "学术 API 细节见 `open-data-apis` 技能。"
+ACADEMIC_PACK_PROMPT = (
+    "学术检索统一用 search_academic(query, source=...)："
+    "openalex / crossref / datacite / semantic_scholar / europe_pmc 五个库，其余参数一致；"
+    "国家发展指标用 get_world_bank_indicator。API 细节见 `open-data-apis` 技能。"
+)
 
 MEDIA_PACK_PROMPT = """## 媒体工具（本对话已加载）
 
@@ -104,6 +108,32 @@ GAME_THEORY_PACK_PROMPT = """## 博弈决策（本对话已加载）
 - 编码范式见 `game-theory` 技能
 """
 
+
+BROWSER_TOOLS = (
+    browser_observe,
+    browser_act,
+    browser_tabs,
+    playwright_browse,
+    playwright_interact,
+)
+
+CAPTURE_TOOLS = (
+    capture_screen,
+    inspect_screen,
+    capture_camera,
+    inspect_camera,
+)
+
+BROWSER_PACK_PROMPT = (
+    "browser_observe / browser_act / browser_tabs 直驱用户当前浏览器窗口（未打开或用户接管时会明确拒绝）；"
+    "playwright_browse 用无头浏览器打开新页面。playwright_interact 与 browser_act 属需授权动作。"
+)
+
+CAPTURE_PACK_PROMPT = (
+    "inspect_* 会调用视觉模型分析画面，capture_* 只保存文件。"
+    "看外部桌面/IDE/浏览器用 inspect_screen(target='desktop')；观察现实场景用 inspect_camera。"
+    "两者都是高权限工具，调用前会请求授权。"
+)
 
 @dataclass(frozen=True)
 class ToolPack:
@@ -283,6 +313,43 @@ PACK_CATALOG: dict[str, ToolPack] = {
         ),
         prompt=GAME_THEORY_PACK_PROMPT,
     ),
+    "browser": ToolPack(
+        id="browser",
+        name="浏览器与网页操作",
+        description="驱动用户浏览器窗口、无头浏览器打开页面与交互填表",
+        tools=BROWSER_TOOLS,
+        keywords=(
+            "浏览器",
+            "网页操作",
+            "打开网页",
+            "点击按钮",
+            "填表",
+            "登录网站",
+            "标签页",
+            "browser",
+            "playwright",
+            "web automation",
+        ),
+        prompt=BROWSER_PACK_PROMPT,
+    ),
+    "capture": ToolPack(
+        id="capture",
+        name="屏幕与摄像头",
+        description="截屏、查看外部桌面/IDE、摄像头拍照与多模态识别",
+        tools=CAPTURE_TOOLS,
+        keywords=(
+            "截图",
+            "截屏",
+            "看看屏幕",
+            "屏幕上的",
+            "摄像头",
+            "拍照",
+            "摄像头画面",
+            "screenshot",
+            "camera",
+        ),
+        prompt=CAPTURE_PACK_PROMPT,
+    ),
 }
 
 
@@ -314,7 +381,7 @@ def _tool_brief(tool: BaseTool, limit: int = 16) -> str:
 def build_pack_catalog(loaded_ids: set[str]) -> str:
     lines = [
         "## 工具包目录",
-        "需要下列能力时，先调用 `load_tool_pack(pack_id)`，再使用包内工具；未加载则不可调用。",
+        "需要下列能力时先调用 `load_tool_pack(pack_id)`；不确定工具在哪个包时，先用 `search_tools(query)` 按用途检索。未加载的工具不可调用。",
     ]
     for pack_id, pack in PACK_CATALOG.items():
         loaded = " [已加载]" if pack_id in loaded_ids else ""

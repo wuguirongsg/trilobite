@@ -637,3 +637,32 @@ __all__ = [
     "search_europe_pmc",
     "get_world_bank_indicator",
 ]
+
+
+
+_ACADEMIC_SOURCES = {
+    "openalex": (search_openalex, "per_page"),
+    "crossref": (search_crossref, "limit"),
+    "datacite": (search_datacite, "page_size"),
+    "semantic_scholar": (search_semantic_scholar, "limit"),
+    "europe_pmc": (search_europe_pmc, "limit"),
+}
+
+
+@tool
+def search_academic(query: str, source: str = "openalex", limit: int = 10) -> str:
+    """跨学术库检索论文、数据集与文献；用 source 切换库，其余参数一致。
+
+    source 取值：openalex（全学科，默认）、crossref（DOI/引用/期刊）、
+    datacite（研究数据集）、semantic_scholar（跨学科含摘要）、
+    europe_pmc（生物医学）。需要多个库时分别调用。
+    """
+    key = (source or "openalex").strip().casefold().replace("-", "_")
+    entry = _ACADEMIC_SOURCES.get(key)
+    if entry is None:
+        return f"未知 source '{source}'。可用：{', '.join(_ACADEMIC_SOURCES)}"
+    func, limit_param = entry
+    try:
+        return func.func(query=query, **{limit_param: limit})
+    except Exception as e:
+        return f"ERROR: {e}"

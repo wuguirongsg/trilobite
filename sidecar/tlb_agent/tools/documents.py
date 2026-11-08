@@ -81,6 +81,58 @@ def extract_pptx_text(file_path: str) -> str:
     return "\n\n".join(slides)
 
 
+def extract_excel_csv(file_path: str, sheet: str | None = None) -> str:
+    """读取 Excel 各 Sheet 为 CSV 文本；指定 sheet 时只返回该表。"""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+    try:
+        targets = list(wb.worksheets)
+        if sheet:
+            by_name = {ws.title.casefold(): ws for ws in wb.worksheets}
+            target = by_name.get(sheet.strip().casefold())
+            if target is None:
+                names = ", ".join(ws.title for ws in wb.worksheets)
+                return f"ERROR: 未找到工作表 '{sheet}'，可用：{names}"
+            targets = [target]
+        parts: list[str] = []
+        for ws in targets:
+            rows: list[str] = []
+            for row in ws.iter_rows(values_only=True):
+                cells = [str(c) if c is not None else "" for c in row]
+                rows.append(",".join(cells))
+            if rows:
+                parts.append(f"## {ws.title}\n" + "\n".join(rows))
+        return "\n\n".join(parts)
+    finally:
+        wb.close()
+
+
+@tool
+def read_document(file_path: str, sheet: str | None = None) -> str:
+    """读取本地文档并返回文本，按扩展名自动选择解析器。
+
+    PDF→全文纯文本；.docx→Markdown（含表格）；.xlsx/.xls→各 Sheet 的 CSV
+    （用 sheet 参数只取一张表）；.pptx→分页文字；其他→纯文本原文。
+    返回结构随文件类型而不同：表格类返回 CSV，其余返回连续文本。
+    """
+    suffix = Path(file_path).suffix.lower()
+    try:
+        if suffix == ".pdf":
+            return extract_pdf_text(file_path)
+        if suffix == ".docx":
+            return extract_word_markdown(file_path)
+        if suffix in {".xlsx", ".xls", ".xlsm"}:
+            return extract_excel_csv(file_path, sheet)
+        if suffix == ".pptx":
+            return extract_pptx_text(file_path)
+        if suffix == ".doc":
+            return "ERROR: 不支持旧版 .doc，请先另存为 .docx"
+        return Path(file_path).read_text(encoding="utf-8", errors="replace")
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
 @tool
 def read_pdf(file_path: str) -> str:
     """读取本地 PDF 文件，返回全文纯文本。"""
@@ -101,20 +153,12 @@ def read_word(file_path: str) -> str:
 
 @tool
 def read_excel(file_path: str) -> str:
-    """读取本地 Excel (.xlsx/.xls) 文件，返回各 Sheet 的 CSV 格式文本。"""
+    """读取本地 Excel (.xlsx/.xls) 文件，返回各 Sheet 的 CSV 格式文本。
+
+    已并入 read_document，保留本工具仅为兼容旧调用。
+    """
     try:
-        import openpyxl
-        wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
-        parts: list[str] = []
-        for sheet in wb.worksheets:
-            rows = []
-            for row in sheet.iter_rows(values_only=True):
-                cells = [str(c) if c is not None else "" for c in row]
-                rows.append(",".join(cells))
-            if rows:
-                parts.append(f"## {sheet.title}\n" + "\n".join(rows))
-        wb.close()
-        return "\n\n".join(parts)
+        return extract_excel_csv(file_path)
     except Exception as e:
         return f"ERROR: {e}"
 

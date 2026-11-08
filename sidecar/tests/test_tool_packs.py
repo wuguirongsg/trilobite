@@ -62,7 +62,8 @@ def test_open_ended_analysis_does_not_match_logic():
 
 
 def test_pack_catalog_constant():
-    assert set(PACK_CATALOG) == {"academic", "media", "database", "logic", "operations_research", "game_theory"}
+    # 固定六类必须存在；新增的按需包（browser / capture 等）不应让该测试失效。
+    assert {"academic", "media", "database", "logic", "operations_research", "game_theory"} <= set(PACK_CATALOG)
 
 
 def test_tools_for_logic():
