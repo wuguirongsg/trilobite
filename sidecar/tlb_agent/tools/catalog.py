@@ -10,9 +10,6 @@ from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS
 from tlb_agent.analysis.checkpoint import build_analysis_tools
 from tlb_agent.plans.plan_tools import PLAN_TOOLS, build_conversation_plan_tools
 from tlb_agent.tools.knowledge_base import ZIM_TOOLS
-from tlb_agent.tools.logic import LOGIC_TOOLS
-from tlb_agent.tools.operations_research import OR_TOOLS
-from tlb_agent.tools.game_theory import GAME_THEORY_TOOLS
 from tlb_agent.tools.registry import ALWAYS_ON_EXTRA, AUTH_REQUIRED_TOOLS, HIGH_PRIVILEGE
 from tlb_agent.tools.science import SCIENCE_TOOLS
 from tlb_agent.tools.tool_packs import PACK_CATALOG, tools_for_packs
@@ -203,17 +200,6 @@ def build_tools_catalog() -> dict[str, Any]:
             "kind": "conditional",
             "description": "需在「科学分析」设置中开启后才会加载。",
             "tools": [_tool_entry(t, ["conditional"]) for t in SCIENCE_TOOLS],
-        }
-    )
-
-    _SOLVER_TOOLS = list(LOGIC_TOOLS) + list(OR_TOOLS) + list(GAME_THEORY_TOOLS)
-    groups.append(
-        {
-            "id": "conditional:solvers",
-            "name": "推理求解器",
-            "kind": "conditional",
-            "description": "需在「推理求解器」设置中开启并安装后才会加载（Z3 + OR-Tools + OpenSpiel）。",
-            "tools": [_tool_entry(t, ["conditional"]) for t in _SOLVER_TOOLS],
         }
     )
 

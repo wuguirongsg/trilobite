@@ -1290,11 +1290,11 @@ def edit_skill_tool(skill_id: str, content: str) -> str:
 @tool
 def load_tool_pack(pack_id: str) -> str:
     """按需加载工具包，使本对话后续轮次可以使用该包内的工具。
-    pack_id 必须来自系统提示「工具包目录」：academic|media|database|logic|
-    operations_research|game_theory。需要数据库/学术 API/生图视频、
-    Z3 形式化逻辑、运筹优化或博弈分析时，必须先调用本工具再调用包内工具。
-    logic 仅适合有限变量和明确约束下的可行性、矛盾、蕴含或唯一性问题，
-    不适合开放式定性分析。
+
+    pack_id 必须来自系统提示「工具包目录」，或由 search_tools 检索得到；不要凭猜测填包名。
+    需要数据库、学术 API、生图/视频、形式化逻辑（Z3）、运筹优化（OR-Tools）、
+    博弈分析（OpenSpiel）、浏览器操作、屏幕/摄像头观察（拍照看画面）时，
+    先加载对应包再调用包内工具。包内工具的具体边界以该包说明为准。
     """
     state = _pack_state()
     if pack_id not in PACK_CATALOG:
