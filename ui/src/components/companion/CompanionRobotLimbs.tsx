@@ -9,14 +9,13 @@ const DARK_METAL = "#3b5157";
 function createArmPlate(lower: boolean) {
   const shape = new THREE.Shape();
   if (!lower) {
-    shape.moveTo(1.23, -0.48);
-    shape.lineTo(1.39, -0.48);
-    shape.quadraticCurveTo(1.62, -0.52, 1.62, -0.80);
-    shape.lineTo(1.62, -1.085);
-    shape.lineTo(1.39, -1.085);
-    shape.lineTo(1.39, -0.82);
-    shape.quadraticCurveTo(1.39, -0.73, 1.28, -0.71);
-    shape.lineTo(1.23, -0.71);
+    // 根部藏进机身底沿，上臂垂直下伸，不再沿两侧外壳包绕。
+    shape.moveTo(-0.115, 0.08);
+    shape.lineTo(0.115, 0.08);
+    shape.lineTo(0.115, -0.29);
+    shape.quadraticCurveTo(0.115, -0.32, 0.085, -0.32);
+    shape.lineTo(-0.085, -0.32);
+    shape.quadraticCurveTo(-0.115, -0.32, -0.115, -0.29);
   } else {
     shape.moveTo(1.39, -1.23);
     shape.lineTo(1.62, -1.23);
@@ -33,7 +32,7 @@ function createArmPlate(lower: boolean) {
     depth: 0.20, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018,
     bevelSegments: 3, curveSegments: 24, steps: 1,
   });
-  geometry.translate(lower ? -1.505 : -1.47, lower ? 1.15 : 0.76, -0.10);
+  geometry.translate(lower ? -1.505 : 0, lower ? 1.15 : 0, -0.10);
   return geometry;
 }
 
@@ -89,11 +88,11 @@ function MechanicalArm({ side, upper, lower, hoveredRef, sleepingRef, reducedMot
     }
   });
   return <group scale={[side, 1, 1]}>
-    <group position={[1.47, -0.76, 0.29]}>
+    <group position={[1.02, -1.13, 0.29]}>
       <PivotJoint />
       <group ref={shoulder} name="companion-shoulder">
         <mesh geometry={upper}><PlateFinish /></mesh>
-        <group position={[0.035, -0.39, 0]}>
+        <group position={[0, -0.39, 0]}>
           <PivotJoint />
           <group ref={elbow} name="companion-elbow">
             <mesh geometry={lower}><PlateFinish /></mesh>
@@ -110,7 +109,7 @@ function ThrusterFoot() {
     [0.21, -1.67], [0.20, -1.62], [0.155, -1.50], [0.155, -1.44], [0.19, -1.44],
   ].map(([x, y]) => new THREE.Vector2(x, y)), 40), []);
   useEffect(() => () => nozzle.dispose(), [nozzle]);
-  return <group position={[0, 0, 0.18]}>
+  return <group position={[0, 0, 0.18]} scale={[1.35, 1, 1.35]}>
     <mesh position={[0, -1.27, 0]}>
       <cylinderGeometry args={[0.22, 0.22, 0.42, 32]} />
       <meshStandardMaterial color={SILVER} roughness={0.3} metalness={0.75} />

@@ -193,10 +193,14 @@ function traceRoundedRect(
 }
 
 /** 上下按椭圆弧收拢；透明外壳用连续圆弧接入前面板，内胆保留原轮廓。 */
-function createTaperedShellGeometry(withFrontRim = false): THREE.BufferGeometry {
+function createTaperedShellGeometry(
+  withFrontRim = false,
+  section: "full" | "crystal" | "chassis" = "full",
+): THREE.BufferGeometry {
   const points = 96;
   const vertices: number[] = [];
   const indices: number[] = [];
+  const capCenters: number[] = [];
   const rings: { width: number; height: number; bottom: number; radius: number; z: number }[] = [];
   if (withFrontRim) {
     // 四分之一椭圆：前端与面板相切，后端与机身侧壁相切，不再叠两块有台阶的玻璃。
@@ -226,7 +230,27 @@ function createTaperedShellGeometry(withFrontRim = false): THREE.BufferGeometry 
     const shape = new THREE.Shape();
     traceRoundedRect(shape, -width / 2, bottom, width, height,
       Math.min(radius, height * 0.45, width * 0.4), false);
-    const contour = shape.getSpacedPoints(points);
+    let contour = shape.getSpacedPoints(points).slice(0, points);
+    const splitY = bottom + 0.22;
+    if (section !== "full") {
+      // 同一轮廓切成水晶上壳和实心金属底板，接缝沿原曲面贴合，不叠加第二层外框。
+      const clipped: THREE.Vector2[] = [];
+      const inside = (point: THREE.Vector2) => section === "chassis" ? point.y <= splitY : point.y >= splitY;
+      for (let i = 0; i < contour.length; i += 1) {
+        const a = contour[i];
+        const b = contour[(i + 1) % contour.length];
+        if (inside(a)) clipped.push(a);
+        if (inside(a) !== inside(b)) {
+          const t = (splitY - a.y) / (b.y - a.y);
+          clipped.push(new THREE.Vector2(THREE.MathUtils.lerp(a.x, b.x, t), splitY));
+        }
+      }
+      const profile = new THREE.Shape(clipped);
+      profile.closePath();
+      contour = profile.getSpacedPoints(points).slice(0, points);
+    }
+    capCenters.push(section === "full" ? bottom + height / 2
+      : section === "chassis" ? bottom + 0.11 : (splitY + bottom + height) / 2);
     for (let i = 0; i < points; i += 1) {
       vertices.push(contour[i].x, contour[i].y, z);
     }
@@ -245,8 +269,7 @@ function createTaperedShellGeometry(withFrontRim = false): THREE.BufferGeometry 
   for (const ring of [0, rings.length - 1]) {
     const start = ring * points;
     const center = vertices.length / 3;
-    const profile = rings[ring];
-    vertices.push(0, profile.bottom + profile.height / 2, profile.z);
+    vertices.push(0, capCenters[ring], rings[ring].z);
     for (let i = 0; i < points; i += 1) {
       const next = (i + 1) % points;
       if (ring === 0) indices.push(center, start + i, start + next);
@@ -1030,7 +1053,8 @@ function RobotShell({
   const geometries = useMemo(
     () => ({
       core: createTaperedShellGeometry(),
-      body: createTaperedShellGeometry(true),
+      body: createTaperedShellGeometry(true, "crystal"),
+      chassis: createTaperedShellGeometry(true, "chassis"),
       glass: createRoundedPanelGeometry(GLASS),
       led: createLedFrameGeometry(),
     }),
@@ -1041,6 +1065,7 @@ function RobotShell({
     () => () => {
       geometries.core.dispose();
       geometries.body.dispose();
+      geometries.chassis.dispose();
       geometries.glass.dispose();
       geometries.led.dispose();
     },
@@ -1093,6 +1118,9 @@ function RobotShell({
           />
         </mesh>
         <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />
+        <mesh geometry={geometries.chassis}>
+          <meshStandardMaterial color="#a2a8ad" metalness={0.75} roughness={0.3} />
+        </mesh>
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
             color="#ffffff"
