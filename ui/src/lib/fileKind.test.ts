@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyWorkspaceFile,
+  isHtmlFile,
   isMarkdownFile,
   monacoLanguage,
   resolveWorkspaceMarkdownPath,
@@ -53,5 +54,17 @@ describe("workspaceErrorKind", () => {
     expect(workspaceErrorKind("too large")).toBe("too_large");
     expect(workspaceErrorKind("not utf-8")).toBe("not_utf8");
     expect(workspaceErrorKind("not found")).toBe("other");
+  });
+});
+
+describe("isHtmlFile", () => {
+  it("detects .html/.htm case-insensitively and keeps them editable text", () => {
+    expect(isHtmlFile("pages/index.html")).toBe(true);
+    expect(isHtmlFile("PAGE.HTML")).toBe(true);
+    expect(isHtmlFile("legacy.htm")).toBe(true);
+    expect(isHtmlFile("notes.md")).toBe(false);
+    expect(isHtmlFile("app.tsx")).toBe(false);
+    // HTML 仍是 text 类型：进入源码编辑器，附加 HTML 预览（REQ-209）。
+    expect(classifyWorkspaceFile("pages/index.html")).toBe("text");
   });
 });

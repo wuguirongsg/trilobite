@@ -2,11 +2,12 @@ import { Code2, Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
-import { isMarkdownFile } from "../../lib/fileKind";
+import { isHtmlFile, isMarkdownFile } from "../../lib/fileKind";
 import { FileEditor } from "./FileEditor";
 import { ImagePreview } from "./ImagePreview";
 import { DocumentPreview } from "./DocumentPreview";
 import { ExternalFileCard } from "./ExternalFileCard";
+import { HtmlPreview } from "./HtmlPreview";
 import { MarkdownPreview } from "./MarkdownPreview";
 
 export function FileWorkspace() {
@@ -16,11 +17,18 @@ export function FileWorkspace() {
   const saveError = useFileStore((s) => s.saveError);
   const save = useFileStore((s) => s.save);
   const draft = useFileStore((s) => s.draft);
-  const [markdownMode, setMarkdownMode] = useState<"edit" | "preview">("preview");
+  const [previewMode, setPreviewMode] = useState<"edit" | "preview">("preview");
   const isMarkdown = current?.kind === "text" && isMarkdownFile(current.relativePath);
+  const isHtml = current?.kind === "text" && isHtmlFile(current.relativePath);
+  // 可渲染预览的文本文件：Markdown 与 HTML（REQ-209），默认进预览。
+  const isRenderable = isMarkdown || isHtml;
+  const editLabel = isHtml ? t("workspace_fs.html_edit") : t("workspace_fs.markdown_edit");
+  const previewLabel = isHtml
+    ? t("workspace_fs.html_preview")
+    : t("workspace_fs.markdown_preview");
 
   useEffect(() => {
-    setMarkdownMode("preview");
+    setPreviewMode("preview");
   }, [current?.relativePath]);
 
   return (
@@ -28,7 +36,7 @@ export function FileWorkspace() {
       {openError && (
         <div className="absolute top-3 left-3 z-10 text-sm text-error">{openError}</div>
       )}
-      {saveError && !isMarkdown && (
+      {saveError && !isRenderable && (
         <button
           type="button"
           className="absolute top-3 right-3 z-10 text-sm text-error underline"
@@ -42,8 +50,8 @@ export function FileWorkspace() {
           {t("workspace_fs.empty")}
         </div>
       )}
-      {current?.kind === "text" && !isMarkdown && <FileEditor />}
-      {isMarkdown && current && (
+      {current?.kind === "text" && !isRenderable && <FileEditor />}
+      {isRenderable && current && (
         <div className="h-full flex flex-col">
           <div className="h-11 shrink-0 px-3 border-b border-outline-variant/20 flex items-center justify-end gap-1 bg-surface-container-low/50">
             {saveError && (
@@ -59,30 +67,32 @@ export function FileWorkspace() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={markdownMode === "edit"}
-                title={t("workspace_fs.markdown_edit")}
-                className={`p-1.5 rounded ${markdownMode === "edit" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container"}`}
-                onClick={() => setMarkdownMode("edit")}
+                aria-selected={previewMode === "edit"}
+                title={editLabel}
+                className={`p-1.5 rounded ${previewMode === "edit" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container"}`}
+                onClick={() => setPreviewMode("edit")}
               >
                 <Code2 size={16} aria-hidden="true" />
-                <span className="sr-only">{t("workspace_fs.markdown_edit")}</span>
+                <span className="sr-only">{editLabel}</span>
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={markdownMode === "preview"}
-                title={t("workspace_fs.markdown_preview")}
-                className={`p-1.5 rounded ${markdownMode === "preview" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container"}`}
-                onClick={() => setMarkdownMode("preview")}
+                aria-selected={previewMode === "preview"}
+                title={previewLabel}
+                className={`p-1.5 rounded ${previewMode === "preview" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container"}`}
+                onClick={() => setPreviewMode("preview")}
               >
                 <Eye size={16} aria-hidden="true" />
-                <span className="sr-only">{t("workspace_fs.markdown_preview")}</span>
+                <span className="sr-only">{previewLabel}</span>
               </button>
             </div>
           </div>
           <div className="flex-1 min-h-0">
-            {markdownMode === "edit" ? (
+            {previewMode === "edit" ? (
               <FileEditor />
+            ) : isHtml ? (
+              <HtmlPreview content={draft} relativePath={current.relativePath} />
             ) : (
               <MarkdownPreview content={draft} relativePath={current.relativePath} />
             )}

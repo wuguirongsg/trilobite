@@ -14,6 +14,8 @@ const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
 // （.ppt 渲染引擎带水印、需商业授权，统一交给外部应用打开）。
 const DOCUMENT_EXT = new Set(["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm"]);
 const MARKDOWN_EXT = new Set(["md", "markdown"]);
+// 可内嵌渲染的 HTML（REQ-209）：仍属 text 类型参与源码编辑，额外提供 iframe 预览。
+const HTML_EXT = new Set(["html", "htm"]);
 
 const LANG: Record<string, string> = {
   md: "markdown", markdown: "markdown", txt: "plaintext",
@@ -51,6 +53,11 @@ export function monacoLanguage(relativePath: string): string {
 
 export function isMarkdownFile(relativePath: string): boolean {
   return MARKDOWN_EXT.has(extname(relativePath));
+}
+
+/** HTML 文件（.html/.htm，扩展名大小写不敏感）。 */
+export function isHtmlFile(relativePath: string): boolean {
+  return HTML_EXT.has(extname(relativePath));
 }
 
 /**
