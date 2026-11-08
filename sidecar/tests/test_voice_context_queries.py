@@ -186,14 +186,19 @@ def test_parent_requires_owned_search_without_host_scope_and_keeps_global_result
         read = {'conversation_id': 'one', 'anchor_message_id': 'u1'}
         assert (await tools.invoke('read_conversation_history', read, 'unowned'))['error'] == 'history_search_required'
         calls = []
-        async def worker(name, values, root, settings, **kwargs):
-            calls.append((name, root, kwargs))
-            return json.dumps({'ok': True, 'data': {'hits': [{'conversation_id': 'one', 'start_message_id': 'u1'}]}})
-        monkeypatch.setattr(read_tools, 'run_worker', worker)
+        from tlb_agent.voice import context_queries
+
+        def fake_read_context(name, values, root, project_id):
+            calls.append((name, root, project_id))
+            return {'scope': 'all_projects', 'hits': [{'conversation_id': 'one', 'start_message_id': 'u1'}]}
+
+        # 历史检索在主进程里跑（索引单例），不再经过 run_worker；语义不变：
+        # 仍然不传 root / project_id，也不依赖 Host 当前项目。
+        monkeypatch.setattr(context_queries, 'read_context', fake_read_context)
         result = await tools.invoke('search_conversation_history', {'query': '之前'}, 'search')
         assert result['status'] == 'succeeded'
         assert (await tools.invoke('read_conversation_history', read, 'owned'))['status'] == 'succeeded'
-        assert all(root is None and options == {} for _, root, options in calls)
+        assert all(root is None and project_id is None for _, root, project_id in calls)
         manager.bind_scope('session', 'companion-control', 'turn', 1, QueryScope(2, 'p2', (str(tmp_path),)))
         assert (await tools.invoke('read_conversation_history', read, 'switched'))['status'] == 'succeeded'
         assert len(calls) == 3

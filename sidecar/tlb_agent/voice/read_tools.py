@@ -256,6 +256,10 @@ FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell"} | DOCUM
 #: 语音侧输出上限：够看清失败原因，又不至于把整份构建日志塞进上下文。
 VOICE_SHELL_OUTPUT = 12_000
 
+#: 历史检索在主进程里跑（复用索引单例），首次加载 fastembed 可能要十几秒，
+#: 给一个比 worker 25 秒更宽的上限；超时仍然如实报失败，不返回空结果冒充"没搜到"。
+HISTORY_TIMEOUT_SECONDS = 90.0
+
 
 def _blocked_shell_pattern(command: str) -> str | None:
     """与主 Agent 的 shell_exec 共用同一份硬拒列表。
@@ -643,7 +647,25 @@ class VoiceReadTools:
             if name in PROJECT_CONTEXT_TOOLS:
                 result = await run_worker(name, args, root, self.service.settings, project_id=scope.project_id)
             elif name in GLOBAL_HISTORY_TOOLS:
-                result = await run_worker(name, args, None, self.service.settings)
+                # 语义索引是主进程里的单例（含懒加载的 fastembed 模型）。放进一次性
+                # worker 等于每个 job 都重新加载一遍 ONNX 模型，25 秒超时必然失败——
+                # 表现就是"历史对话一条都搜不到"。这里改在主进程线程里跑，复用缓存，
+                # 返回值结构与 run_worker 保持一致，模型侧不用区分两条路径。
+                from tlb_agent.voice.context_queries import ERRORS, read_context
+
+                try:
+                    payload = await asyncio.wait_for(
+                        asyncio.to_thread(read_context, name, args, None, None),
+                        timeout=HISTORY_TIMEOUT_SECONDS,
+                    )
+                except ValueError as error:
+                    # 与 worker 同一条口径：可公开的错误码照原样回，其余收敛。
+                    code = str(error) if str(error) in ERRORS else "query_failed"
+                    return json.dumps({"ok": False, "error": code[:100]}, ensure_ascii=False)
+                except asyncio.TimeoutError:
+                    return json.dumps({"ok": False, "error": "history_timeout"}, ensure_ascii=False)
+                payload["observed_at"] = datetime.now(ZoneInfo("UTC")).isoformat()
+                return json.dumps({"ok": True, "data": payload}, ensure_ascii=False)
             else:
                 result = await run_worker(name, args, root, self.service.settings)
             if name in FILE_TOOLS and await asyncio.to_thread(resolve_scope) != (scope.project_id, scope.roots):
