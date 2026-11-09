@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-09 17:28] DECISION DESIGN/proposed 语音项目切换：确认文件范围仍取Host当前UI项目，Shell/Python已有写能力；建议语音身份经Host选择独立工作项目，同步文件/检索/cwd/项目规则，沿原审批，旧操作与B/A绑定不漂移。现成switch_project只适配B轮次，不能直接搬用；未实施/原生验证，版本/Sprint/features不变 → decisions/2026-11-09-voice-project-selection.md
+
 [2026-11-09 17:18] FIX 按用户纠正将伙伴眼睛从闭眼改为左右眼1格/2格高度互换，每1.2秒交换、底部对齐且始终睁开；静态SVG/活动接线/脚步不变。Chrome正式SVG/CSS两相位及24px、reduced-motion通过，版本/diff与机械检查通过，0.4.64→0.4.65；原生新UI待加载，features不变 → ../../docs/testing/2026-11-09-companion-icon-activity.md
 
 [2026-11-09 16:59] FIX 右上角像素伙伴图标接入真实活动：B/A执行或机器人语音连接/倾听/思考/说话时交替眨眼+轻微踏步，未开启/空闲/等待/暂停静态；原38像素格和24px入口保留。现有只读运行列表与跨窗口语音展示状态，隐藏停动/读取失败复原/6秒失效，适配reduced-motion。16定向回归、TypeScript、UI生产构建、版本及diff检查通过，Chrome跨页面状态/菜单/11类检查通过，0.4.63→0.4.64；真实Tauri窗口/模型/麦克风组合待加载新UI验收，features不变 → ../../docs/testing/2026-11-09-companion-icon-activity.md
