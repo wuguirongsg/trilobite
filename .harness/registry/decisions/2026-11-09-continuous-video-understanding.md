@@ -91,4 +91,27 @@
 - COCO预训练类别：https://docs.ultralytics.com/datasets/detect/coco/
 - Ultralytics许可说明：https://www.ultralytics.com/license
 
+## 用户追补：其他本地小模型（12:24，proposed）
+
+按职责比较候选，不把逐帧模型视为开箱即用的视频事件理解：
+
+- MobileCLIP2-S0：官方图像编码器11.4M、文本编码器63.4M，可测试图像特征差异与有限场景图文匹配；关切文本向量可缓存。不是OCR/任意问答，中文及细粒度桌面变化需验证，相似度不作为可靠概率或无事件证明。
+- PP-PicoDet-XS/S：官方0.70M/1.18M参数，有ONNX及端侧部署示例；适合摄像头对象检测+跟踪，类别受训练集约束。小参数不保证本机更快。
+- EfficientDet-Lite0 / SSD MobileNetV2：MediaPipe提供视频/直播与量化模型，SSD更轻但通常准确率更低；与PicoDet/YOLO同素材对照。
+- PP-OCRv5_mobile_det + mobile_rec：按需识别桌面变化区域文字，再对齐位置比较文本；OCR误差、滚动和非文字状态变化需独立处理。v5仅为已核实候选，不宣称最新版本。
+- DINOv2 ViT-S/14：21M参数的图像/patch特征模型，不支持直接文本提示；区域变化的对照候选，需要自设匹配/阈值，不保证细字检出。
+- X3D-XS：PyTorchVideo提供Kinetics-400短片段动作分类，特定动作需求出现时再考虑；非任意异常/桌面理解，首版不需常驻。
+
+优先测试桌面差分+OCR、摄像头背景减除+PicoDet-S或EfficientDet-Lite0+跟踪，MobileCLIP2-S0作为可选特征层。分支按候选事件合并，不强制任何单一特征模型否决全部上传。逐帧检测与语义编码仍须应用管理跨帧状态。中文关切可测试先映射简短英文场景描述，但复杂关系留给云端，不能据此保证图文匹配准确。
+
+测实际runtime/预处理/内存/CPU/时延与漏检，厂商手机/Intel速度不当作本机Mac结果；不一次安装全部模型，未选定权重或runtime。
+
+官方依据：
+- MobileCLIP2：https://github.com/apple-aiml-research/ml-mobileclip
+- PicoDet：https://github.com/PaddlePaddle/PaddleDetection/tree/release/2.8/configs/picodet
+- MediaPipe检测器：https://google-ai-edge.github.io/mediapipe/solutions/object_detection
+- PaddleOCR：https://paddlepaddle.github.io/PaddleOCR/main/en/quick_start.html
+- DINOv2：https://github.com/facebookresearch/dinov2
+- X3D：https://pytorch.org/hub/facebookresearch_pytorchvideo_x3d/
+
 本轮未修改运行代码、版本、Sprint或features，未启动屏幕/摄像头/音频采集，也未安装/调用候选模型实测。供应商接口与区域/账号可用性应在实施时再次验证。
