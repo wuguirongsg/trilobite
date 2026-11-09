@@ -94,4 +94,25 @@ describe("judgeAddressee 的判定模型配置通道", () => {
     expect(mocks.getJudgmentConfig).toHaveBeenCalledTimes(1);
     expect(mocks.requestSidecarJson).toHaveBeenCalledTimes(2);
   });
+
+  it("「启用判断模型」关闭时只用规则，不发模型请求", async () => {
+    mocks.getJudgmentConfig.mockResolvedValue({
+      enabled: false,
+      provider: "typesafe",
+      model: "jev-1.13",
+      base_url: "https://opencode.ai/inference/systemone/v1",
+    });
+    const { judgeAddressee } = await loadJudge();
+    const verdict = await judgeAddressee("今天好像要下雨", { useJev: true });
+    expect(verdict.backend).toBe("rule");
+    expect(mocks.requestSidecarJson).not.toHaveBeenCalled();
+  });
+
+  it("配置读失败不等于「关闭」：仍按既有行为问模型", async () => {
+    mocks.getJudgmentConfig.mockRejectedValue(new Error("ipc down"));
+    const { judgeAddressee } = await loadJudge();
+    const verdict = await judgeAddressee("今天好像要下雨", { useJev: true });
+    expect(verdict.backend).toBe("jev");
+    expect(mocks.requestSidecarJson).toHaveBeenCalledTimes(1);
+  });
 });

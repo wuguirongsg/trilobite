@@ -262,7 +262,8 @@ export function JudgmentModelSettings() {
           <span>
             <span className="block text-xs font-medium text-on-surface">启用判断模型</span>
             <span className="mt-0.5 block text-2xs leading-relaxed text-on-surface-variant/40">
-              开启后由判定模型给出接话判断；关闭则回到原来的每句都回应。
+              开启后灰区句子交给判定模型判；关闭则只用规则判断。
+              是否要判这句另由「接话判断」开关决定。
             </span>
           </span>
         </label>

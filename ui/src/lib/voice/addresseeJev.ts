@@ -51,8 +51,10 @@ const ADDRESSED_NO = 0.25;
 const THIRD_PARTY_YES = 0.65;
 const WAKE_YES = 0.5;
 
-/** 设置页保存的判定模型端点（设置 → LLM 服务 → 判断模型）。 */
+/** 设置页保存的判定模型配置（设置 → LLM 服务 → 判断模型）。 */
 interface JevRuntimeConfig {
+  /** 「启用判断模型」开关：管"用不用模型"，与「接话判断」开关各管一段。 */
+  enabled: boolean;
   model?: string;
   baseUrl?: string;
 }
@@ -76,6 +78,7 @@ async function loadJevConfig(): Promise<JevRuntimeConfig | null> {
   try {
     const config = await api.getJudgmentConfig();
     const value: JevRuntimeConfig = {
+      enabled: Boolean(config.enabled),
       model: config.model?.trim() || undefined,
       baseUrl: config.base_url?.trim() || undefined,
     };
@@ -141,6 +144,12 @@ export async function judgeAddressee(
   if (!options.useJev || rule.strength === "strong") return rule;
   // 先看规则能否直接定案，再花一次 IPC 读设置：强规则命中时不该多付这份工。
   const config = await loadJevConfig();
+  // 「启用判断模型」关闭 → 只用规则，不再发模型请求。
+  // 分工：本开关管"用不用模型"，「接话判断」开关管"要不要判这句"；退回规则后
+  // 仍受上层接话判断约束，不会变成无脑每句都答。
+  // 读到 null 表示配置读失败（不是关闭）：保持既有行为，不让一次 IPC 失败静默
+  // 改掉判定方式。
+  if (config && !config.enabled) return rule;
 
   let data: EvaluateResponse | null = null;
   try {
