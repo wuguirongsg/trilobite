@@ -147,3 +147,53 @@ def test_evaluate_preset_sends_structured_state(monkeypatch):
     assert isinstance(captured["state"], dict)
     assert captured["state"]["这句话"] == "小T，几点了"
     assert resp.json()["state_sent"]["这句话"] == "小T，几点了"
+
+
+
+def test_probe_falls_back_when_gateway_has_no_models_route(monkeypatch):
+    """聚合网关（OpenCode 的 systemone 子网关）只暴露 POST /systemone，/models 回 404。
+
+    404 说明的是"这个网关不列模型"，不是 Key/端点错了；此时应降级成一次最小判定，
+    验证通过并带回 note，而不是把 404 直接抛给用户。
+    """
+    from tlb_agent.integrations.typesafe import JevError
+
+    judged: list[object] = []
+
+    class GatewayClient:
+        last_elapsed_ms = 33.0
+        _base_url = "https://opencode.ai/inference/systemone/v1"
+
+        async def list_models(self):
+            raise JevError("API 错误 404: Not Found")
+
+        async def judge(self, state, questions):
+            judged.append(state)
+            return {q: {"type": "noul", "noul": 0.99} for q in questions} | {"model": "jev-1.13.0"}
+
+    monkeypatch.setattr(judgment_routes, "get_jev_client", lambda model=None, base_url=None: GatewayClient())
+    resp = TestClient(_app()).post("/judgment/probe", json={"model": "jev-1.13"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["models"] == []
+    assert "404" in body["note"]
+    assert judged, "404 后必须真的发一次最小判定，否则降级是假的"
+
+
+def test_probe_still_fails_on_auth_error(monkeypatch):
+    """401 是真实的凭据问题，不能被 404 的降级路径吞掉。"""
+    from tlb_agent.integrations.typesafe import JevError
+
+    class BadKeyClient:
+        last_elapsed_ms = 5.0
+
+        async def list_models(self):
+            raise JevError("鉴权失败（401）：检查 TypeSafe API Key")
+
+        async def judge(self, state, questions):  # pragma: no cover - 不应被调用
+            raise AssertionError("401 时不应走最小判定降级")
+
+    monkeypatch.setattr(judgment_routes, "get_jev_client", lambda model=None, base_url=None: BadKeyClient())
+    resp = TestClient(_app()).post("/judgment/probe", json={})
+    assert resp.status_code == 502
+    assert "401" in resp.json()["detail"]

@@ -19,6 +19,8 @@ interface ProbeResponse {
   elapsed_ms: number;
   models: Array<{ id?: string; name?: string }>;
   base_url: string;
+  /** 网关不提供 GET /models 时，服务端降级成一次最小判定并在这里说明原因。 */
+  note?: string | null;
 }
 
 const QUESTION_LABELS: Record<string, string> = {
@@ -154,7 +156,13 @@ export function JudgmentModelSettings() {
         body: { model: model.trim() || null, base_url: baseUrl.trim() || null },
       });
       const ids = data.models.map((item) => item.id || item.name || "?").join("、");
-      notify(`连接正常（${data.elapsed_ms} ms）。可用模型：${ids || "未返回"}`);
+      // 网关没有 /models 时，服务端降级探测会带回 note；此时模型清单本就拿不到，
+      // 不能再显示"未返回"，那会被误读成签名有问题。
+      if (data.note) {
+        notify(`连接正常（${data.elapsed_ms} ms）。${data.note}`);
+      } else {
+        notify(`连接正常（${data.elapsed_ms} ms）。可用模型：${ids || "未返回"}`);
+      }
     } catch (error) {
       notify(`连接失败：${String(error)}`, "error");
     } finally {

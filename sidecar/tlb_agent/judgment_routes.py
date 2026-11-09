@@ -99,6 +99,15 @@ def _preset_state(transcript: str, recent: list[str] | None = None) -> dict[str,
 
 
 
+# 「测试连接」在网关不提供 GET /models 时用的最小判定问题：答案对错无所谓，
+# 只要返回带 noul 的 answers 就说明 Key 与端点都通了。
+_PROBE_QUESTION = Noul(
+    "「这句话」里是否出现了阿拉伯数字「1」。",
+    yes_description="这句话里出现数字 1。",
+    no_description="这句话里没有出现数字 1。",
+)
+
+
 class ProbeRequest(BaseModel):
     model: str | None = None
     base_url: str | None = None
@@ -173,17 +182,37 @@ def _client_or_400(model: str | None, base_url: str | None):
 
 @router.post("/probe")
 async def probe(req: ProbeRequest) -> dict[str, Any]:
-    """验证 Key 与端点是否可用，返回账号可用的模型 id 与延迟。"""
+    """验证 Key 与端点是否可用，返回账号可用的模型 id 与延迟。
+
+    官方端点同时提供 ``GET /models``，先走它拿到真实模型清单。但聚合网关
+    （例如 OpenCode 的 ``/inference/systemone/v1``）只暴露 ``POST /systemone``，
+    ``/models`` 直接 404——404 说明的是"这个网关不列模型"，不是"Key 或端点错了"。
+    因此 404 时降级成一次最小判定：能拿到 answers 就证明链路可用，只是模型清单为空。
+    401/429/网络错误仍然如实失败，不做降级。
+    """
     client = _client_or_400(req.model, req.base_url)
+    note: str | None = None
     try:
         models = await client.list_models()
     except JevError as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        message = str(e)
+        if "API 错误 404" not in message:
+            raise HTTPException(status_code=502, detail=message) from e
+        try:
+            await client.judge("现在是下午 1 点。", {"probe": _PROBE_QUESTION})
+        except JevError as probe_error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"{message}；改用最小判定探测也失败：{probe_error}",
+            ) from probe_error
+        models = []
+        note = "该网关不提供 GET /models（404），已改用一次最小判定探测：Key 与端点可用。"
     return {
         "ok": True,
         "elapsed_ms": round(client.last_elapsed_ms or 0.0, 1),
         "models": models,
         "base_url": client._base_url,  # noqa: SLF001 - 回显配置便于核对
+        "note": note,
     }
 
 
