@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-09 11:17] FIX 设置「判断模型（TypeSafe Jev）」由裸表单改为与 Agent 行为同款卡片面板（图标标题+副标题、模型/Endpoint/Key 字段对齐、底部操作条、试跑分区、成功失败反馈分色），逻辑与配置项不变；tsc 0 错、ui 生产构建通过，0.4.60→0.4.61，features 不变，需重载界面确认实际观感
+
 [2026-11-09 11:07] DECISION DESIGN/proposed 连续视频方案按用户关注收敛为本地变化门控，静态默认不上传；桌面dirtyRects+分块差分/摄像头背景减除，变化前后证据、去抖合并与活动期滚动分析，云抽查可选。未实现/采集/实测费用，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md
 
 [2026-11-09 10:28] DECISION DESIGN/proposed 伙伴连续视频理解与提示词关注：现单图工具支持prompt，建议旁路观察worker+滚动多帧/短片段+事件时间线；对比Gemini、Qwen与NVIDIA VSS，明确全局周期观察/快速事件漏检、响应触发与历史上限。仅技术调研，未实施/采集/选定供应商，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md
