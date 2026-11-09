@@ -1090,6 +1090,13 @@
     },
     "appearance": {
       "section_title": "外观",
+      "section_hint": "这里只影响界面自身的显示：壳层主题、生成界面、语言、代码编辑器与图表默认外观。不改变 Agent 行为。",
+      "group_theme": "界面主题",
+      "group_theme_hint": "选择应用壳层配色。选「自定义」时可逐项调整颜色与界面字体。",
+      "group_agent_ui": "生成界面",
+      "group_agent_ui_hint": "智能体在对话里生成的卡片、列表与表单：主题来源与操作按钮行为。",
+      "group_language": "界面语言",
+      "group_language_hint": "界面文案语言，切换后立即生效。",
       "theme": "主题",
       "theme_light": "浅色",
       "theme_dark": "暗色",

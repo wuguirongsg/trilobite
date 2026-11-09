@@ -1090,6 +1090,13 @@
     },
     "appearance": {
       "section_title": "Appearance",
+      "section_hint": "Only affects how the interface itself looks: shell theme, generated interfaces, language, code editor and diagram defaults. It does not change agent behavior.",
+      "group_theme": "Interface theme",
+      "group_theme_hint": "Pick the shell palette. Choosing Custom lets you tune colors and the UI font individually.",
+      "group_agent_ui": "Generated interfaces",
+      "group_agent_ui_hint": "Cards, lists and forms the agent renders in chat: where the theme comes from and how action buttons behave.",
+      "group_language": "Language",
+      "group_language_hint": "UI text language. Applied immediately.",
       "theme": "Theme",
       "theme_light": "Light",
       "theme_dark": "Dark",

@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { Brush, RotateCcw, Sparkles, Workflow } from "lucide-react";
+import { Brush, ChevronDown, RotateCcw, Sparkles, Workflow } from "lucide-react";
 import { useT } from "../../i18n";
 import { type D2RenderResult, renderD2 } from "../../lib/diagrams/d2Renderer";
 import { renderDiagram } from "../../lib/diagrams/mermaidRenderer";
@@ -184,12 +184,12 @@ export function DiagramStyleSettings() {
     config.mermaid.look === "handDrawn" ? "Hand-drawn" : config.mermaid.look;
 
   return (
-    <div className="space-y-5 border-t border-outline-variant/20 pt-6">
-      <div className="rounded-xl border border-outline-variant/20 bg-surface-container/40 p-4">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div className="flex gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Workflow size={18} strokeWidth={2} />
+    <div className="space-y-5">
+      <div className="overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container/40">
+        <div className="flex flex-col gap-4 px-5 py-4 md:flex-row md:items-start md:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Workflow size={16} strokeWidth={2} />
             </span>
             <div>
               <h3 className="text-sm font-semibold text-on-surface">
@@ -209,12 +209,12 @@ export function DiagramStyleSettings() {
             {t("settings.appearance.reset_diagrams")}
           </button>
         </div>
-      </div>
 
-      <details
-        open
-        className={panelClass}
-      >
+      <div className="space-y-3 border-t border-outline-variant/15 px-5 py-4">
+        <details
+          open
+          className={`${panelClass} group`}
+        >
         <summary className="cursor-pointer list-none border-b border-outline-variant/15 px-4 py-3">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-3">
@@ -228,12 +228,16 @@ export function DiagramStyleSettings() {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <DiagramBadge>{d2OutputLabel}</DiagramBadge>
               {config.d2.output === "svg" ? <DiagramBadge>{config.d2.layout.toUpperCase()}</DiagramBadge> : null}
               {config.d2.sketch && config.d2.output === "svg" ? (
                 <DiagramBadge>{t("settings.appearance.diagram_sketch")}</DiagramBadge>
               ) : null}
+              <ChevronDown
+                size={14}
+                className="text-on-surface-variant/40 transition-transform group-open:rotate-180"
+              />
             </div>
           </div>
         </summary>
@@ -321,7 +325,7 @@ export function DiagramStyleSettings() {
         </div>
       </details>
 
-      <details className={panelClass}>
+      <details className={`${panelClass} group`}>
         <summary className="cursor-pointer list-none border-b border-outline-variant/15 px-4 py-3">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-3">
@@ -335,9 +339,13 @@ export function DiagramStyleSettings() {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <DiagramBadge>{mermaidThemeLabel}</DiagramBadge>
               <DiagramBadge>{mermaidLookLabel}</DiagramBadge>
+              <ChevronDown
+                size={14}
+                className="text-on-surface-variant/40 transition-transform group-open:rotate-180"
+              />
             </div>
           </div>
         </summary>
@@ -381,7 +389,9 @@ export function DiagramStyleSettings() {
             <MermaidStylePreview />
           </div>
         </div>
-      </details>
+        </details>
+      </div>
+      </div>
     </div>
   );
 }
