@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户追补·DESIGN/proposed] 长期观察多数时间画面静止，要求检测到变化后才提交模型以减少Token；建议本地分块差分/桌面dirtyRects/摄像头背景建模门控，事件前后缓存与合并后调用qwen3.8-omni-flash，静态默认不上传；缓慢变化用本地长基线，云抽查可选。仅方案，未实现/采集或实测节费 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
+
 - [2026-11-09] [用户·DESIGN/proposed] 伙伴连续查看监控、桌面或摄像头，按用户提示词追踪整个画面变化与事件。核对现有inspect_screen/camera为单图+prompt；建议独立观察worker、滚动有序多帧/短片段、外部事件时间线与通知分离，比较Gemini Live/Video、Qwen VL/Omni及NVIDIA VSS。仅调研，未选择供应商/实施/采集，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
 
 - [2026-11-08] [用户·FIX/implemented] 手部去掉向上回钩，改自然下垂、圆钝末端与轻微内弧，避免武器感；保持板厚/机械关节/银灰/金属底板/推进器及交互。20前端、类型/UI构建及真实WebGL正侧确认，0.4.57→0.4.58；features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。

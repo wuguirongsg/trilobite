@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-09 11:07] DECISION DESIGN/proposed 连续视频方案按用户关注收敛为本地变化门控，静态默认不上传；桌面dirtyRects+分块差分/摄像头背景减除，变化前后证据、去抖合并与活动期滚动分析，云抽查可选。未实现/采集/实测费用，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md
+
 [2026-11-09 10:28] DECISION DESIGN/proposed 伙伴连续视频理解与提示词关注：现单图工具支持prompt，建议旁路观察worker+滚动多帧/短片段+事件时间线；对比Gemini、Qwen与NVIDIA VSS，明确全局周期观察/快速事件漏检、响应触发与历史上限。仅技术调研，未实施/采集/选定供应商，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md
 
 [2026-11-08 22:53] DONE BUILD 工作区 HTML 应用内嵌预览（REQ-209）：isHtmlFile + HtmlPreview（已保存走 asset src、草稿走 srcdoc + base 注入）+ FileWorkspace 源码/预览切换默认预览，sandbox 无 allow-same-origin；18 例新单测、tsc 0 错、全量 1022 passed/1 既有失败、生产构建通过，0.4.58→0.4.59，08a77e6e。真实 Tauri asset+iframe 渲染待用户重载新包确认 → sessions/2026-11-08-2253.md
