@@ -1,4 +1,5 @@
 import { requestSidecarJson, resolveSidecarPort } from "../sidecar";
+import { api } from "../tauri";
 import { judgeAddresseeByRule, type AddresseeVerdict } from "./addressee";
 
 type JudgeVerdict = "yes" | "no" | "uncertain";
@@ -50,12 +51,58 @@ const ADDRESSED_NO = 0.25;
 const THIRD_PARTY_YES = 0.65;
 const WAKE_YES = 0.5;
 
-async function askJev(text: string, recent: string[]): Promise<EvaluateResponse | null> {
+/** 设置页保存的判定模型端点（设置 → LLM 服务 → 判断模型）。 */
+interface JevRuntimeConfig {
+  model?: string;
+  baseUrl?: string;
+}
+
+/**
+ * 读一次设置里保存的判定模型配置。
+ *
+ * 这段以前是断的：请求体不带 model / base_url 时，sidecar 会回落到写死的官方默认
+ * （api.typesafe.ai + jev-latest），于是把端点改成聚合网关（例如 OpenCode 的
+ * /inference/systemone/v1）只在「测试连接」「试跑」里生效，真正跑起来的语音判定
+ * 仍然打官方地址，用网关的 Key 换一个 401，再静默退回规则——配置看起来存了，实际没用上。
+ *
+ * 缓存 30s：一局对话里不会每句都 invoke 一次，改了端点也能在半分钟内生效。
+ */
+const JEV_CONFIG_TTL_MS = 30_000;
+let jevConfigCache: { at: number; value: JevRuntimeConfig | null } | null = null;
+
+async function loadJevConfig(): Promise<JevRuntimeConfig | null> {
+  const now = Date.now();
+  if (jevConfigCache && now - jevConfigCache.at < JEV_CONFIG_TTL_MS) return jevConfigCache.value;
+  try {
+    const config = await api.getJudgmentConfig();
+    const value: JevRuntimeConfig = {
+      model: config.model?.trim() || undefined,
+      baseUrl: config.base_url?.trim() || undefined,
+    };
+    jevConfigCache = { at: now, value };
+    return value;
+  } catch (error) {
+    // 读不到配置不该让判定失效：保持原样（服务端按默认值走），过一会儿再试。
+    console.debug("[voice] jev_config_unavailable", { error: String(error) });
+    jevConfigCache = { at: now, value: null };
+    return null;
+  }
+}
+
+async function askJev(
+  text: string,
+  recent: string[],
+  config: JevRuntimeConfig | null,
+): Promise<EvaluateResponse | null> {
   const port = await resolveSidecarPort();
+  // recent 是「前几句」那一列，服务端单独放，不拼进 state 的「这句话」里。
+  const body: Record<string, unknown> = { state: text, preset: "voice_addressee", recent };
+  // 只带非空值：空串会被服务端当成覆盖值，反而把默认端点清掉。
+  if (config?.model) body.model = config.model;
+  if (config?.baseUrl) body.base_url = config.baseUrl;
   const call = requestSidecarJson<EvaluateResponse>(port, "/judgment/evaluate", {
     method: "POST",
-    // recent 是「前几句」那一列，服务端单独放，不拼进 state 的「这句话」里。
-    body: { state: text, preset: "voice_addressee", recent },
+    body,
   });
   return Promise.race([
     call,
@@ -92,10 +139,12 @@ export async function judgeAddressee(
 ): Promise<UtteranceVerdict> {
   const rule = judgeAddresseeByRule(text);
   if (!options.useJev || rule.strength === "strong") return rule;
+  // 先看规则能否直接定案，再花一次 IPC 读设置：强规则命中时不该多付这份工。
+  const config = await loadJevConfig();
 
   let data: EvaluateResponse | null = null;
   try {
-    data = await askJev(text, options.recent ?? []);
+    data = await askJev(text, options.recent ?? [], config);
   } catch (error) {
     console.debug("[voice] jev_unavailable", { error: String(error) });
     return rule;
