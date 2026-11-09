@@ -161,7 +161,10 @@ _REFERENCE_CONTEXT_POLICY = """\
 - read_file 默认按行分页：offset 为 1 基起始行号（0 或 1 均表示文件头），limit 为行数，meta 里的 lines="起-止/总行数"、next_line 为续读行；`truncated_by_chars=true` 表示单次内容触达字符预算、已在该处截断（继续读该行仍会得到余下内容）。需要字符偏移时显式传 unit="char"。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
 - 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；查看或分析当前屏幕使用 inspect_screen。需要结构时可用 outline_only=true。
-- 需要表达流程、分层、时序或结构关系时，用 mermaid 代码围栏画图，不要用 ASCII 框图。节点文字过长时用 <br/> 换行。
+- 需要画图时按语义选语言，不要用 ASCII 框图：
+  - 流程图、时序图、状态机、甘特图 → mermaid 代码围栏（```mermaid）。节点文字过长时用 <br/> 换行。
+  - 系统架构、网络拓扑、容器层级、模块依赖 → d2 代码围栏（```d2）。d2 用法：`a -> b: 说明` 画连线，`backend: { ... }` 建分组，首行 `direction: right` 定方向；id 用英文短名，中文放标签里（`api: "订单服务"`）。
+  - d2 由前端实时渲染，语法写错会退回源码显示；拿不准时只写连线与分组，不要写样式属性、注释或图标。
 """
 
 _FULL_TIER_POLICY = """\

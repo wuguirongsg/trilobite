@@ -11,6 +11,7 @@ import {
 } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ChatD2 } from "../agent/ChatD2";
 import { ChatMermaid } from "../agent/ChatMermaid";
 import { isExternalHttpLink } from "../../lib/fileLinkRouting";
 import { resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
@@ -103,14 +104,19 @@ function WorkspaceMarkdownLink({
 
 type MarkdownPreProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
 
-/** Replaces fenced ```mermaid blocks while leaving ordinary code blocks intact. */
+/** Replaces fenced ```mermaid / ```d2 blocks while leaving ordinary code blocks intact. */
 function WorkspaceMarkdownPre({ node: _node, children, ...props }: MarkdownPreProps) {
   const [codeBlock] = Children.toArray(children);
   if (isValidElement<{ className?: string; children?: ReactNode }>(codeBlock)) {
     const className = codeBlock.props.className ?? "";
-    if (className.split(" ").includes("language-mermaid")) {
+    const languages = className.split(" ");
+    if (languages.includes("language-mermaid") || languages.includes("language-d2")) {
       const code = typeof codeBlock.props.children === "string" ? codeBlock.props.children : "";
-      return <ChatMermaid code={code.trim()} />;
+      return languages.includes("language-d2") ? (
+        <ChatD2 code={code.trim()} />
+      ) : (
+        <ChatMermaid code={code.trim()} />
+      );
     }
   }
   return <pre {...props}>{children}</pre>;

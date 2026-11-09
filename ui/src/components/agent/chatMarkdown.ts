@@ -1,11 +1,13 @@
+export type ChatDiagramLang = "mermaid" | "d2";
+
 export type ChatMarkdownSegment =
   | { kind: "md"; text: string }
-  | { kind: "mermaid"; text: string; pending?: boolean };
+  | { kind: "diagram"; lang: ChatDiagramLang; text: string; pending?: boolean };
 
-const MERMAID_OPEN = /^```mermaid\b/;
+const DIAGRAM_OPEN = /^```(mermaid|d2)\b/;
 const FENCE_CLOSE = /^```\s*$/;
 
-/** Split chat markdown so ```mermaid fences can render as diagrams. */
+/** Split chat markdown so ```mermaid / ```d2 fences can render as diagrams. */
 export function splitChatMarkdown(markdown: string): ChatMarkdownSegment[] {
   if (!markdown) return [];
   const lines = markdown.split(/\r?\n/);
@@ -20,8 +22,10 @@ export function splitChatMarkdown(markdown: string): ChatMarkdownSegment[] {
   };
 
   while (i < lines.length) {
-    if (MERMAID_OPEN.test(lines[i])) {
+    const open = DIAGRAM_OPEN.exec(lines[i]);
+    if (open) {
       flushPlain();
+      const lang = open[1] as ChatDiagramLang;
       i += 1;
       const body: string[] = [];
       let closed = false;
@@ -34,7 +38,7 @@ export function splitChatMarkdown(markdown: string): ChatMarkdownSegment[] {
         body.push(lines[i]);
         i += 1;
       }
-      segments.push({ kind: "mermaid", text: body.join("\n"), pending: !closed });
+      segments.push({ kind: "diagram", lang, text: body.join("\n"), pending: !closed });
       continue;
     }
     plain.push(lines[i]);

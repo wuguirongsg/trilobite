@@ -5,6 +5,7 @@ import "katex/dist/katex.min.css";
 import { api } from "../../lib/tauri";
 import { ImageLightbox } from "../common/ImageLightbox";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
+import { ChatD2 } from "./ChatD2";
 import { ChatMermaid } from "./ChatMermaid";
 import { splitChatMarkdown } from "./chatMarkdown";
 import { useSmoothText } from "./useSmoothText";
@@ -112,9 +113,10 @@ function MarkdownHtml({ markdown, inheritTypography = false }: { markdown: strin
 }
 
 export function MarkdownContent({ content, streaming, inheritTypography = false }: { content: string; streaming?: boolean; inheritTypography?: boolean }) {
-  // 含 mermaid 图时不逐字揭示：图块是独立组件，按帧重渲染会反复触发图表解析与重排，
+  // 含图表围栏时不逐字揭示：图块是独立组件，按帧重渲染会反复触发图表解析与重排，
   // 成本远大于收益（而且图本来要等围栏闭合才渲染）。
-  const smoothStreaming = Boolean(streaming) && !content.includes("```mermaid");
+  const hasDiagram = content.includes("```mermaid") || content.includes("```d2");
+  const smoothStreaming = Boolean(streaming) && !hasDiagram;
   const visible = useSmoothText(content, smoothStreaming);
   const segments = useMemo(() => splitChatMarkdown(visible), [visible]);
 
@@ -124,13 +126,12 @@ export function MarkdownContent({ content, streaming, inheritTypography = false 
     <div className="relative">
       {visible ? (
         segments.map((segment, index) => {
-          if (segment.kind === "mermaid") {
-            return (
-              <ChatMermaid
-                key={`mermaid-${index}`}
-                code={segment.text}
-                pending={Boolean(segment.pending && streaming)}
-              />
+          if (segment.kind === "diagram") {
+            const pending = Boolean(segment.pending && streaming);
+            return segment.lang === "d2" ? (
+              <ChatD2 key={`d2-${index}`} code={segment.text} pending={pending} />
+            ) : (
+              <ChatMermaid key={`mermaid-${index}`} code={segment.text} pending={pending} />
             );
           }
           return <MarkdownHtml key={`md-${index}`} markdown={segment.text} inheritTypography={inheritTypography} />;

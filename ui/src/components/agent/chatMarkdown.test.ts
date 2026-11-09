@@ -23,7 +23,8 @@ describe("splitChatMarkdown", () => {
     expect(segments).toEqual([
       { kind: "md", text: "市场格局" },
       {
-        kind: "mermaid",
+        kind: "diagram",
+        lang: "mermaid",
         text: "graph TD\n  A[基础模型] --> B[垂直 Agent]",
         pending: false,
       },
@@ -31,10 +32,39 @@ describe("splitChatMarkdown", () => {
     ]);
   });
 
+  it("extracts a d2 fence and carries its language tag", () => {
+    const segments = splitChatMarkdown(
+      [
+        "部署拓扑",
+        "```d2",
+        "direction: right",
+        "browser -> api: HTTPS",
+        "api -> db",
+        "```",
+      ].join("\n"),
+    );
+
+    expect(segments).toEqual([
+      { kind: "md", text: "部署拓扑" },
+      {
+        kind: "diagram",
+        lang: "d2",
+        text: "direction: right\nbrowser -> api: HTTPS\napi -> db",
+        pending: false,
+      },
+    ]);
+  });
+
   it("marks an unclosed fence as pending for streaming", () => {
     const segments = splitChatMarkdown("```mermaid\ngraph TD\n  A --> B");
     expect(segments).toEqual([
-      { kind: "mermaid", text: "graph TD\n  A --> B", pending: true },
+      { kind: "diagram", lang: "mermaid", text: "graph TD\n  A --> B", pending: true },
+    ]);
+  });
+
+  it("leaves ordinary code fences as markdown", () => {
+    expect(splitChatMarkdown("```ts\nconst a = 1;\n```")).toEqual([
+      { kind: "md", text: "```ts\nconst a = 1;\n```" },
     ]);
   });
 });
