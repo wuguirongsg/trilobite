@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户反馈·VERIFY] 语音出现 second_person 后仍回答；源码显示 second_person+请求/疑问为本地强规则，直接应答并跳过 Jev，可能误接对他人的话；具体句子和实机记录未核实。
+
 - [2026-11-09] [用户确认·BUILD/experimental] 语音switch_project已接入：Host核验登记项目，语音会话独立选择并跨轮保持，文件/检索/Shell与项目规则同步；目录变化不静默换根、旧查询/审批不漂移，沿原审批读写。386语音/7Host/18版本测试及类型/UI生产构建通过，0.4.65→0.4.66；真实模型/麦克风待新Host/sidecar加载验收，新增feature仍false → `docs/testing/2026-11-09-voice-project-selection.md`。
 
 - [2026-11-09] [用户·DESIGN/proposed] 语音机器人需独立切换项目以跨项目读代码，并支持任务要求内直接写文件。核对文件工具仍取Host当前UI项目，已有Shell/Python写能力；建议语音专用switch_project复用Host校验范围、同步文件/检索/cwd/规则，不改B/A或UI绑定、不冒充B。现有B工具不能仅加进语音目录；仅源码分析与方案，未实施/真实验收，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-09-voice-project-selection.md`。
