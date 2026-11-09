@@ -26,6 +26,7 @@ import {
   type VisionConfig,
 } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
+import { AgentAudioToggle } from "./AgentAudioToggle";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
 import { VoiceReplyGateToggle } from "./VoiceReplyGateToggle";
@@ -1449,6 +1450,8 @@ export function SettingsLlmTab() {
           </label>
 
         </div>
+
+        <AgentAudioToggle />
 
         {agentBehaviorFeedback && (
           <div className={`mt-4 flex items-center gap-2 px-3 py-2.5 rounded-md text-xs ${

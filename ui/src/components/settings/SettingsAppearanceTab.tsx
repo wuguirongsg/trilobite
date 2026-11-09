@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Code2, Languages, Palette, Sparkles, Volume2 } from "lucide-react";
+import { Code2, Languages, Palette, Sparkles } from "lucide-react";
 import { useLocale, useSetLocale, useT, type I18nKey } from "../../i18n";
 import { PRESET_CORE_COLORS } from "../../lib/customAppearance";
 import {
@@ -12,7 +12,6 @@ import {
 import { useThemeStore, type Theme } from "../../stores/themeStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
 import { APP_NAME } from "../../lib/branding";
-import { isAgentAudioEnabled, setAgentAudioEnabled } from "../../lib/audio/agentAudio";
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
 
 const FONT_PRESETS = [
@@ -336,45 +335,6 @@ function OptionCheck({
   );
 }
 
-/**
- * Agent 运行时音效开关（REQ-AUDIO-1）。
- * 只影响本机播放，不改变 agent 行为；关掉后不再创建 AudioContext。
- */
-function AgentAudioToggle() {
-  const t = useT();
-  const [enabled, setEnabled] = useState(() => isAgentAudioEnabled());
-
-  useEffect(() => {
-    const sync = () => setEnabled(isAgentAudioEnabled());
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
-
-  return (
-    <label
-      className={`flex w-full max-w-md cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs transition-colors ${
-        enabled
-          ? "border-primary/40 bg-primary/10 text-on-surface"
-          : "border-outline-variant/35 bg-surface text-on-surface-variant hover:bg-surface-container-high"
-      }`}
-    >
-      <span className="font-medium">{t("settings.appearance.agent_audio_enable")}</span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={t("settings.appearance.agent_audio_title")}
-        checked={enabled}
-        onChange={(event) => {
-          const next = event.target.checked;
-          setAgentAudioEnabled(next);
-          setEnabled(next);
-        }}
-        className="h-4 w-4 accent-primary"
-      />
-    </label>
-  );
-}
-
 /** 自定义主题面板：仅在主题选择「自定义」时出现在「界面主题」分块内。 */
 function CustomThemePanel() {
   const t = useT();
@@ -547,44 +507,6 @@ export function SettingsAppearanceTab() {
       </SectionCard>
 
       <SectionCard
-        icon={<Sparkles size={16} />}
-        title={t("settings.appearance.group_agent_ui")}
-        hint={t("settings.appearance.group_agent_ui_hint")}
-      >
-        <SubBlock
-          title={t("settings.appearance.a2ui_theme_title")}
-          hint={t("settings.appearance.a2ui_theme_hint")}
-        >
-          <SegmentedControl
-            value={a2uiThemeMode}
-            options={a2uiModeOptions}
-            onChange={setA2uiThemeMode}
-            className="grid-cols-1 sm:grid-cols-2"
-          />
-        </SubBlock>
-
-        <div className="border-t border-outline-variant/15" />
-
-        <SubBlock
-          title={t("settings.appearance.a2ui_submit_title")}
-          hint={t("settings.appearance.a2ui_submit_hint")}
-        >
-          <button
-            type="button"
-            aria-pressed={a2uiSubmit}
-            onClick={() => setA2uiSubmit(!a2uiSubmit)}
-            className={`rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
-              a2uiSubmit
-                ? "bg-primary text-on-primary"
-                : "border border-outline-variant/30 bg-surface text-on-surface-variant hover:bg-surface-container-high"
-            }`}
-          >
-            {t(a2uiSubmit ? "settings.appearance.a2ui_submit_on" : "settings.appearance.a2ui_submit_off")}
-          </button>
-        </SubBlock>
-      </SectionCard>
-
-      <SectionCard
         icon={<Languages size={16} />}
         title={t("settings.appearance.group_language")}
         hint={t("settings.appearance.group_language_hint")}
@@ -659,11 +581,41 @@ export function SettingsAppearanceTab() {
       </SectionCard>
 
       <SectionCard
-        icon={<Volume2 size={16} />}
-        title={t("settings.appearance.agent_audio_title")}
-        hint={t("settings.appearance.agent_audio_hint")}
+        icon={<Sparkles size={16} />}
+        title={t("settings.appearance.group_agent_ui")}
+        hint={t("settings.appearance.group_agent_ui_hint")}
       >
-        <AgentAudioToggle />
+        <SubBlock
+          title={t("settings.appearance.a2ui_theme_title")}
+          hint={t("settings.appearance.a2ui_theme_hint")}
+        >
+          <SegmentedControl
+            value={a2uiThemeMode}
+            options={a2uiModeOptions}
+            onChange={setA2uiThemeMode}
+            className="grid-cols-1 sm:grid-cols-2"
+          />
+        </SubBlock>
+
+        <div className="border-t border-outline-variant/15" />
+
+        <SubBlock
+          title={t("settings.appearance.a2ui_submit_title")}
+          hint={t("settings.appearance.a2ui_submit_hint")}
+        >
+          <button
+            type="button"
+            aria-pressed={a2uiSubmit}
+            onClick={() => setA2uiSubmit(!a2uiSubmit)}
+            className={`rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+              a2uiSubmit
+                ? "bg-primary text-on-primary"
+                : "border border-outline-variant/30 bg-surface text-on-surface-variant hover:bg-surface-container-high"
+            }`}
+          >
+            {t(a2uiSubmit ? "settings.appearance.a2ui_submit_on" : "settings.appearance.a2ui_submit_off")}
+          </button>
+        </SubBlock>
       </SectionCard>
 
       <DiagramStyleSettings />
