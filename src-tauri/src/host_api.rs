@@ -541,6 +541,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::project_discovery),
         )
         .route(
+            "/voice/projects/:project_id/scope",
+            get(crate::host_projects::voice_project_scope),
+        )
+        .route(
             "/companion/projects/:project_id/inspect",
             get(crate::host_projects::companion_project_inspection),
         )

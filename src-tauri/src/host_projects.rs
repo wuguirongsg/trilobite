@@ -101,6 +101,37 @@ fn task_project_root(
         .ok_or_else(|| err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder is unavailable"))
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceProjectScope {
+    project_id: String,
+    title: String,
+    root_path: String,
+}
+
+fn read_voice_project_scope(
+    conn: &rusqlite::Connection, project_id: &str,
+) -> Result<VoiceProjectScope, (StatusCode, Json<HostErrorBody>)> {
+    let root_path = task_project_root(conn, project_id)?;
+    if root_path.is_empty() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project has no local folder"));
+    }
+    let title = conn.query_row("SELECT title FROM projects WHERE id=?1", params![project_id], |row| row.get(0))
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e.to_string()))?;
+    Ok(VoiceProjectScope { project_id: project_id.into(), title, root_path })
+}
+
+/// Trusted sidecar voice adapter selects a registered workspace, independently of UI/B/A.
+/// The router requires the Host bearer token; this does not mutate conversation bindings.
+pub async fn voice_project_scope(
+    State(host): State<HostState>, Path(project_id): Path<String>,
+) -> Result<Json<VoiceProjectScope>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    Ok(Json(read_voice_project_scope(&conn, &project_id)?))
+}
+
 fn read_task_scope(
     state: &AppState, task_id: &str,
 ) -> Result<CompanionTaskScope, (StatusCode, Json<HostErrorBody>)> {
@@ -1766,6 +1797,41 @@ pub async fn change_proposal_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_selection_resolves_registered_local_projects_without_b_or_ui_binding() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL);")
+            .unwrap();
+        let root = std::env::temp_dir().join(format!("voice-project-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        for (id, path, status) in [
+            ("a", root.join("a").to_string_lossy().into_owned(), "active"),
+            ("b", root.join("b").to_string_lossy().into_owned(), "active"),
+            ("deleted", root.to_string_lossy().into_owned(), "deleted"),
+            ("logical", String::new(), "active"),
+            ("relative", "repo".into(), "active"),
+            ("unavailable", root.join("missing").to_string_lossy().into_owned(), "active"),
+        ] {
+            conn.execute("INSERT INTO projects VALUES (?1, ?1, ?2, ?3)", params![id, path, status]).unwrap();
+        }
+        let a = read_voice_project_scope(&conn, "a").unwrap();
+        let b = read_voice_project_scope(&conn, "b").unwrap();
+        assert_eq!(a.project_id, "a");
+        assert_eq!(a.title, "a");
+        assert_ne!(a.root_path, b.root_path);
+        assert_eq!(a.root_path, root.join("a").canonicalize().unwrap().to_string_lossy());
+        for id in ["deleted", "missing"] {
+            assert_eq!(read_voice_project_scope(&conn, id).unwrap_err().0, StatusCode::NOT_FOUND);
+        }
+        for id in ["logical", "relative", "unavailable"] {
+            assert_eq!(read_voice_project_scope(&conn, id).unwrap_err().0, StatusCode::CONFLICT);
+        }
+        conn.execute("UPDATE projects SET path=?1 WHERE id='a'", params![b.root_path]).unwrap();
+        assert_eq!(read_voice_project_scope(&conn, "a").unwrap().root_path, b.root_path);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn companion_task_scope_accepts_logical_projects_without_file_access() {

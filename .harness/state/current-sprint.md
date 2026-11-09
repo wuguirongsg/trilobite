@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**当前授权（2026-11-09 BUILD，语音项目切换）**：用户确认接入语音专用switch_project，Host核验已登记项目目录，语音会话独立保存选择并统一文件/检索/Shell范围、加载项目规则；沿原审批、不改变UI/B-A绑定。feat-voice-project-selection初始false，真实模型原生语音验收独立。见`.harness/registry/decisions/2026-11-09-voice-project-selection.md`。
+
+**该增量交付（experimental，0.4.66）**：语音switch_project已接入，选择跨轮保持；失败不污染原选择，目录变化拒绝静默改根，旧文件查询失效且全局查询保持，Shell审批范围固定。386语音/7Host/18版本测试通过，前端类型及生产构建通过。真实模型/原生语音待完整加载新Host/sidecar后验收，feature保持false，见`docs/testing/2026-11-09-voice-project-selection.md`。
+
 **最新授权与交付（2026-11-07 BUILD，0.4.50，experimental）**：按用户要求保留机器人自身精简工具，取消12次/12轮/90秒/累计1200字及会话128查询累计限制；提示词要求长任务在阶段完成、阻碍及耗时操作前适时speak_text说明真实进展。去除预算转B提议，显式B桥保持；每段120字/120秒、播放确认、导航回执、插话停止保留。不是全量主ReAct或新后台Agent，覆盖下方旧预算约束；真实模型/麦克风长演示和旧真实TTS尾部等待待验，feature仍false。见 `docs/testing/2026-11-07-robot-long-turn.md`。
 
 **最新修复（2026-11-06 FIX，0.4.43）**：用户0.4.42半句停播已通过实际日志与独立WKWebView/真实HTTP/静音PCM复现，原读取网络与播放背压耦合导致音频尾部/结束回执等待停滞。现改持续有界预读、顺序播放与取消清理；原生8秒播完ack及2秒插话通过，178前端/10后端工具通过。12次/90秒、模型/B/导航和UI组件不改；真实讲解仍待用户重载复测，feature false。证据 `docs/testing/2026-11-06-voice-http-playback-stall.md`。

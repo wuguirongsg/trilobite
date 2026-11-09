@@ -309,6 +309,16 @@ def list_project_discoveries(
     return data
 
 
+def get_voice_project_scope(project_id: str, *, timeout: float = 2) -> dict[str, Any]:
+    """Resolve a registered voice workspace without borrowing a B/conversation identity."""
+    from urllib.parse import quote
+
+    data = _get(f"/voice/projects/{quote(project_id, safe='')}/scope", timeout=timeout)
+    if not isinstance(data, dict):
+        raise RuntimeError("voice project scope 响应格式错误")
+    return data
+
+
 def get_project_snapshot(project_id: str, session_id: str) -> dict[str, Any]:
     from urllib.parse import quote
 

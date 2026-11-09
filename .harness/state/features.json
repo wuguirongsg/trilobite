@@ -2,8 +2,20 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-04",
+  "_updated": "2026-11-09",
   "features": [
+    {
+      "id": "feat-voice-project-selection",
+      "priority": "P0",
+      "description": "语音机器人独立切换已登记项目并统一文件检索与执行范围",
+      "acceptance": "语音list_projects后通过Host核验switch_project，连续跨项目读取同名文件和按任务写入，文件/检索/Shell根与规则一致；选择跨语音轮次保持且独立于UI/B-A，切换失败保留原范围；目录变化、插话、旧查询/审批不漂移，沿既有审批档位；自动化与真实模型原生语音验证通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-11-09-voice-project-selection.md",
+      "evidence": "docs/testing/2026-11-09-voice-project-selection.md",
+      "note": "已接语音会话独立选择、Host目录核验、文件/检索/Shell范围和规则上下文；386语音/7Host/18版本测试通过，0.4.65→0.4.66。真实模型/麦克风原生跨项目读写验收未执行，passes保持false。"
+    },
     {
       "id": "feat-voice-streaming-dialogue",
       "priority": "P0",

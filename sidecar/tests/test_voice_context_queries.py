@@ -16,14 +16,16 @@ def args(name, **values):
     return read_tools.ARGUMENTS[name].model_validate(values).model_dump()
 
 
-def test_selected_tools_are_readonly_and_cannot_select_project_or_history_scope():
+def test_context_readers_reject_model_selected_roots_and_history_scope():
     names = {s['function']['name'] for s in read_tools.tool_schemas()}
     assert names >= {'read_pdf', 'read_word', 'read_excel', 'read_pptx',
                      'search_conversation_history', 'read_conversation_history', 'get_app_config',
-                     'search_workspace_semantic', 'search_local_kb', 'read_local_kb_article', 'calculator'}
-    assert not names & {'remember', 'recall', 'write_file', 'query_database', 'switch_project', 'companion_task_dispatch'}
+                     'search_workspace_semantic', 'search_local_kb', 'read_local_kb_article', 'calculator', 'switch_project'}
+    assert not names & {'remember', 'recall', 'write_file', 'query_database', 'companion_task_dispatch'}
     for name, values in [('search_conversation_history', {'query': 'x', 'project_scope': '*'}),
-                         ('read_conversation_history', {'conversation_id': '../other', 'anchor_message_id': 'm'})]:
+                         ('read_conversation_history', {'conversation_id': '../other', 'anchor_message_id': 'm'}),
+                         ('switch_project', {'project_id': 'a', 'workspace_root': '/'}),
+                         ('read_file', {'path': 'file.txt', 'project_id': 'a'})]:
         with pytest.raises(ValueError):
             args(name, **values)
 

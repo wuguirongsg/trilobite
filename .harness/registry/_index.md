@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-09 17:52] DONE BUILD/experimental 语音switch_project已接入Host登记项目核验，语音选择跨轮保持，文件/项目检索/Shell与规则同步；目录变化拒绝静默换根、旧查询/审批不漂移，沿原审批写入。386语音/7Host/18版本测试及类型/UI生产构建、原生debug包通过，0.4.65→0.4.66；真实模型/麦克风待完整加载验收，feature仍false → sessions/2026-11-09-1752.md
+
 [2026-11-09 17:28] DECISION DESIGN/proposed 语音项目切换：确认文件范围仍取Host当前UI项目，Shell/Python已有写能力；建议语音身份经Host选择独立工作项目，同步文件/检索/cwd/项目规则，沿原审批，旧操作与B/A绑定不漂移。现成switch_project只适配B轮次，不能直接搬用；未实施/原生验证，版本/Sprint/features不变 → decisions/2026-11-09-voice-project-selection.md
 
 [2026-11-09 17:18] FIX 按用户纠正将伙伴眼睛从闭眼改为左右眼1格/2格高度互换，每1.2秒交换、底部对齐且始终睁开；静态SVG/活动接线/脚步不变。Chrome正式SVG/CSS两相位及24px、reduced-motion通过，版本/diff与机械检查通过，0.4.64→0.4.65；原生新UI待加载，features不变 → ../../docs/testing/2026-11-09-companion-icon-activity.md

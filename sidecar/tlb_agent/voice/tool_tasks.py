@@ -63,6 +63,8 @@ class QuerySession:
     seq: int = 0
     slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
     closer: asyncio.Task | None = None
+    project_selected: bool = False
+    project_context: str = ""
 
 
 class VoiceToolTasks:
@@ -217,6 +219,7 @@ class VoiceToolTasks:
         in_scope = not job.scope_sensitive or job.scope == session.scope
         return {"tool_task_id": job.task_id, "origin_turn_id": job.turn_id, "status": job.status,
                 "tool_name": job.tool_name,
+                "project_id": job.scope.project_id if job.scope_sensitive else None,
                 "cancel_requested": job.cancel_reason is not None and job.finished_at is None,
                 "scope_revision": job.scope.revision, "result": job.result if in_scope else None,
                 "result_available": in_scope and job.result is not None,
