@@ -1,61 +1,69 @@
 /**
- * Agent 运行时音效引擎（实验性，REQ-AUDIO-1）。
+ * Agent 运行时音效引擎（REQ-AUDIO-1 / REQ-211）。
  *
- * 结构约束（来自 tmp/sfx-lab/agent-canon.html 的听感验证）：
- * - 和声与节拍固定：卡农进行 D-A-Bm-F#m-G-D-G-A，8 小节一轮，BPM 80。
- * - agent 事件不改变音符，只改「哪些声部在响」与音色明暗。
- * - 只有当前选中的会话发声；切走即淡出，不残留持续音。
+ * 两段结构：
+ * - 运行期间：情绪层。Dm-Bb-F-C 小调循环、76 BPM。三个状态量
+ *   （tension / activity / brightness）由事件加减，音乐随之改变配器密度、
+ *   音区与低频脉冲。音符与和声固定，事件不作曲。
+ * - agent 完成（done）：切换为 D 大调卡农主题 4 小节（D-A-Bm-F#m），100 BPM，
+ *   约 9.6 秒，随后淡出。情绪层是 Dm 小调、卡农是 D 大调，同主音由暗转明，
+ *   收尾本身就是「解决」，不需要额外终止式。
  *
- * 这一层刻意不做多 agent 对位：用户在哪个会话上，就只播那个会话。
+ * 约束：
+ * - 只有当前选中的会话发声；切走即收尾，不残留持续音。
+ * - 音效是增强层，任何异常都必须被吞掉，不能中断 agent 事件分发。
  */
 import { useAgentStore } from "../../stores/agentStore";
 
 const STORAGE_KEY = "tlb:agent-audio";
 
-const BPM = 80;
-const BEAT = 60 / BPM;
-const BAR = BEAT * 4;
+/* ---------------- 情绪层（运行期间） ---------------- */
 
-/** 无新事件多久后收尾（模型长思考可能几十秒没有事件，不能太短）。 */
-const IDLE_FADE_MS = 90_000;
-/** done 之后的自然收尾时长。 */
-const TAIL_MS = 2600;
-/** 高音闪烁的最小间隔，避免并行工具把提示音堆成噪音。 */
-const HIGH_MIN_GAP_MS = 1200;
+const MOOD_BPM = 76;
+const MOOD_BEAT = 60 / MOOD_BPM;
+/** 半步调度：八分音符网格。 */
+const MOOD_STEP = MOOD_BEAT / 2;
 
-interface HarmonyBar {
-  name: string;
-  root: number;
-  notes: [number, number, number];
-}
-
-/** 卡农和声，D 大调；每小节一个和弦，8 小节循环。 */
-const HARMONY: HarmonyBar[] = [
-  { name: "D", root: 38, notes: [62, 66, 69] },
-  { name: "A", root: 45, notes: [61, 64, 69] },
-  { name: "Bm", root: 47, notes: [62, 66, 71] },
-  { name: "F#m", root: 42, notes: [61, 66, 69] },
-  { name: "G", root: 43, notes: [62, 67, 71] },
-  { name: "D", root: 38, notes: [62, 66, 69] },
-  { name: "G", root: 43, notes: [62, 67, 71] },
-  { name: "A", root: 45, notes: [61, 64, 69] },
+/** Dm - Bb - F - C，每两小节换一次。 */
+const MOOD_CHORDS: Array<{ name: string; notes: [number, number, number] }> = [
+  { name: "Dm", notes: [50, 53, 57] },
+  { name: "Bb", notes: [46, 50, 53] },
+  { name: "F", notes: [53, 57, 60] },
+  { name: "C", notes: [48, 52, 55] },
 ];
 
-/** Pachelbel 主题（二分音符），每小节两个音。 */
-const MELODY: Array<[number, number]> = [
+const ARP_PATTERN = [0, 1, 2, 1, 0, 2, 1, 2];
+
+/* ---------------- 卡农收尾（done 之后） ---------------- */
+
+const CANON_BPM = 100;
+const CANON_BEAT = 60 / CANON_BPM;
+const CANON_BASS = [50, 45, 47, 42];
+const CANON_CHORDS: Array<[number, number, number]> = [
+  [62, 66, 69], // D   : D4 F#4 A4
+  [57, 61, 64], // A   : A3 C#4 E4
+  [59, 62, 66], // Bm  : B3 D4 F#4
+  [54, 57, 61], // F#m : F#3 A3 C#4
+];
+/** 主题前四小节：F#5 E5 | D5 C#5 | B4 A4 | B4 C#5 */
+const CANON_MELODY: Array<[number, number]> = [
   [78, 76],
   [74, 73],
   [71, 69],
   [71, 73],
-  [74, 73],
-  [71, 69],
-  [67, 66],
-  [67, 64],
 ];
+const CANON_LEAD_IN = 0.3;
+const CANON_SECONDS = CANON_MELODY.length * CANON_BEAT * 4; // 9.6s
+const CANON_BARS = CANON_MELODY.length;
 
-type LayerName = "bass" | "pad" | "arp" | "melody" | "high";
+/** 无新事件多久后收尾（长思考可能几十秒没有事件，不能太短）。 */
+const IDLE_FADE_MS = 90_000;
+/** 切换 / 错误时的收尾时长。 */
+const TAIL_MS = 2600;
+/** 卡农播完后让混响衰减、再关总线的时长。 */
+const CANON_DECAY_MS = 1200;
 
-const LAYER_NAMES: LayerName[] = ["bass", "pad", "arp", "melody", "high"];
+type Phase = "idle" | "run" | "canon";
 
 export interface AgentAudioSignal {
   /** SSE 事件类型：run_start / thought / tool_start / tool_end / commentary / done / error / cancelled */
@@ -63,44 +71,44 @@ export interface AgentAudioSignal {
   conversationId: string;
   /** tool_end 的成功标志；缺省视为成功。 */
   ok?: boolean;
-  /** 工具名，用于区分普通工具与计划类工具。 */
+  /** 工具名，保留给后续细分，目前不参与判断。 */
   toolName?: string;
 }
 
-interface Layers {
-  bass: number;
-  pad: number;
-  arp: number;
-  melody: number;
-  high: number;
+/** 三个状态量：失败推高紧张，成功推高明亮，事件密集推高活跃。 */
+interface MoodState {
+  tension: number;
+  activity: number;
+  brightness: number;
 }
 
-function zeroLayers(): Layers {
-  return { bass: 0, pad: 0, arp: 0, melody: 0, high: 0 };
+const mood: MoodState = { tension: 0.2, activity: 0.2, brightness: 0.3 };
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
 }
 
-const layers: Layers = zeroLayers();
-const targets: Layers = zeroLayers();
+/* ---------------- 引擎状态 ---------------- */
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let music: GainNode | null = null;
+let canonBus: GainNode | null = null;
 let tone: BiquadFilterNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 
 let pumpTimer: number | null = null;
+let tailTimer: number | null = null;
+let canonTimer: number | null = null;
+
+let phase: Phase = "idle";
 let running = false;
-let nextBeatTime = 0;
-let beatIndex = 0;
+let nextStepTime = 0;
+let stepIndex = 0;
 
 let activeConversationId: string | null = null;
 let lastSignalAt = 0;
-let lastHighAt = 0;
 let successStreak = 0;
-let tailTimer: number | null = null;
-
-let tension = 0.15;
-let targetTension = 0.15;
 
 /* ---------------- 开关 ---------------- */
 
@@ -160,26 +168,33 @@ function ensureContext(): AudioContext | null {
   filter.frequency.value = 4200;
   filter.Q.value = 0.6;
 
+  /* 情绪层总线：ducking 作用在这里 */
   const bus = audio.createGain();
   bus.gain.value = 1;
 
+  /* 卡农总线：独立，done 之后淡入 */
+  const canon = audio.createGain();
+  canon.gain.value = 0.0001;
+
+  bus.connect(out);
+  canon.connect(out);
   out.connect(filter);
   filter.connect(comp);
   comp.connect(audio.destination);
-  bus.connect(out);
 
-  // 轻混响：只做一点空间感，反馈控制在 0.34 以内。
+  // 轻混响：两条总线共用空间感，反馈控制在 0.34 以内。
   const delay = audio.createDelay(1);
-  delay.delayTime.value = 0.23;
+  delay.delayTime.value = 0.21;
   const feedback = audio.createGain();
   feedback.gain.value = 0.32;
   const wetFilter = audio.createBiquadFilter();
   wetFilter.type = "lowpass";
-  wetFilter.frequency.value = 2400;
+  wetFilter.frequency.value = 2600;
   const wet = audio.createGain();
-  wet.gain.value = 0.18;
+  wet.gain.value = 0.2;
 
   bus.connect(delay);
+  canon.connect(delay);
   delay.connect(wetFilter);
   wetFilter.connect(feedback);
   feedback.connect(delay);
@@ -189,6 +204,7 @@ function ensureContext(): AudioContext | null {
   ctx = audio;
   master = out;
   music = bus;
+  canonBus = canon;
   tone = filter;
   return ctx;
 }
@@ -203,52 +219,21 @@ function noise(audio: AudioContext): AudioBuffer {
   return buffer;
 }
 
-/* ---------------- 音色 ---------------- */
+/* ---------------- 情绪层音色 ---------------- */
 
-function playBass(midi: number, when: number, dur: number, vel: number): void {
-  if (!ctx || !music || vel < 0.01) return;
-  const freq = mtof(midi);
-  const end = when + dur;
-
-  const osc = ctx.createOscillator();
-  osc.type = "sine";
-  osc.frequency.value = freq;
-
-  const overtone = ctx.createOscillator();
-  overtone.type = "triangle";
-  overtone.frequency.value = freq * 2;
-  const overtoneGain = ctx.createGain();
-  overtoneGain.gain.value = 0.16;
-
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(vel, when + 0.03);
-  env.gain.setValueAtTime(vel * 0.82, when + dur * 0.6);
-  env.gain.exponentialRampToValueAtTime(0.0001, end);
-
-  osc.connect(env);
-  overtone.connect(overtoneGain);
-  overtoneGain.connect(env);
-  env.connect(music);
-
-  osc.start(when);
-  overtone.start(when);
-  osc.stop(end);
-  overtone.stop(end);
-}
-
+/** 和弦铺底：三音，带轻微失谐。 */
 function playPad(notes: number[], when: number, dur: number, vel: number): void {
-  if (!ctx || !music || vel < 0.01) return;
+  if (!ctx || !music || vel < 0.005) return;
   const end = when + dur;
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(700, when);
-  filter.frequency.linearRampToValueAtTime(1500, when + dur * 0.6);
+  filter.frequency.setValueAtTime(560, when);
+  filter.frequency.linearRampToValueAtTime(1280, when + dur * 0.5);
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(vel, when + 0.35);
+  env.gain.linearRampToValueAtTime(vel, when + 0.5);
   env.gain.setValueAtTime(vel * 0.85, when + dur * 0.75);
   env.gain.exponentialRampToValueAtTime(0.0001, end);
 
@@ -256,7 +241,7 @@ function playPad(notes: number[], when: number, dur: number, vel: number): void 
   env.connect(music);
 
   notes.forEach((midi) => {
-    [-5, 5].forEach((cents) => {
+    [-6, 6].forEach((cents) => {
       const osc = ctx!.createOscillator();
       osc.type = "sawtooth";
       osc.frequency.value = mtof(midi) * Math.pow(2, cents / 1200);
@@ -267,78 +252,55 @@ function playPad(notes: number[], when: number, dur: number, vel: number): void 
   });
 }
 
-function playArp(midi: number, when: number, vel: number): void {
-  if (!ctx || !music || vel < 0.008) return;
-  const end = when + 0.5;
+/** 琶音：三角波拨弦，短促。 */
+function playPluck(midi: number, when: number, vel: number): void {
+  if (!ctx || !music || vel < 0.004) return;
+  const freq = mtof(midi);
+  const end = when + 0.7;
 
   const osc = ctx.createOscillator();
   osc.type = "triangle";
-  osc.frequency.value = mtof(midi);
+  osc.frequency.value = freq;
+
+  const second = ctx.createOscillator();
+  second.type = "sine";
+  second.frequency.value = freq * 2.005;
+  const secondGain = ctx.createGain();
+  secondGain.gain.value = 0.22;
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(vel, when + 0.004);
-  env.gain.exponentialRampToValueAtTime(vel * 0.25, when + 0.1);
+  env.gain.linearRampToValueAtTime(vel, when + 0.005);
+  env.gain.exponentialRampToValueAtTime(vel * 0.3, when + 0.13);
   env.gain.exponentialRampToValueAtTime(0.0001, end);
 
   osc.connect(env);
-  env.connect(music);
-  osc.start(when);
-  osc.stop(end);
-}
-
-function playMelody(midi: number, when: number, dur: number, vel: number): void {
-  if (!ctx || !music || vel < 0.01) return;
-  const freq = mtof(midi);
-  const end = when + dur * 0.96;
-
-  const osc = ctx.createOscillator();
-  osc.type = "sawtooth";
-  osc.frequency.value = freq;
-
-  const vibrato = ctx.createOscillator();
-  vibrato.type = "sine";
-  vibrato.frequency.value = 5.2;
-  const vibratoGain = ctx.createGain();
-  vibratoGain.gain.value = freq * 0.004;
-  vibrato.connect(vibratoGain);
-  vibratoGain.connect(osc.frequency);
-
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.setValueAtTime(1800, when);
-  filter.frequency.linearRampToValueAtTime(2600, when + 0.2);
-  filter.frequency.exponentialRampToValueAtTime(1200, end);
-  filter.Q.value = 1.2;
-
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(vel, when + 0.06);
-  env.gain.setValueAtTime(vel * 0.8, when + dur * 0.6);
-  env.gain.exponentialRampToValueAtTime(0.0001, end);
-
-  osc.connect(filter);
-  filter.connect(env);
+  second.connect(secondGain);
+  secondGain.connect(env);
   env.connect(music);
 
   osc.start(when);
-  vibrato.start(when);
+  second.start(when);
   osc.stop(end);
-  vibrato.stop(end);
+  second.stop(end);
 }
 
-function playHigh(midi: number, when: number, vel: number): void {
-  if (!ctx || !music || vel < 0.008) return;
+/** 事件铃：四个泛音，衰减长一些。 */
+function playBell(midi: number, when: number, vel: number): void {
+  if (!ctx || !music || vel < 0.004) return;
   const freq = mtof(midi);
-  const end = when + 1;
-  [1, 2.01].forEach((ratio, index) => {
+  const end = when + 1.4;
+
+  [1, 2.01, 3.02, 4.07].forEach((ratio, index) => {
     const osc = ctx!.createOscillator();
     osc.type = "sine";
     osc.frequency.value = freq * ratio;
+
     const env = ctx!.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(vel / (index + 2), when + 0.005);
-    env.gain.exponentialRampToValueAtTime(0.0001, end);
+    env.gain.linearRampToValueAtTime(vel / (index + 1.6), when + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, end - index * 0.2);
+
     osc.connect(env);
     env.connect(music!);
     osc.start(when);
@@ -347,101 +309,174 @@ function playHigh(midi: number, when: number, vel: number): void {
 }
 
 function playKick(when: number, vel: number): void {
-  if (!ctx || !music || vel < 0.01) return;
+  if (!ctx || !music || vel < 0.006) return;
   const osc = ctx.createOscillator();
   osc.type = "sine";
-  osc.frequency.setValueAtTime(105, when);
-  osc.frequency.exponentialRampToValueAtTime(40, when + 0.13);
+  osc.frequency.setValueAtTime(110, when);
+  osc.frequency.exponentialRampToValueAtTime(38, when + 0.14);
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(vel, when + 0.007);
-  env.gain.exponentialRampToValueAtTime(0.0001, when + 0.36);
+  env.gain.linearRampToValueAtTime(vel, when + 0.008);
+  env.gain.exponentialRampToValueAtTime(0.0001, when + 0.42);
 
   osc.connect(env);
   env.connect(music);
   osc.start(when);
-  osc.stop(when + 0.4);
+  osc.stop(when + 0.45);
 }
 
 function playHat(when: number, vel: number): void {
-  if (!ctx || !music || vel < 0.004) return;
+  if (!ctx || !music || vel < 0.003) return;
   const source = ctx.createBufferSource();
   source.buffer = noise(ctx);
 
   const filter = ctx.createBiquadFilter();
   filter.type = "highpass";
-  filter.frequency.value = 6800;
+  filter.frequency.value = 7000;
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, when);
   env.gain.linearRampToValueAtTime(vel, when + 0.002);
-  env.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+  env.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
 
   source.connect(filter);
   filter.connect(env);
   env.connect(music);
   source.start(when);
-  source.stop(when + 0.07);
+  source.stop(when + 0.08);
 }
 
-/* ---------------- 调度 ---------------- */
+/** 低频轰鸣：失败时压一下。 */
+function playRumble(when: number, dur: number): void {
+  if (!ctx || !music) return;
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(58, when);
+  osc.frequency.linearRampToValueAtTime(44, when + dur);
 
-function scheduleBeat(index: number, when: number): void {
-  const bar = Math.floor(index / 4) % HARMONY.length;
-  const beat = index % 4;
-  const chord = HARMONY[bar];
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, when);
+  env.gain.linearRampToValueAtTime(0.09, when + 0.1);
+  env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
 
-  if (beat === 0) {
-    playBass(chord.root, when, BAR * 0.94, 0.3 * layers.bass);
-    playPad(chord.notes, when, BAR * 0.97, 0.05 * layers.pad);
+  osc.connect(env);
+  env.connect(music);
+  osc.start(when);
+  osc.stop(when + dur + 0.1);
+}
+
+/* ---------------- 卡农音色 ---------------- */
+
+/**
+ * 合成钢琴：FM 调制指数 0.45 秒内从 3.0 收到 0.10（琴槌敲击感），
+ * 高音区加第二根弦 2.5 cents 失谐，产生真实钢琴的缓慢拍频。
+ */
+function playPiano(
+  midi: number,
+  when: number,
+  dur: number,
+  vel: number,
+  doubleString: boolean,
+): void {
+  if (!ctx || !canonBus || vel < 0.004) return;
+  const freq = mtof(midi);
+
+  const carrier = ctx.createOscillator();
+  carrier.type = "sine";
+  carrier.frequency.value = freq;
+
+  const modulator = ctx.createOscillator();
+  modulator.type = "sine";
+  modulator.frequency.value = freq * 2;
+
+  const modDepth = ctx.createGain();
+  modDepth.gain.setValueAtTime(freq * 3.0, when);
+  modDepth.gain.exponentialRampToValueAtTime(freq * 0.1, when + 0.45);
+  modulator.connect(modDepth);
+  modDepth.connect(carrier.frequency);
+
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, when);
+  env.gain.exponentialRampToValueAtTime(Math.max(0.0002, vel), when + 0.005);
+  env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+
+  carrier.connect(env);
+  env.connect(canonBus);
+  carrier.start(when);
+  modulator.start(when);
+  carrier.stop(when + dur + 0.2);
+  modulator.stop(when + dur + 0.2);
+
+  if (doubleString) {
+    const second = ctx.createOscillator();
+    second.type = "sine";
+    second.frequency.value = freq;
+    second.detune.value = 2.5;
+
+    const secondEnv = ctx.createGain();
+    secondEnv.gain.setValueAtTime(0.0001, when);
+    secondEnv.gain.exponentialRampToValueAtTime(Math.max(0.0002, vel * 0.4), when + 0.005);
+    secondEnv.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+
+    second.connect(secondEnv);
+    secondEnv.connect(canonBus);
+    second.start(when);
+    second.stop(when + dur + 0.2);
+  }
+}
+
+/* ---------------- 情绪层调度 ---------------- */
+
+function scheduleStep(index: number, when: number): void {
+  const bar = Math.floor(index / 8);
+  const pos = index % 8;
+  const chord = MOOD_CHORDS[Math.floor(bar / 2) % MOOD_CHORDS.length];
+
+  // 和弦铺底：每两小节换一次
+  if (pos === 0 && bar % 2 === 0) {
+    const dur = 2 * 4 * MOOD_BEAT;
+    playPad(chord.notes, when, dur, 0.038);
+    playPad([chord.notes[0] - 12], when, dur, 0.05);
   }
 
-  if (layers.arp > 0.02) {
-    const pattern = [0, 2, 1, 2];
-    playArp(chord.notes[pattern[beat]] + 12, when, 0.04 * layers.arp);
-    playArp(chord.notes[pattern[(beat + 1) % 4]] + 12, when + BEAT / 2, 0.032 * layers.arp);
+  // 琶音：密度跟活跃度
+  if (pos % 2 === 0 || mood.activity > 0.52) {
+    const idx = ARP_PATTERN[pos % ARP_PATTERN.length];
+    const octave = mood.brightness > 0.62 ? 12 : 0;
+    playPluck(chord.notes[idx] + 12 + octave, when, 0.028 + 0.042 * mood.activity);
   }
 
-  if (beat === 0 && layers.melody > 0.02) {
-    playMelody(MELODY[bar][0], when, BEAT * 2, 0.1 * layers.melody);
-  }
-  if (beat === 2 && layers.melody > 0.02) {
-    playMelody(MELODY[bar][1], when, BEAT * 2, 0.094 * layers.melody);
+  // 高帽：活跃度上来之后才有
+  if (mood.activity > 0.42 && pos % 2 === 1) {
+    playHat(when, 0.012 + 0.018 * mood.activity);
   }
 
-  if (layers.high > 0.02 && beat % 2 === 0) {
-    playHigh(chord.notes[2] + 24, when + BEAT * 0.5, 0.045 * layers.high);
-  }
-
-  if (beat === 0 || beat === 2) {
-    playKick(when, 0.07 * (0.45 + layers.bass * 0.55));
-  }
-  if (layers.arp > 0.05) {
-    playHat(when, 0.012 * layers.arp);
-    playHat(when + BEAT / 2, 0.008 * layers.arp);
+  // 低频脉冲：紧张时
+  if (mood.tension > 0.48 && pos === 0 && bar % 2 === 1) {
+    playKick(when, 0.055 * mood.tension);
   }
 }
 
 function pump(): void {
-  if (!ctx || !running) return;
+  if (!ctx || phase !== "run") return;
 
-  // 预留 0.2 秒调度窗口，避免主线程抖动导致音符迟到。
   const horizon = ctx.currentTime + 0.2;
   let guard = 0;
-  while (nextBeatTime < horizon && guard < 64) {
-    scheduleBeat(beatIndex, nextBeatTime);
-    nextBeatTime += BEAT;
-    beatIndex += 1;
+  while (nextStepTime < horizon && guard < 64) {
+    scheduleStep(stepIndex, nextStepTime);
+    nextStepTime += MOOD_STEP;
+    stepIndex += 1;
     guard += 1;
   }
 
-  LAYER_NAMES.forEach((name) => {
-    layers[name] += (targets[name] - layers[name]) * 0.12;
-  });
-  tension += (targetTension - tension) * 0.03;
+  // 状态量缓慢回落，避免一直停在高位
+  mood.tension = clamp01(mood.tension * 0.985 + 0.004);
+  mood.activity = clamp01(mood.activity * 0.982 + 0.004);
+  mood.brightness = clamp01(mood.brightness * 0.99 + 0.003);
+
   if (tone) {
-    tone.frequency.setTargetAtTime(4400 - tension * 2600, ctx.currentTime, 0.3);
+    tone.frequency.setTargetAtTime(4400 - mood.tension * 2400, ctx.currentTime, 0.3);
   }
 
   if (Date.now() - lastSignalAt > IDLE_FADE_MS) {
@@ -454,30 +489,28 @@ function startEngine(conversationId: string): void {
   if (!audio) return;
   if (audio.state === "suspended") void audio.resume();
 
+  clearTimers();
+
   activeConversationId = conversationId;
   lastSignalAt = Date.now();
   successStreak = 0;
-  tension = 0.15;
-  targetTension = 0.15;
-  layers.bass = 0;
-  layers.pad = 0;
-  layers.arp = 0;
-  layers.melody = 0;
-  layers.high = 0;
-  targets.bass = 1;
-  targets.pad = 1;
-  targets.arp = 0;
-  targets.melody = 0;
-  targets.high = 0;
+  mood.tension = 0.2;
+  mood.activity = 0.2;
+  mood.brightness = 0.3;
 
-  if (tailTimer !== null) {
-    globalThis.clearTimeout(tailTimer);
-    tailTimer = null;
-  }
-
+  phase = "run";
   running = true;
-  nextBeatTime = audio.currentTime + 0.12;
-  beatIndex = 0;
+  nextStepTime = audio.currentTime + 0.12;
+  stepIndex = 0;
+
+  if (music) {
+    music.gain.cancelScheduledValues(audio.currentTime);
+    music.gain.setValueAtTime(1, audio.currentTime);
+  }
+  if (canonBus) {
+    canonBus.gain.cancelScheduledValues(audio.currentTime);
+    canonBus.gain.setValueAtTime(0.0001, audio.currentTime);
+  }
 
   if (master) {
     master.gain.cancelScheduledValues(audio.currentTime);
@@ -490,50 +523,125 @@ function startEngine(conversationId: string): void {
   }
 }
 
-function tailOff(): void {
-  if (!running) return;
-  running = false;
-  activeConversationId = null;
-  targets.bass = 0;
-  targets.pad = 0;
-  targets.arp = 0;
-  targets.melody = 0;
-  targets.high = 0;
+/* ---------------- 收尾 ---------------- */
 
-  if (ctx && master) {
-    const now = ctx.currentTime;
-    master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
-    master.gain.exponentialRampToValueAtTime(0.0001, now + TAIL_MS / 1000);
-  }
-
-  if (tailTimer !== null) globalThis.clearTimeout(tailTimer);
-  tailTimer = globalThis.setTimeout(() => {
-    tailTimer = null;
-    if (pumpTimer !== null) {
-      globalThis.clearInterval(pumpTimer);
-      pumpTimer = null;
-    }
-    beatIndex = 0;
-    layers.bass = 0;
-    layers.pad = 0;
-    layers.arp = 0;
-    layers.melody = 0;
-    layers.high = 0;
-  }, TAIL_MS + 200);
-}
-
-function stopEngine(): void {
-  running = false;
-  activeConversationId = null;
+function clearTimers(): void {
   if (tailTimer !== null) {
     globalThis.clearTimeout(tailTimer);
     tailTimer = null;
+  }
+  if (canonTimer !== null) {
+    globalThis.clearTimeout(canonTimer);
+    canonTimer = null;
   }
   if (pumpTimer !== null) {
     globalThis.clearInterval(pumpTimer);
     pumpTimer = null;
   }
+}
+
+/** 直接收尾：切换会话、出错、取消。 */
+function tailOff(): void {
+  clearTimers();
+  const wasActive = running || phase !== "idle";
+  running = false;
+  activeConversationId = null;
+
+  if (phase === "run") phase = "idle";
+
+  if (!wasActive || !ctx || !master) return;
+
+  const now = ctx.currentTime;
+  master.gain.cancelScheduledValues(now);
+  master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
+  master.gain.exponentialRampToValueAtTime(0.0001, now + TAIL_MS / 1000);
+
+  tailTimer = globalThis.setTimeout(() => {
+    tailTimer = null;
+    phase = "idle";
+    stepIndex = 0;
+  }, TAIL_MS + 200);
+}
+
+/** 完成：情绪层淡出，D 大调卡农主题 4 小节淡入。 */
+function playCanon(): void {
+  const audio = ctx;
+  if (!audio || phase === "canon") return;
+
+  if (pumpTimer !== null) {
+    globalThis.clearInterval(pumpTimer);
+    pumpTimer = null;
+  }
+  if (tailTimer !== null) {
+    globalThis.clearTimeout(tailTimer);
+    tailTimer = null;
+  }
+
+  phase = "canon";
+  running = true;
+
+  const now = audio.currentTime;
+
+  // 情绪层 1.1 秒淡出；卡农 0.7 秒淡入，中间留 0.4 秒重叠。
+  if (music) {
+    const gain = music.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(Math.max(gain.value, 0.0001), now);
+    gain.linearRampToValueAtTime(0.0001, now + 1.1);
+  }
+  if (canonBus) {
+    const gain = canonBus.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(0.0001, now);
+    gain.linearRampToValueAtTime(1, now + 0.7);
+  }
+
+  const t0 = now + CANON_LEAD_IN;
+  const barDur = CANON_BEAT * 4;
+
+  for (let i = 0; i < CANON_BARS; i += 1) {
+    const t = t0 + i * barDur;
+
+    // 低音：持续音，不反复弹
+    playPiano(CANON_BASS[i], t, CANON_BEAT * 3.2, 0.22, false);
+
+    // 和弦：2.2 拍，避免和下一小节糊在一起
+    CANON_CHORDS[i].forEach((midi) => playPiano(midi, t, CANON_BEAT * 2.2, 0.1, false));
+
+    // 旋律：二分音符
+    const notes = CANON_MELODY[i];
+    const step = barDur / notes.length;
+    notes.forEach((midi, j) => {
+      playPiano(midi, t + j * step, step * 1.3, 0.27, true);
+    });
+  }
+
+  const endAt = t0 + CANON_SECONDS;
+  const fadeInMs = (endAt - now) * 1000 + 200;
+
+  canonTimer = globalThis.setTimeout(() => {
+    canonTimer = null;
+    running = false;
+    activeConversationId = null;
+    if (ctx && master) {
+      const t = ctx.currentTime;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
+      master.gain.exponentialRampToValueAtTime(0.0001, t + CANON_DECAY_MS / 1000);
+    }
+    tailTimer = globalThis.setTimeout(() => {
+      tailTimer = null;
+      phase = "idle";
+      stepIndex = 0;
+    }, CANON_DECAY_MS + 200);
+  }, fadeInMs);
+}
+
+function stopEngine(): void {
+  clearTimers();
+  running = false;
+  phase = "idle";
+  activeConversationId = null;
   if (ctx && master) {
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
@@ -541,24 +649,14 @@ function stopEngine(): void {
   }
 }
 
-function flashHigh(amount: number, seconds: number): void {
-  const now = Date.now();
-  if (now - lastHighAt < HIGH_MIN_GAP_MS) return;
-  lastHighAt = now;
-  targets.high = Math.max(targets.high, amount);
-  globalThis.setTimeout(() => {
-    if (running) targets.high = Math.min(targets.high, 0.15);
-  }, seconds * 1000);
-}
-
 function duck(seconds: number): void {
-  if (!ctx || !music) return;
+  if (phase !== "run" || !ctx || !music) return;
   const now = ctx.currentTime;
   const gain = music.gain;
   gain.cancelScheduledValues(now);
   gain.setValueAtTime(Math.max(gain.value, 0.05), now);
-  gain.linearRampToValueAtTime(0.32, now + 0.12);
-  gain.setValueAtTime(0.32, now + seconds);
+  gain.linearRampToValueAtTime(0.3, now + 0.12);
+  gain.setValueAtTime(0.3, now + seconds);
   gain.linearRampToValueAtTime(1, now + seconds + 0.5);
 }
 
@@ -567,62 +665,57 @@ function duck(seconds: number): void {
 const TERMINAL = new Set(["done", "error", "cancelled"]);
 
 function applySignal(signal: AgentAudioSignal): void {
+  if (!ctx) return;
+  const now = ctx.currentTime + 0.02;
+
   switch (signal.type) {
     case "run_start":
-      targets.bass = 1;
-      targets.pad = 1;
+      playPad([38], now, 3.2, 0.05);
+      playBell(62, now + 0.12, 0.05);
       break;
 
     case "thought":
-      // 思考时收回织体，只留骨架，留出「在想」的空间感。
-      targets.arp = 0.15;
-      targets.high = 0;
+      mood.activity = clamp01(mood.activity + 0.06);
+      mood.tension = clamp01(mood.tension + 0.02);
       break;
 
     case "tool_start":
-      targets.arp = 1;
-      targets.pad = Math.max(targets.pad, 0.9);
+      mood.activity = clamp01(mood.activity + 0.2);
+      // 用工具名散列挑一个音，让每次调用略有不同（不是模型作曲，参数固定）。
+      playPluck(60 + (hashName(signal.toolName ?? "tool") % 12), now, 0.09);
       break;
 
-    case "tool_end": {
+    case "tool_end":
       if (signal.ok === false) {
-        tension = Math.min(1, tension + 0.5);
-        targetTension = tension;
+        mood.tension = clamp01(mood.tension + 0.38);
+        mood.brightness = clamp01(mood.brightness * 0.55);
         successStreak = 0;
-        targets.arp = 0.35;
-        targets.pad = 0.7;
-        targets.melody = 0;
-        targets.high = 0;
+        playBell(58, now, 0.1);
+        playBell(57, now + 0.15, 0.09);
+        playRumble(now, 1.5);
       } else {
-        tension = Math.max(0.15, tension - 0.12);
-        targetTension = tension;
-        targets.arp = 1;
-        targets.pad = 0.9;
+        mood.brightness = clamp01(mood.brightness + 0.13);
+        mood.tension = clamp01(mood.tension * 0.88);
         successStreak += 1;
-        // 连续成功才让主题旋律逐步进来，避免第一个工具就「到高潮」。
-        if (successStreak >= 3) targets.melody = Math.min(1, targets.melody + 0.4);
+        playBell(72, now, 0.05);
+        playBell(76, now + 0.085, 0.04);
       }
-      flashHigh(0.5, 1.4);
       break;
-    }
 
     case "commentary":
-      duck(1.6);
-      break;
-
-    case "done":
-      targets.bass = 1;
-      targets.pad = 1;
-      targets.arp = 1;
-      targets.melody = 1;
-      targets.high = 0.9;
-      targetTension = 0.15;
-      flashHigh(0.9, 2.4);
+      duck(1.5);
+      mood.brightness = clamp01(mood.brightness + 0.05);
       break;
 
     default:
       break;
   }
+}
+
+function hashName(name: string): number {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  return Math.abs(hash);
 }
 
 /**
@@ -644,7 +737,13 @@ function handleSignal(signal: AgentAudioSignal): void {
   const selected = useAgentStore.getState().selectedConversationId;
 
   if (TERMINAL.has(signal.type)) {
-    if (activeConversationId === signal.conversationId) tailOff();
+    if (activeConversationId !== signal.conversationId) return;
+    if (signal.type === "done") {
+      // 完成：进入卡农收尾（约 9.6 秒），而不是立刻静音。
+      playCanon();
+    } else {
+      tailOff();
+    }
     return;
   }
 
@@ -677,13 +776,14 @@ export function focusAgentAudio(conversationId: string): void {
   }
 }
 
-/** 供设置页/调试读取当前声部状态。 */
+/** 供设置页/调试读取当前状态。 */
 export function getAgentAudioState(): {
   enabled: boolean;
+  phase: Phase;
   running: boolean;
-  layers: Layers;
+  mood: MoodState;
 } {
-  return { enabled, running, layers: { ...layers } };
+  return { enabled, phase, running, mood: { ...mood } };
 }
 
 // 在没有用户手势的异步流里，AudioContext 可能处于 suspended。

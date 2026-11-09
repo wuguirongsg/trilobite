@@ -26,7 +26,15 @@ class FakeAudioContext {
     return { ...node(), gain: param() };
   }
   createOscillator() {
-    return { ...node(), type: "sine", frequency: param(), start: vi.fn(), stop: vi.fn() };
+    return {
+      ...node(),
+      type: "sine",
+      frequency: param(),
+      // 卡农钢琴的高音区会用 detune 做双弦失谐，桩里必须有。
+      detune: param(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
   }
   createBiquadFilter() {
     return { ...node(), type: "lowpass", frequency: param(), Q: param() };
@@ -99,12 +107,14 @@ describe("agentAudio 会话焦点", () => {
   it("当前选中会话的事件会起奏", () => {
     notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
     expect(getAgentAudioState().running).toBe(true);
+    expect(getAgentAudioState().phase).toBe("run");
   });
 
   it("非选中会话不发声", () => {
     notifyAgentAudio({ type: "tool_start", conversationId: "conv-b" });
     notifyAgentAudio({ type: "tool_start", conversationId: "conv-c" });
     expect(getAgentAudioState().running).toBe(false);
+    expect(getAgentAudioState().phase).toBe("idle");
   });
 
   it("切走后的旧会话事件会收尾，不会持续发声", () => {
@@ -116,9 +126,24 @@ describe("agentAudio 会话焦点", () => {
     expect(getAgentAudioState().running).toBe(false);
   });
 
-  it("done 之后停止", () => {
+  it("失败会推高紧张状态", () => {
+    notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
+    const before = getAgentAudioState().mood.tension;
+    notifyAgentAudio({ type: "tool_end", conversationId: "conv-a", ok: false });
+    expect(getAgentAudioState().mood.tension).toBeGreaterThan(before);
+  });
+
+  it("done 之后进入卡农收尾，而不是立刻静音", () => {
     notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
     notifyAgentAudio({ type: "done", conversationId: "conv-a" });
+    expect(getAgentAudioState().phase).toBe("canon");
+    expect(getAgentAudioState().running).toBe(true);
+  });
+
+  it("error 直接收尾，不播卡农", () => {
+    notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
+    notifyAgentAudio({ type: "error", conversationId: "conv-a" });
+    expect(getAgentAudioState().phase).toBe("idle");
     expect(getAgentAudioState().running).toBe(false);
   });
 
