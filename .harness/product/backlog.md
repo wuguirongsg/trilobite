@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户追补·DESIGN/proposed] 考虑YOLO类本地轻量模型识别有效变化后再交云端；建议摄像头结合目标检测+跟踪+时序规则，桌面保留差分/OCR，未知或明显变化旁路不能被YOLO无检出否决。未选版本/安装/实现或实测成本，Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
+
 - [2026-11-09] [用户追补·DESIGN/proposed] 长期观察多数时间画面静止，要求检测到变化后才提交模型以减少Token；建议本地分块差分/桌面dirtyRects/摄像头背景建模门控，事件前后缓存与合并后调用qwen3.8-omni-flash，静态默认不上传；缓慢变化用本地长基线，云抽查可选。仅方案，未实现/采集或实测节费 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
 
 - [2026-11-09] [用户·DESIGN/proposed] 伙伴连续查看监控、桌面或摄像头，按用户提示词追踪整个画面变化与事件。核对现有inspect_screen/camera为单图+prompt；建议独立观察worker、滚动有序多帧/短片段、外部事件时间线与通知分离，比较Gemini Live/Video、Qwen VL/Omni及NVIDIA VSS。仅调研，未选择供应商/实施/采集，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。

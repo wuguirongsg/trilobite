@@ -1,4 +1,6 @@
 # 决策索引
+[2026-11-09 12:05] DECISION DESIGN/proposed 评估YOLO本地语义门控：摄像头检测+跟踪+时序规则生成事件，未知变化旁路保留，桌面差分/OCR；不以目标无变化推导场景无事件。未选版本/下载/实现/采集，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md
+
 [2026-11-09 11:17] FIX 设置「判断模型（TypeSafe Jev）」由裸表单改为与 Agent 行为同款卡片面板（图标标题+副标题、模型/Endpoint/Key 字段对齐、底部操作条、试跑分区、成功失败反馈分色），逻辑与配置项不变；tsc 0 错、ui 生产构建通过，0.4.60→0.4.61，features 不变，需重载界面确认实际观感
 
 [2026-11-09 11:07] DECISION DESIGN/proposed 连续视频方案按用户关注收敛为本地变化门控，静态默认不上传；桌面dirtyRects+分块差分/摄像头背景减除，变化前后证据、去抖合并与活动期滚动分析，云抽查可选。未实现/采集/实测费用，版本/Sprint/features不变 → decisions/2026-11-09-continuous-video-understanding.md

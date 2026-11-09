@@ -74,4 +74,21 @@
 - ScreenCaptureKit变化区域：https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/dirtyrects
 - FFmpeg变化/静止检测：https://www.ffmpeg.org/ffmpeg-filters.html
 
+## 用户追补：本地轻量目标检测（12:05，proposed）
+
+建议考虑YOLO小规格检测器作为摄像头/监控的本地语义筛选层，并结合ByteTrack或BoT-SORT等跟踪器与时间状态。检测器产生类别/位置，跟踪器尝试维持跨帧ID；进入/离开、位移、数量变化、区域停留由时序逻辑生成候选，再交Qwen解释。跟踪ID会受遮挡、漏检、低采样与重连影响，不能直接当真实人物身份或精确事件真值。
+
+推荐摄像头路径：廉价变化检测/背景减除 → 按活动自适应运行YOLO及跟踪 → 事件合并与前后缓存 → 云端分析。目标列表相同不代表没有动作/关系变化。用户关注整个视频时，未识别类别、明显场景变化和低置信但持续变化保留独立兜底路径，不以YOLO无检出作为否决所有上传的硬条件。持续时间触发、长期基线比较及必要本地周期复检独立保留。
+
+桌面路径仍以dirtyRects/分块差分及必要OCR为主，通用物体检测不覆盖文字、报错、按钮状态和网页内容。可按来源选择不同本地检测器，不要求桌面与摄像头统一使用YOLO。
+
+用户自然语言关切中可明确映射的对象/区域/时长可生成本地规则，需校验模型可检测类别与规则有效性；抽象行为、未知事件和上下文意义仍由云端判断。不支持的关注条件不能静默裁掉。常见COCO预训练权重覆盖80类，不等于任意对象或行为检测。
+
+首轮以低规格模型候选进行真实来源基准，比较同阈值/预算下背景减除单独使用与加入YOLO后的误触发、漏检、检测延迟、云调用次数/Token和本地资源，不承诺具体FPS、功耗或节费。推理可活动期加密、静态时暂停高频检测；最低复检频率由最短关注事件确定。尚未选定版本/实现或安装下载。若选用Ultralytics，正式接入前核对所选代码与权重的AGPL/商业许可，不能将YOLO名称视为统一许可。
+
+依据：
+- 检测与跟踪：https://docs.ultralytics.com/modes/track/
+- COCO预训练类别：https://docs.ultralytics.com/datasets/detect/coco/
+- Ultralytics许可说明：https://www.ultralytics.com/license
+
 本轮未修改运行代码、版本、Sprint或features，未启动屏幕/摄像头/音频采集，也未安装/调用候选模型实测。供应商接口与区域/账号可用性应在实施时再次验证。
