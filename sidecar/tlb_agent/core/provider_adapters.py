@@ -11,7 +11,12 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
-from .model_catalog import Transport, resolve_model_spec, transport_root
+from .model_catalog import (
+    Transport,
+    custom_provider,
+    resolve_model_spec,
+    transport_root,
+)
 
 ClientKind = Literal[
     "anthropic",
@@ -112,6 +117,63 @@ def gateway_provider(provider: str, base_url: str | None = None) -> str:
             if host == domain or host.endswith("." + domain):
                 return gateway
     return provider
+
+
+# 聚合网关：同一个 UI Provider 下挂的是别家模型的「转发壳」，推理参数必须按
+# 实际模型族解析，不能按壳子的身份解析（否则 Claude 的 thinking 参数会发给
+# OpenAI 协议，或反过来）。
+_GATEWAY_PROVIDERS = frozenset({"teamorouter", "openrouter", "oneapi", "litellm", "custom"})
+
+# 模型名前缀 → 推理机制所属的目录 provider。只用于「复用参数机制」，
+# 不参与协议判定（协议由目录/平台声明决定）。
+_MODEL_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("claude", "anthropic"),
+    ("gemini", "gemini"),
+    ("deepseek", "deepseek"),
+    ("gpt-", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("glm", "glm"),
+    ("kimi", "kimi"),
+    ("qwen", "aliyun"),
+)
+
+
+def model_family_provider(model: str) -> str | None:
+    model_l = (model or "").strip().lower()
+    for prefix, provider in _MODEL_FAMILIES:
+        if model_l.startswith(prefix):
+            return provider
+    return None
+
+
+def inference_provider(
+    provider: str,
+    model: str,
+    adapter: ProviderAdapterSpec,
+) -> str:
+    """推理参数的「身份」：决定用哪一族的 thinking / temperature 机制。
+
+    - Anthropic Messages 传输一律按 anthropic 解析（Claude 的 budget_tokens 机制）；
+    - 聚合网关（含用户自己添加的平台）按模型族解析，但**仅当该族在该模型上的
+      传输与实际使用的传输一致**，避免把 A 协议的参数发到 B 协议上；
+    - 其余 provider 保持自身身份。
+    """
+    provider_l = (provider or "").strip().lower()
+    if adapter.client == "anthropic":
+        return "anthropic"
+    is_gateway = (
+        provider_l in _GATEWAY_PROVIDERS or custom_provider(provider_l) is not None
+    )
+    if not is_gateway:
+        return provider_l
+    family = model_family_provider(model)
+    if family is None:
+        return provider_l
+    if resolve_model_spec(family, model).transport != adapter.protocol:
+        return provider_l
+    return family
 
 
 def resolve_provider_adapter(

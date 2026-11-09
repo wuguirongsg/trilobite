@@ -11,9 +11,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
-from typing import Literal, Mapping
+from functools import lru_cache
+from typing import Any, Literal, Mapping
 
 ReasoningEffort = Literal[
     "provider_default",
@@ -410,6 +413,116 @@ for _spec in _CATALOG:  # noqa: PLW0127 - 一次性建索引
 
 _GLOBAL_FALLBACK = _fallback("*", "chat", "兜底：未知 provider 按 Chat Completions")
 
+# ── 用户自定义平台 ────────────────────────────────────────────────────────
+# Host 在 spawn 时把「设置页里添加的第三方平台」下发到
+# `TLB_LLM_CUSTOM_PROVIDERS`（只含非敏感字段：id / 名称 / Base URL / 协议）。
+# 这些 provider id 不在内置表里，若不加这一步会被全局兜底成 Chat Completions，
+# 让 Claude 模型打到 /chat/completions 得到 400。协议声明在这里解析，而不是在
+# 适配器里再猜一次模型名。
+_CUSTOM_PROVIDER_ENV = "TLB_LLM_CUSTOM_PROVIDERS"
+
+_PROTOCOL_TO_TRANSPORT: Mapping[str, Transport] = {
+    "anthropic": "messages",
+    "messages": "messages",
+    "claude": "messages",
+    "openai": "chat",
+    "chat": "chat",
+    "responses": "responses",
+    "google": "google",
+}
+
+
+@dataclass(frozen=True)
+class CustomProviderDecl:
+    """一个用户添加的第三方平台声明（协议 + 逐模型覆盖）。"""
+
+    id: str
+    label: str = ""
+    base_url: str | None = None
+    protocol: str = "auto"
+    models: Mapping[str, str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.models is None:
+            object.__setattr__(self, "models", {})
+
+
+@lru_cache(maxsize=8)
+def _parse_custom_providers(raw: str) -> tuple[CustomProviderDecl, ...]:
+    try:
+        data = json.loads(raw) if raw.strip() else []
+    except (json.JSONDecodeError, TypeError):
+        return ()
+    if not isinstance(data, list):
+        return ()
+    decls: list[CustomProviderDecl] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        provider_id = str(item.get("id") or "").strip().lower()
+        if not provider_id:
+            continue
+        models = item.get("models")
+        decls.append(
+            CustomProviderDecl(
+                id=provider_id,
+                label=str(item.get("label") or ""),
+                base_url=(str(item.get("base_url")) if item.get("base_url") else None),
+                protocol=str(item.get("protocol") or "auto").strip().lower(),
+                models={
+                    str(name).strip().lower(): str(proto).strip().lower()
+                    for name, proto in (models or {}).items()
+                    if isinstance(name, str) and isinstance(proto, str)
+                }
+                if isinstance(models, dict)
+                else {},
+            )
+        )
+    return tuple(decls)
+
+
+def custom_providers() -> tuple[CustomProviderDecl, ...]:
+    """当前生效的自定义平台声明（读 Host 注入的环境变量，带解析缓存）。"""
+    return _parse_custom_providers(os.environ.get(_CUSTOM_PROVIDER_ENV, "") or "")
+
+
+def custom_provider_ids() -> frozenset[str]:
+    return frozenset(decl.id for decl in custom_providers())
+
+
+def custom_provider(provider: str) -> CustomProviderDecl | None:
+    provider_l = (provider or "").strip().lower()
+    if not provider_l:
+        return None
+    for decl in custom_providers():
+        if decl.id == provider_l:
+            return decl
+    return None
+
+
+def transport_for_protocol(protocol: str, model: str) -> Transport:
+    """把平台声明的协议翻译成 wire protocol。
+
+    `auto` 是 teamorouter / commandcode 这类聚合平台的真实形态：同一域名下
+    Claude 只认 `/v1/messages`，其余模型走 `/chat/completions`。因此 auto 按
+    模型族推断，其余取值按声明走，不做二次猜测。
+    """
+    protocol_l = (protocol or "auto").strip().lower()
+    if protocol_l in {"", "auto"}:
+        model_l = (model or "").strip().lower()
+        return "messages" if model_l.startswith(("claude", "anthropic")) else "chat"
+    return _PROTOCOL_TO_TRANSPORT.get(protocol_l, "chat")
+
+
+def resolve_custom_transport(provider: str, model: str) -> Transport | None:
+    """自定义平台的传输；模型级声明优先于平台默认协议。"""
+    decl = custom_provider(provider)
+    if decl is None:
+        return None
+    model_l = (model or "").strip().lower()
+    protocol = decl.models.get(model_l) or decl.protocol
+    return transport_for_protocol(protocol, model)
+
 
 @dataclass(frozen=True)
 class ResolvedModelSpec:
@@ -453,6 +566,16 @@ def resolve_model_spec(
             if _matches(override.match, model_l):
                 chosen = override
                 break
+    if chosen is None:
+        custom_transport = resolve_custom_transport(provider_l, model_l)
+        if custom_transport is not None:
+            chosen = ModelSpec(
+                provider=provider_l,
+                match=model_l or "*",
+                transport=custom_transport,
+                source="user",
+                note="用户在设置里添加的第三方平台（协议由平台声明或模型级覆盖决定）",
+            )
     if chosen is None:
         for spec in _BY_PROVIDER.get(provider_l, ()):
             if _matches(spec.match, model_l):

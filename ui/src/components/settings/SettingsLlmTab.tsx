@@ -11,6 +11,8 @@ import {
   KeyRound,
   Loader2,
   LockKeyhole,
+  Pencil,
+  Plus,
   RefreshCw,
   Server,
   ShieldCheck,
@@ -20,8 +22,11 @@ import {
 import {
   api,
   type ActiveLlm,
+  type CustomProvider,
   type ImageGenerationConfig,
+  type LlmGenerationOptions,
   type LlmProfile,
+  type LlmProtocol,
   type ReasoningEffort,
   type VisionConfig,
 } from "../../lib/tauri";
@@ -31,10 +36,22 @@ import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
 import { VoiceReplyGateToggle } from "./VoiceReplyGateToggle";
 
+/** 平台编辑表单的草稿（id 为空表示新增）。 */
+interface PlatformDraft {
+  id?: string;
+  label: string;
+  base_url: string;
+  protocol: LlmProtocol;
+}
+
 interface ProviderDef {
   id: string;
   i18nKey: I18nKey;
   descKey: I18nKey;
+  /** 自定义平台：显示名与描述直接来自配置，优先于 i18n 文案。 */
+  label?: string;
+  description?: string;
+  custom?: boolean;
   groupKey?: I18nKey;
   shortName: string;
   keyPlaceholder: string;
@@ -362,8 +379,8 @@ function isValidModel(value: string) {
   return /^[a-zA-Z0-9_./:~-]+$/.test(value);
 }
 
-function providerById(id?: string) {
-  return PROVIDERS.find((provider) => provider.id === id);
+function providerById(id: string | undefined, list: ProviderDef[] = PROVIDERS) {
+  return list.find((provider) => provider.id === id);
 }
 
 function providerRequiresKey(provider: ProviderDef | undefined) {
@@ -408,11 +425,53 @@ export function SettingsLlmTab() {
   const [selectedId, setSelectedId] = useState("anthropic");
   const [agentOnline, setAgentOnline] = useState(false);
   const [loading, setLoading] = useState(true);
+  // 用户自行添加的第三方平台：每个平台各有 Base URL 与独立 Key。
+  const [customProviders, setCustomProviders] = useState<CustomProvider[]>([]);
+  const [platformDraft, setPlatformDraft] = useState<PlatformDraft | null>(null);
+  const [platformState, setPlatformState] = useState<ActionState>("idle");
+  const [platformFeedback, setPlatformFeedback] = useState("");
+  // 当前编辑模型的协议覆盖（仅自定义平台生效）。
+  const [modelProtocol, setModelProtocol] = useState<LlmProtocol>("auto");
+
+  /** 内置 Provider + 用户自定义平台：左栏列表与右栏详情都从这份合并列表取。 */
+  const allProviders = useMemo<ProviderDef[]>(
+    () => [
+      ...PROVIDERS,
+      ...customProviders.map((platform) => ({
+        id: platform.id,
+        label: platform.label || platform.id,
+        description: t("settings.llm.custom_provider_desc", {
+          protocol: t(`settings.llm.protocol.${platform.protocol || "auto"}` as I18nKey),
+        }),
+        custom: true,
+        i18nKey: "settings.llm.providers.custom" as I18nKey,
+        descKey: "settings.llm.desc.custom" as I18nKey,
+        shortName: (platform.label || platform.id).slice(0, 2),
+        keyPlaceholder: "sk-...",
+        defaultModel: "",
+        defaultBaseUrl: platform.base_url ?? "",
+        needsBaseUrl: true,
+        authRequired: true,
+      })),
+    ],
+    [customProviders, t],
+  );
 
   const selected = useMemo(
-    () => PROVIDERS.find((provider) => provider.id === selectedId) ?? PROVIDERS[0],
-    [selectedId],
+    () => allProviders.find((provider) => provider.id === selectedId) ?? allProviders[0],
+    [allProviders, selectedId],
   );
+
+  const customDefs = useMemo(
+    () => allProviders.filter((provider) => provider.custom),
+    [allProviders],
+  );
+
+  /** 内置 Provider 走 i18n；自定义平台用配置里的名字。 */
+  const providerName = (provider: ProviderDef | undefined) =>
+    provider ? provider.label ?? t(provider.i18nKey) : "";
+  const providerDesc = (provider: ProviderDef | undefined) =>
+    provider ? provider.description ?? t(provider.descKey) : "";
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(selected.defaultModel);
   const [baseUrl, setBaseUrl] = useState(selected.defaultBaseUrl ?? "");
@@ -446,6 +505,16 @@ export function SettingsLlmTab() {
     let cancelled = false;
     async function load() {
       try {
+        // 平台列表必须先拿到，Key 状态才能覆盖到用户自定义的平台。
+        const platforms = await api
+          .getCustomProviders()
+          .catch(() => [] as CustomProvider[]);
+        if (cancelled) return;
+        setCustomProviders(platforms);
+        const providerIds = [
+          ...PROVIDERS.map((provider) => provider.id),
+          ...platforms.map((platform) => platform.id),
+        ];
         const [active, savedProfiles, imageGen, vision, online, statuses, rounds, reflectSave, history] = await Promise.all([
           api.getActiveLlm(),
           api.getLlmProfiles(),
@@ -453,9 +522,9 @@ export function SettingsLlmTab() {
           api.getVisionConfig(),
           api.pingSidecar().catch(() => false),
           Promise.all(
-            PROVIDERS.map(async (provider) => [
-              provider.id,
-              await api.hasApiKey(provider.id).catch(() => false),
+            providerIds.map(async (providerId) => [
+              providerId,
+              await api.hasApiKey(providerId).catch(() => false),
             ] as const),
           ),
           api.getMaxToolRounds().catch(() => 24),
@@ -530,6 +599,7 @@ export function SettingsLlmTab() {
     setContextWindowTokens(
       String(profile?.context_window_tokens ?? (isActive ? activeLlm?.context_window_tokens : undefined) ?? ""),
     );
+    setModelProtocol((profile?.protocol as LlmProtocol | undefined) ?? "auto");
     setActionState("idle");
     setFeedback("");
   }, [activeLlm, modelHistory, profiles, selected]);
@@ -553,6 +623,7 @@ export function SettingsLlmTab() {
     setContextWindowTokens(
       profile?.context_window_tokens != null ? String(profile.context_window_tokens) : "",
     );
+    setModelProtocol((profile?.protocol as LlmProtocol | undefined) ?? "auto");
     setActionState("idle");
     setFeedback("");
   }
@@ -560,7 +631,7 @@ export function SettingsLlmTab() {
   const isCurrent = activeLlm?.provider === selected.id;
   const selectedRequiresKey = providerRequiresKey(selected);
   const hasSavedKey = Boolean(keyStatus[selected.id]);
-  const activeProvider = providerById(activeLlm?.provider);
+  const activeProvider = providerById(activeLlm?.provider, allProviders);
   const activeRequiresKey = providerRequiresKey(activeProvider);
   const activeHasCredential = Boolean(
     activeLlm?.provider && (!activeRequiresKey || keyStatus[activeLlm.provider]),
@@ -614,11 +685,12 @@ export function SettingsLlmTab() {
         setApiKey("");
       }
       const nextBaseUrl = baseUrl.trim() || undefined;
-      const generationOptions = {
+      const generationOptions: LlmGenerationOptions = {
         reasoningEffort,
         maxOutputTokens: maxOutputTokens.trim() ? Number(maxOutputTokens) : undefined,
         temperature: temperature.trim() ? Number(temperature) : undefined,
         contextWindowTokens: contextWindowTokens.trim() ? Number(contextWindowTokens) : undefined,
+        protocol: selected.custom ? modelProtocol : undefined,
       };
       await api.saveLlmProfile(selected.id, model.trim(), nextBaseUrl, generationOptions);
       setModelHistory((current) => {
@@ -638,6 +710,7 @@ export function SettingsLlmTab() {
             max_output_tokens: generationOptions.maxOutputTokens,
             temperature: generationOptions.temperature,
             context_window_tokens: generationOptions.contextWindowTokens,
+            protocol: selected.custom ? modelProtocol : undefined,
           },
         },
       }));
@@ -650,7 +723,7 @@ export function SettingsLlmTab() {
           const credentialSaved = await api.hasApiKey(selected.id);
           if (!credentialSaved) {
             setKeyStatus((current) => ({ ...current, [selected.id]: false }));
-            throw new Error(t("settings.llm.err_no_key", { provider: t(selected.i18nKey) }));
+            throw new Error(t("settings.llm.err_no_key", { provider: providerName(selected) }));
           }
         }
         await api.setActiveLlm(selected.id, model.trim(), nextBaseUrl, generationOptions);
@@ -676,6 +749,116 @@ export function SettingsLlmTab() {
       setActionState("error");
       setFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
     }
+  }
+
+  /** 打开平台表单：带平台=编辑，不带=新增。 */
+  function openPlatformEditor(platform?: CustomProvider) {
+    setPlatformDraft({
+      id: platform?.id,
+      label: platform?.label ?? "",
+      base_url: platform?.base_url ?? "",
+      protocol: (platform?.protocol as LlmProtocol | undefined) ?? "auto",
+    });
+    setPlatformState("idle");
+    setPlatformFeedback("");
+    if (platform) setSelectedId(platform.id);
+  }
+
+  async function savePlatform() {
+    if (!platformDraft) return;
+    const label = platformDraft.label.trim();
+    if (!label) {
+      setPlatformState("error");
+      setPlatformFeedback(t("settings.llm.custom_provider_name"));
+      return;
+    }
+    const existingIds = new Set(customProviders.map((item) => item.id));
+    setPlatformState("saving");
+    setPlatformFeedback("");
+    try {
+      const next = await api.upsertCustomProvider({
+        id: platformDraft.id,
+        label,
+        baseUrl: platformDraft.base_url.trim() || undefined,
+        protocol: platformDraft.protocol,
+      });
+      setCustomProviders(next);
+      setPlatformDraft(null);
+      setPlatformState("success");
+      setPlatformFeedback(t("settings.llm.custom_provider_saved"));
+      // 新建后直接切到该平台，省得用户再去左栏找一次。
+      const created = next.find((item) => !existingIds.has(item.id));
+      if (created) setSelectedId(created.id);
+    } catch (error) {
+      setPlatformState("error");
+      setPlatformFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
+    }
+  }
+
+  async function removePlatform(platform: CustomProvider) {
+    if (!window.confirm(t("settings.llm.custom_provider_delete_confirm"))) return;
+    setPlatformState("saving");
+    setPlatformFeedback("");
+    try {
+      const next = await api.deleteCustomProvider(platform.id);
+      setCustomProviders(next);
+      setKeyStatus((current) => ({ ...current, [platform.id]: false }));
+      setPlatformDraft(null);
+      if (selectedId === platform.id) setSelectedId("anthropic");
+      setPlatformState("success");
+      setPlatformFeedback(t("settings.llm.custom_provider_deleted"));
+    } catch (error) {
+      setPlatformState("error");
+      setPlatformFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
+    }
+  }
+
+  /** 左栏列表项：内置 Provider 与自定义平台共用一套渲染。 */
+  function providerItem(provider: ProviderDef) {
+    const isSelected = provider.id === selected.id;
+    const isActiveProvider = provider.id === activeLlm?.provider;
+    const configured = providerRequiresKey(provider)
+      ? Boolean(keyStatus[provider.id])
+      : Boolean(profiles[provider.id]);
+    return (
+      <div key={provider.id} className="group relative">
+        <button
+          onClick={() => setSelectedId(provider.id)}
+          className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-md text-left transition-colors ${
+            isSelected
+              ? "bg-surface-container-lowest text-on-surface"
+              : "text-on-surface-variant hover:bg-surface-container"
+          }`}
+        >
+          <span className={`w-8 h-8 rounded-md flex items-center justify-center text-[11px] font-bold ${
+            isSelected ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface-variant/60"
+          }`}>
+            {provider.shortName}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-medium truncate">{providerName(provider)}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-on-surface-variant/40">
+              {isActiveProvider
+                ? t("settings.llm.current_badge")
+                : configured
+                  ? t("settings.llm.configured_badge")
+                  : t("settings.llm.not_configured_badge")}
+            </span>
+          </span>
+          <ChevronRight size={13} className="text-on-surface-variant/25" />
+        </button>
+        {provider.custom && (
+          <button
+            type="button"
+            onClick={() => openPlatformEditor(customProviders.find((item) => item.id === provider.id))}
+            aria-label={t("settings.llm.custom_provider_edit")}
+            className="absolute right-1 top-1 rounded p-1 text-on-surface-variant/35 opacity-0 transition-opacity hover:text-primary group-hover:opacity-100"
+          >
+            <Pencil size={11} />
+          </button>
+        )}
+      </div>
+    );
   }
 
   async function deleteKey() {
@@ -870,7 +1053,7 @@ export function SettingsLlmTab() {
         <StatusCell
           icon={<Sparkles size={15} />}
           label={t("settings.llm.current_config")}
-          value={activeProvider ? t(activeProvider.i18nKey) : t("settings.llm.not_configured")}
+          value={activeProvider ? providerName(activeProvider) : t("settings.llm.not_configured")}
           detail={activeLlm?.model || t("settings.llm.select_model")}
           active
         />
@@ -886,7 +1069,7 @@ export function SettingsLlmTab() {
           }
           detail={
             !activeHasCredential
-              ? t("settings.llm.status_detail_no_cred", { provider: activeProvider ? t(activeProvider.i18nKey) : "Provider" })
+              ? t("settings.llm.status_detail_no_cred", { provider: activeProvider ? providerName(activeProvider) : "Provider" })
               : activeProvider?.local && agentOnline
                 ? t("settings.llm.status_detail_local")
                 : agentOnline
@@ -916,44 +1099,25 @@ export function SettingsLlmTab() {
                   <div className="sticky top-0 z-10 bg-surface-container-low/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-on-surface-variant/35 backdrop-blur-sm">
                     {t(groupKey)}
                   </div>
-                  {providers.map((provider) => {
-                    const selectedProvider = provider.id === selected.id;
-                    const currentProvider = provider.id === activeLlm?.provider;
-                    const configured = providerRequiresKey(provider)
-                      ? Boolean(keyStatus[provider.id])
-                      : Boolean(profiles[provider.id]);
-                    return (
-                      <button
-                        key={provider.id}
-                        onClick={() => setSelectedId(provider.id)}
-                        className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-md text-left transition-colors ${
-                          selectedProvider
-                            ? "bg-surface-container-lowest text-on-surface"
-                            : "text-on-surface-variant hover:bg-surface-container"
-                        }`}
-                      >
-                        <span className={`w-8 h-8 rounded-md flex items-center justify-center text-[11px] font-bold ${
-                          selectedProvider ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface-variant/60"
-                        }`}>
-                          {provider.shortName}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-medium truncate">{t(provider.i18nKey)}</span>
-                          <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-on-surface-variant/40">
-                            {currentProvider
-                              ? t("settings.llm.current_badge")
-                              : configured
-                                ? t("settings.llm.configured_badge")
-                                : t("settings.llm.not_configured_badge")}
-                          </span>
-                        </span>
-                        <ChevronRight size={13} className="text-on-surface-variant/25" />
-                      </button>
-                    );
-                  })}
+                  {providers.map((provider) => providerItem(provider))}
                 </div>
               );
             })}
+
+            <div className="space-y-1">
+              <div className="sticky top-0 z-10 bg-surface-container-low/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-on-surface-variant/35 backdrop-blur-sm">
+                {t("settings.llm.groups.custom")}
+              </div>
+              {customDefs.map((provider) => providerItem(provider))}
+              <button
+                type="button"
+                onClick={() => openPlatformEditor()}
+                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-outline-variant/35 px-2.5 py-2 text-2xs text-on-surface-variant/55 transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                <Plus size={11} />
+                {t("settings.llm.custom_provider_add")}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -961,12 +1125,12 @@ export function SettingsLlmTab() {
           <div className="flex items-start justify-between gap-4 pb-5 border-b border-outline-variant/15">
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="text-base font-semibold text-on-surface">{t(selected.i18nKey)}</h4>
+                <h4 className="text-base font-semibold text-on-surface">{providerName(selected)}</h4>
                 {isCurrent && (
                   <span className="text-2xs font-medium text-primary">{t("settings.llm.current_badge")}</span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-on-surface-variant/45">{t(selected.descKey)}</p>
+              <p className="mt-1 text-xs text-on-surface-variant/45">{providerDesc(selected)}</p>
             </div>
             <div className={`flex items-center gap-1.5 text-2xs ${hasSavedKey || !selectedRequiresKey ? "text-primary" : "text-on-surface-variant/40"}`}>
               {hasSavedKey || !selectedRequiresKey ? <Check size={12} /> : <LockKeyhole size={12} />}
@@ -979,6 +1143,117 @@ export function SettingsLlmTab() {
           </div>
 
           <div className="max-w-xl pt-5 space-y-4">
+            {platformDraft && (
+              <div className="space-y-3 rounded-md border border-primary/25 bg-primary/5 px-4 py-3.5">
+                <div className="text-xs font-medium text-on-surface">
+                  {platformDraft.id
+                    ? t("settings.llm.custom_provider_edit")
+                    : t("settings.llm.custom_provider_add")}
+                </div>
+                <Field
+                  label={t("settings.llm.custom_provider_name")}
+                  hint={t("settings.llm.custom_provider_name_hint")}
+                >
+                  <input
+                    value={platformDraft.label}
+                    onChange={(event) =>
+                      setPlatformDraft((draft) =>
+                        draft ? { ...draft, label: event.target.value } : draft,
+                      )
+                    }
+                    placeholder={t("settings.llm.custom_provider_name_placeholder")}
+                    className="w-full text-xs bg-surface-container border rounded-md px-3 py-2"
+                  />
+                </Field>
+                <Field
+                  label={t("settings.llm.custom_provider_base_url")}
+                  hint={t("settings.llm.custom_provider_base_url_hint")}
+                >
+                  <input
+                    value={platformDraft.base_url}
+                    onChange={(event) =>
+                      setPlatformDraft((draft) =>
+                        draft ? { ...draft, base_url: event.target.value } : draft,
+                      )
+                    }
+                    placeholder="https://api.commandcode.ai/provider/v1"
+                    className="w-full text-xs font-mono bg-surface-container border rounded-md px-3 py-2"
+                  />
+                </Field>
+                <Field
+                  label={t("settings.llm.custom_provider_protocol")}
+                  hint={t("settings.llm.custom_provider_protocol_hint")}
+                >
+                  <select
+                    value={platformDraft.protocol}
+                    onChange={(event) =>
+                      setPlatformDraft((draft) =>
+                        draft
+                          ? { ...draft, protocol: event.target.value as LlmProtocol }
+                          : draft,
+                      )
+                    }
+                    className="w-full text-xs bg-surface-container border rounded-md px-3 py-2"
+                  >
+                    {(["auto", "anthropic", "openai"] as LlmProtocol[]).map((value) => (
+                        <option key={value} value={value}>
+                          {t(`settings.llm.protocol.${value}` as I18nKey)}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                {platformDraft.id && (
+                  <p className="text-2xs text-on-surface-variant/45">
+                    {t("settings.llm.custom_provider_id_hint", { id: platformDraft.id })}
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void savePlatform()}
+                    disabled={platformState === "saving"}
+                    className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-2xs font-medium text-on-primary disabled:opacity-50"
+                  >
+                    {platformState === "saving" && <Loader2 size={11} className="animate-spin" />}
+                    {t("settings.llm.custom_provider_save")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlatformDraft(null);
+                      setPlatformFeedback("");
+                      setPlatformState("idle");
+                    }}
+                    className="rounded-md border border-outline-variant/30 px-3 py-1.5 text-2xs text-on-surface-variant"
+                  >
+                    {t("settings.llm.custom_provider_cancel")}
+                  </button>
+                  {platformDraft.id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = customProviders.find(
+                          (item) => item.id === platformDraft.id,
+                        );
+                        if (target) void removePlatform(target);
+                      }}
+                      className="ml-auto flex items-center gap-1 text-2xs text-error/80 transition-colors hover:text-error"
+                    >
+                      <Trash2 size={11} />
+                      {t("settings.llm.custom_provider_delete")}
+                    </button>
+                  )}
+                </div>
+                {platformFeedback && (
+                  <p
+                    className={`text-2xs ${platformState === "error" ? "text-error" : "text-primary"}`}
+                  >
+                    {platformFeedback}
+                  </p>
+                )}
+              </div>
+            )}
+
             {selectedRequiresKey ? (
               <Field label={t("settings.llm.key_label")} hint={t("settings.llm.key_hint")}>
                 <div className="flex gap-2">
@@ -1108,6 +1383,25 @@ export function SettingsLlmTab() {
                     className="w-full text-xs font-mono bg-surface-container border rounded-md pl-9 pr-3 py-2.5"
                   />
                 </div>
+              </Field>
+            )}
+
+            {selected.custom && (
+              <Field
+                label={t("settings.llm.model_protocol")}
+                hint={t("settings.llm.model_protocol_hint")}
+              >
+                <select
+                  value={modelProtocol}
+                  onChange={(event) => setModelProtocol(event.target.value as LlmProtocol)}
+                  className="w-full text-xs bg-surface-container border rounded-md px-3 py-2.5"
+                >
+                  {(["auto", "anthropic", "openai"] as LlmProtocol[]).map((value) => (
+                        <option key={value} value={value}>
+                          {t(`settings.llm.protocol.${value}` as I18nKey)}
+                        </option>
+                      ))}
+                </select>
               </Field>
             )}
 

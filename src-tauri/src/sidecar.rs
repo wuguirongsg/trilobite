@@ -365,48 +365,33 @@ fn apply_all_api_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
 ///
 /// 末尾几项是 `keychain::migrate_legacy_keys` 可能写入的历史别名，保留以免老数据失效；
 /// 名单是否与 UI 目录同步由 `llm_key_filter_covers_ui_provider_catalog` 测试守住。
-const LLM_KEY_NAMES: &[&str] = &[
-    // UI 目录：cloud / china / gateway / self-hosted / local
-    "anthropic",
-    "gemini",
-    "openai",
-    "deepseek",
-    "aliyun",
-    "doubao",
-    "glm",
-    "kimi",
-    "minimax",
-    "openrouter",
-    "custom",
-    "litellm",
-    "opencode",
-    "oneapi",
-    "vllm",
-    "sglang",
-    "ollama",
-    "llamacpp",
-    "lmstudio",
-    // 历史别名（Keychain 迁移遗留）
-    "alibaba",
-    "bytedance",
-    "groq",
-    "xai",
-    "mistral",
-    "moonshot",
-    "zhipu",
-];
+/// 内置 Provider id（UI 目录 + Keychain 历史别名）的**唯一**权威列表，
+/// 定义在 `trilobite_runtime::config::BUILTIN_PROVIDER_IDS`，自定义平台的 slug
+/// 不得与之冲突。自定义平台 id 由配置在运行时追加（见 `is_llm_key`）。
+///
+/// 与 UI 侧 `PROVIDERS` 的 id 必须一致——Keychain 里的条目名就是这些 id。
+/// 历史上这里用过另一套命名（alibaba / bytedance / moonshot / zhipu…），与
+/// Keychain 实际写入名对不上，导致 custom、opencode 等 Provider 的 Key 进不了
+/// `TLB_LLM_KEYS`，对话级跨 Provider 切换拿不到 Key（无 Key 的 custom 会被 Python
+/// 当成本地运行时，把字面量 `local` 当 Bearer 发出去，收到 401）。
+/// 名单是否与 UI 目录同步由 `llm_key_filter_covers_ui_provider_catalog` 测试守住。
+const LLM_KEY_NAMES: &[&str] = trilobite_runtime::config::BUILTIN_PROVIDER_IDS;
 
-fn is_llm_key(key_name: &str) -> bool {
+fn is_llm_key(key_name: &str, custom_ids: &[String]) -> bool {
     !key_name.starts_with("search_")
         && !key_name.starts_with("voice_")
-        && LLM_KEY_NAMES.contains(&key_name)
+        && (LLM_KEY_NAMES.contains(&key_name)
+            || custom_ids.iter().any(|id| id.as_str() == key_name))
 }
 
 /// 组装注入给 Python 的 LLM Key JSON map；无可用 Key 时返回 `None`。
-fn llm_keys_json(all_keys: &HashMap<String, String>) -> Option<String> {
+///
+/// 自定义平台的 Key 也必须进来：它们的 id 不在内置名单里，若只按静态名单过滤，
+/// 用户新加平台的 Key 会被静默丢弃（侧车表现为「未配置 Key」）。
+fn llm_keys_json(all_keys: &HashMap<String, String>, custom_ids: &[String]) -> Option<String> {
     let llm_keys: HashMap<&str, &str> = all_keys
         .iter()
-        .filter(|(name, value)| is_llm_key(name) && !value.trim().is_empty())
+        .filter(|(name, value)| is_llm_key(name, custom_ids) && !value.trim().is_empty())
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     if llm_keys.is_empty() {
@@ -415,9 +400,24 @@ fn llm_keys_json(all_keys: &HashMap<String, String>) -> Option<String> {
     serde_json::to_string(&llm_keys).ok()
 }
 
-fn apply_llm_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
-    if let Some(json) = llm_keys_json(all_keys) {
+fn apply_llm_keys(
+    cmd: &mut Command,
+    all_keys: &HashMap<String, String>,
+    custom_ids: &[String],
+) {
+    if let Some(json) = llm_keys_json(all_keys, custom_ids) {
         cmd.env("TLB_LLM_KEYS", json);
+    }
+}
+
+/// 下发自定义平台声明（id / 展示名 / Base URL / 默认协议 / 逐模型协议覆盖）。
+///
+/// 只含非敏感字段；Python 据此把「未知 provider id」解析成 Anthropic Messages
+/// 或 Chat Completions，而不再只靠模型名猜协议。
+fn apply_custom_providers(cmd: &mut Command, payload: &str) {
+    let payload = payload.trim();
+    if !payload.is_empty() && payload != "[]" {
+        cmd.env("TLB_LLM_CUSTOM_PROVIDERS", payload);
     }
 }
 
@@ -485,6 +485,8 @@ pub async fn spawn_sidecar(
     max_tool_rounds: u32,
     reflection_before_save: bool,
     all_keys: &HashMap<String, String>,
+    custom_providers: &[trilobite_runtime::config::CustomProvider],
+    custom_providers_payload: &str,
     voice_config: &trilobite_runtime::config::VoiceConfig,
     voice_token: &str,
     voice_allowed: bool,
@@ -604,7 +606,9 @@ pub async fn spawn_sidecar(
         }
     }
     apply_all_api_keys(&mut cmd, all_keys);
-    apply_llm_keys(&mut cmd, all_keys);
+    let custom_ids: Vec<String> = custom_providers.iter().map(|p| p.id.clone()).collect();
+    apply_llm_keys(&mut cmd, all_keys, &custom_ids);
+    apply_custom_providers(&mut cmd, custom_providers_payload);
     cmd.env("TLB_VOICE_CONFIG", serde_json::to_string(voice_config).map_err(|e| e.to_string())?)
         .env("TLB_VOICE_SESSION_TOKEN", voice_token)
         .env("TLB_VOICE_ALLOWED", if voice_allowed { "true" } else { "false" })
@@ -696,8 +700,8 @@ mod tests {
         keys.insert("voice_doubao".into(), "voice-key".into());
         assert_eq!(voice_api_key(&keys, true), "voice-key");
         assert_eq!(voice_api_key(&keys, false), "");
-        assert!(!is_llm_key("voice_doubao"));
-        assert!(is_llm_key("bytedance"));
+        assert!(!is_llm_key("voice_doubao", &[]));
+        assert!(is_llm_key("bytedance", &[]));
     }
 
     /// 防漂移：UI 的服务商目录（`id` 即 Keychain 条目名）必须全部被注入名单覆盖，
@@ -719,11 +723,14 @@ mod tests {
             .collect();
         assert!(ids.len() > 10, "解析到的 provider id 过少：{ids:?}");
         for id in ids {
-            assert!(is_llm_key(id), "UI provider `{id}` 未纳入 TLB_LLM_KEYS 注入名单");
+            assert!(
+                is_llm_key(id, &[]),
+                "UI provider `{id}` 未纳入 TLB_LLM_KEYS 注入名单"
+            );
         }
-        assert!(is_llm_key("custom"), "custom 必须能取到自身 Key");
-        assert!(!is_llm_key("search_tavily"));
-        assert!(!is_llm_key("voice_doubao"));
+        assert!(is_llm_key("custom", &[]), "custom 必须能取到自身 Key");
+        assert!(!is_llm_key("search_tavily", &[]));
+        assert!(!is_llm_key("voice_doubao", &[]));
     }
 
     /// REQ-87：注入结果本身——custom / opencode 的 Key 进入 TLB_LLM_KEYS，
@@ -738,7 +745,7 @@ mod tests {
             ("glm".to_string(), "   ".to_string()),
         ]);
 
-        let json = llm_keys_json(&keys).expect("TLB_LLM_KEYS 应被注入");
+        let json = llm_keys_json(&keys, &[]).expect("TLB_LLM_KEYS 应被注入");
         let parsed: HashMap<String, String> =
             serde_json::from_str(&json).expect("TLB_LLM_KEYS 应为 JSON map");
 
@@ -816,4 +823,21 @@ mod tests {
             "dropped sidecar process group should be gone"
         );
     }
+    #[test]
+    fn custom_provider_keys_are_injected() {
+        // 自定义平台 id 不在内置名单里，但声明后 Key 必须能被注入，
+        // 否则用户在设置里新加的平台会表现为「未配置 Key」。
+        let mut all_keys: HashMap<String, String> = HashMap::new();
+        all_keys.insert("commandcode".to_string(), "sk-live".to_string());
+        all_keys.insert("search_tavily".to_string(), "tvly".to_string());
+
+        assert!(!is_llm_key("commandcode", &[]));
+        assert!(is_llm_key("commandcode", &["commandcode".to_string()]));
+
+        let json = llm_keys_json(&all_keys, &["commandcode".to_string()]).unwrap();
+        assert!(json.contains("commandcode"));
+        assert!(!json.contains("search_tavily"));
+        assert!(llm_keys_json(&all_keys, &[]).is_none());
+    }
+
 }

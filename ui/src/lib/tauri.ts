@@ -62,6 +62,19 @@ export interface LlmProfile {
   max_output_tokens?: number;
   temperature?: number;
   context_window_tokens?: number;
+  /** 该模型的协议覆盖：auto / anthropic / openai。缺省跟随所属自定义平台。 */
+  protocol?: LlmProtocol;
+}
+
+/** 自定义平台的协议：auto = 按模型族推断（Claude → Messages，其余 → Chat）。 */
+export type LlmProtocol = "auto" | "anthropic" | "openai";
+
+/** 用户在设置里自行添加的第三方 LLM 平台（每个平台独立存 Base URL 与 API Key）。 */
+export interface CustomProvider {
+  id: string;
+  label: string;
+  base_url?: string;
+  protocol: LlmProtocol;
 }
 
 export type ReasoningEffort =
@@ -80,6 +93,8 @@ export interface LlmGenerationOptions {
   maxOutputTokens?: number;
   temperature?: number;
   contextWindowTokens?: number;
+  /** 仅自定义平台使用；内置 Provider 会被后端忽略。 */
+  protocol?: LlmProtocol;
 }
 
 /** 对话级模型绑定：该对话后续回合使用的模型内联快照（REQ-29）。 */
@@ -422,6 +437,20 @@ export const api = {
 
   getLlmModelHistory: () =>
     invoke<Record<string, string[]>>("get_llm_model_history"),
+
+  getCustomProviders: () => invoke<CustomProvider[]>("get_custom_providers"),
+
+  /** 新增（不带 id）或编辑（带 id）一个自定义平台，返回更新后的完整列表。 */
+  upsertCustomProvider: (input: {
+    id?: string;
+    label: string;
+    baseUrl?: string;
+    protocol?: LlmProtocol;
+  }) => invoke<CustomProvider[]>("upsert_custom_provider", input),
+
+  /** 删除平台，连带清除其 Keychain 凭据、模型 profile 与历史。 */
+  deleteCustomProvider: (id: string) =>
+    invoke<CustomProvider[]>("delete_custom_provider", { id }),
 
   forgetLlmModel: (provider: string, model: string) =>
     invoke<void>("forget_llm_model", { provider, model }),

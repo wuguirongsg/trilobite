@@ -84,6 +84,7 @@ async fn activate_local_ai(state: &AppState, status: &LocalAiStatus) -> Result<(
                 max_output_tokens: None,
                 temperature: None,
                 context_window_tokens: None,
+                protocol: None,
             },
         );
     })?;

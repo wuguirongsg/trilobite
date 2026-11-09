@@ -22,6 +22,10 @@ pub struct AppConfig {
     /// 仅作为设置界面的输入候选，不参与运行配置。
     #[serde(default)]
     pub llm_model_history: HashMap<String, Vec<String>>,
+    /// 用户自行添加的第三方 LLM 平台（可多个，按添加顺序展示）。
+    /// 每个平台的 API Key 独立存 Keychain（键为 `id`），因此多平台之间互不覆盖。
+    #[serde(default)]
+    pub custom_providers: Vec<CustomProvider>,
     /// 图片生成配置（非敏感部分；API Key 存 Keychain）
     #[serde(default)]
     pub image_generation: ImageGenerationConfig,
@@ -207,10 +211,140 @@ pub struct LlmProfile {
     /// 模型可接受的上下文窗口大小。未配置时不伪造用量百分比。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window_tokens: Option<u32>,
+    /// 该模型的 wire protocol 覆盖：`auto` / `anthropic` / `openai`。
+    /// None 表示用所属自定义平台的默认协议；内置 Provider 忽略此字段。
+    /// 同一聚合平台可能 Claude 走 Messages、GPT 走 Chat Completions，
+    /// 因此协议必须能逐模型覆盖，而不是绑死在平台或模型名上。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
 }
 
 pub fn default_reasoning_effort() -> String {
     "provider_default".into()
+}
+
+/// 自定义平台可选的协议声明。`auto` 表示按模型族推断（Claude → Anthropic
+/// Messages，其余 → Chat Completions），对应 teamorouter / commandcode 这类
+/// 同域混协议聚合平台的真实形态。
+pub const CUSTOM_PROTOCOLS: [&str; 3] = ["auto", "anthropic", "openai"];
+
+pub fn default_custom_protocol() -> String {
+    "auto".into()
+}
+
+/// 内置 Provider 的 id：既是 UI 目录 id，也是 Keychain 里的凭据名。
+/// 自定义平台的 id 不得与之冲突（冲突会让两套配置互相覆盖 Key）。
+pub const BUILTIN_PROVIDER_IDS: &[&str] = &[
+    // UI 目录：cloud / china / gateway / self-hosted / local
+    "anthropic",
+    "gemini",
+    "openai",
+    "deepseek",
+    "aliyun",
+    "doubao",
+    "glm",
+    "kimi",
+    "minimax",
+    "openrouter",
+    "custom",
+    "litellm",
+    "opencode",
+    "oneapi",
+    "vllm",
+    "sglang",
+    "ollama",
+    "llamacpp",
+    "lmstudio",
+    // 历史别名（Keychain 迁移遗留）
+    "alibaba",
+    "bytedance",
+    "groq",
+    "xai",
+    "mistral",
+    "moonshot",
+    "zhipu",
+];
+
+/// 用户自行添加的第三方 LLM 平台（聚合网关 / 自建转发）。
+///
+/// `id` 同时是 Keychain 里的凭据名，所以由 Host 侧统一生成（slug）并校验，
+/// 不接受任意字符串：脏 id 会让 Key 存进去却读不回来。
+/// 每个平台一个 Key 槽，因此「多个平台」等价于「多个 id」。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomProvider {
+    pub id: String,
+    /// 界面展示名（不影响协议路由）。
+    #[serde(default)]
+    pub label: String,
+    /// 该平台的 API 根地址，例如 `https://api.commandcode.ai/provider/v1`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// 平台默认协议，取值见 [`CUSTOM_PROTOCOLS`]。
+    #[serde(default = "default_custom_protocol")]
+    pub protocol: String,
+}
+
+impl CustomProvider {
+    /// 归一化协议字段：非法值退回 `auto`，避免脏配置让请求打到错误的传输。
+    pub fn normalized_protocol(&self) -> &str {
+        let protocol = self.protocol.trim().to_lowercase();
+        let protocol = match protocol.as_str() {
+            "messages" | "claude" | "anthropic" => "anthropic",
+            "chat" | "openai" => "openai",
+            _ => "auto",
+        };
+        CUSTOM_PROTOCOLS
+            .iter()
+            .copied()
+            .find(|candidate| *candidate == protocol)
+            .unwrap_or("auto")
+    }
+}
+
+/// 把显示名转成合法的 Provider id：小写、字母数字与 `-`，以字母开头。
+pub fn slugify_provider_id(label: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = true;
+    for ch in label.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+            last_dash = false;
+        } else if !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= 32 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-').to_string();
+    let slug = if slug.is_empty() { "platform".to_string() } else { slug };
+    if slug.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true) {
+        format!("p-{slug}")
+    } else {
+        slug
+    }
+}
+
+/// 自定义 Provider id 的合法性校验（Keychain 名 + 环境变量同名通道共用）。
+pub fn validate_custom_provider_id(id: &str) -> Result<(), String> {
+    let id = id.trim();
+    if id.is_empty() || id.len() > 32 {
+        return Err("平台 id 长度需在 1-32 之间".into());
+    }
+    if !id
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        return Err("平台 id 只能包含小写字母、数字、- 和 _".into());
+    }
+    if !id.chars().next().map(|c| c.is_ascii_lowercase()).unwrap_or(false) {
+        return Err("平台 id 需以字母开头".into());
+    }
+    if BUILTIN_PROVIDER_IDS.contains(&id) {
+        return Err(format!("`{id}` 是内置 Provider，换一个名称"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -370,6 +504,7 @@ impl Default for AppConfig {
             },
             llm_profiles: HashMap::new(),
             llm_model_history: HashMap::new(),
+            custom_providers: Vec::new(),
             image_generation: ImageGenerationConfig::default(),
             vision: VisionConfig::default(),
             judgment: JudgmentConfig::default(),
@@ -415,6 +550,53 @@ impl AppConfig {
             .entry(provider.to_string())
             .or_default()
             .insert(model, profile);
+    }
+
+    /// 按 id 取自定义平台声明。
+    pub fn custom_provider(&self, id: &str) -> Option<&CustomProvider> {
+        let id = id.trim();
+        self.custom_providers.iter().find(|item| item.id == id)
+    }
+
+    /// 已声明的自定义平台 id 列表（Key 注入名单与 UI 目录共用）。
+    pub fn custom_provider_ids(&self) -> Vec<String> {
+        self.custom_providers
+            .iter()
+            .map(|item| item.id.clone())
+            .collect()
+    }
+
+    /// 生成注入给 sidecar 的平台声明（含逐模型的协议覆盖）。
+    ///
+    /// 只下发非敏感字段：Base URL 与协议不是凭据，Key 仍走独立通道。
+    pub fn custom_providers_payload(&self) -> String {
+        let items: Vec<serde_json::Value> = self
+            .custom_providers
+            .iter()
+            .map(|provider| {
+                let mut models = serde_json::Map::new();
+                if let Some(profiles) = self.llm_profiles.get(&provider.id) {
+                    for (model, profile) in profiles {
+                        let protocol = profile
+                            .protocol
+                            .as_deref()
+                            .map(|value| value.trim().to_lowercase())
+                            .unwrap_or_default();
+                        if !protocol.is_empty() {
+                            models.insert(model.clone(), serde_json::Value::String(protocol));
+                        }
+                    }
+                }
+                serde_json::json!({
+                    "id": provider.id,
+                    "label": provider.label,
+                    "base_url": provider.base_url,
+                    "protocol": provider.normalized_protocol(),
+                    "models": models,
+                })
+            })
+            .collect();
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
     }
 }
 
@@ -544,6 +726,7 @@ mod tests {
                 max_output_tokens: Some(8192),
                 temperature: None,
                 context_window_tokens: Some(1_000_000),
+                protocol: None,
             },
         );
         config.set_llm_profile(
@@ -555,6 +738,7 @@ mod tests {
                 max_output_tokens: None,
                 temperature: Some(0.2),
                 context_window_tokens: None,
+                protocol: None,
             },
         );
 
@@ -588,4 +772,57 @@ mod tests {
             Some(2)
         );
     }
+    #[test]
+    fn custom_provider_ids_are_slugged_and_validated() {
+        assert_eq!(super::slugify_provider_id("Command Code"), "command-code");
+        assert_eq!(super::slugify_provider_id("团队网关"), "platform");
+        assert!(super::validate_custom_provider_id("command-code").is_ok());
+        assert!(super::validate_custom_provider_id("custom").is_err());
+        assert!(super::validate_custom_provider_id("Bad Id").is_err());
+        assert!(super::validate_custom_provider_id("1abc").is_err());
+    }
+
+    #[test]
+    fn custom_providers_payload_carries_protocol_and_model_overrides() {
+        let mut config = super::AppConfig::default();
+        config.custom_providers.push(super::CustomProvider {
+            id: "commandcode".into(),
+            label: "CommandCode".into(),
+            base_url: Some("https://api.commandcode.ai/provider/v1".into()),
+            protocol: "messages".into(),
+        });
+        config.set_llm_profile(
+            "commandcode",
+            super::LlmProfile {
+                model: "gpt-5.1".into(),
+                base_url: None,
+                reasoning_effort: "provider_default".into(),
+                max_output_tokens: None,
+                temperature: None,
+                context_window_tokens: None,
+                protocol: Some("chat".into()),
+            },
+        );
+
+        let payload = config.custom_providers_payload();
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed[0]["id"], "commandcode");
+        // messages 归一成 anthropic
+        assert_eq!(parsed[0]["protocol"], "anthropic");
+        assert_eq!(parsed[0]["base_url"], "https://api.commandcode.ai/provider/v1");
+        assert_eq!(parsed[0]["models"]["gpt-5.1"], "chat");
+        assert_eq!(config.custom_provider_ids(), vec!["commandcode".to_string()]);
+    }
+
+    #[test]
+    fn unknown_protocol_normalizes_to_auto() {
+        let provider = super::CustomProvider {
+            id: "x".into(),
+            label: "X".into(),
+            base_url: None,
+            protocol: "grpc".into(),
+        };
+        assert_eq!(provider.normalized_protocol(), "auto");
+    }
+
 }

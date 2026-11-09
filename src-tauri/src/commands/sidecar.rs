@@ -147,6 +147,10 @@ pub async fn restart_sidecar_internal(
 
     state.runtime.kill_sidecar().await;
 
+    let (custom_providers, custom_providers_payload) = {
+        let cfg = state.config.read().map_err(|e| e.to_string())?;
+        (cfg.custom_providers.clone(), cfg.custom_providers_payload())
+    };
     let voice_config = state.config.read().map_err(|e| e.to_string())?.voice.clone();
     let voice_token = uuid::Uuid::new_v4().to_string();
     *state.voice_token.write().map_err(|e| e.to_string())? = voice_token.clone();
@@ -180,6 +184,8 @@ pub async fn restart_sidecar_internal(
         max_tool_rounds,
         reflection_before_save,
         &all_keys,
+        &custom_providers,
+        &custom_providers_payload,
         &voice_config,
         &voice_token,
         !state.runtime.is_candidate(),

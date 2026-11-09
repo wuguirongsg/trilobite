@@ -12,6 +12,7 @@ from .inference import InferenceOptions, InvocationPurpose, resolve_inference_op
 from .model_catalog import transport_root
 from .provider_adapters import (
     gateway_provider,
+    inference_provider,
     opencode_endpoint,
     is_opencode_deepseek_chat_model as _is_opencode_deepseek_chat_model,
     opencode_messages_base_url as _opencode_messages_base_url,
@@ -412,8 +413,10 @@ def _build_chat_model(
     if routed_provider == "opencode" and base_url:
         base_url = opencode_endpoint(base_url, adapter.protocol)
     resolved = resolve_inference_options(
-        "anthropic" if routed_provider == "teamorouter" and adapter.client == "anthropic" else routed_provider,
-        model, inference, purpose=purpose
+        inference_provider(routed_provider, model, adapter),
+        model,
+        inference,
+        purpose=purpose,
     )
 
     if adapter.client == "anthropic":

@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use tauri::State;
-use trilobite_runtime::config::{ImageGenerationConfig, JudgmentConfig, LlmProfile, VisionConfig};
+use trilobite_runtime::config::{
+    slugify_provider_id, validate_custom_provider_id, CustomProvider, ImageGenerationConfig,
+    JudgmentConfig, LlmProfile, VisionConfig,
+};
 use trilobite_runtime::{AppConfig, SearchConfig};
 
 use crate::keychain;
@@ -21,6 +24,150 @@ fn remember_model(cfg: &mut AppConfig, provider: &str, model: &str) {
     list.retain(|existing| existing != model);
     list.insert(0, model.to_string());
     list.truncate(MAX_MODEL_HISTORY);
+}
+
+/// 归一化协议入参：空值与非法值都退回 `None`（= 用平台默认协议）。
+fn normalize_protocol(protocol: Option<String>) -> Option<String> {
+    let value = protocol?.trim().to_lowercase();
+    if value.is_empty() {
+        return None;
+    }
+    Some(match value.as_str() {
+        "messages" | "claude" => "anthropic".to_string(),
+        "chat" => "openai".to_string(),
+        "auto" | "anthropic" | "openai" => value,
+        _ => return None,
+    })
+}
+
+/// 已声明的自定义平台列表（不含敏感字段；Key 只在 Keychain）。
+#[tauri::command]
+pub fn get_custom_providers(state: State<'_, AppState>) -> Result<Vec<CustomProvider>, String> {
+    Ok(state
+        .config
+        .read()
+        .map_err(|e| e.to_string())?
+        .custom_providers
+        .clone())
+}
+
+/// 新增或编辑一个自定义第三方 LLM 平台。
+///
+/// `id` 为空表示新增（按显示名生成 slug 并保证唯一）；给出 `id` 表示编辑已有平台。
+/// 平台 id 同时是 Keychain 凭据名，因此创建后不允许改名——改名会让已存 Key 变成孤儿。
+#[tauri::command]
+pub fn upsert_custom_provider(
+    id: Option<String>,
+    label: String,
+    base_url: Option<String>,
+    protocol: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<CustomProvider>, String> {
+    let label = label.trim().to_string();
+    if label.is_empty() {
+        return Err("平台名称不能为空".into());
+    }
+    let base_url = base_url
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let requested = id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    let provider_id = {
+        let cfg = state.config.read().map_err(|e| e.to_string())?;
+        match requested {
+            Some(existing) => {
+                if cfg.custom_provider(&existing).is_none() {
+                    return Err(format!("平台 `{existing}` 不存在"));
+                }
+                validate_custom_provider_id(&existing)?;
+                existing
+            }
+            None => {
+                let base = slugify_provider_id(&label);
+                validate_custom_provider_id(&base)?;
+                let mut candidate = base.clone();
+                let mut index = 2;
+                while cfg.custom_provider(&candidate).is_some() {
+                    candidate = format!("{base}-{index}");
+                    index += 1;
+                }
+                candidate
+            }
+        }
+    };
+
+    let provider = CustomProvider {
+        id: provider_id.clone(),
+        label,
+        base_url,
+        protocol: protocol.unwrap_or_default(),
+    };
+    let provider = CustomProvider {
+        protocol: provider.normalized_protocol().to_string(),
+        ..provider
+    };
+
+    state.update_config(|cfg| {
+        match cfg
+            .custom_providers
+            .iter_mut()
+            .find(|item| item.id == provider_id)
+        {
+            Some(slot) => *slot = provider,
+            None => cfg.custom_providers.push(provider),
+        }
+    })?;
+    Ok(state
+        .config
+        .read()
+        .map_err(|e| e.to_string())?
+        .custom_providers
+        .clone())
+}
+
+/// 删除一个自定义平台：连同 Keychain 凭据、模型 profile 与历史一并清理，
+/// 否则删掉平台后会留下孤儿 Key，同名重建时会读到旧凭据。
+#[tauri::command]
+pub fn delete_custom_provider(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<CustomProvider>, String> {
+    let id = id.trim().to_string();
+    {
+        let cfg = state.config.read().map_err(|e| e.to_string())?;
+        if cfg.custom_provider(&id).is_none() {
+            return Err(format!("平台 `{id}` 不存在"));
+        }
+    }
+    // 先清凭据再改配置：Keychain 删除失败时不要留下"平台已删但 Key 还在"的中间态。
+    keychain::delete_key(&id)?;
+    state.update_config(|cfg| {
+        cfg.custom_providers.retain(|item| item.id != id);
+        cfg.llm_profiles.remove(&id);
+        cfg.llm_model_history.remove(&id);
+        cfg.api_key_providers.remove(&id);
+        if cfg.llm.provider == id {
+            // 活跃平台被删：回落到内置 anthropic，避免 sidecar 指向不存在的平台。
+            let fallback_model = cfg
+                .llm_profiles
+                .get("anthropic")
+                .and_then(|profiles| profiles.keys().min().cloned())
+                .unwrap_or_else(|| "claude-sonnet-4-6".to_string());
+            cfg.llm.provider = "anthropic".to_string();
+            cfg.llm.model = fallback_model;
+            cfg.llm.base_url = None;
+        }
+    })?;
+    Ok(state
+        .config
+        .read()
+        .map_err(|e| e.to_string())?
+        .custom_providers
+        .clone())
 }
 
 /// 更新 Git 相关配置并持久化
@@ -95,6 +242,7 @@ pub fn set_active_llm(
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
     context_window_tokens: Option<u32>,
+    protocol: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     // 写入 config 文件（供 sidecar spawn 读取，不依赖 Keychain）
@@ -115,6 +263,7 @@ pub fn set_active_llm(
                 max_output_tokens,
                 temperature,
                 context_window_tokens,
+                protocol: normalize_protocol(protocol),
             },
         );
         remember_model(cfg, &provider, &model);
@@ -237,6 +386,7 @@ pub fn save_llm_profile(
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
     context_window_tokens: Option<u32>,
+    protocol: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state.update_config(|cfg| {
@@ -251,6 +401,7 @@ pub fn save_llm_profile(
                 max_output_tokens,
                 temperature,
                 context_window_tokens,
+                protocol: normalize_protocol(protocol),
             },
         );
     })

@@ -1225,6 +1225,8 @@ pub fn run() {
                     solvers_enabled,
                     max_tool_rounds,
                     reflection_before_save,
+                    custom_providers,
+                    custom_providers_payload,
                 ) = {
                     let cfg = app_state.config.read().unwrap();
                     (
@@ -1237,6 +1239,8 @@ pub fn run() {
                         cfg.solvers_enabled,
                         cfg.max_tool_rounds,
                         cfg.reflection_before_save,
+                        cfg.custom_providers.clone(),
+                        cfg.custom_providers_payload(),
                     )
                 };
                 // 单一 keychain 入口：一次读取所有 API Key（一次密码弹窗）
@@ -1339,6 +1343,8 @@ pub fn run() {
                         max_tool_rounds,
                         reflection_before_save,
                         &all_keys,
+                        &custom_providers,
+                        &custom_providers_payload,
                         &voice_config,
                         &voice_token,
                         voice_allowed,
@@ -1464,6 +1470,9 @@ pub fn run() {
             commands::config::get_llm_catalog,
             commands::config::save_llm_profile,
             commands::config::get_llm_model_history,
+            commands::config::get_custom_providers,
+            commands::config::upsert_custom_provider,
+            commands::config::delete_custom_provider,
             commands::config::forget_llm_model,
             commands::config::get_image_generation_config,
             commands::config::set_image_generation_config,
