@@ -14,20 +14,20 @@
 .companion-mascot__eye-left,
 .companion-mascot__eye-right {
   transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: center bottom;
 }
 
-/* A tiny two-step and a left/right wink, with a quiet pause between cycles. */
+/* Preserve the pixel eyes: swap the tall eye and short eye, without closing. */
 .companion-mascot[data-active="true"] .companion-mascot__body {
   animation: companion-mascot-step 4.8s ease-in-out infinite;
 }
 
 .companion-mascot[data-active="true"] .companion-mascot__eye-left {
-  animation: companion-mascot-wink-left 4.8s ease-in-out infinite;
+  animation: companion-mascot-eye-left 2.4s steps(1, end) infinite;
 }
 
 .companion-mascot[data-active="true"] .companion-mascot__eye-right {
-  animation: companion-mascot-wink-right 4.8s ease-in-out infinite;
+  animation: companion-mascot-eye-right 2.4s steps(1, end) infinite;
 }
 
 .companion-mascot[data-active="true"] .companion-mascot__foot-left {
@@ -43,14 +43,14 @@
   8%, 58% { transform: translateY(-0.5px); }
 }
 
-@keyframes companion-mascot-wink-left {
-  0%, 20%, 26%, 100% { transform: scaleY(1); }
-  23% { transform: scaleY(0.15); }
+@keyframes companion-mascot-eye-left {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.5); }
 }
 
-@keyframes companion-mascot-wink-right {
-  0%, 30%, 36%, 100% { transform: scaleY(1); }
-  33% { transform: scaleY(0.15); }
+@keyframes companion-mascot-eye-right {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(2); }
 }
 
 @keyframes companion-mascot-foot {

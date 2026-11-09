@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户纠正·FIX/implemented] 伙伴图标眼睛改成左右一大一小交替变化，取消闭眼压扁；每1.2秒互换、共同底部基线，静态及活动接线保持。Chrome正式SVG/CSS/24px与reduced-motion确认，0.4.64→0.4.65，原生待加载，features不变 → `docs/testing/2026-11-09-companion-icon-activity.md`。
+
 - [2026-11-09] [用户·FIX/implemented] 右上角像素伙伴图标增加交替眨眼/轻微踏步；按用户确认仅B/A执行或机器人语音活动时动，其他状态静态。保留图形与固定入口，后台读取只读、语音状态失效、隐藏停动/reduced-motion已接入。16定向/类型/生产构建及Chrome跨窗口展示验证通过，0.4.63→0.4.64；真实Tauri/B-A/麦克风组合待重载验收，features不变 → `docs/testing/2026-11-09-companion-icon-activity.md`。
 
 
