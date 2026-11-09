@@ -1,4 +1,5 @@
 import { narrateRun, stopRunSpeech, stopVoice } from "../../lib/voice/controller";
+import { notifyAgentAudio } from "../../lib/audio/agentAudio";
 import { loadAgentPlan } from "../../lib/agentPlans";
 import type { TFunction } from "../../i18n";
 import {
@@ -222,6 +223,15 @@ async function applyRunEvent(
   t: TFunction,
 ): Promise<void> {
   const type = evt.type;
+
+  // 运行时音效（REQ-AUDIO-1）：只对当前选中的会话发声，事件只改配器。
+  notifyAgentAudio({
+    type,
+    conversationId,
+    ok: evt.ok !== false,
+    toolName: typeof evt.name === "string" ? evt.name : undefined,
+  });
+
   if (type === "inference_config") {
     patchTarget(conversationId, targetMessageId, (last) => ({
       ...last,

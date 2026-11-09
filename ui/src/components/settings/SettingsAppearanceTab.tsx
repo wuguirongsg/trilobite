@@ -10,6 +10,7 @@ import {
 import { useThemeStore } from "../../stores/themeStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
 import { APP_NAME } from "../../lib/branding";
+import { isAgentAudioEnabled, setAgentAudioEnabled } from "../../lib/audio/agentAudio";
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
 
 const FONT_PRESETS = [
@@ -181,6 +182,49 @@ function NumberField({
   );
 }
 
+/**
+ * Agent 运行时音效开关（REQ-AUDIO-1）。
+ * 只影响本机播放，不改变 agent 行为；关掉后不再创建 AudioContext。
+ */
+function AgentAudioToggle() {
+  const t = useT();
+  const [enabled, setEnabled] = useState(() => isAgentAudioEnabled());
+
+  useEffect(() => {
+    const sync = () => setEnabled(isAgentAudioEnabled());
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
+  return (
+    <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-on-surface">
+          {t("settings.appearance.agent_audio_title")}
+        </h3>
+        <p className="mt-1 text-2xs text-on-surface-variant/50">
+          {t("settings.appearance.agent_audio_hint")}
+        </p>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-on-surface">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={t("settings.appearance.agent_audio_title")}
+          checked={enabled}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setAgentAudioEnabled(next);
+            setEnabled(next);
+          }}
+          className="h-4 w-4 accent-primary"
+        />
+        {t("settings.appearance.agent_audio_enable")}
+      </label>
+    </div>
+  );
+}
+
 export function SettingsAppearanceTab() {
   const t = useT();
   const locale = useLocale();
@@ -269,6 +313,8 @@ export function SettingsAppearanceTab() {
           {t(a2uiSubmit ? "settings.appearance.a2ui_submit_on" : "settings.appearance.a2ui_submit_off")}
         </button>
       </div>
+
+      <AgentAudioToggle />
 
       <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">
         <div>
