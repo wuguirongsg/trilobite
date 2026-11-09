@@ -15,6 +15,7 @@ import {
 } from "./components/companion/companionBubbleLayout";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
 import { useCompanionVoiceSession } from "./components/companion/useCompanionVoiceSession";
+import { useCompanionVoiceActivity } from "./components/companion/useCompanionActivity";
 
 /**
  * 3D 挂件按需加载：只有真的收成小机器人时才把 three 拉进来，
@@ -121,6 +122,7 @@ export default function CompanionWindow() {
   const voice = useCompanionVoiceSession();
   const toggleVoice = voice.toggle;
   const voiceActive = voice.active;
+  useCompanionVoiceActivity(voiceActive);
 
   /**
    * 气泡（REQ-173）：null 表示没有气泡。打开时窗口会放大，关闭时复原成挂件。

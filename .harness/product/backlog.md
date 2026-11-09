@@ -36,6 +36,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户·FIX/implemented] 右上角像素伙伴图标增加交替眨眼/轻微踏步；按用户确认仅B/A执行或机器人语音活动时动，其他状态静态。保留图形与固定入口，后台读取只读、语音状态失效、隐藏停动/reduced-motion已接入。16定向/类型/生产构建及Chrome跨窗口展示验证通过，0.4.63→0.4.64；真实Tauri/B-A/麦克风组合待重载验收，features不变 → `docs/testing/2026-11-09-companion-icon-activity.md`。
+
+
 - [2026-11-09] [用户追补·DESIGN/proposed] 其他本地小模型比较：MobileCLIP2-S0图文特征、PicoDet/MediaPipe轻量检测、PaddleOCR mobile桌面文字、DINOv2区域特征及可选X3D动作；建议按来源分工对照，特征相似不作无事件证明。未安装/实测，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
 
 - [2026-11-09] [用户追补·DESIGN/proposed] 考虑YOLO类本地轻量模型识别有效变化后再交云端；建议摄像头结合目标检测+跟踪+时序规则，桌面保留差分/OCR，未知或明显变化旁路不能被YOLO无检出否决。未选版本/安装/实现或实测成本，Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。

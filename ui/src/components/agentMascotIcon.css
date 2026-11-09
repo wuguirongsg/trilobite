@@ -1,0 +1,69 @@
+.companion-mascot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.companion-mascot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.companion-mascot__eye-left,
+.companion-mascot__eye-right {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* A tiny two-step and a left/right wink, with a quiet pause between cycles. */
+.companion-mascot[data-active="true"] .companion-mascot__body {
+  animation: companion-mascot-step 4.8s ease-in-out infinite;
+}
+
+.companion-mascot[data-active="true"] .companion-mascot__eye-left {
+  animation: companion-mascot-wink-left 4.8s ease-in-out infinite;
+}
+
+.companion-mascot[data-active="true"] .companion-mascot__eye-right {
+  animation: companion-mascot-wink-right 4.8s ease-in-out infinite;
+}
+
+.companion-mascot[data-active="true"] .companion-mascot__foot-left {
+  animation: companion-mascot-foot 4.8s steps(1) infinite;
+}
+
+.companion-mascot[data-active="true"] .companion-mascot__foot-right {
+  animation: companion-mascot-foot 4.8s steps(1) -2.4s infinite;
+}
+
+@keyframes companion-mascot-step {
+  0%, 16%, 50%, 66%, 100% { transform: translateY(0); }
+  8%, 58% { transform: translateY(-0.5px); }
+}
+
+@keyframes companion-mascot-wink-left {
+  0%, 20%, 26%, 100% { transform: scaleY(1); }
+  23% { transform: scaleY(0.15); }
+}
+
+@keyframes companion-mascot-wink-right {
+  0%, 30%, 36%, 100% { transform: scaleY(1); }
+  33% { transform: scaleY(0.15); }
+}
+
+@keyframes companion-mascot-foot {
+  0%, 16%, 100% { transform: translateY(0); }
+  4% { transform: translateY(-1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-mascot[data-active="true"] {
+    opacity: 0.8;
+  }
+
+  .companion-mascot[data-active="true"] [class^="companion-mascot__"] {
+    animation: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { AgentMascotIcon } from "./AgentMascotIcon";
+import { useCompanionActivity } from "./companion/useCompanionActivity";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -60,6 +61,8 @@ export default function AppTitleBar() {
   // 「伙伴智能体」入口（REQ-VOICE-FD-2）：改为右键/菜单触发，避免误触直接开窗。
   const [companionOpen, setCompanionOpen] = useState(false);
   const companionRef = useRef<HTMLDivElement | null>(null);
+  const companionActive = useCompanionActivity();
+  const companionLabel = `${t("menu.companion")} · ${t(companionActive ? "agent.processing" : "statusbar.idle")}`;
   const menu = getWindowMenu(platform, t);
   const showWindowControls = platform !== "macos";
 
@@ -366,8 +369,8 @@ export default function AppTitleBar() {
           <div ref={companionRef} className="relative">
             <button
               className="app-titlebar-icon-btn"
-              title={t("menu.companion")}
-              aria-label={t("menu.companion")}
+              title={companionLabel}
+              aria-label={companionLabel}
               aria-haspopup="menu"
               aria-expanded={companionOpen}
               onClick={() => setCompanionOpen((value) => !value)}
@@ -382,7 +385,7 @@ export default function AppTitleBar() {
                 }
               }}
             >
-              <AgentMascotIcon variant="companion" size={24} />
+              <AgentMascotIcon variant="companion" size={24} active={companionActive} />
             </button>
             {companionOpen && (
               <div
