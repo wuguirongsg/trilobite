@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-09] [用户·DESIGN/proposed] 伙伴连续查看监控、桌面或摄像头，按用户提示词追踪整个画面变化与事件。核对现有inspect_screen/camera为单图+prompt；建议独立观察worker、滚动有序多帧/短片段、外部事件时间线与通知分离，比较Gemini Live/Video、Qwen VL/Omni及NVIDIA VSS。仅调研，未选择供应商/实施/采集，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-09-continuous-video-understanding.md`。
+
 - [2026-11-08] [用户·FIX/implemented] 手部去掉向上回钩，改自然下垂、圆钝末端与轻微内弧，避免武器感；保持板厚/机械关节/银灰/金属底板/推进器及交互。20前端、类型/UI构建及真实WebGL正侧确认，0.4.57→0.4.58；features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。
 
 - [2026-11-08] [用户追加·FIX/implemented] 屏幕下沿改为不透明银灰金属承托底板，双臂与加粗推进器嵌入底板，上方水晶外壳保留；同轮廓分体封闭网格与接缝验证通过，正式WebGL正侧确认。并入本次0.4.55，features不变。见 `docs/testing/2026-11-08-logo-companion-integration.md`。
@@ -722,6 +724,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-09] 连续接收视频不等于无人说话时持续分析/告警，也不等于无限历史记忆；Qwen实时WebSocket图像输入存在先发音频与响应触发条件，Live会话需处理上下文和连接生命周期。视频观察必须独立验证触发、长期状态与漏检；现desktop截图每次隐藏/恢复窗口，不适合直接高频轮询。— 源码及官方文档调研，见连续视频理解提案。
 
 - [2026-11-07] PCM播放完成以本段实际节点ended为准，AudioContext.currentTime与排程结束时刻可能有毫秒级偏差；末次onended漏掉marker后没有后续事件可补发。传输heartbeat只保持HTTP活动，绝不能用来确认播放或代替任务进度。受控原生复现见 `docs/testing/2026-11-07-voice-playback-ack-fix.md`。
 
