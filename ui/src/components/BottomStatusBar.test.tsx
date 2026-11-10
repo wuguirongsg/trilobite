@@ -85,10 +85,36 @@ describe("BottomStatusBarView", () => {
     expect(html).toContain(">3<");
     expect(html).not.toContain("空闲");
   });
+
+  it("renders MCP connected counts instead of raw placeholders", () => {
+    const html = renderToStaticMarkup(
+      <BottomStatusBarView
+        t={(key, vars) => {
+          const table: Record<string, string> = {
+            "mcp.badge_summary": "MCP {{connected}}/{{total}} 已连接",
+            "mcp.badge_title": "MCP 服务连接状态",
+          };
+          const raw = table[key] ?? key;
+          if (!vars) return raw;
+          return raw.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ""));
+        }}
+        branchName="main"
+        fileExt="TS"
+        encoding="UTF-8"
+        errorCount={0}
+        memoryMb={null}
+        streaming={false}
+        mcpSummary={{ connected: 1, total: 2 }}
+      />,
+    );
+
+    expect(html).toContain("MCP 1/2 已连接");
+    expect(html).not.toContain("{{connected}}");
+    expect(html).not.toContain("{total}");
+  });
 });
 
-describe("telemetry formatters", () => {
-  it("renders placeholders when sidecar metrics are missing", () => {
+describe("telemetry formatters", () => {  it("renders placeholders when sidecar metrics are missing", () => {
     expect(formatLatencyMs(null)).toBe("—");
     expect(formatCpuPct(null)).toBe("—");
     expect(formatMemoryMb(null)).toBe("—");

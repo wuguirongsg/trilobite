@@ -25,6 +25,8 @@ export interface ToolCatalogGroup {
   kind: ToolCatalogKind;
   description: string;
   pack_id?: string;
+  /** 工具来源：内置或第三方 MCP 服务。 */
+  source?: "builtin" | "mcp";
   tools: ToolCatalogEntry[];
 }
 

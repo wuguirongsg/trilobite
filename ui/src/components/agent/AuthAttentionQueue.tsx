@@ -24,10 +24,14 @@ export function AuthAttentionQueue({
 
   if (items.length === 0) return null;
 
-  async function decide(item: AuthAttentionItem, approved: boolean) {
+  async function decide(
+    item: AuthAttentionItem,
+    approved: boolean,
+    choice?: "once" | "session" | "always" | "deny",
+  ) {
     setDeciding(item.auth.requestId);
     try {
-      await postAuthDecision(item.port, item.auth.requestId, approved);
+      await postAuthDecision(item.port, item.auth.requestId, approved, choice);
     } catch {
       // 超时或失败时 agent 会收到 timeout → False
     } finally {
@@ -62,6 +66,61 @@ export function AuthAttentionQueue({
               {item.auth.detail}
             </div>
           </div>
+          {item.auth.mcp && (
+            <div className="space-y-2 rounded-lg bg-surface-container-low px-3 py-2 text-2xs text-on-surface-variant/80">
+              <div>
+                {t("mcp.approval_tier_hint", {
+                  tier: t(
+                    item.auth.mcp.tier === "read"
+                      ? "mcp.approval.tier_read"
+                      : item.auth.mcp.tier === "write"
+                        ? "mcp.approval.tier_write"
+                        : "mcp.approval.tier_external",
+                  ),
+                  server: item.auth.mcp.serverName,
+                  tool: item.auth.mcp.tool,
+                })}
+              </div>
+              {item.auth.mcp.tier === "external" && <div>{t("mcp.approval.hint_external")}</div>}
+              {item.auth.mcp.tier === "write" && <div>{t("mcp.approval.hint_write")}</div>}
+            </div>
+          )}
+          {item.auth.mcp ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                onClick={() => void decide(item, false, "deny")}
+                disabled={deciding === item.auth.requestId}
+                className="rounded-lg border border-outline-variant/40 px-3 py-1.5 text-xs text-on-surface-variant transition-colors hover:bg-surface-container-high disabled:opacity-40"
+              >
+                {t("agent.deny")}
+              </button>
+              <button
+                onClick={() => void decide(item, true, "once")}
+                disabled={deciding === item.auth.requestId}
+                className="rounded-lg border border-primary/40 px-3 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
+              >
+                {t("mcp.approval.once")}
+              </button>
+              {item.auth.mcp.allowSession && (
+                <button
+                  onClick={() => void decide(item, true, "session")}
+                  disabled={deciding === item.auth.requestId}
+                  className="rounded-lg border border-primary/40 px-3 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
+                >
+                  {t("mcp.approval.session")}
+                </button>
+              )}
+              {item.auth.mcp.allowAlways && (
+                <button
+                  onClick={() => void decide(item, true, "always")}
+                  disabled={deciding === item.auth.requestId}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs text-on-primary transition-colors hover:opacity-90 disabled:opacity-40"
+                >
+                  {t("mcp.approval.always")}
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="flex justify-end gap-2">
             <button
               onClick={() => void decide(item, false)}
@@ -78,6 +137,7 @@ export function AuthAttentionQueue({
               {deciding === item.auth.requestId ? t("agent.processing") : t("agent.approve")}
             </button>
           </div>
+          )}
         </div>
       ))}
     </div>

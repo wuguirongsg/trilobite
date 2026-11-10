@@ -42,6 +42,8 @@ solvers = ["z3-solver>=4.13", "ortools>=9.10"]
 # 终端界面（`python -m tlb_agent.tui`）。刻意放在可选组：sidecar 服务本身不需要
 # textual，发行包是否内置由发布决策单独定，不因 TUI 客户端把基础依赖撑大。
 tui = ["textual>=8.0"]
+# MCP 外部服务接入（官方 mcp 包 + 凭据加密）
+mcp = ["mcp>=1.26,<2", "cryptography>=42"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pyinstaller>=6.0"]

@@ -145,7 +145,37 @@ class ToolPack:
     prompt: str
 
 
+def _mcp_registry_tools():
+    from tlb_agent.mcp.catalog_tool import (
+        add_mcp_server_draft,
+        draft_mcp_server,
+        search_mcp_registry,
+    )
+
+    return (search_mcp_registry, draft_mcp_server, add_mcp_server_draft)
+
+
 PACK_CATALOG: dict[str, ToolPack] = {
+    "mcp_registry": ToolPack(
+        id="mcp_registry",
+        name="MCP 服务目录",
+        description="搜索官方 MCP 服务目录并把候选写入草稿（只写草稿，不会自动启用或连接）",
+        tools=_mcp_registry_tools(),
+        keywords=("mcp", "服务目录", "registry", "第三方服务", "连接器", "插件", "推荐 mcp", "添加 mcp"),
+        prompt=(
+            "## MCP 服务目录（本对话已加载）\n"
+            "search_mcp_registry 只读搜索官方目录；draft_mcp_server 把目录候选写成草稿；"
+            "add_mcp_server_draft 按用户给出的命令或 URL 写自定义服务草稿。\n"
+            "用户要求添加/接入 MCP 服务时，先判断属于哪条路径：\n"
+            "1) 官方目录里有的：先搜索，说明来源、运行方式与所需环境变量名，"
+            "再调用 draft_mcp_server（服务名与 option_index 必须取自搜索结果）；\n"
+            "2) 用户自己给出启动命令或 URL 的（自建/私有服务、本地二进制）："
+            "直接调用 add_mcp_server_draft，命令必须逐字来自用户消息，不得编造或补全参数；"
+            "搜索目录查不到时不要下结论说无法添加，改走这条路径。\n"
+            "两种草稿都不会连接或启用，也不执行任何命令；必须告诉用户还需到设置 → MCP 服务"
+            "填写密钥值并确认连接。不要编造服务，也不要声称已经连接成功。"
+        ),
+    ),
     "academic": ToolPack(
         id="academic",
         name="学术 API",

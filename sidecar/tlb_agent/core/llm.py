@@ -148,6 +148,11 @@ def bind_llm_session(session_id: str | None) -> Token[str | None]:
     return _llm_session_id.set((session_id or "").strip() or None)
 
 
+def current_llm_session_id() -> str | None:
+    """当前 run 绑定的会话 id（只读）；未绑定时为 None。"""
+    return _llm_session_id.get()
+
+
 def reset_llm_session(token: Token[str | None]) -> None:
     _llm_session_id.reset(token)
 

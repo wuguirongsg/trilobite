@@ -185,6 +185,7 @@ def build_tools_catalog() -> dict[str, Any]:
                 "id": f"pack:{pack_id}",
                 "name": pack.name,
                 "kind": "pack",
+                "source": "mcp" if pack_id.startswith("mcp:") else "builtin",
                 "pack_id": pack_id,
                 "description": f'{pack.description}。对话中由 Agent 调用 load_tool_pack("{pack_id}") 后挂载。',
                 "tools": [

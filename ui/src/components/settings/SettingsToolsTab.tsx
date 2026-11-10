@@ -139,6 +139,11 @@ export function SettingsToolsTab() {
                   <span className="ml-2 font-normal text-on-surface-variant/50">
                     ({group.tools.length})
                   </span>
+                  {group.source === "mcp" && (
+                    <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-2xs font-normal text-teal-700">
+                      {t("mcp.source_badge")}
+                    </span>
+                  )}
                 </h3>
               </button>
               {!isCollapsed && (

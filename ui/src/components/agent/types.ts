@@ -390,4 +390,14 @@ export interface AuthRequest {
   requestId: string;
   name: string;
   detail: string;
+  /** MCP 外部工具审批的附加信息；普通工具审批为空。 */
+  mcp?: McpApprovalInfo;
+}
+
+export interface McpApprovalInfo {
+  tier: "read" | "write" | "external";
+  serverName: string;
+  tool: string;
+  allowSession: boolean;
+  allowAlways: boolean;
 }

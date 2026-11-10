@@ -1,3 +1,4 @@
+import type { AuthRequest } from "./types";
 import { narrateRun, stopRunSpeech, stopVoice } from "../../lib/voice/controller";
 import { notifyAgentAudio } from "../../lib/audio/agentAudio";
 import { loadAgentPlan } from "../../lib/agentPlans";
@@ -460,6 +461,7 @@ async function applyRunEvent(
       requestId: evt.request_id as string,
       name: evt.name as string,
       detail: evt.detail as string,
+      mcp: parseMcpApproval(evt.mcp),
     });
     useAgentStore.getState().updateRun(runId, { status: "awaiting_auth" });
   } else if (type === "skills_preloaded") {
@@ -847,4 +849,17 @@ export async function restoreChatRuns(t: TFunction): Promise<void> {
   } finally {
     restoreInFlight = false;
   }
+}
+
+function parseMcpApproval(raw: unknown): AuthRequest["mcp"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const m = raw as Record<string, unknown>;
+  const tier = m.tier === "read" || m.tier === "write" || m.tier === "external" ? m.tier : "external";
+  return {
+    tier,
+    serverName: String(m.server_name ?? ""),
+    tool: String(m.tool ?? ""),
+    allowSession: m.allow_session === true,
+    allowAlways: m.allow_always === true,
+  };
 }

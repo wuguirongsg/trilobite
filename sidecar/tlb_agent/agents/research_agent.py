@@ -50,7 +50,7 @@ from tlb_agent.core.project_intent import (
     TASK_PROJECT_TARGETS as _A_TASK_PROJECT_TARGETS,
     task_requires_project,
 )
-from tlb_agent.core.auth_gate import request_auth
+from tlb_agent.core.auth_gate import begin_auth, request_auth, wait_auth
 from tlb_agent.core.llm import (
     LOCAL_PROVIDERS,
     bind_llm_override,
@@ -825,6 +825,13 @@ def _tool_auth_reason(tool_name: str, args: dict, session_id: str) -> tuple[bool
             return True, f"写入用户数据库表 {db_id}.{table}"
         return False, ""
 
+    # 第三方 MCP 工具一律进入授权串行路径，由 MCP 三档策略决定是否弹窗。
+    if tool_name.startswith("mcp_"):
+        from tlb_agent.mcp.gate import is_mcp_tool
+
+        if is_mcp_tool(tool_name):
+            return True, "调用第三方 MCP 服务工具"
+
     from tlb_agent.core import approval_rules
 
     needs, reason = approval_rules.assess(tool_name, args)
@@ -874,6 +881,21 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
                                            auth_event_sink=None) -> str:
     """The same concrete-action approvals apply to ordinary and autonomous runs."""
     tool_name = str(getattr(tool, "name", ""))
+    from tlb_agent.mcp.gate import MCP_TOOL_PREFIX, authorize_call, is_mcp_tool
+    if tool_name.startswith(MCP_TOOL_PREFIX):
+        # MCP 外部工具：统一走 MCP 三档授权闸门（REQ-MCP-05），不走通用白名单。
+        if is_mcp_tool(tool_name):
+            denial = await authorize_call(
+                tool_name, sorted(prepared.keys()),
+                session_id=session_id, auth_event_sink=auth_event_sink,
+            )
+            if denial is not None:
+                return denial
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
+            from tlb_agent.core.companion_execution import invoke_owned_tool
+            return str(await invoke_owned_tool(tool, prepared))
+        return f"MCP 工具「{tool_name}」已失效（服务未连接或已移除），未执行。"
     if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
         decision = await approval_policy.decide(
             tool_name, prepared, session_id=session_id
@@ -882,6 +904,7 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
             if auth_event_sink is None:
                 return "当前运行无法请求用户授权，该操作已取消。"
             request_id = str(uuid.uuid4())
+            waiter = begin_auth(request_id)
             auth_event_sink(
                 "auth_required",
                 {
@@ -890,7 +913,7 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
                     "detail": _auth_detail(tool_name, prepared),
                 },
             )
-            approved = await request_auth(request_id)
+            approved = await wait_auth(waiter, request_id)
             if not approved:
                 return "用户拒绝了执行授权，该操作已取消。"
         elif decision.kind == "deny":
@@ -1473,6 +1496,19 @@ def _preloaded_pack_ids_for_tier(user_text: str, tier: str) -> set[str]:
     if tier == "full":
         if "logic" in matched:
             matched = ["logic"] + [pack_id for pack_id in matched if pack_id != "logic"]
+        # MCP 相关请求必须预加载：目录包让模型能搜索/写草稿，服务包让它能直接
+        # 调用已连接服务的工具。动态服务包不在静态关键词表里，漏掉就会出现
+        # 「服务已连接但模型看不到任何工具」；而中途 load_tool_pack 会让工具面
+        # 在 run 中间变化，部分 provider 会直接拒绝（400）。
+        mcp_ids = [
+            pack_id for pack_id in matched
+            if pack_id == "mcp_registry" or pack_id.startswith("mcp:")
+        ]
+        if mcp_ids:
+            services = [pid for pid in mcp_ids if pid.startswith("mcp:")][:2]
+            ordered = (["mcp_registry"] if "mcp_registry" in mcp_ids else []) + services
+            ordered += [pid for pid in matched if pid not in ordered]
+            return set(ordered[:3])
         return set(matched[:2])
     if tier == "light" and "logic" in matched:
         return {"logic"}
@@ -3026,6 +3062,27 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         """
         fn = tool_map.get(tc["name"])
         if fn is None:
+            # 同一批里并行调用「load_tool_pack + 该包工具」时 tool_map 还没重绑，
+            # 按已加载的工具包现场解析一次，避免误报「未知工具」。
+            try:
+                from tlb_agent.tools.tool_packs import tools_for_packs as _tools_for_packs
+
+                fn = next(
+                    (
+                        t
+                        for t in _tools_for_packs(
+                            list(pack_state["loaded_ids"]),
+                            tier=tier if tier in ("full", "light") else "full",
+                        )
+                        if getattr(t, "name", "") == tc["name"]
+                    ),
+                    None,
+                )
+            except Exception:
+                fn = None
+            if fn is not None:
+                tool_map[tc["name"]] = fn
+        if fn is None:
             output = f"未知工具: {tc['name']}"
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output
@@ -3422,35 +3479,65 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
                             "input": tc["args"]})
-                decision = await approval_policy.decide(
-                    tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
-                )
-                if decision.kind == "ask_user":
-                    request_id = str(uuid.uuid4())
-                    yield _sse({
-                        "type": "auth_required",
-                        "request_id": request_id,
-                        "name": tc["name"],
-                        "detail": _auth_detail(tc["name"], tc["args"]),
-                    })
-                    approved = await request_auth(request_id)
+                mcp_denial: str | None = None
+                approved = False
+                decision = None
+                from tlb_agent.mcp import gate as mcp_gate
+
+                if mcp_gate.is_mcp_tool(tc["name"]):
+                    # 第三方 MCP 工具走 MCP 三档策略（本会话 / 始终 选项由该通道提供）。
+                    plan = mcp_gate.precheck(
+                        tc["name"],
+                        sorted((tc.get("args") or {}).keys()),
+                        session_id=req.session_id,
+                    )
+                    if plan["kind"] == "approval":
+                        waiter = begin_auth(plan["approval_id"])
+                        yield _sse({"type": "auth_required", **plan["event"]})
+                        approved_mcp = await wait_auth(waiter, plan["approval_id"])
+                        mcp_denial = mcp_gate.finalize(plan["approval_id"], approved_mcp)
+                        # 统一执行判定用的是 approved：MCP 分支只写 approved_mcp 时，
+                        # 用户点了「始终允许」仍会被下面的 `elif not approved` 判成拒绝，
+                        # 工具根本不会执行（审计里却是 user_always）。
+                        approved = approved_mcp
+                    elif plan["kind"] == "deny":
+                        mcp_denial = str(plan["message"])
+                    else:
+                        approved = True
                 else:
-                    approved = decision.approved
-                    yield _sse({
-                        "type": "approval_decision",
-                        "name": tc["name"],
-                        "decision": decision.kind,
-                        "reason": decision.reason,
-                        "source": decision.source,
-                        "mode": approval_policy.current_mode(),
-                    })
+                    decision = await approval_policy.decide(
+                        tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
+                    )
+                    if decision.kind == "ask_user":
+                        request_id = str(uuid.uuid4())
+                        waiter = begin_auth(request_id)
+                        yield _sse({
+                            "type": "auth_required",
+                            "request_id": request_id,
+                            "name": tc["name"],
+                            "detail": _auth_detail(tc["name"], tc["args"]),
+                        })
+                        approved = await wait_auth(waiter, request_id)
+                    else:
+                        approved = decision.approved
+                        yield _sse({
+                            "type": "approval_decision",
+                            "name": tc["name"],
+                            "decision": decision.kind,
+                            "reason": decision.reason,
+                            "source": decision.source,
+                            "mode": approval_policy.current_mode(),
+                        })
                 execution_error: Exception | None = None
                 ok = True
                 try:
-                    if not approved:
+                    if mcp_denial is not None:
+                        output = mcp_denial
+                        ok = False
+                    elif not approved:
                         output = (
                             decision.reason
-                            if decision.kind == "deny"
+                            if decision is not None and decision.kind == "deny"
                             else "用户拒绝了执行授权，该操作已取消。"
                         )
                         ok = False

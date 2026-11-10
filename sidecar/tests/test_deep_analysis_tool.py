@@ -96,10 +96,10 @@ def test_parent_tool_surface_refreshes_from_request_local_pack_state() -> None:
 def test_nested_tool_invoker_uses_parent_auth_policy(monkeypatch) -> None:
     events: list[tuple[str, dict]] = []
 
-    async def approve(_request_id: str) -> bool:
+    async def approve(_event, _request_id: str, timeout: float = 120.0) -> bool:
         return True
 
-    monkeypatch.setattr(research_agent, "request_auth", approve)
+    monkeypatch.setattr(research_agent, "wait_auth", approve)
     result = asyncio.run(
         research_agent._invoke_tool_with_parent_policy(
             _dummy("playwright_interact"),

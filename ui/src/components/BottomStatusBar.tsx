@@ -5,6 +5,7 @@ import { useUiStore } from "../stores/uiStore";
 import { useAgentStore } from "../stores/agentStore";
 import { useFileStore } from "../stores/fileStore";
 import { formatMemoryMb, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
+import { useMcpSummary, type McpSummary } from "./mcp/useMcpSummary";
 
 export function BottomStatusBarView({
   t,
@@ -14,6 +15,8 @@ export function BottomStatusBarView({
   errorCount,
   memoryMb,
   streaming,
+  mcpSummary = null,
+  onOpenMcp,
 }: {
   t: TFunction;
   branchName: string;
@@ -22,6 +25,8 @@ export function BottomStatusBarView({
   errorCount: number;
   memoryMb: number | null;
   streaming: boolean;
+  mcpSummary?: McpSummary | null;
+  onOpenMcp?: () => void;
 }) {
   return (
     <footer className="h-6 bg-surface-container-lowest/90 border-t border-outline-variant/20 flex items-center justify-between px-3 text-[11px] font-mono text-on-surface-variant/70 z-30 select-none flex-shrink-0">
@@ -48,6 +53,19 @@ export function BottomStatusBarView({
         </span>
       </div>
       <div className="flex items-center gap-3">
+        {mcpSummary && mcpSummary.total > 0 && (
+          <button
+            type="button"
+            onClick={onOpenMcp}
+            title={t("mcp.badge_title")}
+            className="flex items-center gap-1 hover:text-on-surface"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${mcpSummary.connected > 0 ? "bg-emerald-500" : "bg-on-surface-variant/50"}`} />
+            <span className="text-on-surface">
+              {t("mcp.badge_summary", { connected: mcpSummary.connected, total: mcpSummary.total })}
+            </span>
+          </button>
+        )}
         <span className="hidden md:flex items-center gap-1" title={t("statusbar.memory")}>
           <MemoryStick size={12} className="shrink-0" />
           <span className="text-on-surface">{formatMemoryMb(memoryMb)}</span>
@@ -76,6 +94,7 @@ export function BottomStatusBar() {
   const streaming = useAgentStore((s) => Boolean(s.activeRunByConversation[s.selectedConversationId]));
   const currentFile = useFileStore((s) => s.current);
   const telemetry = useStatusTelemetryStore((s) => s.snapshot);
+  const mcpSummary = useMcpSummary();
   const refreshTelemetry = useStatusTelemetryStore((s) => s.refresh);
   const filePath = currentFile?.absolutePath ?? null;
 
@@ -100,6 +119,12 @@ export function BottomStatusBar() {
       errorCount={errorCount}
       memoryMb={memoryMb}
       streaming={streaming}
+      mcpSummary={mcpSummary}
+      onOpenMcp={() => {
+        const ui = useUiStore.getState();
+        ui.setSettingsTab("mcp");
+        void ui.setView("settings");
+      }}
     />
   );
 }

@@ -140,6 +140,7 @@ export async function postAuthDecision(
   port: number,
   requestId: string,
   approved: boolean,
+  choice?: "once" | "session" | "always" | "deny",
 ): Promise<void> {
-  await postSidecar(port, `/auth/${requestId}/decision`, { approved });
+  await postSidecar(port, `/auth/${requestId}/decision`, { approved, choice });
 }

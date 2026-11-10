@@ -74,6 +74,36 @@ logger = logging.getLogger(__name__)
 _BACKGROUND_TASKS: set = set()
 
 
+async def _reconnect_mcp_servers() -> None:
+    """恢复上次标记为已连接的 MCP 服务。
+
+    ``status`` 是持久化字段：进程重启后它只代表「上次是连着的」，不代表连接
+    仍然存在。不重连的话工具包不会注册，模型侧会看到「服务已连接但没有任何
+    工具可调用」，于是拒绝执行。
+    """
+    try:
+        from tlb_agent.mcp import adapter, store
+
+        for server in store.list_servers():
+            if server.status != "connected":
+                continue
+            try:
+                refreshed = await asyncio.to_thread(adapter.connect_verified, server.id)
+                if refreshed.status == "connected":
+                    adapter.sync_mcp_packs()
+                else:
+                    logger.warning(
+                        "MCP 服务 %s 未能自动重连：%s（%s）",
+                        server.name,
+                        refreshed.status,
+                        refreshed.last_error,
+                    )
+            except Exception as exc:
+                logger.warning("MCP 服务 %s 自动重连失败: %s", server.name, exc)
+    except Exception:
+        logger.warning("MCP 自动重连跳过", exc_info=True)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     try:
@@ -111,6 +141,12 @@ async def _lifespan(_app: FastAPI):
         task.add_done_callback(_BACKGROUND_TASKS.discard)
     except Exception:
         logger.warning("memory digest kickoff skipped", exc_info=True)
+    try:
+        task = asyncio.create_task(_reconnect_mcp_servers())
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
+    except Exception:
+        logger.warning("MCP 自动重连 kickoff skipped", exc_info=True)
     yield
     from tlb_agent.memory.event_capture import reset_capture_service
 
@@ -129,6 +165,9 @@ app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
 app.include_router(voice_router)
 app.include_router(companion_router)
 app.include_router(judgment_router)
+from tlb_agent.mcp.routes import router as mcp_router  # noqa: E402
+
+app.include_router(mcp_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -1528,6 +1567,7 @@ async def cancel_plan(plan_id: str) -> PlanRun:
 
 class AuthDecision(BaseModel):
     approved: bool
+    choice: str | None = None  # MCP 审批：once | session | always | deny
 
 
 @app.post("/auth/{request_id}/decision")
@@ -1537,6 +1577,17 @@ async def auth_decision(request_id: str, body: AuthDecision) -> dict:
     调用时机：Agent 执行需要授权的工具（如 shell、python_repl）时，
     前端弹出确认对话框，用户点击「允许/拒绝」后调用此接口。
     """
+    from tlb_agent.mcp import policy as mcp_policy
+
+    if mcp_policy.pending_approval(request_id) is not None:
+        # MCP 审批：支持 本会话 / 始终 等细分选项，写入策略后再唤醒等待方。
+        choice = "deny" if not body.approved else (body.choice or "once")
+        try:
+            mcp_policy.resolve_approval(request_id, choice)  # type: ignore[arg-type]
+        except mcp_policy.PolicyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        resolve_auth(request_id, choice != "deny")
+        return {"ok": True, "choice": choice}
     ok = resolve_auth(request_id, body.approved)
     if not ok:
         raise HTTPException(status_code=404, detail="auth request not found or already resolved")
