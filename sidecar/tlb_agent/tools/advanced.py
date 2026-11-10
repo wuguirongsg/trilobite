@@ -86,6 +86,8 @@ async def shell_exec(
     command: 要执行的 shell 命令（工作目录自动设为 vault 根目录）
     purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     timeout_seconds: 默认 120 秒，范围 1–600；cargo check、构建、测试等长任务按需传 600。
+    在大目录（如 $HOME）找文件/文件夹用 mdfind（macOS Spotlight，秒级）或把 -maxdepth 收紧，
+    不要写 find "$HOME" -maxdepth 6：本机实测 6 层约 106 秒，必然超时且缓冲后可能看不到输出。
     必须直接执行并等待命令完成，不要使用 start /B、nohup、后台 &、Start-Process 等
     绕过等待；工具结束/超时/取消都会清理后代，不能由本工具启动持久后台服务。
     禁止用 taskkill / Stop-Process / kill 等自行终止进程，取消交给运行时。
@@ -245,6 +247,8 @@ async def shell_exec_global(
     cwd:     工作目录（绝对路径；为空则使用系统临时目录）
     purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     timeout_seconds: 默认 120 秒，范围 1–600；编译/测试等长任务按需传 600。
+    在大目录（如 $HOME）找文件/文件夹用 mdfind（macOS Spotlight，秒级）或把 -maxdepth 收紧，
+    不要写 find "$HOME" -maxdepth 6：本机实测 6 层约 106 秒，必然超时且缓冲后可能看不到输出。
 
     与 shell_exec 的区别：工作目录不限于 vault，可访问系统任意位置。
     授权规则：只读命令（dir/type/where/Get-ChildItem 等）在任意目录免授权；脚本类命令

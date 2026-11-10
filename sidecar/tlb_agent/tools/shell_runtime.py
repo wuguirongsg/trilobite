@@ -186,6 +186,9 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
                 f"命令执行超时（{timeout:g}s，已终止整个进程树）。\n"
                 f"长耗时构建/测试请直接执行并设置 timeout_seconds（最高 {MAX_SHELL_TIMEOUT}s）；"
                 "本工具不保留后台进程，不能用 start /B、nohup 等绕过超时。\n"
+                "若命令本身就在遍历大目录（如 find $HOME 的深层 -maxdepth），"
+                "加大超时也只是继续白等：收紧范围、按目录逐层查，"
+                "macOS 用 mdfind（Spotlight，秒级）。\n"
                 f"[超时前输出]\n{output}"
             )
         if proc.returncode != 0:
