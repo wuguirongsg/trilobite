@@ -1,3 +1,5 @@
+[2026-11-10 15:31] DECISION DESIGN/proposed 应用内自操作覆盖评估：导航已有，文档控制、Agent表单/发送与设置写入待补；建议按领域动作复用现有Host/回执，非逐按钮堆工具；未实施/实机验收，版本与features不变 → decisions/2026-11-10-app-control-coverage.md
+
 [2026-11-09 21:23] VERIFY 核对语音 second_person 接话：本地强规则直接应答并跳过 Jev，未核实具体语句或实机日志。
 
 [2026-11-09 21:19] VERIFY 核对语音未配置 Jev 的本地规则回退与接话判断；仅源码分析，未做实机测试。

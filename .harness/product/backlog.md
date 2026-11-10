@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-10] [用户·DESIGN/proposed] 评估应用内自操作缺口：已有页面/文件/设置导航，建议复用Host动作与回执，按文档控制、Agent草稿/附件/模型/发送、设置字段及保存分组补齐；预览器具体放映/工作表控制待验证，完整Office兼容另评估。仅源码评估，未实施，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-10-app-control-coverage.md`。
+
 - [2026-11-09] [用户反馈·VERIFY] 语音出现 second_person 后仍回答；源码显示 second_person+请求/疑问为本地强规则，直接应答并跳过 Jev，可能误接对他人的话；具体句子和实机记录未核实。
 
 - [2026-11-09] [用户确认·BUILD/experimental] 语音switch_project已接入：Host核验登记项目，语音会话独立选择并跨轮保持，文件/检索/Shell与项目规则同步；目录变化不静默换根、旧查询/审批不漂移，沿原审批读写。386语音/7Host/18版本测试及类型/UI生产构建通过，0.4.65→0.4.66；真实模型/麦克风待新Host/sidecar加载验收，新增feature仍false → `docs/testing/2026-11-09-voice-project-selection.md`。
