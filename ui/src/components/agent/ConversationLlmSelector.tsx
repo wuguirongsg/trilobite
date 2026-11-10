@@ -136,7 +136,10 @@ export function ConversationLlmSelector({
             const models = entry.models.length ? entry.models : savedModels;
             return (
               <div key={entry.provider} className="py-0.5">
-                <div className="px-2.5 py-0.5 text-[10px] font-mono text-on-surface-variant/70 flex items-center gap-1.5">
+                <div
+                  className="mx-1 mb-0.5 px-2.5 py-1 rounded text-[11px] font-mono font-bold text-secondary flex items-center gap-1.5"
+                  style={{ backgroundColor: "color-mix(in srgb, var(--ink-secondary) 15%, transparent)" }}
+                >
                   <span>{entry.provider}</span>
                   {disabled && (
                     <span className="text-[9px] text-error/80">{t("topbar.llm_no_key")}</span>
