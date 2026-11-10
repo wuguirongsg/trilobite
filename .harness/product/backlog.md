@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-10] [用户澄清·DESIGN/proposed] 音视频“同步识别”实际要求联合输入驱动智能体工具调用/数据分析，并根据工具回执和新观察继续决策；Qwen普通/Realtime均支持Function Calling，应用仍需接通消息、执行与反馈。仅核查建议，未实施/采集/运行工具，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-10-audiovisual-driven-agent.md`。
+
 - [2026-11-10] [用户·DESIGN/proposed] 评估应用内自操作缺口：已有页面/文件/设置导航，建议复用Host动作与回执，按文档控制、Agent草稿/附件/模型/发送、设置字段及保存分组补齐；预览器具体放映/工作表控制待验证，完整Office兼容另评估。仅源码评估，未实施，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-10-app-control-coverage.md`。
 
 - [2026-11-09] [用户反馈·VERIFY] 语音出现 second_person 后仍回答；源码显示 second_person+请求/疑问为本地强规则，直接应答并跳过 Jev，可能误接对他人的话；具体句子和实机记录未核实。

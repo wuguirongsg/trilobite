@@ -1,3 +1,5 @@
+[2026-11-10 22:54] DECISION DESIGN/proposed 用户澄清音视频作为智能体输入直接驱动函数/工具与数据分析，需工具回执+新观察继续决策；核查Qwen普通/Realtime的Function Calling，未实施/采集/操作，版本/Sprint/features不变 → decisions/2026-11-10-audiovisual-driven-agent.md
+
 [2026-11-10 15:31] DECISION DESIGN/proposed 应用内自操作覆盖评估：导航已有，文档控制、Agent表单/发送与设置写入待补；建议按领域动作复用现有Host/回执，非逐按钮堆工具；未实施/实机验收，版本与features不变 → decisions/2026-11-10-app-control-coverage.md
 
 [2026-11-09 21:23] VERIFY 核对语音 second_person 接话：本地强规则直接应答并跳过 Jev，未核实具体语句或实机日志。
