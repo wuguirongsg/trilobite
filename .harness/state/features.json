@@ -2753,19 +2753,19 @@
       "id": "feat-mcp-desktop-contract",
       "priority": "P0",
       "description": "MCP服务说明及真实工具结果完整传递",
-      "acceptance": "服务initialize说明有界标来源进入实际模型上下文、说明变更需重新确认、无说明兼容，MCP错误不冒充成功，定向fixture与输入装配验证通过。",
+      "acceptance": "服务initialize说明有界标来源进入实际上下文；新字段缺省兼容、版本化指纹迁移不误停旧服务；文本/结构化/图像及资源内容保真可回读，正常空业务结果不误判，通用层无WPS应用逻辑。",
       "depends_on": [],
       "passes": false,
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D01",
-      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
     },
     {
       "id": "feat-mcp-desktop-execution",
       "priority": "P0",
       "description": "MCP桌面动作按序执行及授权与未知结果恢复",
-      "acceptance": "MCP与语音同批原序串行，前序失败及播放未完成不继续依赖动作；桌面写操作不继承read及旧永久授权、read一次授权仅消费一次；已发送写调用丢回执不重放，重连复核指纹，定向回归通过。",
+      "acceptance": "依据已核验依赖/资源执行而非MCP前缀统一串行；有依赖动作及语音保原序、独立查询保持并行；权限定向迁移不改其他服务，once原子消费；未知副作用不重放，可信可重试操作有界恢复，重连指纹复核及服务故障隔离回归通过。",
       "depends_on": [
         "feat-mcp-desktop-contract"
       ],
@@ -2773,13 +2773,13 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D02",
-      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
     },
     {
       "id": "feat-mcp-external-presentation-speech",
       "priority": "P0",
       "description": "外部WPS前台及全屏时主Agent持续讲解",
-      "acceptance": "区分播放阻碍原因，显式语音归属run/session且WPS覆盖不单独拒绝；保留停止静音占用取消与真实ended回执，真实WKWebView前台WPS与全屏各三段完成且不切回Trilobite，边界回归通过。",
+      "acceptance": "显式语音归属run/session，任意外部应用覆盖不单独拒绝且不识别WPS进程名特判；两种外部应用真实播放及WPS全屏三段通过，不切回Trilobite；停止静音取消与真实ended有效，无语音MCP请求不依赖播放器。",
       "depends_on": [
         "feat-mcp-desktop-execution"
       ],
@@ -2787,13 +2787,13 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D03",
-      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
     },
     {
       "id": "feat-mcp-desktop-observation",
       "priority": "P1",
       "description": "MCP桌面定位与动作后视觉反馈提速",
-      "acceptance": "优先新鲜AX元素，截图坐标无已知映射不估算点击；动作后视觉验证保持，当前视觉模型可直收观察且文本模型沿现有视觉分析回退，相同观察避免重复分析、变化后失效，阶段计时可核对且定向验证通过。",
+      "acceptance": "只对已登记视觉/桌面能力启用观察适配，不假定所有MCP有AX；无映射不估算点击，动作后核验保留；模型内容适配有回退且缓存隔离失效正确，非视觉服务无额外截图/TTS/视觉模型调用。",
       "depends_on": [
         "feat-mcp-external-presentation-speech"
       ],
@@ -2801,7 +2801,7 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D04",
-      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
     },
     {
       "id": "feat-mcp-wps-presentation-verify",
@@ -2809,13 +2809,31 @@
       "description": "MCP驱动WPS逐页演示与语音的真实组合验收",
       "acceptance": "相同三页流程冷暖启动连续三次及完整16页真实模型原生WPS演示通过，无错页跳页重复讲解或为播放切回；停止接管静音占用断线丢回执拒绝与重启边界通过；记录同条件成功率识别次数与耗时，非语音等待中位数减少至少50%，未达标保持false，不以单测代替验收。",
       "depends_on": [
-        "feat-mcp-desktop-observation"
+        "feat-mcp-desktop-observation",
+        "feat-mcp-generic-compatibility-verify"
       ],
       "passes": false,
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D05",
-      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+      "note": "WPS仅专项验收样例，不代表通用MCP整体完成；必须同时通过D06。2026-11-11仅规划，尚未实施。"
+    },
+    {
+      "id": "feat-mcp-generic-compatibility-verify",
+      "priority": "P0",
+      "description": "通用MCP接入修复的跨服务兼容与性能非退化验收",
+      "acceptance": "D06矩阵覆盖已支持stdio/Streamable HTTP、旧服务缺省元数据、文本结构化混合图像资源大输出、独立查询并行及有序资源动作、各授权和定向迁移、断线取消重启与故障隔离；非视觉路径无新增截图/TTS/模型往返且受控耗时回归不超过max(基线10%,20ms)；至少一个真实非桌面已接入服务只读冒烟和另一桌面应用验证，未验保持false。",
+      "depends_on": [
+        "feat-mcp-desktop-contract",
+        "feat-mcp-desktop-execution",
+        "feat-mcp-external-presentation-speech",
+        "feat-mcp-desktop-observation"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D06",
+      "note": "2026-11-11用户明确通用性要求；各阶段先过对应兼容回归，整体通过D06后再完成WPS专项验收。仅规划。"
     }
   ]
 }

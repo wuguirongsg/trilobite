@@ -1,3 +1,5 @@
+[2026-11-11 10:21] PLAN/planned 按用户纠正收敛为通用MCP契约+能力适配+应用指引；WPS仅专项案例，禁止全服务串行/强制视觉语音/全局权限迁移，新增D06兼容与非退化门槛，六项false；仅文档未实施 → ../../docs/design/2026-11-11-mcp-desktop-repair-plan.md
+
 [2026-11-11 10:16] PLAN/planned MCP/WPS连续演示修复分五阶段：说明/结果、执行/授权/断线、外部放映语音、视觉反馈提速及真实三页/16页验收；登记五项false，尚未实施或实机验证，版本不变 → ../../docs/design/2026-11-11-mcp-desktop-repair-plan.md
 
 [2026-11-10 22:54] DECISION DESIGN/proposed 用户澄清音视频作为智能体输入直接驱动函数/工具与数据分析，需工具回执+新观察继续决策；核查Qwen普通/Realtime的Function Calling，未实施/采集/操作，版本/Sprint/features不变 → decisions/2026-11-10-audiovisual-driven-agent.md
