@@ -66,7 +66,12 @@ const CANON_DECAY_MS = 1200;
 type Phase = "idle" | "run" | "canon";
 
 export interface AgentAudioSignal {
-  /** SSE 事件类型：run_start / thought / tool_start / tool_end / commentary / done / error / cancelled */
+  /**
+   * SSE 事件类型：run_start / thought / tool_start / tool_end / commentary / done / error / cancelled。
+   *
+   * 另有本地合成的 `stopped`：手动停止与流异常不会产生终止事件，
+   * 由 run 收口处（finalizeRun）补发，避免音乐一直响。
+   */
   type: string;
   conversationId: string;
   /** tool_end 的成功标志；缺省视为成功。 */
@@ -735,6 +740,15 @@ function handleSignal(signal: AgentAudioSignal): void {
   if (!enabled) return;
 
   const selected = useAgentStore.getState().selectedConversationId;
+
+  // 本地收口信号：手动停止、流异常、请求失败都不会产生终止事件。
+  // 已在卡农收尾时忽略，避免打断正常的完成音效。
+  if (signal.type === "stopped") {
+    if (activeConversationId !== signal.conversationId) return;
+    if (phase === "canon") return;
+    tailOff();
+    return;
+  }
 
   if (TERMINAL.has(signal.type)) {
     if (activeConversationId !== signal.conversationId) return;

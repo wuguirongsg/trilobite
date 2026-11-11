@@ -502,6 +502,11 @@ async function finalizeRun(
   t: TFunction,
   wasStopped: boolean,
 ): Promise<void> {
+  // 运行时音效（REQ-AUDIO-1）：这是所有结束路径的唯一出口。
+  // 手动停止（abort）与流异常都不会产生 done / cancelled 事件，
+  // 只依赖 SSE 事件的话音乐就会一直响。
+  notifyAgentAudio({ type: "stopped", conversationId });
+
   const current = targetMessage(conversationId, targetMessageId);
   if (current?.streaming) {
     patchTarget(conversationId, targetMessageId, (message) => withCompletedAt(

@@ -147,6 +147,27 @@ describe("agentAudio 会话焦点", () => {
     expect(getAgentAudioState().running).toBe(false);
   });
 
+  it("手动停止补发的 stopped 会收尾（无 cancelled 事件时不会一直响）", () => {
+    notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
+    expect(getAgentAudioState().phase).toBe("run");
+
+    // 本地 abort 后 SSE 不会再有终止事件，只有 finalizeRun 的补发。
+    notifyAgentAudio({ type: "stopped", conversationId: "conv-a" });
+    expect(getAgentAudioState().running).toBe(false);
+    expect(getAgentAudioState().phase).toBe("idle");
+  });
+
+  it("卡农收尾期间的 stopped 不会打断完成音效", () => {
+    notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
+    notifyAgentAudio({ type: "done", conversationId: "conv-a" });
+    expect(getAgentAudioState().phase).toBe("canon");
+
+    // done 之后 finalizeRun 也会补发 stopped，此时必须保持卡农播放。
+    notifyAgentAudio({ type: "stopped", conversationId: "conv-a" });
+    expect(getAgentAudioState().phase).toBe("canon");
+    expect(getAgentAudioState().running).toBe(true);
+  });
+
   it("关闭开关后事件不再启动引擎", () => {
     setAgentAudioEnabled(false);
     notifyAgentAudio({ type: "tool_start", conversationId: "conv-a" });
