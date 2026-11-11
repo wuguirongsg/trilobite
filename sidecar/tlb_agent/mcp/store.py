@@ -40,9 +40,6 @@ class McpServer:
     id: str
     name: str
     transport: Transport
-    # 用户可见的用途说明：只用于设置页展示与「送模型的来源标注」，不参与授权判定，
-    # 也不与指纹快照同口径（指纹只看服务端声明的工具）。
-    description: str = ""
     command: str = ""  # stdio：可执行命令（含参数的 argv 字符串）
     url: str = ""  # http：远程地址
     env_names: list[str] = field(default_factory=list)  # 只存变量名
@@ -105,10 +102,6 @@ def _validate(server: McpServer) -> None:
         raise McpStoreError("服务 id 只能包含小写字母、数字与连字符，长度 1–48")
     if not server.name.strip():
         raise McpStoreError("服务名称不能为空")
-    if not isinstance(server.description, str):
-        raise McpStoreError("服务描述必须是文本")
-    if len(server.description.strip()) > _MAX_DESCRIPTION:
-        raise McpStoreError(f"服务描述最多 {_MAX_DESCRIPTION} 字")
     if server.transport not in ("stdio", "http"):
         raise McpStoreError("传输方式只能是 stdio 或 http")
     if server.transport == "stdio" and not server.command.strip():
