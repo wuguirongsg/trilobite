@@ -1876,6 +1876,8 @@
       "refresh": "Refresh",
       "empty": "No MCP servers yet. Add one manually, or ask the agent to search the official registry.",
       "name": "Name",
+      "description": "What it does",
+      "description_placeholder": "One line on what this service does, e.g. click and type on this Mac",
       "transport": "Transport",
       "transport_stdio": "Local command (stdio)",
       "transport_http": "Remote URL (HTTP)",

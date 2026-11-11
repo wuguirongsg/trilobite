@@ -123,3 +123,24 @@ def test_project_scope_filtering(data_dir):
     ids_b = {s.id for s in store.list_servers("proj-b")}
     assert ids_a == {"g-one", "p-one"}
     assert ids_b == {"g-one"}
+
+def test_description_persists_and_is_validated(data_dir):
+    server = store.create_server(
+        name="demo", transport="stdio", command="echo", description="  本机操作  "
+    )
+    assert store.get_server(server.id).description == "本机操作"
+    too_long = "长" * (store._MAX_DESCRIPTION + 1)
+    with pytest.raises(store.McpStoreError):
+        store.update_server(server.id, description=too_long)
+    with pytest.raises(store.McpStoreError):
+        store.create_server(name="x", transport="stdio", command="echo", description=too_long)
+
+
+def test_legacy_config_without_description_still_loads(data_dir):
+    store.create_server(name="demo", transport="stdio", command="echo")
+    path = data_dir / "mcp" / "servers.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    for item in raw["servers"].values():
+        item.pop("description", None)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert [s.description for s in store.list_servers()] == [""]

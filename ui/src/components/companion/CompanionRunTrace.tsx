@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { ProcessFold, summarizeProcess } from "../agent/ProcessFold";
 import { ThoughtBlock } from "../agent/ThoughtBlock";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
-import { appendUiSurfaceSnapshot, applyThought, applyToolEnd, applyToolStart, parseUiSurface, RENDER_UI_TOOL } from "../agent/streamBlocks";
+import { appendUiSurfaceSnapshot, applyThought, applyToolEnd, applyToolStart, parseToolLabel, parseUiSurface, RENDER_UI_TOOL } from "../agent/streamBlocks";
 import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
 import { CompanionReviewProcess, reviewSummary } from "./CompanionReviewProcess";
 import type { StreamBlock, ToolDisplay } from "../agent/types";
@@ -109,6 +109,7 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
         name: event.name,
         callId: typeof event.call_id === "string" ? event.call_id : undefined,
         input: event.input && typeof event.input === "object" ? event.input as Record<string, unknown> : {},
+        mcpLabel: parseToolLabel((event as unknown as Record<string, unknown>).mcp_display),
         status: "running",
       });
     } else if (event.type === "tool_end" && typeof event.name === "string") {

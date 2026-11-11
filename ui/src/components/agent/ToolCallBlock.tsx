@@ -75,7 +75,9 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const isError = tc.status === "error";
   const isDone = tc.status === "done";
   const actionKey = TOOL_ACTION_KEYS[tc.name];
-  const action = actionKey ? t(actionKey) : tc.name;
+  // MCP 工具没有本地动作映射：标题用后端下发的「服务 · 动作」，而不是 mcp_xxx__yyy。
+  const mcpLabel = tc.mcpLabel ? `${tc.mcpLabel.server} · ${tc.mcpLabel.title}` : "";
+  const action = actionKey ? t(actionKey) : mcpLabel || tc.name;
   const detailKey = TOOL_DESCRIPTION_KEYS[tc.name];
   // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
   const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim().slice(0, 120) : "";

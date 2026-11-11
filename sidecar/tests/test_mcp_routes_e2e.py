@@ -71,3 +71,20 @@ def test_route_flow_add_connect_confirm_audit_without_leaking_secret(api):
     # 任何响应都不含密钥明文
     for path in ["/mcp/servers", f"/mcp/audit?server_id={sid}"]:
         assert SECRET not in api.get(path).text
+
+def test_route_persists_and_updates_description(api):
+    created = api.post("/mcp/servers", json={
+        "name": "桌面操作",
+        "description": "在本机 Mac 上点击与输入",
+        "transport": "stdio",
+        "command": "/bin/echo",
+    })
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["description"] == "在本机 Mac 上点击与输入"
+    # 中文显示名不影响 id 合法性
+    assert body["id"].startswith("server-")
+    sid = body["id"]
+    patched = api.patch(f"/mcp/servers/{sid}", json={"description": "改过的用途"})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["description"] == "改过的用途"

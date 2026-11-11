@@ -108,3 +108,9 @@ def test_search_tool_returns_source_and_options():
     data = json.loads(search_mcp_registry.invoke({"query": "demo"}))
     assert data["source"]["host"] == "registry.modelcontextprotocol.io"
     assert data["items"][0]["options"][0]["command"] == "npx -y @acme/demo@1.2.3"
+
+def test_draft_tool_carries_catalog_description():
+    out = draft_mcp_server.invoke({"catalog_name": "acme/demo"})
+    assert "已写入草稿" in out
+    server = store.list_servers()[0]
+    assert server.description == "a demo server"

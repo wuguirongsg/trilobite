@@ -1853,8 +1853,25 @@ def _build_context_message(
     return SystemMessage(content="\n\n".join(sections))
 
 
+def _mcp_display_fields(event: dict) -> dict:
+    """给 MCP 工具事件补人类可读标签（``mcp_display``：服务名 + 动作标题）。
+
+    只在 ``tool_start`` / ``tool_end`` 且工具名来自 MCP 时附加，内置工具事件原样返回。
+    字段名刻意不用 ``display``：前端 ``ToolCall.display`` 已用于文件变更展示。
+    """
+    if event.get("type") not in ("tool_start", "tool_end") or event.get("mcp_display"):
+        return event
+    name = event.get("name")
+    if not isinstance(name, str) or not name.startswith("mcp_"):
+        return event
+    from tlb_agent.mcp import adapter as mcp_adapter
+
+    label = mcp_adapter.display_for(name)
+    return {**event, "mcp_display": label} if label else event
+
+
 def _sse(event: dict) -> str:
-    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    return f"data: {json.dumps(_mcp_display_fields(event), ensure_ascii=False)}\n\n"
 
 
 def _chat_history_for_model(messages: list[ChatMessage]) -> list[ChatMessage]:

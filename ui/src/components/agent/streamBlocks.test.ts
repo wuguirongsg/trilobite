@@ -242,5 +242,11 @@ describe("streamBlocks", () => {
       { name: "read_file" },
       { name: "list_dir" },
     ])).toBe("3 次工具调用 · read_file ×2 · list_dir");
+    // MCP 工具按服务名聚合：不再把 mcp_xxx__yyy 原样塞进摘要。
+    expect(summarizeToolCalls([
+      { name: "mcp_blender_66104d__execute_blender_code", mcpLabel: { server: "Blender", title: "执行代码" } },
+      { name: "mcp_blender_66104d__look", mcpLabel: { server: "Blender", title: "查看场景" } },
+      { name: "read_file" },
+    ])).toBe("3 次工具调用 · Blender ×2 · read_file");
   });
 });

@@ -17,6 +17,7 @@ router = APIRouter(prefix="/mcp", tags=["mcp"])
 
 class ServerIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=200)
     transport: str
     command: str = ""
     url: str = ""
@@ -29,6 +30,7 @@ class ServerIn(BaseModel):
 
 class ServerPatch(BaseModel):
     name: str | None = None
+    description: str | None = Field(default=None, max_length=200)
     command: str | None = None
     url: str | None = None
     env: dict[str, str] | None = None
@@ -65,6 +67,7 @@ async def create_server(payload: ServerIn) -> dict[str, Any]:
     server = _wrap(
         store.create_server,
         name=payload.name,
+        description=payload.description,
         transport=payload.transport,  # type: ignore[arg-type]
         command=payload.command,
         url=payload.url,

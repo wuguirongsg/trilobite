@@ -9,6 +9,8 @@ export type McpStatus = "draft" | "connecting" | "connected" | "failed" | "disab
 export interface McpServerView {
   id: string;
   name: string;
+  /** 用户填写的用途说明；旧配置可能为空串。 */
+  description: string;
   transport: McpTransport;
   command: string;
   url: string;
@@ -68,6 +70,7 @@ export interface McpCatalogResult {
 
 export interface McpServerInput {
   name: string;
+  description?: string;
   transport: McpTransport;
   command?: string;
   url?: string;

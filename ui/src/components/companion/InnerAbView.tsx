@@ -39,6 +39,7 @@ import {
   applyToken,
   applyToolEnd,
   applyToolStart,
+  parseToolLabel,
 } from "../agent/streamBlocks";
 import type { StreamBlock, ToolCall, ToolDisplay } from "../agent/types";
 import {
@@ -192,6 +193,7 @@ export default function InnerAbView({
           name: String(evt.name ?? evt.tool ?? "tool"),
           callId: typeof evt.call_id === "string" ? evt.call_id : undefined,
           input: (evt.input as Record<string, unknown>) ?? {},
+          mcpLabel: parseToolLabel(evt.mcp_display),
           status: "running",
         };
         patchTurn(cycleNo, (t) =>

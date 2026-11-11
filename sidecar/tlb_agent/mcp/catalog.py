@@ -142,6 +142,8 @@ def create_draft(catalog_name: str, option_index: int, *, scope: str = "global",
     opt = match["options"][option_index]
     kwargs: dict[str, Any] = {
         "name": str(match["title"])[:80],
+        # 目录里本来就有用途说明，加入草稿时直接带上，省去用户重填。
+        "description": str(match.get("description", ""))[:200],
         "transport": opt["kind"],
         "command": opt.get("command", ""),
         "url": opt.get("url", ""),

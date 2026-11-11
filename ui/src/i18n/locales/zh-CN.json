@@ -1876,6 +1876,8 @@
       "refresh": "刷新",
       "empty": "还没有 MCP 服务。可手动添加，或让智能体在对话中搜索官方目录推荐。",
       "name": "名称",
+      "description": "用途描述",
+      "description_placeholder": "一句话说明它能做什么，例如：在本机 Mac 上点击与输入",
       "transport": "接入方式",
       "transport_stdio": "本地命令（stdio）",
       "transport_http": "远程地址（HTTP）",

@@ -216,3 +216,32 @@ def test_protocol_error_does_not_look_like_success(monkeypatch):
         content=[SimpleNamespace(text="denied")], structuredContent=None, isError=True))
     with pytest.raises(ToolException, match="denied"):
         tool.invoke({"text": "x"})
+
+def test_display_for_labels_mcp_tool_and_skips_builtin_tools():
+    _connected_server()
+    name = f"mcp_{SID.replace('-', '_')}__echo"
+    # 尚未确认工具快照时回落到去下划线的工具名，不出现空白标题。
+    assert adapter.display_for(name) == {"server": "fixture", "title": "echo"}
+    store.update_server(SID, tool_snapshot=[
+        {"name": "echo", "description": "Echo back the given text. Extra detail", "schema": {}}
+    ])
+    assert adapter.display_for(name) == {"server": "fixture", "title": "Echo back the given text"}
+    assert adapter.display_for("read_file") is None
+
+
+def test_tool_description_and_pack_carry_service_purpose():
+    sid = "fixture-purpose"
+    server = store.create_server(
+        name="fixture-purpose",
+        description="本机桌面点击与输入",
+        transport="stdio",
+        command=f"{sys.executable} {FIXTURE}",
+        server_id=sid,
+    )
+    client.connect(server)
+    store.set_status(sid, "connected")
+    adapter.sync_mcp_packs()
+    pack = PACK_CATALOG[f"mcp:{sid}"]
+    assert "本机桌面点击与输入" in pack.tools[0].description
+    assert "本机桌面点击与输入" in pack.description
+    assert "本机桌面点击与输入" in pack.prompt

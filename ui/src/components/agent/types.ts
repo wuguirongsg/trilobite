@@ -80,6 +80,11 @@ export interface ToolDisplay {
 export interface ToolCall {
   name: string;
   /**
+   * MCP 工具的人类可读标签：后端 `tool_start` / `tool_end` 携带的 `mcp_display`
+   * （服务名 + 动作标题）。内置工具没有该字段，渲染时沿用本地化动作文案。
+   */
+  mcpLabel?: { server: string; title: string };
+  /**
    * 后端 `tool_start` / `tool_end` 携带的调用 id（LangChain tool_call id）。
    * 同一轮并发多个同名工具时，只靠 name 无法区分结果归属；旧账本事件没有该字段。
    */

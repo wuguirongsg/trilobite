@@ -394,11 +394,23 @@ export function thoughtPreview(text: string, maxLen = 56): string {
   return `${first.slice(0, maxLen).trimEnd()}…`;
 }
 
-export function summarizeToolCalls(tools: { name: string }[]): string {
+/** 解析后端 MCP 工具标签（事件字段 `mcp_display`）；缺失或非法时返回 undefined。 */
+export function parseToolLabel(raw: unknown): ToolCall["mcpLabel"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const record = raw as { server?: unknown; title?: unknown };
+  const server = typeof record.server === "string" ? record.server.trim() : "";
+  if (!server) return undefined;
+  const title = typeof record.title === "string" ? record.title.trim() : "";
+  return { server, title: title || server };
+}
+
+export function summarizeToolCalls(tools: { name: string; mcpLabel?: ToolCall["mcpLabel"] }[]): string {
   if (tools.length === 0) return "";
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
+    // MCP 工具按服务名聚合：一串 mcp_xxx__yyy 既读不懂也占地方。
+    const key = tool.mcpLabel?.server?.trim() || tool.name;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const parts = [...counts.entries()].map(([name, count]) =>
     count > 1 ? `${name} ×${count}` : name,

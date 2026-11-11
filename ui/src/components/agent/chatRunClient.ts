@@ -40,6 +40,7 @@ import {
   parseAnalysisCheckpoint,
   parseAnalysisOutline,
   parsePlanId,
+  parseToolLabel,
   parseUiSurface,
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
@@ -391,6 +392,7 @@ async function applyRunEvent(
         name: evt.name as string,
         callId: typeof evt.call_id === "string" ? evt.call_id : undefined,
         input: (evt.input as Record<string, unknown>) ?? {},
+        mcpLabel: parseMcpLabel(evt.mcp_display),
         status: "running",
       })),
     );
@@ -867,4 +869,9 @@ function parseMcpApproval(raw: unknown): AuthRequest["mcp"] {
     allowSession: m.allow_session === true,
     allowAlways: m.allow_always === true,
   };
+}
+
+/** MCP 工具的人类可读标签（后端事件字段 `mcp_display`）；缺失或非法时返回 undefined。 */
+function parseMcpLabel(raw: unknown): { server: string; title: string } | undefined {
+  return parseToolLabel(raw);
 }

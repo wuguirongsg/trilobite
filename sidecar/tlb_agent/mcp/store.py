@@ -28,6 +28,7 @@ Tier = Literal["read", "write", "external"]
 _VALID_STATUS = {"draft", "connecting", "connected", "failed", "disabled", "needs_reconfirm"}
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 _SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+_MAX_DESCRIPTION = 200
 _LOCK = threading.RLock()
 
 
@@ -40,6 +41,9 @@ class McpServer:
     id: str
     name: str
     transport: Transport
+    # 用户可见的用途说明：只用于设置页展示与「送模型的来源标注」，不参与授权判定，
+    # 也不与指纹快照同口径（指纹只看服务端声明的工具）。
+    description: str = ""
     command: str = ""  # stdio：可执行命令（含参数的 argv 字符串）
     url: str = ""  # http：远程地址
     env_names: list[str] = field(default_factory=list)  # 只存变量名
@@ -102,6 +106,10 @@ def _validate(server: McpServer) -> None:
         raise McpStoreError("服务 id 只能包含小写字母、数字与连字符，长度 1–48")
     if not server.name.strip():
         raise McpStoreError("服务名称不能为空")
+    if not isinstance(server.description, str):
+        raise McpStoreError("服务描述必须是文本")
+    if len(server.description.strip()) > _MAX_DESCRIPTION:
+        raise McpStoreError(f"服务描述最多 {_MAX_DESCRIPTION} 字")
     if server.transport not in ("stdio", "http"):
         raise McpStoreError("传输方式只能是 stdio 或 http")
     if server.transport == "stdio" and not server.command.strip():
@@ -151,6 +159,7 @@ def create_server(
     transport: Transport,
     command: str = "",
     url: str = "",
+    description: str = "",
     env: dict[str, str] | None = None,
     scope: Scope = "global",
     project_id: str = "",
@@ -170,6 +179,7 @@ def create_server(
         id=sid,
         name=name.strip(),
         transport=transport,
+        description=description.strip(),
         command=command.strip(),
         url=url.strip(),
         env_names=sorted(set(env.keys()) | set(declared_env or [])),
@@ -202,7 +212,7 @@ def update_server(server_id: str, **changes: Any) -> McpServer:
         old_retry_safe_tools = set(current.retry_safe_tools)
         env = changes.pop("env", None)
         allowed = {
-            "name", "transport", "command", "url", "scope", "project_id",
+            "name", "description", "transport", "command", "url", "scope", "project_id",
             "default_tier", "tool_tiers", "status", "last_error", "fingerprint",
             "retry_safe_tools",
             "pending_fingerprint", "tool_snapshot", "pending_snapshot", "pending_diff",

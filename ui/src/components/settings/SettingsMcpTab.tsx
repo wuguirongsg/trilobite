@@ -45,6 +45,7 @@ const STATUS_CLASS: Record<McpStatus, string> = {
 
 interface Draft {
   name: string;
+  description: string;
   transport: McpTransport;
   command: string;
   url: string;
@@ -55,6 +56,7 @@ interface Draft {
 
 const EMPTY_DRAFT: Draft = {
   name: "",
+  description: "",
   transport: "stdio",
   command: "",
   url: "",
@@ -77,6 +79,7 @@ function draftToInput(d: Draft): McpServerInput {
   const env = parseEnvLines(d.envText);
   return {
     name: d.name.trim(),
+    description: d.description.trim(),
     transport: d.transport,
     command: d.transport === "stdio" ? d.command.trim() : "",
     url: d.transport === "http" ? d.url.trim() : "",
@@ -252,6 +255,16 @@ export function SettingsMcpTab() {
               </select>
             </label>
           </div>
+          <label className="block space-y-1 text-2xs text-on-surface-variant/60">
+            {t("mcp.settings.description")}
+            <input
+              className={inputClass}
+              maxLength={200}
+              placeholder={t("mcp.settings.description_placeholder")}
+              value={draft.description}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+            />
+          </label>
           {draft.transport === "stdio" ? (
             <label className="block space-y-1 text-2xs text-on-surface-variant/60">
               {t("mcp.settings.command")}
@@ -372,6 +385,9 @@ export function SettingsMcpTab() {
                   {s.scope === "project" ? t("mcp.settings.scope_project") : t("mcp.settings.scope_global")}
                 </span>
               </div>
+              {s.description && (
+                <p className="text-2xs leading-relaxed text-on-surface-variant/80">{s.description}</p>
+              )}
               <div className="break-all font-mono text-2xs text-on-surface-variant/70">{s.transport === "stdio" ? s.command : s.url}</div>
               {s.env_names.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-2xs text-on-surface-variant/70">
