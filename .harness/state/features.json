@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-09",
+  "_updated": "2026-11-11",
   "features": [
     {
       "id": "feat-voice-project-selection",
@@ -2748,6 +2748,74 @@
       "plan": "docs/design/2026-11-06-robot-speech-tool-feasibility.md",
       "evidence": "docs/testing/2026-11-07-robot-long-turn.md",
       "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。 2026-11-07用户新授权覆盖原12次/12轮/90秒/1200字约束；0.4.50取消前台整轮限制及会话128查询累计上限，模型适时speak_text汇报真实进度，删除预算转B提议；每段120字/120秒与播完ack、导航/插话保持。471后端/179前端、类型/UI/debug包与版本检查通过，0306459f；真实长演示及旧TTS尾部等待仍待验，passes保持false。见docs/testing/2026-11-07-robot-long-turn.md。 2026-11-07用户授权修复回执停滞，0.4.53按实际PCM节点ended及段落边界确认，独立解析/心跳/分层结束事件日志补齐。受控6ms偏差原生旧版失败、修复版14段约36秒完整ack，打断不确认旧语音；473后端/184前端通过。真实供应商/麦克风连续演示仍待用户重载验收，passes保持false。见docs/testing/2026-11-07-voice-playback-ack-fix.md。"
+    },
+    {
+      "id": "feat-mcp-desktop-contract",
+      "priority": "P0",
+      "description": "MCP服务说明及真实工具结果完整传递",
+      "acceptance": "服务initialize说明有界标来源进入实际模型上下文、说明变更需重新确认、无说明兼容，MCP错误不冒充成功，定向fixture与输入装配验证通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D01",
+      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+    },
+    {
+      "id": "feat-mcp-desktop-execution",
+      "priority": "P0",
+      "description": "MCP桌面动作按序执行及授权与未知结果恢复",
+      "acceptance": "MCP与语音同批原序串行，前序失败及播放未完成不继续依赖动作；桌面写操作不继承read及旧永久授权、read一次授权仅消费一次；已发送写调用丢回执不重放，重连复核指纹，定向回归通过。",
+      "depends_on": [
+        "feat-mcp-desktop-contract"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D02",
+      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+    },
+    {
+      "id": "feat-mcp-external-presentation-speech",
+      "priority": "P0",
+      "description": "外部WPS前台及全屏时主Agent持续讲解",
+      "acceptance": "区分播放阻碍原因，显式语音归属run/session且WPS覆盖不单独拒绝；保留停止静音占用取消与真实ended回执，真实WKWebView前台WPS与全屏各三段完成且不切回Trilobite，边界回归通过。",
+      "depends_on": [
+        "feat-mcp-desktop-execution"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D03",
+      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+    },
+    {
+      "id": "feat-mcp-desktop-observation",
+      "priority": "P1",
+      "description": "MCP桌面定位与动作后视觉反馈提速",
+      "acceptance": "优先新鲜AX元素，截图坐标无已知映射不估算点击；动作后视觉验证保持，当前视觉模型可直收观察且文本模型沿现有视觉分析回退，相同观察避免重复分析、变化后失效，阶段计时可核对且定向验证通过。",
+      "depends_on": [
+        "feat-mcp-external-presentation-speech"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D04",
+      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
+    },
+    {
+      "id": "feat-mcp-wps-presentation-verify",
+      "priority": "P0",
+      "description": "MCP驱动WPS逐页演示与语音的真实组合验收",
+      "acceptance": "相同三页流程冷暖启动连续三次及完整16页真实模型原生WPS演示通过，无错页跳页重复讲解或为播放切回；停止接管静音占用断线丢回执拒绝与重启边界通过；记录同条件成功率识别次数与耗时，非语音等待中位数减少至少50%，未达标保持false，不以单测代替验收。",
+      "depends_on": [
+        "feat-mcp-desktop-observation"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
+      "plan_task": "D05",
+      "note": "2026-11-11用户授权先规划；尚未实施或实机验收。"
     }
   ]
 }

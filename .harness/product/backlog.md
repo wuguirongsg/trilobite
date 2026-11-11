@@ -36,9 +36,13 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-11] [用户·PLAN/planned] MCP/WPS修复分D01服务说明与结果、D02执行顺序/授权/未知结果、D03外部放映语音、D04观察提速、D05三页与16页实机验收；五项初始false，先规划未实施。权限分档增加的审批等待单列，受限会话委托独立评估，不通过read误分类提速 → `docs/design/2026-11-11-mcp-desktop-repair-plan.md`。
+
 - [2026-11-10] [用户澄清·DESIGN/proposed] 音视频“同步识别”实际要求联合输入驱动智能体工具调用/数据分析，并根据工具回执和新观察继续决策；Qwen普通/Realtime均支持Function Calling，应用仍需接通消息、执行与反馈。仅核查建议，未实施/采集/运行工具，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-10-audiovisual-driven-agent.md`。
 
 - [2026-11-10] [用户·DESIGN/proposed] 评估应用内自操作缺口：已有页面/文件/设置导航，建议复用Host动作与回执，按文档控制、Agent草稿/附件/模型/发送、设置字段及保存分组补齐；预览器具体放映/工作表控制待验证，完整Office兼容另评估。仅源码评估，未实施，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-10-app-control-coverage.md`。
+
+- [2026-11-10] [用户反馈·VERIFY] WPS PPT 演示不流畅：14:39 运行在 14:54 取消；19 次截图识别调用中已返回部分累计约330秒，F5/坐标尝试后菜单才进入放映，第二页播报返回静音/占用/窗口不可见合并错误，不能仅据此认定隐藏是唯一原因。MCP initialize 的服务说明未注入模型（服务明确要求勿凭截图估算屏幕坐标）；同批授权 MCP 动作排在非授权语音之后；macos-use 当前全部默认 read 且存在永久授权；连接异常可能重放动作。以上为记录和源码核查，未实机复现或修复。
 
 - [2026-11-09] [用户反馈·VERIFY] 语音出现 second_person 后仍回答；源码显示 second_person+请求/疑问为本地强规则，直接应答并跳过 Jev，可能误接对他人的话；具体句子和实机记录未核实。
 

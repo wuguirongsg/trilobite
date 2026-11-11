@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**本轮阶段（2026-11-11 PLAN）**：MCP桌面操作与WPS连续演示修复规划。目标按D01说明/结果→D02顺序/授权/未知结果→D03外部放映语音→D04观察提速→D05真实组合验收推进；仅规划，实施尚未开始。计划见`docs/design/2026-11-11-mcp-desktop-repair-plan.md`，五项状态以features.json为准。原有伙伴、语音及浏览器待验收项继续保留。
+
+**本轮默认 Session 阶段**：PLAN（以下默认阶段字段为原阶段交接记录）。
+
 **当前授权（2026-11-09 BUILD，语音项目切换）**：用户确认接入语音专用switch_project，Host核验已登记项目目录，语音会话独立保存选择并统一文件/检索/Shell范围、加载项目规则；沿原审批、不改变UI/B-A绑定。feat-voice-project-selection初始false，真实模型原生语音验收独立。见`.harness/registry/decisions/2026-11-09-voice-project-selection.md`。
 
 **该增量交付（experimental，0.4.66）**：语音switch_project已接入，选择跨轮保持；失败不污染原选择，目录变化拒绝静默改根，旧文件查询失效且全局查询保持，Shell审批范围固定。386语音/7Host/18版本测试通过，前端类型及生产构建通过。真实模型/原生语音待完整加载新Host/sidecar后验收，feature保持false，见`docs/testing/2026-11-09-voice-project-selection.md`。
