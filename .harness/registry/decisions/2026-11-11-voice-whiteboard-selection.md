@@ -6,25 +6,29 @@
 
 ## 背景与需求
 
-用户希望语音机器人伙伴一边讲解，一边在白板上画示意图；比较 agent-whiteboard、Excalidraw 流式方案和 Lousa。此次是选型咨询，不代表已授权实施或接受最终选型。
+用户希望语音机器人伙伴一边讲解，一边在白板上画示意图；比较 choonkeat/agent-whiteboard、Excalidraw 流式方案和 Lousa。此次是选型咨询，不代表已授权实施或接受最终选型。
+
+用户纠正（22:10）：此前误按 bobpuley/agent-whiteboard 评估；此前关于其公式/图表定位和非商业许可证的描述不适用于用户指向的项目。本记录已据此修订。
 
 ## 建议
 
-正式产品优先评估内嵌 `@excalidraw/excalidraw` React 组件，并在现有语音执行链旁增加分段讲解与绘图同步控制。Lousa 适合快速验证逐笔绘图体验；agent-whiteboard 适合公式、图表、分步教学展示，暂不推荐作为可编辑白板的默认底座。
+修订建议：针对当前“语音伙伴逐步画示意图”的范围，优先用 choonkeat/agent-whiteboard 验证首版，并适配语音播放和绘图节奏。若范围包含用户直接拖拽修改、复杂节点/连线编辑与长期保存工作区，再优先评估内嵌 `@excalidraw/excalidraw` React 组件。Lousa 仍是声明式图形动画的备选。以上是研究建议，尚未选定或实机对比。
 
 ### 候选能力与边界
 
 - Excalidraw：React API 提供 updateScene、读取场景、视口控制等；官方 MCP App 提供流式手绘、镜头及全屏编辑。SDK 的场景更新本身不能等同于逐笔动画，也不能等同于语音同步。SDK 与官方 MCP App 仓库标示 MIT。
 - 官方 MCP App 源码通过 `ontoolinputpartial`/`ontoolinput` 接收生成中的参数，解析部分元素并更新展示。需要宿主实现 MCP Apps 资源与界面桥及参数事件转发，普通 MCP 工具结果接入不能保证复现效果。本仓相关字面量检索未发现宿主实现，尚未全面证明缺失，实施前需专项确认。
 - Lousa：MCP + 本地网页；场景含框、箭头、文字等，Rough.js 逐笔绘制；update_board 替换场景并只动画变化元素；get_selection 支持读取用户选择。它是场景更新后的动画，不应直接声称与 TTS 同步或逐 token 绘图。默认白板 12 小时滑动过期，需显式持久策略。仓库标示 AGPL-3.0，正式集成前应核对分发方式和许可证要求。
-- agent-whiteboard（本次按 bobpuley/agent-whiteboard 评估；另有同名项目）：Mermaid/SVG/HTML/KaTeX/Vega-Lite、step-frames、等待与点击、历史快照；README 明确不是供人直接编辑的协作画布。仓库标示 PolyForm Noncommercial，README 说明商业使用另行协商。
+- choonkeat/agent-whiteboard：README 描述为 Turtle graphics 启发的动画白板，Rough.js 手绘风格与按路径长度渐进动画；公开指令包含 moveTo/lineTo、画矩形/圆/椭圆、文字、颜色和 wait。Go 服务提供 stdio/HTTP MCP 与 WebSocket 浏览器界面，工具主要为 draw 与 clear，仓库标示 MIT。
+- 其 draw 默认阻塞到观看者通过聊天回复/继续，或五分钟超时。这是等待用户的节奏，不能直接当成动画完成或语音播完回执；直接串行接入 speak_text 会有停顿风险。应拆开绘图提交/绘图完成、播放完成、显式等待用户三种语义，并补取消和轮次失效保护。
+- 公开 API 以绘图指令序列为主；复杂图形布局、节点关联编辑、用户拖拽、中文字体、内嵌方式与动画控制接口尚未验证，不能由 README 推断完整支持。除 README 外的源码页面本次抓取失败；未安装/运行，不声称已经验证动画回执或语音同步能力。
 
 ## 拟议最小架构
 
 1. 同一前台语音伙伴生成短讲解段与相应图形增量；不为每一笔调用模型或工具。
-2. 使用稳定元素 ID 与精简图形描述，由本地适配层展开为 Excalidraw 场景；保留用户已修改内容，避免全图替换与布局跳动。
+2. 对模型提供框、箭头、文字、高亮等语义动作，由本地适配层批量展开为候选白板指令，避免模型逐笔调用工具。若选择 Excalidraw，使用稳定元素 ID 保留已修改内容、避免全图替换与布局跳动。
 3. 每段先准备布局和音频；播放实际开始时启动对应元素揭示/动画，高亮当前对象。下一段须等当前音频与绘图均完成；语音播完依赖真实播放回执，不能用合成结束或估算定时器代替。
-4. 首版做按短句/语义段同步；有供应商时间戳证据后再评估词级同步。SDK 逐笔效果需要专门实现或在核对许可后适配官方 MCP App 的 SVG 动画逻辑。
+4. 首版做按短句/语义段同步；有供应商时间戳证据后再评估词级同步。若选 Excalidraw，SDK 逐笔效果需要专门实现或在核对许可后适配官方 MCP App 的 SVG 动画逻辑；choonkeat 方案已有渐进动画，但仍须验证暂停/取消和实际绘图完成事件。
 5. 用户插话同时取消未来音频与未执行绘图队列，保留已显示内容；继续时从当前场景与轮次重新决定，不能自动重放旧队列。
 
 当前 `sidecar/tlb_agent/voice/routes.py:168` 已有播放确认入口，`voice/speech.py:85` 校验会话、窗口、请求、轮次与音频就绪；仅说明可复用回执与过期轮次保护，不代表已有上述并行播放器或白板工具。
@@ -40,7 +44,7 @@
 - https://plus.excalidraw.com/docs/sdk/excalidraw/api/props/excalidraw-api
 - https://github.com/excalidraw/excalidraw/blob/master/LICENSE
 - https://github.com/henriquepe/lousa
-- https://github.com/bobpuley/agent-whiteboard
+- https://github.com/choonkeat/agent-whiteboard
 
 ## 本次变更范围
 

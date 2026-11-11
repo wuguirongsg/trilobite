@@ -1,3 +1,5 @@
+[2026-11-11 22:10] DECISION DESIGN/proposed 用户纠正agent-whiteboard为choonkeat仓库；撤销同名项目的非商业许可/教学展示判断。该MIT项目支持渐进绘图，修订建议为先验证示意图语音首版；draw等待用户需拆分语义，复杂用户编辑再选Excalidraw。未实施/实测，版本/features不变 → decisions/2026-11-11-voice-whiteboard-selection.md
+
 [2026-11-11 22:07] DECISION DESIGN/proposed 语音白板比较Excalidraw/Lousa/agent-whiteboard：建议内嵌React画布与语音分段同步，区分MCP Apps参数流、逐笔动画及实际播放；仅调研未安装/实施，版本/Sprint/features不变 → decisions/2026-11-11-voice-whiteboard-selection.md
 
 [2026-11-11 22:03] FIX 主Agent自然演讲意图指引与长讲稿自动顺序分段；现场115字失败定位到1MiB合成音频限制，TTS独立60秒预算，保留播放确认/中断/幂等。0.4.69→0.4.70，语音后端首轮136、最终语音/MCP86、前端41、Host12及Rust/版本检查通过。用户报告完整PPT基本达预期；高级调度/截图直投/坐标暂留planned，passes不变 → ../../docs/testing/2026-11-11-mcp-desktop-repair.md
