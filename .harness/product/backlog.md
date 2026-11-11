@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-11] [用户·DESIGN/proposed] 语音伙伴边讲边画选型：建议正式产品内嵌Excalidraw React并补语音/绘图分段同步，Lousa用于快速体验逐笔动画；agent-whiteboard偏教学展示且为非商业许可。普通MCP接入不等于支持MCP Apps流式界面；未安装/实现/实机验证，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-11-voice-whiteboard-selection.md`。
+
 - [2026-11-11] [用户反馈·FIX] 用户已实测主Agent通过macos-use完整操作并讲解PPT，基本达到预期；本轮优先优化自然语言演讲意图与长讲稿，不自动继续资源级并行/截图直投/坐标映射。实际一次115字语音失败为“合成音频过长”（1MiB约22秒），不是120字schema拒绝。0.4.69→0.4.70补主Agent语音指引、2000字自动分段和独立60秒TTS音频预算；完整边界验收及features状态保持，见 `docs/testing/2026-11-11-mcp-desktop-repair.md`。
 
 - [2026-11-11] [用户授权·BUILD/experimental] MCP安全重试增量0.4.68→0.4.69：仅用户明确标记的已确认只读查询可在总预算内重试一次；指纹/权限变化撤销许可，其他工具默认不重发。179后端/52前端和构建检查通过；D02/D04余项及D05/D06真实验收仍待完成 → `docs/testing/2026-11-11-mcp-desktop-repair.md`。

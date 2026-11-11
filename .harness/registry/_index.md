@@ -1,3 +1,5 @@
+[2026-11-11 22:07] DECISION DESIGN/proposed 语音白板比较Excalidraw/Lousa/agent-whiteboard：建议内嵌React画布与语音分段同步，区分MCP Apps参数流、逐笔动画及实际播放；仅调研未安装/实施，版本/Sprint/features不变 → decisions/2026-11-11-voice-whiteboard-selection.md
+
 [2026-11-11 22:03] FIX 主Agent自然演讲意图指引与长讲稿自动顺序分段；现场115字失败定位到1MiB合成音频限制，TTS独立60秒预算，保留播放确认/中断/幂等。0.4.69→0.4.70，语音后端首轮136、最终语音/MCP86、前端41、Host12及Rust/版本检查通过。用户报告完整PPT基本达预期；高级调度/截图直投/坐标暂留planned，passes不变 → ../../docs/testing/2026-11-11-mcp-desktop-repair.md
 
 [2026-11-11 11:27] VERIFY 0.4.69提交快照隔离复测179后端；真实Blender MCP临时配置且关闭遥测完成握手及只读状态查询，一次授权用后失效；并发MCP编辑保留。完整D05/D06与D02/D04余项仍未完成，passes不变 → ../../docs/testing/2026-11-11-mcp-desktop-repair.md
