@@ -1923,6 +1923,7 @@
       "tool_tiers_title": "Per-tool permissions",
       "tool_tiers_hint": "Set permissions for tools that change state. Changing a tier revokes that tool's existing grants.",
       "tool_tier_default": "Use server default",
+      "retry_safe": "This tool is a side-effect-free query: allow one retry after connection failure",
       "fingerprint_confirm": "Confirm new tool list",
       "audit_title": "Call log",
       "audit_filter_all": "All servers",

@@ -2774,7 +2774,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D02",
-      "note": "0.4.68首轮experimental：read一次授权原子消费、工具档位变更定向撤销旧授权/拒绝过期审批；丢回执不重发并重连复核；MCP和讲解混合批按序。未自动迁移真实macos-use权限，能力资源级并行/安全重试待完成。174后端/51前端。",
+      "note": "0.4.69 experimental：read一次授权原子消费，工具权限变更撤销旧授权并拒绝过期审批；丢回执默认不重发，用户可逐工具确认只读无副作用查询后在总预算内重试一次，重连复核指纹，权限/工具变化撤销重试许可；MCP与语音混合批按序。真实macos-use权限未迁移，资源级并行仍待完成。179后端/52前端。",
       "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     },
     {

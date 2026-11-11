@@ -18,6 +18,7 @@ export interface McpServerView {
   default_tier: McpTier;
   tool_tiers: Record<string, string>;
   tool_names?: string[];
+  retry_safe_tools?: string[];
   status: McpStatus;
   last_error: string;
   fingerprint: string;
@@ -106,7 +107,7 @@ export function confirmMcpFingerprint(id: string): Promise<McpServerView> {
   return call<McpServerView>("POST", `/mcp/servers/${encodeURIComponent(id)}/confirm-fingerprint`);
 }
 
-export function patchMcpServer(id: string, changes: Partial<McpServerInput> & { tool_tiers?: Record<string, string> }): Promise<McpServerView> {
+export function patchMcpServer(id: string, changes: Partial<McpServerInput> & { tool_tiers?: Record<string, string>; retry_safe_tools?: string[] }): Promise<McpServerView> {
   return call<McpServerView>("PATCH", `/mcp/servers/${encodeURIComponent(id)}`, changes);
 }
 

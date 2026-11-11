@@ -34,6 +34,7 @@ class ServerPatch(BaseModel):
     env: dict[str, str] | None = None
     default_tier: str | None = None
     tool_tiers: dict[str, str] | None = None
+    retry_safe_tools: list[str] | None = None
 
 
 class ApprovalIn(BaseModel):

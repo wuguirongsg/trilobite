@@ -263,6 +263,9 @@ def confirm_fingerprint(server_id: str) -> McpServer:
         status="connected",
         fingerprint=server.pending_fingerprint,
         tool_snapshot=server.pending_snapshot,
+        retry_safe_tools=[name for name in server.retry_safe_tools
+                          if name not in set(server.pending_diff.get("changed", []))
+                          and name not in set(server.pending_diff.get("removed", []))],
         pending_fingerprint="",
         pending_snapshot=[],
         pending_diff={},

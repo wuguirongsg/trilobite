@@ -40,6 +40,9 @@ class McpServer:
     id: str
     name: str
     transport: Transport
+    # 用户可见的用途说明：只用于设置页展示与「送模型的来源标注」，不参与授权判定，
+    # 也不与指纹快照同口径（指纹只看服务端声明的工具）。
+    description: str = ""
     command: str = ""  # stdio：可执行命令（含参数的 argv 字符串）
     url: str = ""  # http：远程地址
     env_names: list[str] = field(default_factory=list)  # 只存变量名
@@ -47,6 +50,7 @@ class McpServer:
     project_id: str = ""  # scope=project 时有效
     default_tier: Tier = "read"
     tool_tiers: dict[str, str] = field(default_factory=dict)  # 工具级覆盖：工具名 → 档位
+    retry_safe_tools: list[str] = field(default_factory=list)  # 用户明确确认可重试的只读工具
     policy_version: int = 0
     status: ServerStatus = "draft"
     last_error: str = ""
@@ -101,6 +105,10 @@ def _validate(server: McpServer) -> None:
         raise McpStoreError("服务 id 只能包含小写字母、数字与连字符，长度 1–48")
     if not server.name.strip():
         raise McpStoreError("服务名称不能为空")
+    if not isinstance(server.description, str):
+        raise McpStoreError("服务描述必须是文本")
+    if len(server.description.strip()) > _MAX_DESCRIPTION:
+        raise McpStoreError(f"服务描述最多 {_MAX_DESCRIPTION} 字")
     if server.transport not in ("stdio", "http"):
         raise McpStoreError("传输方式只能是 stdio 或 http")
     if server.transport == "stdio" and not server.command.strip():
@@ -115,6 +123,8 @@ def _validate(server: McpServer) -> None:
         raise McpStoreError("权限档只能是 read / write / external")
     if any(tier not in ("read", "write", "external") for tier in server.tool_tiers.values()):
         raise McpStoreError("工具权限档只能是 read / write / external")
+    if any(not isinstance(name, str) or not name.strip() for name in server.retry_safe_tools):
+        raise McpStoreError("安全重试工具名不合法")
     if server.status not in _VALID_STATUS:
         raise McpStoreError("非法状态")
     for name in server.env_names:
@@ -196,10 +206,12 @@ def update_server(server_id: str, **changes: Any) -> McpServer:
             raise McpStoreError(f"找不到 MCP 服务：{server_id}")
         current = McpServer(**data["servers"][server_id])
         old_default, old_tiers = current.default_tier, dict(current.tool_tiers)
+        old_retry_safe_tools = set(current.retry_safe_tools)
         env = changes.pop("env", None)
         allowed = {
             "name", "transport", "command", "url", "scope", "project_id",
             "default_tier", "tool_tiers", "status", "last_error", "fingerprint",
+            "retry_safe_tools",
             "pending_fingerprint", "tool_snapshot", "pending_snapshot", "pending_diff",
             "instructions_digest", "pending_instructions", "pending_instructions_digest",
         }
@@ -215,14 +227,23 @@ def update_server(server_id: str, **changes: Any) -> McpServer:
             current.env_names = sorted(env.keys())
         current.updated_at = time.time()
         _validate(current)
-        if current.default_tier != old_default or current.tool_tiers != old_tiers:
+        tiers_changed = current.default_tier != old_default or current.tool_tiers != old_tiers
+        changed: set[str] = set()
+        if tiers_changed:
             from tlb_agent.mcp import policy
 
             names = (set(old_tiers) | set(current.tool_tiers)
+                     | old_retry_safe_tools | set(current.retry_safe_tools)
                      | {str(t.get("name", "")) for t in current.tool_snapshot}
                      | policy.granted_tool_names(server_id))
             changed = {name for name in names if name
                        and old_tiers.get(name, old_default) != current.tool_tiers.get(name, current.default_tier)}
+            current.retry_safe_tools = [name for name in current.retry_safe_tools if name not in changed]
+        known_tools = {str(t.get("name", "")) for t in current.tool_snapshot}
+        if any(name not in known_tools or current.tool_tiers.get(name, current.default_tier) != "read"
+               for name in current.retry_safe_tools):
+            raise McpStoreError("仅已确认工具列表中的只读工具可开启安全重试")
+        if tiers_changed:
             policy.revoke_grants(server_id, changed)
             current.policy_version += 1
         data["servers"][server_id] = asdict(current)

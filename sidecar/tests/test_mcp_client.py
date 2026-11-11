@@ -90,3 +90,70 @@ def test_lost_reply_does_not_replay_side_effect(monkeypatch):
     assert len(calls) == 1
     assert disconnected == [server.id]
     assert client.connection(server.id) is conn
+
+
+def test_explicit_safe_query_retries_once_after_verified_reconnect(monkeypatch):
+    from tlb_agent.mcp import adapter
+
+    server = _fixture_server("fixture-retry")
+    adapter.connect_verified(server.id)
+    adapter.confirm_fingerprint(server.id)
+    server = store.update_server(server.id, retry_safe_tools=["echo"])
+    calls = []
+
+    async def flaky(_conn, tool, arguments):
+        calls.append((tool, arguments))
+        if len(calls) == 1:
+            raise OSError("lost response")
+        return "query result"
+
+    monkeypatch.setattr(client, "_call", flaky)
+    assert client.call_tool(server, "echo", {"text": "query"}) == "query result"
+    assert len(calls) == 2
+    assert store.get_server(server.id).status == "connected"
+
+
+def test_tier_change_removes_prior_safe_retry_consent():
+    from tlb_agent.mcp import adapter
+
+    server = _fixture_server("fixture-retry-tier")
+    adapter.connect_verified(server.id)
+    adapter.confirm_fingerprint(server.id)
+    server = store.update_server(server.id, retry_safe_tools=["echo"])
+    server = store.update_server(server.id, tool_tiers={"echo": "write"})
+    assert server.retry_safe_tools == []
+    server = store.update_server(server.id, tool_tiers={})
+    assert server.retry_safe_tools == []
+
+
+def test_safe_retry_must_be_known_and_read_only():
+    from tlb_agent.mcp import adapter
+
+    server = _fixture_server("fixture-retry-validate")
+    adapter.connect_verified(server.id)
+    adapter.confirm_fingerprint(server.id)
+    with pytest.raises(store.McpStoreError, match="仅已确认"):
+        store.update_server(server.id, retry_safe_tools=["unknown"])
+    store.update_server(server.id, tool_tiers={"echo": "write"})
+    with pytest.raises(store.McpStoreError, match="仅已确认"):
+        store.update_server(server.id, retry_safe_tools=["echo"])
+
+
+def test_safe_query_is_not_replayed_if_reconnect_needs_confirmation(monkeypatch):
+    from tlb_agent.mcp import adapter
+
+    server = _fixture_server("fixture-retry-change")
+    adapter.connect_verified(server.id)
+    adapter.confirm_fingerprint(server.id)
+    server = store.update_server(server.id, retry_safe_tools=["echo"])
+    calls = []
+
+    async def failed(_conn, tool, arguments):
+        calls.append((tool, arguments))
+        raise OSError("lost response")
+
+    monkeypatch.setattr(client, "_call", failed)
+    monkeypatch.setattr(adapter, "connect_verified", lambda sid: store.set_status(sid, "needs_reconfirm"))
+    with pytest.raises(client.McpClientError, match="结果未知"):
+        client.call_tool(server, "echo", {"text": "query"})
+    assert len(calls) == 1

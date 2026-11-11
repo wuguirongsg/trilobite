@@ -137,3 +137,15 @@ def test_legacy_server_stays_connected_until_instructions_confirmed(monkeypatch)
     assert "hi" in client.call_tool(legacy, "echo", {"text": "hi"}).content[0].text
     confirmed = adapter.confirm_fingerprint(s.id)
     assert "unreviewed guidance" in adapter.build_pack(confirmed).prompt
+
+
+def test_changed_tool_loses_its_old_safe_retry_setting():
+    s = _server("fp-retry-change")
+    adapter.connect_verified(s.id)
+    adapter.confirm_fingerprint(s.id)
+    store.update_server(s.id, retry_safe_tools=["echo"], fingerprint="sha256:old",
+                        tool_snapshot=[{"name": "echo", "description": "old", "schema": {}}])
+    changed = adapter.connect_verified(s.id)
+    assert "echo" in changed.pending_diff["changed"]
+    confirmed = adapter.confirm_fingerprint(s.id)
+    assert "echo" not in confirmed.retry_safe_tools

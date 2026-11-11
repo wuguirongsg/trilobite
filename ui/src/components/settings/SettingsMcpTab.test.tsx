@@ -95,6 +95,17 @@ describe("SettingsMcpTab", () => {
     });
     expect(apiMock.patchMcpServer).toHaveBeenCalledWith("fx-1", { tool_tiers: { echo: "read", click: "write" } });
   });
+
+  it("只为用户明确选择的只读工具开启重试", async () => {
+    apiMock.listMcpServers.mockResolvedValue([{ ...base, status: "connected", tool_names: ["query", "write"], tool_tiers: { write: "write" }, retry_safe_tools: [] }]);
+    apiMock.patchMcpServer.mockResolvedValue({});
+    await mount();
+    const safe = host.querySelector('input[aria-label="mcp.settings.retry_safe query"]') as HTMLInputElement;
+    const write = host.querySelector('input[aria-label="mcp.settings.retry_safe write"]') as HTMLInputElement;
+    expect(write.disabled).toBe(true);
+    await act(async () => { safe.click(); });
+    expect(apiMock.patchMcpServer).toHaveBeenCalledWith("fx-1", { retry_safe_tools: ["query"] });
+  });
   it("列出服务、状态与需重新确认的工具差异（UC4）", async () => {
     await mount();
     const text = host.textContent ?? "";

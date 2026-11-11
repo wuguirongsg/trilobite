@@ -414,7 +414,8 @@ export function SettingsMcpTab() {
                   <p className="mt-1 text-2xs text-on-surface-variant">{t("mcp.settings.tool_tiers_hint")}</p>
                   <div className="mt-2 space-y-2">
                     {(s.tool_names ?? []).map((name) => (
-                      <label key={name} className="flex items-center justify-between gap-2 text-2xs">
+                      <div key={name} className="space-y-1 text-2xs">
+                      <label className="flex items-center justify-between gap-2">
                         <span className="min-w-0 break-all font-mono">{name}</span>
                         <select
                           aria-label={`${t("mcp.settings.tool_tiers_title")} ${name}`}
@@ -433,6 +434,17 @@ export function SettingsMcpTab() {
                           <option value="external">{t("mcp.settings.tier_external")}</option>
                         </select>
                       </label>
+                      <label className="flex items-center gap-2 text-on-surface-variant">
+                        <input type="checkbox" aria-label={`${t("mcp.settings.retry_safe")} ${name}`} checked={(s.retry_safe_tools ?? []).includes(name)}
+                          disabled={actionBusy || (s.tool_tiers[name] ?? s.default_tier) !== "read"}
+                          onChange={(e) => {
+                            const next = new Set(s.retry_safe_tools ?? []);
+                            if (e.target.checked) next.add(name); else next.delete(name);
+                            void run(`retry:${s.id}:${name}`, () => patchMcpServer(s.id, { retry_safe_tools: [...next] }));
+                          }} />
+                        {t("mcp.settings.retry_safe")}
+                      </label>
+                      </div>
                     ))}
                   </div>
                 </details>

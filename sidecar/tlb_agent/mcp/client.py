@@ -12,6 +12,7 @@ import asyncio
 import atexit
 import shlex
 import threading
+import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -140,7 +141,10 @@ async def _call(conn: _Connection, tool: str, arguments: dict[str, Any]) -> Any:
 
 
 def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
-    """调用一次；发送后的连接异常不代表服务未执行，不能盲目重放。"""
+    """默认调用一次；仅用户明确配置的只读工具可在总预算内重试一次。"""
+    from tlb_agent.mcp import policy, store
+
+    deadline = time.monotonic() + CALL_TIMEOUT_SECONDS + 5
     conn = _connections.get(server.id)
     if conn is None:
         # 重连必须经过与首次连接相同的元数据确认闸门。
@@ -152,10 +156,42 @@ def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
         conn = _connections.get(server.id)
         if conn is None:
             raise McpClientError("服务连接不可用，未发送调用")
+    remaining = max(0.0, deadline - time.monotonic())
+    if not remaining:
+        raise McpClientError("调用未发送：连接耗尽时间预算")
     try:
-        return _run(_call(conn, tool, arguments), CALL_TIMEOUT_SECONDS + 5)
+        return _run(_call(conn, tool, arguments), remaining)
     except Exception as exc:
         disconnect(server.id)
+        try:
+            current = store.get_server(server.id)
+        except store.McpStoreError:
+            raise McpClientError("调用结果未知；服务配置已不可用，未自动重试") from exc
+        may_retry = (current.status == "connected" and current.policy_version == server.policy_version
+                     and (current.transport, current.command, current.url, current.scope, current.project_id)
+                     == (server.transport, server.command, server.url, server.scope, server.project_id)
+                     and policy.effective_tier(current, tool) == "read" and tool in server.retry_safe_tools
+                     and tool in current.retry_safe_tools
+                     and deadline - time.monotonic() > CONNECT_TIMEOUT_SECONDS + 5)
+        if may_retry:
+            from tlb_agent.mcp import adapter
+
+            try:
+                verified = adapter.connect_verified(server.id)
+            except Exception as reconnect_exc:
+                raise McpClientError(
+                    f"原调用结果未知；重新连接失败（{type(reconnect_exc).__name__}），未重试"
+                ) from reconnect_exc
+            conn = _connections.get(server.id)
+            remaining = deadline - time.monotonic()
+            if (verified.status == "connected" and verified.policy_version == server.policy_version
+                    and tool in verified.retry_safe_tools and policy.effective_tier(verified, tool) == "read"
+                    and conn is not None and remaining > 0):
+                try:
+                    return _run(_call(conn, tool, arguments), remaining)
+                except Exception as retry_exc:
+                    disconnect(server.id)
+                    raise McpClientError(f"查询重试失败（{type(retry_exc).__name__}），未继续重试") from retry_exc
         raise McpClientError(
             f"调用结果未知（{type(exc).__name__}）；可能已经执行，请先核对状态，未自动重试"
         ) from exc

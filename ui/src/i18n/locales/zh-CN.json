@@ -1923,6 +1923,7 @@
       "tool_tiers_title": "单个工具的权限",
       "tool_tiers_hint": "可为改变状态的工具单独设置权限。更改档位会撤销该工具的旧授权。",
       "tool_tier_default": "使用服务默认权限",
+      "retry_safe": "此工具确为无副作用的查询：连接异常后允许重试一次",
       "fingerprint_confirm": "确认新工具列表",
       "audit_title": "调用记录",
       "audit_filter_all": "全部服务",
