@@ -2837,7 +2837,8 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D06",
-      "note": "2026-11-11用户明确通用性要求；各阶段先过对应兼容回归，整体通过D06后再完成WPS专项验收。仅规划。"
+      "note": "0.4.69提交快照b4a30658隔离复测179后端；真实Blender MCP在临时配置、关闭遥测下完成握手和只读插件状态查询，一次授权正确消费。完整跨服务并行/性能、另一个桌面应用及WPS真实模型与原生验收仍缺，passes=false。",
+      "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     }
   ]
 }
