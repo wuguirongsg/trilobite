@@ -136,3 +136,63 @@ def test_read_file_redirects_image_to_read_image(tmp_path, monkeypatch):
     assert "not utf-8" in out
     assert "read_image" in out
     assert "检测到图片文件" in out
+
+
+def test_image_cache_is_scoped_to_run_and_invalidated_on_other_actions(tmp_path, monkeypatch):
+    vault = _vault(tmp_path, monkeypatch)
+    (vault / "same.png").write_bytes(TINY_PNG_BYTES)
+    monkeypatch.setenv("TLB_VISION_ENABLED", "0")
+    mock_llm = MagicMock()
+    mock_llm.ainvoke = AsyncMock(return_value=AIMessage(content="same image"))
+    monkeypatch.setattr(vision_mod, "get_llm", lambda settings, purpose="default": mock_llm)
+
+    async def exercise():
+        token = vision_mod.bind_image_run_cache()
+        try:
+            first = await read_image.ainvoke({"path": "same.png", "prompt": "what is this?"})
+            assert await read_image.ainvoke({"path": "same.png", "prompt": "what is this?"}) == first
+            assert mock_llm.ainvoke.await_count == 1
+            await vision_mod._async_read_image("same.png", "different question")
+            assert mock_llm.ainvoke.await_count == 2
+            vision_mod.invalidate_image_run_cache()
+            await vision_mod._async_read_image("same.png", "what is this?")
+            assert mock_llm.ainvoke.await_count == 3
+        finally:
+            vision_mod.reset_image_run_cache(token)
+        token = vision_mod.bind_image_run_cache()
+        try:
+            await vision_mod._async_read_image("same.png", "what is this?")
+            assert mock_llm.ainvoke.await_count == 4
+        finally:
+            vision_mod.reset_image_run_cache(token)
+
+    asyncio.run(exercise())
+
+
+def test_inflight_image_result_does_not_repopulate_invalidated_cache(tmp_path, monkeypatch):
+    vault = _vault(tmp_path, monkeypatch)
+    (vault / "same.png").write_bytes(TINY_PNG_BYTES)
+    monkeypatch.setenv("TLB_VISION_ENABLED", "0")
+    mock_llm = MagicMock()
+
+    async def exercise():
+        entered, resume = asyncio.Event(), asyncio.Event()
+        async def invoke(_messages):
+            entered.set()
+            await resume.wait()
+            return AIMessage(content="image")
+        mock_llm.ainvoke = AsyncMock(side_effect=invoke)
+        monkeypatch.setattr(vision_mod, "get_llm", lambda settings, purpose="default": mock_llm)
+        token = vision_mod.bind_image_run_cache()
+        try:
+            task = asyncio.create_task(vision_mod._async_read_image("same.png", "describe"))
+            await entered.wait()
+            vision_mod.invalidate_image_run_cache()
+            resume.set()
+            await task
+            await vision_mod._async_read_image("same.png", "describe")
+            assert mock_llm.ainvoke.await_count == 2
+        finally:
+            vision_mod.reset_image_run_cache(token)
+
+    asyncio.run(exercise())

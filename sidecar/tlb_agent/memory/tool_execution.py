@@ -99,12 +99,13 @@ class ToolExecutionLedger:
         source: ToolExecutionSource,
         output: Any,
         context: dict[str, Any] | None = None,
+        status: ToolExecutionStatus | None = None,
     ) -> ToolExecutionRecord:
         text = str(output or "")
         record = ToolExecutionRecord(
             name=name,
             source=source,
-            status=classify_tool_result(name, output),
+            status=status or classify_tool_result(name, output),
             output_summary=text[:1000],
             context=dict(context or {}),
         )

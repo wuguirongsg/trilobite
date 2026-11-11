@@ -2605,11 +2605,14 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     # 也保证同一轮里不会出现"前半段帮批、后半段直接执行"的混档。
     approval_mode = await approval_policy.prepare_run_mode(req)
     approval_token = approval_policy.bind_mode(approval_mode)
+    from tlb_agent.tools.vision import bind_image_run_cache, reset_image_run_cache
+    image_cache_token = bind_image_run_cache()
     try:
         async with aclosing(_run_chat_stream_body(req)) as stream:
             async for chunk in stream:
                 yield chunk
     finally:
+        reset_image_run_cache(image_cache_token)
         approval_policy.reset_mode(approval_token)
         reset_llm_override(override_token)
         reset_llm_session(session_token)
@@ -3061,6 +3064,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         display 仅用于前端展示（如文件编辑 diff），不进入 LLM 上下文。
         """
         fn = tool_map.get(tc["name"])
+        if tc["name"] != "read_image":
+            from tlb_agent.tools.vision import invalidate_image_run_cache
+            invalidate_image_run_cache()
         if fn is None:
             # 同一批里并行调用「load_tool_pack + 该包工具」时 tool_map 还没重绑，
             # 按已加载的工具包现场解析一次，避免误报「未知工具」。
@@ -3351,251 +3357,283 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             auth_calls = [tc for tc, need in _auth_flags if need]
             non_auth_calls = [tc for tc, need in _auth_flags if not need]
             round_executions: list[dict[str, Any]] = []
-            # 非授权工具：先广播所有 tool_start。读取型调用可并行；笔记
-            # 写入与语音按顺序执行，避免覆盖编辑或未播完就翻页。
-            for tc in non_auth_calls:
-                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
-                if evolution_event is not None:
-                    yield _sse(evolution_event)
-                yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
-                            "input": tc["args"]})
-
+            # 混合 MCP 与语音时按模型给出的次序执行，避免按授权类别重排。
+            # 不含语音的普通 MCP 批次沿原有调度，保持兼容。
+            from tlb_agent.mcp import gate as mcp_gate
+            ordered_mcp_speech = (any(tc["name"] == "speak_text" for tc, _ in _auth_flags)
+                                  and any(mcp_gate.is_mcp_tool(tc["name"]) for tc, _ in _auth_flags))
+            execution_groups = (
+                [([], [tc]) if need else ([tc], []) for tc, need in _auth_flags]
+                if ordered_mcp_speech else [(non_auth_calls, auth_calls)]
+            )
             packs_changed = False
             project_changed = False
             newly_loaded_packs: list[dict] = []
             pack_ids_before_execution = set(pack_state["loaded_ids"])
             speech_interrupted = False
+            failed_mcp_servers: set[str] = set()
 
-            if non_auth_calls:
-                note_write_tools = {"write_file", "edit_file"}
-                from tlb_agent.core.companion_goal_phases import current_execution
-                if current_execution() is not None or any(tc["name"] in note_write_tools | {"speak_text"} for tc in non_auth_calls):
-                    results = []
-                    for tc in non_auth_calls:
-                        if speech_interrupted:
-                            results.append((tc, '{"ok":false,"skipped":true,"reason":"语音未确认播完，本批后续操作未执行；先响应用户或核对状态。"}', False, []))
+            def blocked_by_prior_failure(name: str) -> bool:
+                if not speech_interrupted:
+                    return False
+                if not ordered_mcp_speech or not failed_mcp_servers or name == "speak_text":
+                    return True
+                if not mcp_gate.is_mcp_tool(name):
+                    return False
+                from tlb_agent.mcp import adapter as mcp_adapter
+                entry = mcp_adapter.lookup_tool(name)
+                return (entry[0] if entry else name) in failed_mcp_servers
+
+            for non_auth_calls, auth_calls in execution_groups:
+                # 非授权工具：先广播所有 tool_start。读取型调用可并行；笔记
+                # 写入与语音按顺序执行，避免覆盖编辑或未播完就翻页。
+                for tc in non_auth_calls:
+                    evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                    if evolution_event is not None:
+                        yield _sse(evolution_event)
+                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                                "input": tc["args"]})
+
+                if non_auth_calls:
+                    note_write_tools = {"write_file", "edit_file"}
+                    from tlb_agent.core.companion_goal_phases import current_execution
+                    if speech_interrupted or current_execution() is not None or any(tc["name"] in note_write_tools | {"speak_text"} for tc in non_auth_calls):
+                        results = []
+                        for tc in non_auth_calls:
+                            if blocked_by_prior_failure(tc["name"]):
+                                results.append((tc, '{"ok":false,"skipped":true,"reason":"前序相关操作未确认完成，本批后续相关操作未执行；先响应用户或核对状态。"}', False, []))
+                                continue
+                            result = await _run_tool(tc)
+                            results.append(result)
+                            if tc["name"] == "speak_text" and not result[2]:
+                                speech_interrupted = True
+                    else:
+                        results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
+                    for tc, output, ok, display in results:
+                        if tc["name"] == "switch_project" and ok:
+                            try:
+                                selection = json.loads(output)
+                                authoritative_project_id, bound_workspace, project_prompt, project_events = await _activate_b_project_selection(req, selection)
+                            except Exception as exc:
+                                output, ok = f"切换项目失败，保留原项目：{exc}", False
+                                tool_execution_ledger.record_error(tc["name"], source="parent", error=exc)
+                            else:
+                                tool_execution_ledger.record_result(tc["name"], source="parent", output=output)
+                                is_project_bound = True
+                                authoritative_context_scope = None
+                                authoritative_chapter_id = None
+                                project_changed = True
+                                evolution_event = evolution_lifecycle.finish(succeeded=True)
+                                if evolution_event:
+                                    yield _sse(evolution_event)
+                                evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, bound_workspace or "")
+                                yield _sse({"type": "project_switched", "project_id": authoritative_project_id,
+                                            "project_title": selection["project_title"],
+                                            "workspace_available": bool(bound_workspace)})
+                                for project_event in project_events:
+                                    yield _sse(project_event)
+                        round_executions.append({
+                            "name": tc["name"],
+                            "args": tc.get("args") or {},
+                            "output": output,
+                        })
+                        end_event = {
+                            "type": "tool_end", "name": tc["name"], "call_id": tc["id"],
+                            "output": output, "ok": ok,
+                        }
+                        if display:
+                            end_event["display"] = display
+                        yield _sse(end_event)
+                        # 工具返回成功不等于已绑定；此事件只让 UI 呈现用户确认卡。
+                        if tc["name"] == "suggest_project_binding":
+                            try:
+                                suggestion = json.loads(output)
+                            except (TypeError, json.JSONDecodeError):
+                                suggestion = None
+                            project = suggestion.get("project") if isinstance(suggestion, dict) else None
+                            if isinstance(project, dict) and suggestion.get("requires_user_confirmation"):
+                                yield _sse({
+                                    "type": "project_binding_suggested",
+                                    "project": project,
+                                    "reason": str(suggestion.get("reason") or ""),
+                                })
+                        # 技能加载事件：让前端知道 Agent 动态加载了某个技能
+                        if tc["name"] == "load_skill":
+                            import re
+                            m = re.search(r"<!-- skill_loaded: ([^|]+) \| (.+) -->", output)
+                            if m:
+                                yield _sse({
+                                    "type": "skill_loaded",
+                                    "skill_id": m.group(1).strip(),
+                                    "skill_name": m.group(2).strip(),
+                                })
+                        # 工具包加载事件：本轮末尾统一重绑 tools/tool_map/llm_with_tools
+                        if tc["name"] == "load_tool_pack" and "<!-- tool_pack_loaded:" in output:
+                            import re
+                            m = re.search(r"<!-- tool_pack_loaded: ([^|]+) \| (.+) -->", output)
+                            if m:
+                                packs_changed = True
+                                newly_loaded_packs.append({
+                                    "id": m.group(1).strip(),
+                                    "name": m.group(2).strip(),
+                                })
+                        messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
+                        if tc["name"] == "switch_project" and ok and project_changed:
+                            messages.append(SystemMessage(content=project_prompt))
+
+                    # A nested Deep Analysis run may call load_tool_pack internally.
+                    # ContextVar state is shared within this request, so detect the
+                    # delta and rebind the parent tool surface for its next round too.
+                    known_new_ids = {item["id"] for item in newly_loaded_packs}
+                    for pack_id in sorted(set(pack_state["loaded_ids"]) - pack_ids_before_execution):
+                        if pack_id in known_new_ids:
                             continue
-                        result = await _run_tool(tc)
-                        results.append(result)
-                        if tc["name"] == "speak_text" and not result[2]:
-                            speech_interrupted = True
-                else:
-                    results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
-                for tc, output, ok, display in results:
-                    if tc["name"] == "switch_project" and ok:
-                        try:
-                            selection = json.loads(output)
-                            authoritative_project_id, bound_workspace, project_prompt, project_events = await _activate_b_project_selection(req, selection)
-                        except Exception as exc:
-                            output, ok = f"切换项目失败，保留原项目：{exc}", False
-                            tool_execution_ledger.record_error(tc["name"], source="parent", error=exc)
+                        meta = get_pack_meta(pack_id)
+                        if meta is not None:
+                            packs_changed = True
+                            newly_loaded_packs.append(meta)
+
+                # 授权类工具：逐个串行弹窗等待用户确认
+                for tc in auth_calls:
+                    from tlb_agent.tools.vision import invalidate_image_run_cache
+                    invalidate_image_run_cache()
+                    if blocked_by_prior_failure(tc["name"]):
+                        output = '{"ok":false,"skipped":true,"reason":"前序相关操作未确认完成，本批后续相关操作未执行；先响应用户或核对状态。"}'
+                        yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"], "input": tc["args"]})
+                        yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"], "output": output, "ok": False})
+                        messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
+                        continue
+                    fn = tool_map.get(tc["name"])
+                    evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                    if evolution_event is not None:
+                        yield _sse(evolution_event)
+                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                                "input": tc["args"]})
+                    mcp_denial: str | None = None
+                    approved = False
+                    decision = None
+                    from tlb_agent.mcp import gate as mcp_gate
+
+                    if mcp_gate.is_mcp_tool(tc["name"]):
+                        # 第三方 MCP 工具走 MCP 三档策略（本会话 / 始终 选项由该通道提供）。
+                        plan = mcp_gate.precheck(
+                            tc["name"],
+                            sorted((tc.get("args") or {}).keys()),
+                            session_id=req.session_id,
+                        )
+                        if plan["kind"] == "approval":
+                            waiter = begin_auth(plan["approval_id"])
+                            yield _sse({"type": "auth_required", **plan["event"]})
+                            approved_mcp = await wait_auth(waiter, plan["approval_id"])
+                            mcp_denial = mcp_gate.finalize(plan["approval_id"], approved_mcp)
+                            # 统一执行判定用的是 approved：MCP 分支只写 approved_mcp 时，
+                            # 用户点了「始终允许」仍会被下面的 `elif not approved` 判成拒绝，
+                            # 工具根本不会执行（审计里却是 user_always）。
+                            approved = approved_mcp
+                        elif plan["kind"] == "deny":
+                            mcp_denial = str(plan["message"])
                         else:
-                            tool_execution_ledger.record_result(tc["name"], source="parent", output=output)
-                            is_project_bound = True
-                            authoritative_context_scope = None
-                            authoritative_chapter_id = None
-                            project_changed = True
-                            evolution_event = evolution_lifecycle.finish(succeeded=True)
-                            if evolution_event:
-                                yield _sse(evolution_event)
-                            evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, bound_workspace or "")
-                            yield _sse({"type": "project_switched", "project_id": authoritative_project_id,
-                                        "project_title": selection["project_title"],
-                                        "workspace_available": bool(bound_workspace)})
-                            for project_event in project_events:
-                                yield _sse(project_event)
+                            approved = True
+                    else:
+                        decision = await approval_policy.decide(
+                            tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
+                        )
+                        if decision.kind == "ask_user":
+                            request_id = str(uuid.uuid4())
+                            waiter = begin_auth(request_id)
+                            yield _sse({
+                                "type": "auth_required",
+                                "request_id": request_id,
+                                "name": tc["name"],
+                                "detail": _auth_detail(tc["name"], tc["args"]),
+                            })
+                            approved = await wait_auth(waiter, request_id)
+                        else:
+                            approved = decision.approved
+                            yield _sse({
+                                "type": "approval_decision",
+                                "name": tc["name"],
+                                "decision": decision.kind,
+                                "reason": decision.reason,
+                                "source": decision.source,
+                                "mode": approval_policy.current_mode(),
+                            })
+                    execution_error: Exception | None = None
+                    ok = True
+                    try:
+                        if mcp_denial is not None:
+                            output = mcp_denial
+                            ok = False
+                        elif not approved:
+                            output = (
+                                decision.reason
+                                if decision is not None and decision.kind == "deny"
+                                else "用户拒绝了执行授权，该操作已取消。"
+                            )
+                            ok = False
+                        else:
+                            grant_error = await run_sync_write(
+                                _register_approved_tool_scope,
+                                tc["name"], tc["args"], req.session_id
+                            )
+                            if grant_error:
+                                output = grant_error
+                                ok = False
+                            elif fn is None:
+                                output = f"未知工具: {tc['name']}"
+                                ok = False
+                            else:
+                                from tlb_agent.tools.project_tools import validate_companion_project_selection
+                                await asyncio.to_thread(validate_companion_project_selection, req.session_id)
+                                from tlb_agent.core.companion_goal_phases import validate_execution
+                                validate_execution()
+                                from tlb_agent.core.companion_goal_policy import goal_tool_action
+                                async with goal_tool_action(tc["name"], tc["args"]):
+                                    from tlb_agent.core.companion_execution import invoke_owned_tool
+                                    output = await invoke_owned_tool(fn, tc["args"])
+                    except Exception as exc:
+                        from tlb_agent.core.companion_goal_policy import GoalActionPending
+                        if isinstance(exc, GoalActionPending):
+                            raise
+                        execution_error = exc
+                        output = f"工具执行错误: {exc}"
+                        ok = False
+                    if execution_error is None:
+                        record = tool_execution_ledger.record_result(
+                            tc["name"], source="parent", output=output,
+                            status=(("success" if ok else "denied" if mcp_denial is not None or not approved else "error")
+                                    if mcp_gate.is_mcp_tool(tc["name"]) else None),
+                        )
+                        if tc["name"] in {"shell_exec", "shell_exec_global"}:
+                            ok = ok and record.status == "success"
+                    else:
+                        tool_execution_ledger.record_error(
+                            tc["name"], source="parent", error=execution_error
+                        )
+                    if ordered_mcp_speech and mcp_gate.is_mcp_tool(tc["name"]) and not ok:
+                        speech_interrupted = True
+                        from tlb_agent.mcp import adapter as mcp_adapter
+                        failed_entry = mcp_adapter.lookup_tool(tc["name"])
+                        failed_mcp_servers.add(failed_entry[0] if failed_entry else tc["name"])
+                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
+                                "output": str(output), "ok": ok})
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
-                        "output": output,
+                        "output": str(output),
                     })
-                    end_event = {
-                        "type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                        "output": output, "ok": ok,
-                    }
-                    if display:
-                        end_event["display"] = display
-                    yield _sse(end_event)
-                    # 工具返回成功不等于已绑定；此事件只让 UI 呈现用户确认卡。
-                    if tc["name"] == "suggest_project_binding":
-                        try:
-                            suggestion = json.loads(output)
-                        except (TypeError, json.JSONDecodeError):
-                            suggestion = None
-                        project = suggestion.get("project") if isinstance(suggestion, dict) else None
-                        if isinstance(project, dict) and suggestion.get("requires_user_confirmation"):
-                            yield _sse({
-                                "type": "project_binding_suggested",
-                                "project": project,
-                                "reason": str(suggestion.get("reason") or ""),
-                            })
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re
-                        m = re.search(r"<!-- skill_loaded: ([^|]+) \| (.+) -->", output)
+                        m = re.search(r"<!-- skill_loaded: ([^|]+) \| (.+) -->", str(output))
                         if m:
                             yield _sse({
                                 "type": "skill_loaded",
                                 "skill_id": m.group(1).strip(),
                                 "skill_name": m.group(2).strip(),
                             })
-                    # 工具包加载事件：本轮末尾统一重绑 tools/tool_map/llm_with_tools
-                    if tc["name"] == "load_tool_pack" and "<!-- tool_pack_loaded:" in output:
-                        import re
-                        m = re.search(r"<!-- tool_pack_loaded: ([^|]+) \| (.+) -->", output)
-                        if m:
-                            packs_changed = True
-                            newly_loaded_packs.append({
-                                "id": m.group(1).strip(),
-                                "name": m.group(2).strip(),
-                            })
-                    messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
-                    if tc["name"] == "switch_project" and ok and project_changed:
-                        messages.append(SystemMessage(content=project_prompt))
+                    messages.append(ToolMessage(content=str(output), tool_call_id=tc["id"]))
 
-                # A nested Deep Analysis run may call load_tool_pack internally.
-                # ContextVar state is shared within this request, so detect the
-                # delta and rebind the parent tool surface for its next round too.
-                known_new_ids = {item["id"] for item in newly_loaded_packs}
-                for pack_id in sorted(set(pack_state["loaded_ids"]) - pack_ids_before_execution):
-                    if pack_id in known_new_ids:
-                        continue
-                    meta = get_pack_meta(pack_id)
-                    if meta is not None:
-                        packs_changed = True
-                        newly_loaded_packs.append(meta)
-
-            # 授权类工具：逐个串行弹窗等待用户确认
-            for tc in auth_calls:
-                if speech_interrupted:
-                    output = '{"ok":false,"skipped":true,"reason":"语音未确认播完，本批后续操作未执行；先响应用户或核对状态。"}'
-                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"], "input": tc["args"]})
-                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"], "output": output, "ok": False})
-                    messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
-                    continue
-                fn = tool_map.get(tc["name"])
-                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
-                if evolution_event is not None:
-                    yield _sse(evolution_event)
-                yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
-                            "input": tc["args"]})
-                mcp_denial: str | None = None
-                approved = False
-                decision = None
-                from tlb_agent.mcp import gate as mcp_gate
-
-                if mcp_gate.is_mcp_tool(tc["name"]):
-                    # 第三方 MCP 工具走 MCP 三档策略（本会话 / 始终 选项由该通道提供）。
-                    plan = mcp_gate.precheck(
-                        tc["name"],
-                        sorted((tc.get("args") or {}).keys()),
-                        session_id=req.session_id,
-                    )
-                    if plan["kind"] == "approval":
-                        waiter = begin_auth(plan["approval_id"])
-                        yield _sse({"type": "auth_required", **plan["event"]})
-                        approved_mcp = await wait_auth(waiter, plan["approval_id"])
-                        mcp_denial = mcp_gate.finalize(plan["approval_id"], approved_mcp)
-                        # 统一执行判定用的是 approved：MCP 分支只写 approved_mcp 时，
-                        # 用户点了「始终允许」仍会被下面的 `elif not approved` 判成拒绝，
-                        # 工具根本不会执行（审计里却是 user_always）。
-                        approved = approved_mcp
-                    elif plan["kind"] == "deny":
-                        mcp_denial = str(plan["message"])
-                    else:
-                        approved = True
-                else:
-                    decision = await approval_policy.decide(
-                        tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
-                    )
-                    if decision.kind == "ask_user":
-                        request_id = str(uuid.uuid4())
-                        waiter = begin_auth(request_id)
-                        yield _sse({
-                            "type": "auth_required",
-                            "request_id": request_id,
-                            "name": tc["name"],
-                            "detail": _auth_detail(tc["name"], tc["args"]),
-                        })
-                        approved = await wait_auth(waiter, request_id)
-                    else:
-                        approved = decision.approved
-                        yield _sse({
-                            "type": "approval_decision",
-                            "name": tc["name"],
-                            "decision": decision.kind,
-                            "reason": decision.reason,
-                            "source": decision.source,
-                            "mode": approval_policy.current_mode(),
-                        })
-                execution_error: Exception | None = None
-                ok = True
-                try:
-                    if mcp_denial is not None:
-                        output = mcp_denial
-                        ok = False
-                    elif not approved:
-                        output = (
-                            decision.reason
-                            if decision is not None and decision.kind == "deny"
-                            else "用户拒绝了执行授权，该操作已取消。"
-                        )
-                        ok = False
-                    else:
-                        grant_error = await run_sync_write(
-                            _register_approved_tool_scope,
-                            tc["name"], tc["args"], req.session_id
-                        )
-                        if grant_error:
-                            output = grant_error
-                            ok = False
-                        elif fn is None:
-                            output = f"未知工具: {tc['name']}"
-                            ok = False
-                        else:
-                            from tlb_agent.tools.project_tools import validate_companion_project_selection
-                            await asyncio.to_thread(validate_companion_project_selection, req.session_id)
-                            from tlb_agent.core.companion_goal_phases import validate_execution
-                            validate_execution()
-                            from tlb_agent.core.companion_goal_policy import goal_tool_action
-                            async with goal_tool_action(tc["name"], tc["args"]):
-                                from tlb_agent.core.companion_execution import invoke_owned_tool
-                                output = await invoke_owned_tool(fn, tc["args"])
-                except Exception as exc:
-                    from tlb_agent.core.companion_goal_policy import GoalActionPending
-                    if isinstance(exc, GoalActionPending):
-                        raise
-                    execution_error = exc
-                    output = f"工具执行错误: {exc}"
-                    ok = False
-                if execution_error is None:
-                    record = tool_execution_ledger.record_result(
-                        tc["name"], source="parent", output=output
-                    )
-                    if tc["name"] in {"shell_exec", "shell_exec_global"}:
-                        ok = ok and record.status == "success"
-                else:
-                    tool_execution_ledger.record_error(
-                        tc["name"], source="parent", error=execution_error
-                    )
-                yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                            "output": str(output), "ok": ok})
-                round_executions.append({
-                    "name": tc["name"],
-                    "args": tc.get("args") or {},
-                    "output": str(output),
-                })
-                # 技能加载事件：让前端知道 Agent 动态加载了某个技能
-                if tc["name"] == "load_skill":
-                    import re
-                    m = re.search(r"<!-- skill_loaded: ([^|]+) \| (.+) -->", str(output))
-                    if m:
-                        yield _sse({
-                            "type": "skill_loaded",
-                            "skill_id": m.group(1).strip(),
-                            "skill_name": m.group(2).strip(),
-                        })
-                messages.append(ToolMessage(content=str(output), tool_call_id=tc["id"]))
 
             # 同名工具常用于迭代搜索、分页或分段读取。等拿到执行结果后，再仅对
             # “同名 + 同参数 + 同结果/同失败状态”的连续无进展调用做自检。

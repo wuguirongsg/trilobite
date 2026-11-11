@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import mimetypes
+from contextvars import ContextVar, Token
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage
@@ -15,6 +17,23 @@ from tlb_agent.tools.files import IMAGE_EXTS, _safe
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10MB
 SUPPORTED_IMAGE_EXTS = IMAGE_EXTS
+_image_run_cache: ContextVar[dict | None] = ContextVar("image_run_cache", default=None)
+
+
+def bind_image_run_cache() -> Token:
+    """每次 Agent 运行独立缓存，绝不跨会话或跨运行复用。"""
+    return _image_run_cache.set({"generation": 0, "results": {}})
+
+
+def reset_image_run_cache(token: Token) -> None:
+    _image_run_cache.reset(token)
+
+
+def invalidate_image_run_cache() -> None:
+    cache = _image_run_cache.get()
+    if cache is not None:
+        cache["generation"] += 1
+        cache["results"].clear()
 
 
 def _resolve_image_path(raw_path: str) -> Path:
@@ -121,6 +140,14 @@ async def _async_read_image(
         vision_llm = get_llm(settings, purpose="background")
 
     clean_prompt = prompt.strip() if prompt and prompt.strip() else "请详细描述这张图片的可见内容，包括文字、UI 布局、图表、代码及关键细节。"
+    cache = _image_run_cache.get()
+    cache_key = (hashlib.sha256(data_url.encode("ascii")).hexdigest(), clean_prompt,
+                 settings.tlb_vision_enabled, settings.tlb_vision_provider, settings.tlb_vision_model,
+                 settings.tlb_vision_base_url, settings.tlb_llm_provider, settings.tlb_llm_model,
+                 settings.tlb_llm_base_url)
+    generation = cache["generation"] if cache is not None else None
+    if cache is not None and cache_key in cache["results"]:
+        return f"### 图片识别结果: {file_path.name}\n\n{cache['results'][cache_key]}"
     messages = [
         HumanMessage(content=[
             {"type": "text", "text": clean_prompt},
@@ -131,7 +158,12 @@ async def _async_read_image(
     try:
         response = await vision_llm.ainvoke(messages)
         text = response.content if isinstance(response.content, str) else str(response.content)
-        return f"### 图片识别结果: {file_path.name}\n\n{text.strip()}"
+        text = text.strip()
+        if cache is not None and cache["generation"] == generation:
+            if len(cache["results"]) >= 16:
+                cache["results"].pop(next(iter(cache["results"])))
+            cache["results"][cache_key] = text
+        return f"### 图片识别结果: {file_path.name}\n\n{text}"
     except Exception as e:
         if is_dedicated:
             return (

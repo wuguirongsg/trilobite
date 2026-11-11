@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,6 +88,47 @@ def test_external_once_is_consumed_after_single_use():
     assert "需要用户授权" in tool.invoke({"text": "x"})
 
 
+def test_read_once_is_consumed_after_single_use():
+    _connected_server()
+    tool = _tool(f"mcp_{SID.replace('-', '_')}__echo")
+    approval = tool.invoke({"text": "x"}).split("审批编号 ")[1].split("。")[0]
+    policy.resolve_approval(approval, "once")
+    assert "x" in tool.invoke({"text": "x"})
+    assert "需要用户授权" in tool.invoke({"text": "x"})
+
+
+def test_once_grant_consumption_is_atomic():
+    from concurrent.futures import ThreadPoolExecutor
+
+    server = _connected_server()
+    approval = policy.request_approval(server, "echo", "read", "sess-1")
+    policy.resolve_approval(approval, "once")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        decisions = list(pool.map(lambda _: policy.decide(server, "echo", "sess-1")[0], range(8)))
+    assert decisions.count("allow") == 1
+
+
+def test_tier_change_revokes_only_changed_tool_and_rejects_stale_approval():
+    server = _connected_server()
+    other = _connected_server("other-service")
+    for sid in (server.id, other.id):
+        current = store.get_server(sid)
+        approval = policy.request_approval(current, "echo", "read", "sess-1")
+        policy.resolve_approval(approval, "always")
+    approval = policy.request_approval(store.get_server(server.id), "add", "read", "sess-1")
+    policy.resolve_approval(approval, "always")
+    stale = policy.request_approval(store.get_server(server.id), "echo", "read", "sess-1")
+    store.update_server(server.id, tool_tiers={"echo": "write"})
+    assert policy.decide(server, "echo", "sess-1")[0] == "deny"
+    with pytest.raises(policy.PolicyError, match="权限或状态已变化"):
+        policy.resolve_approval(stale, "always")
+    assert policy.decide(store.get_server(server.id), "echo", "sess-1")[0] == "need_approval"
+    assert policy.decide(store.get_server(other.id), "echo", "sess-1")[0] == "allow"
+    assert policy.decide(store.get_server(server.id), "add", "sess-1")[0] == "allow"
+    store.update_server(server.id, tool_tiers={})
+    assert policy.decide(store.get_server(server.id), "echo", "sess-1")[0] == "need_approval"
+
+
 def test_external_cannot_be_always_even_via_tool_override():
     server = _connected_server()
     store.update_server(server.id, tool_tiers={"echo": "external"})
@@ -137,3 +179,40 @@ def test_audit_records_names_not_values(env):
     assert "TOP-SECRET-ARG" not in raw
     assert any(r["outcome"] == "ok" for r in rows)
     assert any(r["decision"] == "need_approval" for r in rows)
+
+
+def test_result_preserves_structured_and_non_text_content(env, monkeypatch):
+    _connected_server()
+    tool = _tool(f"mcp_{SID.replace('-', '_')}__echo")
+    approval = tool.invoke({"text": "x"}).split("审批编号 ")[1].split("。")[0]
+    policy.resolve_approval(approval, "session")
+    result = SimpleNamespace(content=[SimpleNamespace(text="visible"), SimpleNamespace(text=None)],
+                             structuredContent={"rows": [1, 2]}, isError=False)
+    monkeypatch.setattr(client, "call_tool", lambda *_: result)
+    output = tool.invoke({"text": "x"})
+    assert "visible" in output and '"rows": [1, 2]' in output
+    assert "非文本内容" in output
+    assert list(Path(env).rglob("mcp-output/*.txt"))
+
+
+def test_real_mcp_image_content_is_preserved(env):
+    from mcp.types import CallToolResult, ImageContent
+
+    result = CallToolResult(content=[ImageContent(type="image", data="aGVsbG8=", mimeType="image/png")])
+    output = adapter._extract_text(result, SID)
+    assert "非文本内容" in output
+    saved = json.loads(next(Path(env).rglob("mcp-output/*.txt")).read_text())
+    assert saved[0]["data"] == "aGVsbG8=" and saved[0]["mimeType"] == "image/png"
+
+
+def test_protocol_error_does_not_look_like_success(monkeypatch):
+    from langchain_core.tools import ToolException
+
+    _connected_server()
+    tool = _tool(f"mcp_{SID.replace('-', '_')}__echo")
+    approval = tool.invoke({"text": "x"}).split("审批编号 ")[1].split("。")[0]
+    policy.resolve_approval(approval, "session")
+    monkeypatch.setattr(client, "call_tool", lambda *_: SimpleNamespace(
+        content=[SimpleNamespace(text="denied")], structuredContent=None, isError=True))
+    with pytest.raises(ToolException, match="denied"):
+        tool.invoke({"text": "x"})

@@ -54,6 +54,8 @@ export interface VoiceContext {
   allowed: boolean;
   key_saved: boolean;
   sidecar_port: number | null;
+  /** Host window state; unlike document.hidden this remains true when another app covers it. */
+  window_visible?: boolean;
 }
 export interface VoiceStatus {
   config: VoiceConfig;

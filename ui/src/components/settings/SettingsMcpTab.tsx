@@ -408,15 +408,45 @@ export function SettingsMcpTab() {
                 </select>
               </label>
 
-              {s.status === "needs_reconfirm" && (
+              {(s.tool_names ?? []).length > 0 && (
+                <details className="rounded-lg border border-outline-variant/30 p-3">
+                  <summary className="cursor-pointer text-xs font-semibold">{t("mcp.settings.tool_tiers_title")}</summary>
+                  <p className="mt-1 text-2xs text-on-surface-variant">{t("mcp.settings.tool_tiers_hint")}</p>
+                  <div className="mt-2 space-y-2">
+                    {(s.tool_names ?? []).map((name) => (
+                      <label key={name} className="flex items-center justify-between gap-2 text-2xs">
+                        <span className="min-w-0 break-all font-mono">{name}</span>
+                        <select
+                          aria-label={`${t("mcp.settings.tool_tiers_title")} ${name}`}
+                          disabled={actionBusy}
+                          value={s.tool_tiers[name] ?? ""}
+                          onChange={(e) => {
+                            const tiers = { ...s.tool_tiers };
+                            if (e.target.value) tiers[name] = e.target.value;
+                            else delete tiers[name];
+                            void run(`tool-tier:${s.id}:${name}`, () => patchMcpServer(s.id, { tool_tiers: tiers }));
+                          }}
+                        >
+                          <option value="">{t("mcp.settings.tool_tier_default")}</option>
+                          <option value="read">{t("mcp.settings.tier_read")}</option>
+                          <option value="write">{t("mcp.settings.tier_write")}</option>
+                          <option value="external">{t("mcp.settings.tier_external")}</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {(s.status === "needs_reconfirm" || Boolean(s.pending_fingerprint)) && (
                 <div className="space-y-2 rounded-lg border border-amber-300/60 bg-amber-50/60 p-3">
                   <div className="text-xs font-semibold text-amber-800">{t("mcp.settings.fingerprint_title")}</div>
                   <p className="text-2xs text-amber-800/80">
                     {t("mcp.settings.fingerprint_hint")}
                   </p>
-                  {diffCount === 0 ? (
+                  {diffCount === 0 && !(diff.instructions_changed ?? []).length ? (
                     <p className="text-2xs text-on-surface-variant/60">{t("mcp.settings.diff_first")}</p>
-                  ) : (
+                  ) : diffCount > 0 ? (
                     <ul className="space-y-1 text-2xs">
                       {(["added", "removed", "changed"] as const).map((kind) =>
                         (diff[kind] ?? []).length > 0 ? (
@@ -427,6 +457,12 @@ export function SettingsMcpTab() {
                         ) : null,
                       )}
                     </ul>
+                  ) : null}
+                  {(s.pending_instructions || (diff.instructions_changed ?? []).length > 0) && (
+                    <div className="text-2xs text-on-surface-variant">
+                      <div className="font-semibold">{t("mcp.settings.instructions_title")}</div>
+                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words">{s.pending_instructions || t("mcp.settings.instructions_empty")}</pre>
+                    </div>
                   )}
                   <button
                     type="button"

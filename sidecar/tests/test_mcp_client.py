@@ -70,3 +70,23 @@ def test_bad_command_reports_readable_error():
     )
     with pytest.raises(client.McpClientError):
         client.connect(server)
+
+
+def test_lost_reply_does_not_replay_side_effect(monkeypatch):
+    server = _fixture_server("fixture-lost")
+    conn = client.connect(server)
+    calls = []
+
+    def fail_after_send(coro, timeout):
+        coro.close()
+        calls.append(timeout)
+        raise OSError("connection lost after action")
+
+    monkeypatch.setattr(client, "_run", fail_after_send)
+    disconnected = []
+    monkeypatch.setattr(client, "disconnect", lambda sid: disconnected.append(sid))
+    with pytest.raises(client.McpClientError, match="结果未知"):
+        client.call_tool(server, "echo", {"text": "action"})
+    assert len(calls) == 1
+    assert disconnected == [server.id]
+    assert client.connection(server.id) is conn

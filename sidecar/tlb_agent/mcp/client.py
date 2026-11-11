@@ -2,7 +2,7 @@
 
 - 每个服务一个 ``_Connection``，握手后缓存 tools/list 结果与指纹；
 - 单次调用带超时，超时返回明确错误而非挂起；
-- 崩溃后按退避重连，超过上限标记失败；
+- 断线后重新验证服务；已发送调用结果未知时不自动重放；
 - sidecar 退出时（atexit）关闭全部连接，回收子进程。
 """
 
@@ -12,7 +12,6 @@ import asyncio
 import atexit
 import shlex
 import threading
-import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,8 +22,6 @@ from tlb_agent.mcp.store import McpServer
 
 CALL_TIMEOUT_SECONDS = 60.0
 CONNECT_TIMEOUT_SECONDS = 30.0
-MAX_RESTARTS = 3
-_BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 
 
 class McpClientError(RuntimeError):
@@ -39,6 +36,7 @@ class _Connection:
     tools: list[Any]
     fingerprint: str
     snapshot: list[dict[str, Any]]
+    instructions: str = ""
     restarts: int = 0
 
 
@@ -91,7 +89,7 @@ async def _open(server: McpServer) -> _Connection:
                 streamablehttp_client(server.url, headers=headers or None)
             )
         session = await stack.enter_async_context(ClientSession(read, write))
-        await asyncio.wait_for(session.initialize(), CONNECT_TIMEOUT_SECONDS)
+        initialized = await asyncio.wait_for(session.initialize(), CONNECT_TIMEOUT_SECONDS)
         listed = await asyncio.wait_for(session.list_tools(), CONNECT_TIMEOUT_SECONDS)
         tools = list(listed.tools)
         return _Connection(
@@ -101,6 +99,7 @@ async def _open(server: McpServer) -> _Connection:
             tools=tools,
             fingerprint=compute_fingerprint(tools),
             snapshot=snapshot(tools),
+            instructions=getattr(initialized, "instructions", None) or "",
         )
     except BaseException:
         await stack.aclose()
@@ -141,24 +140,25 @@ async def _call(conn: _Connection, tool: str, arguments: dict[str, Any]) -> Any:
 
 
 def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
-    """调用工具；连接断开时按退避重连，超过上限抛出 McpClientError。"""
-    last_error = ""
-    for attempt in range(MAX_RESTARTS + 1):
+    """调用一次；发送后的连接异常不代表服务未执行，不能盲目重放。"""
+    conn = _connections.get(server.id)
+    if conn is None:
+        # 重连必须经过与首次连接相同的元数据确认闸门。
+        from tlb_agent.mcp import adapter
+
+        verified = adapter.connect_verified(server.id)
+        if verified.status != "connected":
+            raise McpClientError(f"服务重新连接未通过确认（状态：{verified.status}），未发送调用")
         conn = _connections.get(server.id)
-        try:
-            if conn is None:
-                conn = connect(server)
-            return _run(_call(conn, tool, arguments), CALL_TIMEOUT_SECONDS + 5)
-        except McpClientError as exc:
-            last_error = str(exc)
-            if "超时" in last_error:
-                raise
-        except Exception as exc:  # noqa: BLE001
-            last_error = type(exc).__name__
-            _connections.pop(server.id, None)
-        if attempt < MAX_RESTARTS:
-            time.sleep(_BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)])
-    raise McpClientError(f"服务多次重启仍失败：{last_error}")
+        if conn is None:
+            raise McpClientError("服务连接不可用，未发送调用")
+    try:
+        return _run(_call(conn, tool, arguments), CALL_TIMEOUT_SECONDS + 5)
+    except Exception as exc:
+        disconnect(server.id)
+        raise McpClientError(
+            f"调用结果未知（{type(exc).__name__}）；可能已经执行，请先核对状态，未自动重试"
+        ) from exc
 
 
 def shutdown_all() -> None:

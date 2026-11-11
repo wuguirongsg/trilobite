@@ -2756,10 +2756,11 @@
       "acceptance": "服务initialize说明有界标来源进入实际上下文；新字段缺省兼容、版本化指纹迁移不误停旧服务；文本/结构化/图像及资源内容保真可回读，正常空业务结果不误判，通用层无WPS应用逻辑。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D01",
-      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
+      "note": "0.4.68首轮experimental：已确认的服务说明进入提示，旧服务说明待审但工具保持可用；错误区分、structuredContent及非文本落盘已接，直接多模态交付仍待补。174后端/51前端；真实服务与完整验收待续。",
+      "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     },
     {
       "id": "feat-mcp-desktop-execution",
@@ -2770,10 +2771,11 @@
         "feat-mcp-desktop-contract"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D02",
-      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
+      "note": "0.4.68首轮experimental：read一次授权原子消费、工具档位变更定向撤销旧授权/拒绝过期审批；丢回执不重发并重连复核；MCP和讲解混合批按序。未自动迁移真实macos-use权限，能力资源级并行/安全重试待完成。174后端/51前端。",
+      "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     },
     {
       "id": "feat-mcp-external-presentation-speech",
@@ -2784,10 +2786,11 @@
         "feat-mcp-desktop-execution"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D03",
-      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
+      "note": "0.4.68首轮experimental：Host报告窗口可见及最小化，外部窗口覆盖与真正隐藏区分，保留播放回执/取消；单测及编译通过，真实macOS WPS/其他应用及音频待验。",
+      "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     },
     {
       "id": "feat-mcp-desktop-observation",
@@ -2798,10 +2801,11 @@
         "feat-mcp-external-presentation-speech"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-11-mcp-desktop-repair-plan.md",
       "plan_task": "D04",
-      "note": "2026-11-11用户授权先规划并纠正为通用MCP修复；旧id/description保留用于追踪，通用层不写WPS专用逻辑，D06兼容性为交付门槛；尚未实施。"
+      "note": "0.4.68部分experimental：运行内相同图像与问题的成功识别可缓存，其他工具动作及跨运行失效，迟到结果不复活；直接多模态投递、桌面能力适配、可靠坐标映射和真实提速对照未完成。",
+      "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
     },
     {
       "id": "feat-mcp-wps-presentation-verify",

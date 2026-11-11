@@ -136,3 +136,65 @@ def test_main_react_serializes_ui_and_speech_in_model_order(tmp_path, monkeypatc
         ends = [e for e in events if e.get("type") == "tool_end"]
         assert next(e for e in ends if e["call_id"] == "two")["ok"] is False
         assert json.loads(next(e for e in ends if e["call_id"] == "three")["output"])["skipped"] is True
+
+
+@pytest.mark.parametrize("speech_first,desktop_fails,other_service", [(False, False, False), (True, False, False), (False, True, False), (False, True, True)])
+def test_mcp_and_speech_follow_model_order(tmp_path, monkeypatch, speech_first, desktop_fails, other_service):
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.tools import StructuredTool, ToolException
+    from tlb_agent.agents import research_agent as agent
+    from tlb_agent.core.chat_observer import parse_sse_payload
+    from tlb_agent.mcp import adapter, gate
+
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_REFLECTION_BEFORE_SAVE", "false")
+    monkeypatch.setattr(agent, "_get_model_tier", lambda: "full")
+    monkeypatch.setattr(agent, "_memory_prompt_blocks", lambda *a: "")
+    monkeypatch.setattr(agent, "_tool_needs_auth", lambda name, args, *_: name in {"mcp_desktop", "mcp_other"})
+    monkeypatch.setattr(gate, "is_mcp_tool", lambda name: name in {"mcp_desktop", "mcp_other"})
+    monkeypatch.setattr(adapter, "lookup_tool", lambda name: {"mcp_desktop": ("desktop", "action"), "mcp_other": ("other", "read")}.get(name))
+    monkeypatch.setattr(gate, "precheck", lambda *a, **kw: {"kind": "allow"})
+    def resolve(req):
+        req._run_scope_resolved = SimpleNamespace(binding=None)
+        req._run_bound_workspace = None
+        return str(tmp_path), "default", False, ""
+    monkeypatch.setattr(agent, "_resolve_run_workspace", resolve)
+    order = []
+    async def desktop():
+        order.append("desktop")
+        if desktop_fails:
+            raise ToolException("result unknown")
+        return "done"
+    async def speak():
+        order.append("speech")
+        return json.dumps({"ok": True, "playback_completed": True})
+    async def other():
+        order.append("other")
+        return "independent result"
+    tools = [StructuredTool.from_function(name="mcp_desktop", description="test", coroutine=desktop),
+             StructuredTool.from_function(name="speak_text", description="test", coroutine=speak),
+             StructuredTool.from_function(name="mcp_other", description="test", coroutine=other)]
+    monkeypatch.setattr(agent, "_build_tools", lambda *a, **kw: tools)
+    class Model:
+        def bind_tools(self, *a, **kw): return self
+    monkeypatch.setattr(agent, "get_llm", lambda *a, **kw: Model())
+    calls = [{"name": "mcp_desktop", "args": {}, "id": "d"},
+             {"name": "speak_text", "args": {}, "id": "s"}]
+    if other_service:
+        calls.insert(1, {"name": "mcp_other", "args": {}, "id": "o"})
+    if speech_first:
+        calls.reverse()
+    async def choose(model, messages, **kw):
+        result = (AIMessage(content="finished") if any(isinstance(m, ToolMessage) for m in messages)
+                  else AIMessage(content="", tool_calls=calls))
+        yield {"type": "__message__", "message": result}
+    monkeypatch.setattr(agent, "_astream_message_with_thought", choose)
+    async def exercise():
+        req = ChatRequest(session_id="order-test", messages=[{"role": "user", "content": "演示"}])
+        return [parse_sse_payload(e) async for e in agent.run_chat(req)]
+    events = asyncio.run(exercise())
+    assert not [e for e in events if e.get("type") == "error"]
+    assert order == (["speech", "desktop"] if speech_first else ["desktop", "other"] if other_service else ["desktop"] if desktop_fails else ["desktop", "speech"])
+    if desktop_fails:
+        speech_end = next(e for e in events if e.get("type") == "tool_end" and e.get("call_id") == "s")
+        assert json.loads(speech_end["output"])["skipped"] is True

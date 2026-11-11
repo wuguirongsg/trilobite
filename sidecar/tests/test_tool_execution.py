@@ -49,3 +49,9 @@ def test_timed_out_shell_is_not_successful_in_completion_ledger() -> None:
     ledger.record_result("shell_exec", source="parent", output="执行错误: shell=cmd.exe timed_out=true\nchecking")
     assert ledger.successful_tool_names() == []
 
+
+def test_explicit_protocol_status_preserves_business_error_field() -> None:
+    ledger = ToolExecutionLedger()
+    record = ledger.record_result("mcp_example__query", source="parent", output='{"error": "a field"}', status="success")
+    assert record.status == "success"
+

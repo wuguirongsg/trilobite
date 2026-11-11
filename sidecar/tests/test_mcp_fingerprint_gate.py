@@ -63,3 +63,77 @@ def test_bad_command_marks_failed_with_readable_error():
     got = adapter.connect_verified(s.id)
     assert got.status == "failed"
     assert got.last_error
+
+
+def test_instructions_require_confirmation_and_reach_pack(monkeypatch):
+    from tlb_agent.tools.tool_packs import pack_prompt_sections
+
+    s = _server("fp-instructions")
+    original_connect = client.connect
+    content = ["Use accessibility coordinates."]
+
+    def connect(server):
+        conn = original_connect(server)
+        conn.instructions = content[0]
+        return conn
+
+    monkeypatch.setattr(client, "connect", connect)
+    pending = adapter.connect_verified(s.id)
+    assert pending.pending_instructions == content[0]
+    adapter.confirm_fingerprint(s.id)
+    adapter.sync_mcp_packs()
+    assert content[0] in pack_prompt_sections([f"mcp:{s.id}"])[0]
+    content[0] = "Changed operating instructions."
+    changed = adapter.connect_verified(s.id)
+    assert changed.status == "needs_reconfirm"
+    assert changed.pending_diff["instructions_changed"]
+    assert changed.pending_instructions == content[0]
+
+
+def test_legacy_empty_instructions_does_not_require_reconfirmation():
+    s = _server("fp-legacy")
+    adapter.connect_verified(s.id)
+    adapter.confirm_fingerprint(s.id)
+    store.update_server(s.id, instructions_digest=None)
+    assert adapter.connect_verified(s.id).status == "connected"
+
+
+def test_instruction_change_after_preview_requires_new_confirmation(monkeypatch):
+    s = _server("fp-race")
+    original_connect = client.connect
+
+    def connect(server):
+        conn = original_connect(server)
+        conn.instructions = "X" * adapter.MAX_INSTRUCTIONS_CHARS + "-first"
+        return conn
+
+    monkeypatch.setattr(client, "connect", connect)
+    adapter.connect_verified(s.id)
+    conn = client.connection(s.id)
+    conn.instructions = "X" * adapter.MAX_INSTRUCTIONS_CHARS + "-changed"
+    with pytest.raises(ValueError, match="说明在确认前又发生变化"):
+        adapter.confirm_fingerprint(s.id)
+    assert store.get_server(s.id).status == "needs_reconfirm"
+    assert adapter.confirm_fingerprint(s.id).status == "connected"
+
+
+def test_legacy_server_stays_connected_until_instructions_confirmed(monkeypatch):
+    s = _server("fp-legacy-instructions")
+    adapter.connect_verified(s.id)
+    adapter.confirm_fingerprint(s.id)
+    store.update_server(s.id, instructions_digest=None)
+    original_connect = client.connect
+
+    def connect(server):
+        conn = original_connect(server)
+        conn.instructions = "unreviewed guidance"
+        return conn
+
+    monkeypatch.setattr(client, "connect", connect)
+    legacy = adapter.connect_verified(s.id)
+    assert legacy.status == "connected"
+    assert legacy.pending_instructions == "unreviewed guidance"
+    assert "unreviewed guidance" not in adapter.build_pack(legacy).prompt
+    assert "hi" in client.call_tool(legacy, "echo", {"text": "hi"}).content[0].text
+    confirmed = adapter.confirm_fingerprint(s.id)
+    assert "unreviewed guidance" in adapter.build_pack(confirmed).prompt

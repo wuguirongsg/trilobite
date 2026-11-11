@@ -47,6 +47,7 @@ class McpServer:
     project_id: str = ""  # scope=project 时有效
     default_tier: Tier = "read"
     tool_tiers: dict[str, str] = field(default_factory=dict)  # 工具级覆盖：工具名 → 档位
+    policy_version: int = 0
     status: ServerStatus = "draft"
     last_error: str = ""
     fingerprint: str = ""  # 已确认的工具指纹
@@ -54,6 +55,9 @@ class McpServer:
     tool_snapshot: list[dict[str, Any]] = field(default_factory=list)  # 已确认版本的工具快照（无密钥）
     pending_snapshot: list[dict[str, Any]] = field(default_factory=list)  # 待确认版本的工具快照
     pending_diff: dict[str, list[str]] = field(default_factory=dict)  # 待确认版本相对已确认版本的差异（UC4）
+    instructions_digest: str | None = None  # None 表示旧配置尚未记录，不能假装历史说明已确认
+    pending_instructions: str = ""
+    pending_instructions_digest: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -61,6 +65,7 @@ class McpServer:
         """可对外展示的视图（不含任何密钥值）。"""
         data = asdict(self)
         # 快照体积大且只供指纹比对，不对外展示；差异摘要 pending_diff 保留。
+        data["tool_names"] = [str(item.get("name", "")) for item in self.tool_snapshot if item.get("name")]
         data.pop("tool_snapshot", None)
         data.pop("pending_snapshot", None)
         return data
@@ -108,6 +113,8 @@ def _validate(server: McpServer) -> None:
         raise McpStoreError("项目作用域需要指定 project_id")
     if server.default_tier not in ("read", "write", "external"):
         raise McpStoreError("权限档只能是 read / write / external")
+    if any(tier not in ("read", "write", "external") for tier in server.tool_tiers.values()):
+        raise McpStoreError("工具权限档只能是 read / write / external")
     if server.status not in _VALID_STATUS:
         raise McpStoreError("非法状态")
     for name in server.env_names:
@@ -188,11 +195,13 @@ def update_server(server_id: str, **changes: Any) -> McpServer:
         if server_id not in data["servers"]:
             raise McpStoreError(f"找不到 MCP 服务：{server_id}")
         current = McpServer(**data["servers"][server_id])
+        old_default, old_tiers = current.default_tier, dict(current.tool_tiers)
         env = changes.pop("env", None)
         allowed = {
             "name", "transport", "command", "url", "scope", "project_id",
             "default_tier", "tool_tiers", "status", "last_error", "fingerprint",
             "pending_fingerprint", "tool_snapshot", "pending_snapshot", "pending_diff",
+            "instructions_digest", "pending_instructions", "pending_instructions_digest",
         }
         unknown = set(changes) - allowed
         if unknown:
@@ -206,6 +215,16 @@ def update_server(server_id: str, **changes: Any) -> McpServer:
             current.env_names = sorted(env.keys())
         current.updated_at = time.time()
         _validate(current)
+        if current.default_tier != old_default or current.tool_tiers != old_tiers:
+            from tlb_agent.mcp import policy
+
+            names = (set(old_tiers) | set(current.tool_tiers)
+                     | {str(t.get("name", "")) for t in current.tool_snapshot}
+                     | policy.granted_tool_names(server_id))
+            changed = {name for name in names if name
+                       and old_tiers.get(name, old_default) != current.tool_tiers.get(name, current.default_tier)}
+            policy.revoke_grants(server_id, changed)
+            current.policy_version += 1
         data["servers"][server_id] = asdict(current)
         _save_raw(data)
         return current

@@ -170,10 +170,9 @@ export async function speakAgentText(action: AppAction, signal?: AbortSignal): P
     && useAgentStore.getState().runsById[runId]?.status === "running");
   if (!live()) return result("needs_user", "原主Agent运行或当前会话已变化，未播放");
   if (signal?.aborted) return result("interrupted", "讲解已被打断，未播放");
-  if (explicitSpeech || useVoiceStore.getState().muted || useVoiceStore.getState().realtimeActive
-      || (typeof document !== "undefined" && document.hidden)) {
-    return result("needs_user", "语音被静音、占用或窗口不可见，未播放");
-  }
+  if (explicitSpeech) return result("needs_user", "另一段讲解正在播放，未播放");
+  if (useVoiceStore.getState().muted) return result("needs_user", "语音已静音，未播放");
+  if (useVoiceStore.getState().realtimeActive) return result("needs_user", "实时语音正在占用播放器，未播放");
   const remaining = Date.parse(action.expiresAt) - Date.now();
   if (!Number.isFinite(remaining) || remaining <= 0) return result("expired", "讲解请求已过期");
 
@@ -208,6 +207,11 @@ export async function speakAgentText(action: AppAction, signal?: AbortSignal): P
     await cancellation;
     const connection = await voiceConnection();
     if (!valid()) return;
+    if (connection.window_visible === false
+        || (typeof document !== "undefined" && document.hidden && connection.window_visible !== true)) {
+      finish("needs_user", "播放器窗口已隐藏或不可用，未播放");
+      return;
+    }
     const status = await (await voiceFetch(connection, "/status")).json();
     if (!valid()) return;
     if (connection.window_id !== "main" || !connection.allowed || !status.enabled
@@ -360,7 +364,16 @@ async function pumpNarration() {
   } }
 }
 const onPageHide = () => stopVoice();
-const onVisibility = () => { if (document.hidden) stopVoice(); };
+const onVisibility = () => {
+  if (!document.hidden) return;
+  if (!explicitSpeech) { stopVoice(); return; }
+  // A different application's full-screen space can hide the document without
+  // the user hiding our host window. Check the host before stopping playback.
+  const actionId = explicitSpeech.actionId;
+  void voiceConnection().then((connection) => {
+    if (explicitSpeech?.actionId === actionId && connection.window_visible !== true) stopVoice();
+  }).catch(() => { if (explicitSpeech?.actionId === actionId) stopVoice(); });
+};
 if (typeof window !== "undefined") window.addEventListener("pagehide", onPageHide);
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
 if (import.meta.hot) import.meta.hot.dispose(() => {

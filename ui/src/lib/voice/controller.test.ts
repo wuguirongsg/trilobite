@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentStore } from "../../stores/agentStore";
 
@@ -38,13 +39,13 @@ beforeEach(() => {
   stopVoice(); vi.clearAllMocks(); mocks.instances.length = 0;
   mocks.audios.length = 0;
   vi.stubGlobal("Audio", FakeAudio);
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:voice-test");
-  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:voice-test") });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
   useVoiceStore.setState({ muted: false, realtimeActive: false });
   useAgentStore.setState({ selectedConversationId: "c1" });
   useAgentStore.setState({ runsById: {}, activeRunByConversation: {} });
   useAgentStore.getState().setMessages("c1", []);
-  mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, port: 1234, config });
+  mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, window_visible: true, port: 1234, config });
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status } : { status: 204 });
 });
 afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -61,6 +62,38 @@ function explicitAudioResponses() {
     : path === "/tts" ? { blob: async () => new Blob(["wav"]) } : {});
 }
 describe("explicit main-agent speech", () => {
+  it("continues explicit speech when another application covers the visible host", async () => {
+    explicitAudioResponses();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const pending = speakAgentText(speechAction("speech-covered"));
+    await settle();
+    expect(mocks.audios).toHaveLength(1);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(mocks.audios[0].pause).not.toHaveBeenCalled();
+    mocks.audios[0].onended?.();
+    expect((await pending).playback_completed).toBe(true);
+  });
+  it("refuses explicit speech if the host window is actually hidden", async () => {
+    explicitAudioResponses();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, window_visible: false, port: 1234, config });
+    const result = await speakAgentText(speechAction("speech-hidden"));
+    expect(result.status).toBe("needs_user");
+    expect(mocks.audios).toHaveLength(0);
+  });
+  it("stops active explicit speech if the host window is hidden", async () => {
+    explicitAudioResponses();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const pending = speakAgentText(speechAction("speech-hide-during-playback"));
+    await settle();
+    expect(mocks.audios).toHaveLength(1);
+    mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, window_visible: false, port: 1234, config });
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect((await pending).status).toBe("interrupted");
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+  });
   it("waits for ended, then permits the next page; synthesis alone never completes", async () => {
     explicitAudioResponses();
     const action = speechAction("speech-ended");

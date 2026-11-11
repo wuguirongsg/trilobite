@@ -75,6 +75,26 @@ async function mount() {
 }
 
 describe("SettingsMcpTab", () => {
+  it("显示旧服务待确认的说明，同时保留已连接状态", async () => {
+    apiMock.listMcpServers.mockResolvedValue([{ ...base, status: "connected", pending_diff: { instructions_changed: ["instructions"] }, pending_instructions: "Use element IDs" }]);
+    await mount();
+    expect(host.textContent).toContain("mcp.settings.status.connected");
+    expect(host.textContent).toContain("Use element IDs");
+    expect(host.textContent).not.toContain("mcp.settings.diff_first");
+    expect(host.textContent).toContain("mcp.settings.fingerprint_confirm");
+  });
+  it("为单个工具设置权限且保留其他工具配置", async () => {
+    apiMock.listMcpServers.mockResolvedValue([{ ...base, status: "connected", tool_names: ["echo", "click"], tool_tiers: { echo: "read" } }]);
+    apiMock.patchMcpServer.mockResolvedValue({});
+    await mount();
+    const select = host.querySelector('select[aria-label="mcp.settings.tool_tiers_title click"]') as HTMLSelectElement;
+    expect(select).toBeTruthy();
+    await act(async () => {
+      select.value = "write";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(apiMock.patchMcpServer).toHaveBeenCalledWith("fx-1", { tool_tiers: { echo: "read", click: "write" } });
+  });
   it("列出服务、状态与需重新确认的工具差异（UC4）", async () => {
     await mount();
     const text = host.textContent ?? "";

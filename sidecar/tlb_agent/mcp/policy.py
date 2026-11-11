@@ -65,23 +65,58 @@ def _key(server_id: str, tool: str) -> str:
     return f"{server_id}::{tool}"
 
 
+def granted_tool_names(server_id: str) -> set[str]:
+    """Names with grants, including tools omitted from an old tool snapshot."""
+    prefix = f"{server_id}::"
+    with _LOCK:
+        names = {key[len(prefix):] for key in _load_always() if key.startswith(prefix)}
+        names.update(tool for _, sid, tool in _session_grants | _once_grants if sid == server_id)
+        return names
+
+
+def revoke_grants(server_id: str, tools: set[str]) -> None:
+    """Invalidate only grants for tools whose effective tier changed."""
+    if not tools:
+        return
+    with _LOCK:
+        _session_grants.difference_update({g for g in _session_grants if g[1] == server_id and g[2] in tools})
+        _once_grants.difference_update({g for g in _once_grants if g[1] == server_id and g[2] in tools})
+        always = _load_always()
+        remaining = {key for key in always if key not in {_key(server_id, t) for t in tools}}
+        if remaining != always:
+            _root().mkdir(parents=True, exist_ok=True)
+            _always_path().write_text(json.dumps(sorted(remaining)), encoding="utf-8")
+        for tool in tools:
+            audit(server_id, tool, "external", "tier_changed", "grant_revoked")
+
+
 def decide(server: McpServer, tool: str, session_id: str, *, consume: bool = True) -> tuple[Decision, Tier]:
     """判定一次调用。``consume=False`` 只查询不消耗一次性授权（审批闸门预检用）。"""
+    from tlb_agent.mcp import store
+
+    with store._LOCK:
+        current = store.get_server(server.id)
+        if current.status != "connected" or current.policy_version != server.policy_version:
+            return "deny", effective_tier(current, tool)
+        return _decide_current(current, tool, session_id, consume=consume)
+
+
+def _decide_current(server: McpServer, tool: str, session_id: str, *, consume: bool) -> tuple[Decision, Tier]:
     tier = effective_tier(server, tool)
     if server.status != "connected":
         return "deny", tier
     if tier == "read":
         if _key(server.id, tool) in _load_always():
             return "allow", tier
-        if (session_id, server.id, tool) in _session_grants:
+    key = (session_id, server.id, tool)
+    with _LOCK:
+        if tier == "read" and key in _session_grants:
             return "allow", tier
-        return "need_approval", tier
-    # write / external：仅允许一次性授权，且用后即焚
-    if (session_id, server.id, tool) in _once_grants:
-        if consume:
-            with _LOCK:
-                _once_grants.discard((session_id, server.id, tool))
-        return "allow", tier
+        # 一次授权也适用于 read；检查和消费必须处于同一临界区。
+        if key in _once_grants:
+            if consume:
+                _once_grants.remove(key)
+            return "allow", tier
     return "need_approval", tier
 
 
@@ -94,6 +129,7 @@ def request_approval(server: McpServer, tool: str, tier: Tier, session_id: str) 
             "tier": tier,
             "session_id": session_id,
             "created_at": time.time(),
+            "policy_version": server.policy_version,
         }
     return approval_id
 
@@ -104,10 +140,25 @@ def pending_approval(approval_id: str) -> dict[str, Any] | None:
 
 def resolve_approval(approval_id: str, choice: Choice) -> None:
     """用户在审批卡片上的决定。外部副作用档拒绝「始终允许」。"""
+    from tlb_agent.mcp import store
+
+    # 同一把锁覆盖版本检查和发放，避免权限变更后迟到的审批恢复旧授权。
+    with store._LOCK:
+        _resolve_approval_locked(approval_id, choice)
+
+
+def _resolve_approval_locked(approval_id: str, choice: Choice) -> None:
     item = _pending.get(approval_id)
     if item is None:
         raise PolicyError("审批已失效或不存在")
     tier, sid, server_id, tool = item["tier"], item["session_id"], item["server_id"], item["tool"]
+    from tlb_agent.mcp import store
+
+    current = store.get_server(server_id)
+    if current.policy_version != item["policy_version"] or current.status != "connected":
+        with _LOCK:
+            _pending.pop(approval_id, None)
+        raise PolicyError("服务权限或状态已变化，请重新请求授权")
     if choice not in ("once", "session", "always", "deny"):
         raise PolicyError("未知的审批选项")
     if choice == "always" and tier != "read":
@@ -128,9 +179,11 @@ def resolve_approval(approval_id: str, choice: Choice) -> None:
     elif choice == "session":
         if tier != "read":
             raise PolicyError("仅只读档可设为本会话允许")
-        _session_grants.add((sid, server_id, tool))
+        with _LOCK:
+            _session_grants.add((sid, server_id, tool))
     elif choice == "once":
-        _once_grants.add((sid, server_id, tool))
+        with _LOCK:
+            _once_grants.add((sid, server_id, tool))
     else:
         raise PolicyError("未知的审批选项")
     audit(server_id, tool, tier, f"user_{choice}", "")

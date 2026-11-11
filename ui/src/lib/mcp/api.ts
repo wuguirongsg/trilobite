@@ -17,14 +17,16 @@ export interface McpServerView {
   project_id: string;
   default_tier: McpTier;
   tool_tiers: Record<string, string>;
+  tool_names?: string[];
   status: McpStatus;
   last_error: string;
   fingerprint: string;
   pending_fingerprint: string;
+  pending_instructions?: string;
   env_status: Record<string, string>;
   missing_env: string[];
   /** 待确认版本相对已确认版本的工具差异（UC4）；无待确认变化时为空对象。 */
-  pending_diff?: { added?: string[]; removed?: string[]; changed?: string[] };
+  pending_diff?: { added?: string[]; removed?: string[]; changed?: string[]; instructions_changed?: string[] };
 }
 
 export interface McpAuditRecord {

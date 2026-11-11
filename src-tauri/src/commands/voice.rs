@@ -48,6 +48,7 @@ pub struct VoiceContext {
     allowed: bool,
     key_saved: bool,
     sidecar_port: Option<u16>,
+    window_visible: bool,
 }
 
 #[tauri::command]
@@ -62,6 +63,7 @@ pub async fn get_voice_context(window: WebviewWindow, state: State<'_, AppState>
         allowed: !state.runtime.is_candidate(),
         key_saved: config.api_key_providers.contains("voice_doubao"),
         sidecar_port: state.runtime.sidecar_port(),
+        window_visible: window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true),
     })
 }
 
