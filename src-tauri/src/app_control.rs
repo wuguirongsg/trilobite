@@ -830,7 +830,13 @@ fn action_names() -> Vec<&'static str> {
 }
 
 fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
-    validate_exact_keys(args, &["text", "tone"])?;
+    validate_exact_keys(args, &["text", "tone", "utteranceHash"])?;
+    if let Some(hash) = args.get("utteranceHash") {
+        match hash.as_str() {
+            Some(value) if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) => {}
+            _ => return Err("speech utterance hash must be a SHA-256 hex digest"),
+        }
+    }
     match args.get("text").and_then(Value::as_str) {
         Some(text) if !text.trim().is_empty() && text.chars().count() <= 120 => {}
         _ => return Err("speech text must contain 1 to 120 characters"),
@@ -1021,6 +1027,23 @@ mod tests {
         candidate.idempotency_key = Uuid::new_v4().to_string();
         candidate.args.insert("text".into(), Value::String("字".repeat(121)));
         assert_eq!(store().submit(candidate, now).unwrap().status, ActionStatus::Rejected);
+    }
+
+    #[test]
+    fn speech_parts_commit_full_utterance_before_reusing_a_receipt() {
+        let now = Utc::now();
+        let mut candidate = action("voice.speak_text", serde_json::json!({
+            "text":"相同的第一段", "tone":"自然", "utteranceHash":"a".repeat(64)
+        }), now);
+        candidate.run_id = Some("user-run".into());
+        let ledger = store();
+        assert_eq!(ledger.submit(candidate.clone(), now).unwrap().status, ActionStatus::Accepted);
+        candidate.args.insert("utteranceHash".into(), Value::String("b".repeat(64)));
+        assert_eq!(ledger.submit(candidate.clone(), now).unwrap().status, ActionStatus::Rejected);
+        for invalid in [serde_json::json!("short"), serde_json::json!("z".repeat(64)), Value::Null] {
+            candidate.args.insert("utteranceHash".into(), invalid);
+            assert_eq!(store().submit(candidate.clone(), now).unwrap().status, ActionStatus::Rejected);
+        }
     }
 
     #[test]

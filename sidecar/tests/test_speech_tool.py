@@ -70,6 +70,121 @@ def test_non_playback_receipts_are_not_success(speech_env, monkeypatch, receipt)
     assert not result["ok"] and not result["playback_completed"]
 
 
+@pytest.mark.parametrize("text", ["中文。" * 150, "👋" * 241, "word " * 110, "长" * 2000])
+def test_long_speech_is_sequential_complete_and_idempotent(speech_env, monkeypatch, text):
+    req, _ = speech_env
+    submitted, pending, played_ids = [], set(), set()
+    def submit(action, **kw):
+        assert not pending, "Cannot submit another part before playback ended"
+        submitted.append(action)
+        if action["id"] in played_ids:
+            return {"status": "completed", "result": {"playback_completed": True}}
+        pending.add(action["id"])
+        return {"status": "accepted"}
+    def receipt(identity, **kw):
+        pending.remove(identity)
+        played_ids.add(identity)
+        return {"status": "completed", "result": {"playback_completed": True}}
+    monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    monkeypatch.setattr(speech.host_client, "get_app_action", receipt)
+    async def exercise():
+        tool = speech.build_speech_tools(req)[0]
+        args = {"text": text, "segment_id": "long"}
+        result = json.loads(await tool.ainvoke(args))
+        first = submitted.copy()
+        assert "".join(a["args"]["text"] for a in first) == text
+        assert all(0 < len(a["args"]["text"]) <= 120 for a in first)
+        assert len({a["args"]["utteranceHash"] for a in first}) == 1
+        assert result["playback_completed"] and result["completed_parts"] == len(first)
+        again = json.loads(await tool.ainvoke(args))
+        assert again["ok"] and len(played_ids) == len(first)
+        assert [a["id"] for a in first] == [a["id"] for a in submitted[len(first):]]
+        # Same prefix, changed suffix still changes the first action's commitment.
+        submitted.clear()
+        await tool.ainvoke({"text": text[:-1] + "换", "segment_id": "long"})
+        assert submitted[0]["id"] != first[0]["id"]
+        assert submitted[0]["idempotencyKey"] == first[0]["idempotencyKey"]
+        assert submitted[0]["args"]["utteranceHash"] != first[0]["args"]["utteranceHash"]
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("lost_response", [False, True])
+def test_changed_suffix_cannot_borrow_original_receipt_or_play_new_parts(speech_env, monkeypatch, lost_response):
+    req, _ = speech_env
+    ledger, submitted = {}, []
+    def submit(action, **kw):
+        submitted.append(action)
+        key = action["idempotencyKey"]
+        if key in ledger and ledger[key]["args"] != action["args"]:
+            if lost_response:
+                raise ConnectionError("lost rejection")
+            return {"status": "rejected"}
+        ledger[key] = action
+        return {"status": "completed", "result": {"playback_completed": True}}
+    def receipt(identity, **kw):
+        if any(a["id"] == identity for a in ledger.values()):
+            return {"status": "completed", "result": {"playback_completed": True}}
+        raise LookupError("unknown action")
+    monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    monkeypatch.setattr(speech.host_client, "get_app_action", receipt)
+    async def exercise():
+        args = {"text": "字" * 240, "segment_id": "same"}
+        assert json.loads(await speech.build_speech_tools(req)[0].ainvoke(args))["ok"]
+        submitted.clear()
+        result = json.loads(await speech.build_speech_tools(req)[0].ainvoke({**args, "text": args["text"] + "增加结尾"}))
+        assert not result["playback_completed"] and result["completed_parts"] == 0
+        assert len(submitted) == 1 and len(ledger) == 2
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("failure", ["interrupted", "unknown", "cancelled"])
+def test_long_speech_stops_remaining_parts(speech_env, monkeypatch, failure):
+    req, run = speech_env
+    submitted = []
+    def submit(action, **kw):
+        submitted.append(action)
+        if len(submitted) == 2:
+            if failure == "unknown":
+                raise ConnectionError()
+            if failure == "cancelled":
+                run.cancel_requested = True
+            return {"status": "failed", "result": {"interrupted": True}}
+        return {"status": "completed", "result": {"playback_completed": True}}
+    def receipt(*a, **kw):
+        raise ConnectionError()
+    monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    monkeypatch.setattr(speech.host_client, "get_app_action", receipt)
+    result = json.loads(asyncio.run(speech.build_speech_tools(req)[0].ainvoke({
+        "text": "字" * 400, "segment_id": "long"})))
+    assert not result["playback_completed"] and result["completed_parts"] == 1
+    assert len(submitted) == 2
+    assert result["do_not_resubmit"] is (failure == "unknown")
+
+
+def test_cancellation_between_parts_never_submits_next(speech_env, monkeypatch):
+    req, run = speech_env
+    submitted = []
+    def submit(action, **kw):
+        submitted.append(action)
+        run.cancel_requested = True
+        return {"status": "completed", "result": {"playback_completed": True}}
+    monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(speech.build_speech_tools(req)[0].ainvoke({"text": "字" * 250, "segment_id": "cancel"}))
+    assert len(submitted) == 1
+
+
+@pytest.mark.parametrize("text", [" " * 4, "字" * 2001])
+def test_invalid_utterance_never_reaches_host(speech_env, monkeypatch, text):
+    from pydantic import ValidationError
+    req, _ = speech_env
+    def submit(*a, **kw):
+        pytest.fail("invalid speech reached Host")
+    monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    with pytest.raises(ValidationError):
+        asyncio.run(speech.build_speech_tools(req)[0].ainvoke({"text": text, "segment_id": "invalid"}))
+
+
 def test_only_live_main_user_run_gets_speech_and_request_allowlist_still_applies(speech_env):
     from tlb_agent.agents.research_agent import _request_tools
     req, run = speech_env

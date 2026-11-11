@@ -11,6 +11,7 @@ import pytest
 
 from tlb_agent.voice.models import DoubaoConfig, VoiceError, MAX_PCM_BYTES
 from tlb_agent.voice.providers import asr_frame, parse_asr_frame, synthesize, synthesize_stream
+from tlb_agent.voice.providers import MAX_TTS_PCM_BYTES
 
 
 def response_frame(value, *, flags=1, sequence=1):
@@ -62,6 +63,26 @@ class Pieces(httpx.AsyncByteStream):
 
     async def aclose(self):
         self.closed = True
+
+
+@pytest.mark.parametrize("size,success", [(24000 * 2 * 30, True), (MAX_TTS_PCM_BYTES, True), (MAX_TTS_PCM_BYTES + 2, False)])
+def test_tts_accepts_longer_audio_with_its_own_bounded_budget(size, success):
+    async def exercise():
+        pcm = b"\x01\x00" * (size // 2)
+        class Audio(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for offset in range(0, len(pcm), 48000):
+                    yield json.dumps({"code": 0, "data": base64.b64encode(pcm[offset:offset + 48000]).decode()}).encode()
+                yield b'{"code":20000000}'
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Audio()))) as client:
+            if success:
+                output = await synthesize("test-key", DoubaoConfig(), "这是一段较长的讲解。", client=client)
+                with wave.open(io.BytesIO(output), "rb") as audio:
+                    assert audio.getnframes() * 2 == size
+            else:
+                with pytest.raises(VoiceError, match="合成音频过长"):
+                    await synthesize("test-key", DoubaoConfig(), "讲解。", client=client)
+    asyncio.run(exercise())
 
 
 def test_decoration_only_tts_rejected_before_upstream_request():

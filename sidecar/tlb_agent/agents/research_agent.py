@@ -647,6 +647,15 @@ def _build_capability_guidance(tools: list) -> str:
             "优先使用 inspect_camera 进行实时拍照与多模态分析；若仅需保存拍照图片文件，使用 capture_camera。"
         )
 
+    if "speak_text" in names:
+        lines.append(
+            "- **主动语音讲解**：用户要求演讲、朗读、语音讲解或‘边操作边讲’时，"
+            "必须调用 speak_text 实际发声，不需要用户报出工具名；聊天正文不代表已经讲出声音。"
+            "先核对当前页面，再讲解，等待 playback_completed=true 后再翻页或继续相关操作。"
+            "工具会自动拆分长段并等待逐段播放，每次最多2000字。失败、被打断或状态未知时停止核对。"
+            "普通文字问答、仅写讲稿或仅操作演示不自动发声；用户要求静音/停止时立即遵守。"
+        )
+
     if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
         parts = [
             "- **应用感知与导航**：用户要求打开页面、工作区文件或设置栏目时，"

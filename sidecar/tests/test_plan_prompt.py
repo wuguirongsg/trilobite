@@ -19,3 +19,10 @@ def test_capability_guidance_mentions_start_plan() -> None:
     ])
     assert "start_plan" in text
     assert "等待用户确认" in text
+
+
+def test_spoken_intent_guidance_only_when_speech_is_available() -> None:
+    text = _build_capability_guidance([SimpleNamespace(name="speak_text")])
+    assert "边操作边讲" in text and "必须调用 speak_text" in text
+    assert "仅写讲稿" in text and "停止" in text
+    assert "speak_text" not in _build_capability_guidance([])

@@ -30,6 +30,9 @@ from .commentary import speech_instruction
 
 ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
 TTS_URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+# TTS is PCM16 mono at 24 kHz. Keep its bounded playback budget separate
+# from the ASR protocol payload cap (1 MiB is only ~22 seconds of TTS).
+MAX_TTS_PCM_BYTES = 24000 * 2 * 60
 
 
 def asr_frame(payload: bytes, sequence: int, *, init: bool = False, last: bool = False) -> bytes:
@@ -82,7 +85,7 @@ def parse_asr_frame(data: bytes) -> tuple[dict, bool]:
 
 
 def wav_bytes(pcm: bytes, sample_rate: int = 24000) -> bytes:
-    if not pcm or len(pcm) % 2 or len(pcm) > MAX_PCM_BYTES:
+    if not pcm or len(pcm) % 2 or len(pcm) > MAX_TTS_PCM_BYTES:
         raise VoiceError("provider_protocol_error", "语音合成返回的音频无效", 502)
     output = io.BytesIO()
     with wave.open(output, "wb") as audio:
@@ -101,7 +104,7 @@ class JsonStream:
 
     def feed(self, chunk: str) -> list[dict]:
         self.buffer += chunk
-        if len(self.buffer) > 2 * MAX_PCM_BYTES:
+        if len(self.buffer) > 2 * MAX_TTS_PCM_BYTES:
             raise VoiceError("provider_protocol_error", "语音响应超出大小限制", 502)
         out = []
         while self.buffer.strip():
@@ -196,7 +199,7 @@ async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然"
                             except (ValueError, TypeError) as error:
                                 raise VoiceError("provider_protocol_error", "合成音频编码异常", 502) from error
                             total += len(chunk_pcm) - len(tail)
-                            if total > MAX_PCM_BYTES:
+                            if total > MAX_TTS_PCM_BYTES:
                                 raise VoiceError("provider_protocol_error", "合成音频过长", 502)
                             even = len(chunk_pcm) - len(chunk_pcm) % 2
                             tail = chunk_pcm[even:]
