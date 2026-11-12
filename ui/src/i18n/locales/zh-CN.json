@@ -1952,5 +1952,73 @@
     "source_badge": "MCP 服务",
     "approval_tier_hint": "权限档：{{tier}} · 服务：{{server}} · 工具：{{tool}}",
     "approval_choose": "请选择授权范围"
+  },
+  "companion": {
+    "window": {
+      "title": "Trilobite 协作工作台",
+      "mode": "B ↔ A 协作",
+      "nav_label": "伙伴工作台页面",
+      "tab_chat": "协作对话",
+      "tab_goals": "目标管理",
+      "tab_voice": "机器人对话",
+      "pending_decisions": "待你决定 {{count}}",
+      "pending_confirm": "待确认",
+      "minimize": "最小化为桌面小机器人",
+      "close": "关闭伙伴窗口"
+    },
+    "voice_state": {
+      "idle": { "label": "轻点开始语音对话", "hint": "语音会话未开始" },
+      "connecting": { "label": "正在连接", "hint": "正在连接麦克风和语音识别服务" },
+      "listening": { "label": "我在听", "hint": "正在采集你的语音" },
+      "thinking": { "label": "我想一下", "hint": "正在生成回复" },
+      "speaking": { "label": "我在说", "hint": "正在播报" },
+      "task": { "label": "我在干活", "hint": "智能体任务执行中，语音对话仍可继续" }
+    },
+    "bubble": {
+      "dialog_label": "语音对话",
+      "title": "对话",
+      "close": "关闭对话气泡",
+      "close_title": "关闭",
+      "auth_label": "需要你确认的操作",
+      "auth_fallback_tool": "需要确认的操作",
+      "auth_fallback_reason": "这个操作会执行命令或获取画面",
+      "deny": "不允许",
+      "allow_once": "允许一次",
+      "listening_hint": "我在听，说完一句就会回你；也可以在这里打字。",
+      "resume_previous": "接着上一段说",
+      "view_result": "查看：{{title}}",
+      "judgment_tooltip": "{{backend}}：{{reason}}",
+      "judgment_backend_jev": "判定模型",
+      "judgment_backend_local": "本地规则",
+      "judgment_addressed": "· 对你说",
+      "judgment_bystander": "· 旁听",
+      "placeholder_active": "打字也可以，回车发送",
+      "placeholder_idle": "轻点机器人开始语音对话",
+      "input_label": "输入消息",
+      "send": "发送",
+      "empty_text": "……"
+    },
+    "handle": {
+      "menu_page_title": "菜单第 {{page}}/{{count}} 页 {{label}}",
+      "menu_page_screen": "菜单第 {{page}} 页：{{label}}",
+      "action_execute": "执行当前项",
+      "action_start_voice": "开始实时语音对话",
+      "gesture_flip": "滚轮翻页",
+      "gesture_open_menu": "滚轮打开菜单",
+      "title": "{{label}} · 轻点{{action}}，拖动移动挂件，{{gesture}}，长按打开工作台，右键更多",
+      "aria": "{{label}}；轻点{{action}}；拖动移动挂件；{{gesture}}；长按打开伙伴工作台；右键打开菜单",
+      "screen_hint": "{{state}}；拖动移动挂件；{{gesture}}；长按打开工作台；右键打开菜单",
+      "menu_label": "伙伴智能体",
+      "menu_screen": "屏幕菜单",
+      "menu_open": "打开伙伴智能体"
+    },
+    "capture": {
+      "title": "快速录入",
+      "title_placeholder": "标题（可选，留空自动用时间）",
+      "body_placeholder": "记录想法、链接、随手笔记…",
+      "shortcuts": "⌘Enter 保存 · Esc 关闭 · Tab 切换",
+      "saving": "保存中…",
+      "save": "保存"
+    }
   }
 }

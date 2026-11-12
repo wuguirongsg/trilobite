@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { useI18n } from "../../i18n";
 import {
   isVoiceSessionActive,
   reduceVoiceSession,
@@ -51,9 +52,11 @@ describe("voiceSession 状态机", () => {
 
   it("每个状态都有可见文案，且 active 判定一致", () => {
     const states: VoiceSessionState[] = ["idle", "connecting", "listening", "thinking", "speaking", "task"];
+    const t = useI18n.getState().t;
     for (const state of states) {
-      expect(voiceStateMeta(state).label.length).toBeGreaterThan(0);
-      expect(voiceStateMeta(state).hint.length).toBeGreaterThan(0);
+      const meta = voiceStateMeta(state, t);
+      expect(meta.label.length).toBeGreaterThan(0);
+      expect(meta.hint.length).toBeGreaterThan(0);
       expect(isVoiceSessionActive(state)).toBe(state !== "idle");
     }
   });

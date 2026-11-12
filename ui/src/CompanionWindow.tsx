@@ -14,6 +14,7 @@ import {
   type Size,
 } from "./components/companion/companionBubbleLayout";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
+import { useT } from "./i18n";
 import { useCompanionVoiceSession } from "./components/companion/useCompanionVoiceSession";
 import { useCompanionVoiceActivity } from "./components/companion/useCompanionActivity";
 
@@ -110,6 +111,8 @@ async function applyWindowMode(mode: WindowMode) {
 
 /** 独立伙伴窗口只呈现新的三方对话工作台；收起时只剩桌面小挂件。 */
 export default function CompanionWindow() {
+  /** 壳层文案随界面语言切换（REQ-230）；工作台内部的文案由各自组件负责。 */
+  const t = useT();
   /**
    * 页签上移到窗口标题栏：状态放在窗口层，工作台按受控方式消费，
    * 「待你决定 / 待确认」徽标由工作台读账本后回抛（避免窗口层重复取数）。
@@ -407,28 +410,32 @@ export default function CompanionWindow() {
             <CompanionEyes />
           </span>
           <div className="companion-window__title min-w-0 pointer-events-none">
-            <h1 className="text-sm font-semibold">Trilobite 协作工作台</h1>
+            <h1 className="text-sm font-semibold">{t("companion.window.title")}</h1>
           </div>
-          <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
-          <nav className="companion-window__nav" aria-label="伙伴工作台页面">
+          <span className="companion-window__mode pointer-events-none">{t("companion.window.mode")}</span>
+          <nav className="companion-window__nav" aria-label={t("companion.window.nav_label")}>
             <button type="button" aria-current={page === "chat" ? "page" : undefined} onClick={() => setPage("chat")}>
-              <MessageCircle size={14} />协作对话
+              <MessageCircle size={14} />{t("companion.window.tab_chat")}
             </button>
             <button type="button" aria-current={page === "goals" ? "page" : undefined} onClick={() => setPage("goals")}>
-              <Target size={14} />目标管理
-              {goalBadge.pending > 0 && <span className="companion-window__pending">待你决定 {goalBadge.pending}</span>}
-              {goalBadge.proposed && <span className="companion-window__pending">待确认</span>}
+              <Target size={14} />{t("companion.window.tab_goals")}
+              {goalBadge.pending > 0 && (
+                <span className="companion-window__pending">
+                  {t("companion.window.pending_decisions", { count: goalBadge.pending })}
+                </span>
+              )}
+              {goalBadge.proposed && <span className="companion-window__pending">{t("companion.window.pending_confirm")}</span>}
             </button>
             <button type="button" aria-current={page === "voice" ? "page" : undefined} onClick={() => setPage("voice")}>
-              <Bot size={14} />机器人对话
+              <Bot size={14} />{t("companion.window.tab_voice")}
             </button>
           </nav>
           <button
             type="button"
             onClick={() => void enterCompact()}
             className="ml-auto rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-            aria-label="最小化为桌面小机器人"
-            title="最小化为桌面小机器人"
+            aria-label={t("companion.window.minimize")}
+            title={t("companion.window.minimize")}
           >
             <Minimize2 size={16} />
           </button>
@@ -436,7 +443,7 @@ export default function CompanionWindow() {
             type="button"
             onClick={() => void closeWindow()}
             className="rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-            aria-label="关闭伙伴窗口"
+            aria-label={t("companion.window.close")}
           >
             <X size={16} />
           </button>

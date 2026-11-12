@@ -1952,5 +1952,73 @@
     "source_badge": "MCP server",
     "approval_tier_hint": "Tier: {{tier}} · Server: {{server}} · Tool: {{tool}}",
     "approval_choose": "Choose how far this approval reaches"
+  },
+  "companion": {
+    "window": {
+      "title": "Trilobite Companion Workspace",
+      "mode": "B ↔ A collaboration",
+      "nav_label": "Companion workspace pages",
+      "tab_chat": "Collaboration",
+      "tab_goals": "Goals",
+      "tab_voice": "Robot chat",
+      "pending_decisions": "{{count}} awaiting you",
+      "pending_confirm": "Awaiting confirmation",
+      "minimize": "Minimize to the desktop robot",
+      "close": "Close the companion window"
+    },
+    "voice_state": {
+      "idle": { "label": "Tap to start voice chat", "hint": "Voice session not started" },
+      "connecting": { "label": "Connecting", "hint": "Connecting microphone and speech recognition" },
+      "listening": { "label": "Listening", "hint": "Capturing your speech" },
+      "thinking": { "label": "Thinking", "hint": "Generating a reply" },
+      "speaking": { "label": "Speaking", "hint": "Playing the reply" },
+      "task": { "label": "Working", "hint": "Agent task running; voice chat can continue" }
+    },
+    "bubble": {
+      "dialog_label": "Voice chat",
+      "title": "Chat",
+      "close": "Close the chat bubble",
+      "close_title": "Close",
+      "auth_label": "Action needs your confirmation",
+      "auth_fallback_tool": "Action needs confirmation",
+      "auth_fallback_reason": "This action runs a command or captures the screen",
+      "deny": "Don't allow",
+      "allow_once": "Allow once",
+      "listening_hint": "I'm listening — I'll reply after one sentence; you can also type here.",
+      "resume_previous": "Continue the previous session",
+      "view_result": "View: {{title}}",
+      "judgment_tooltip": "{{backend}}: {{reason}}",
+      "judgment_backend_jev": "judgment model",
+      "judgment_backend_local": "local rules",
+      "judgment_addressed": "· to you",
+      "judgment_bystander": "· overheard",
+      "placeholder_active": "Typing works too — press Enter to send",
+      "placeholder_idle": "Tap the robot to start voice chat",
+      "input_label": "Message",
+      "send": "Send",
+      "empty_text": "…"
+    },
+    "handle": {
+      "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",
+      "menu_page_screen": "Menu page {{page}}: {{label}}",
+      "action_execute": "Run the highlighted item",
+      "action_start_voice": "Start live voice chat",
+      "gesture_flip": "scroll to flip pages",
+      "gesture_open_menu": "scroll to open the menu",
+      "title": "{{label}} · click: {{action}} · drag to move the widget · {{gesture}} · long-press for the workspace · right-click for more",
+      "aria": "{{label}}; click: {{action}}; drag to move the widget; {{gesture}}; long-press to open the companion workspace; right-click to open the menu",
+      "screen_hint": "{{state}}; drag to move the widget; {{gesture}}; long-press for the workspace; right-click for the menu",
+      "menu_label": "Companion agent",
+      "menu_screen": "On-screen menu",
+      "menu_open": "Open the companion agent"
+    },
+    "capture": {
+      "title": "Quick capture",
+      "title_placeholder": "Title (optional; the time is used if empty)",
+      "body_placeholder": "Ideas, links, quick notes…",
+      "shortcuts": "⌘Enter save · Esc close · Tab switch",
+      "saving": "Saving…",
+      "save": "Save"
+    }
   }
 }
