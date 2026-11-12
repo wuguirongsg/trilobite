@@ -1,3 +1,5 @@
+[2026-11-12 12:21] FIX 主Agent输入框：引擎离线/缺凭据仍可编辑草稿，发送校验保持；基础状态不等能力查询、离线重试及过期响应隔离。0.4.73→0.4.74，27定向/类型/生产构建及版本检查通过。现场runs.db文件头损坏导致sidecar启动失败，原库未改；临时恢复库integrity_check通过但13619条未归属，替换/重启待用户确认，features不变；证据 `/private/tmp/trilobite-input-repair-20261112/README.md`。
+
 [2026-11-12 11:35] BUILD/experimental 语音结果底座+Markdown：持久固定修订、主动展示/回执、独立窗口、历史卡片/段汇总与原生导出；396语音全量及37最终定向、45前端、1Host/生产及源码Host release构建、六态浏览器和界面审查通过。真实原生语音/重启/导出待验，passes=false；第二阶段模板规范、第三阶段白板planned → sessions/2026-11-12-1135.md
 
 [2026-11-12 10:51] DECISION DESIGN/proposed 语音结果统一面板+历史卡片：短口语配长Markdown、HTML/外站或Excalidraw，保存固定内容版本与稳定轮次引用，区分网页重访/历史镜像及最终图/过程回放；建议底座+Markdown→页面→白板讲解。本次仅设计，代码/版本/Sprint/features不变 → decisions/2026-11-12-voice-result-presentations.md
