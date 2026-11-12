@@ -677,10 +677,14 @@ fn show_companion_control(app: &tauri::AppHandle) {
 
         // 收成挂件时要像参考项目的机器人那样悬浮在桌面上：画布透明、关掉系统方形阴影，
         // 阴影交给 3D 场景自己画（REQ-152）。展开态内容自带背景色，透明不影响观感。
+        //
+        // Windows 侧必须同样设：tao 靠 DWM blur-behind 让窗口底色透明，wry 在
+        // `attributes.transparent` 时把 WebView2 默认背景设成全透明，两者缺一就会露出
+        // 一块不透明方框——Windows 上窗口类背景是黑的，所以挂件外面是那圈黑框。
+        cfg.transparent = true;
+        cfg.shadow = false;
         #[cfg(target_os = "macos")]
         {
-            cfg.transparent = true;
-            cfg.shadow = false;
             // 挂件大多数时间是非活动窗口：macOS 默认会把激活它的第一次点击整个吃掉，
             // 于是 data-tauri-drag-region 收不到 mousedown（拖不动）、屏幕手势收不到
             // pointerdown（要点两次才进语音）。首点穿透后两者都变成一次点击生效。
@@ -731,6 +735,14 @@ fn show_companion_control(app: &tauri::AppHandle) {
                 .build()
             {
                 Ok(window) => {
+                    // Windows/Linux 会把应用菜单栏画在窗口客户区顶部：挂件态它就是压在机器人
+                    // 上方的一条横条，还把 inner_size 挤小、破坏 118:144 等比。伙伴窗口是自绘
+                    // 界面（页签 + 关闭按钮），不需要系统菜单；隐藏后把客户区尺寸拉回配置值。
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = window.hide_menu();
+                        let _ = window.set_size(tauri::LogicalSize::new(cfg.width, cfg.height));
+                    }
                     window.on_window_event(move |event| match event {
                         WindowEvent::CloseRequested { api, .. } => {
                             api.prevent_close();
