@@ -36,4 +36,12 @@
 
 ## 原生恢复验证
 
-0.4.74 debug 宿主已编译完成并启动，原 no-watch Vite 服务在 31420。应用读取已有凭据时系统启动 SecurityAgent；计算机工具禁止访问 `com.apple.SecurityAgent`，已请求用户在系统对话框确认，未绕过凭据边界。引擎健康与原生输入验证待该环节完成。
+0.4.74 debug 宿主已编译完成并启动，原 no-watch Vite 服务已重启于 31420，加载本次输入框修复。读取既有凭据时系统启动 SecurityAgent；计算机工具禁止访问 `com.apple.SecurityAgent`，用户随后明确确认已在系统中完成授权，未绕过凭据边界。
+
+- 2026-11-12 12:33:58，sidecar 记录 `Application startup complete.`；宿主回执登记 sidecar PID 24838、端口 57931。
+- 实际 GET `/health` 返回 HTTP 200、`status=ok`；模型能力、技能和 `/chat/runs` 请求均有 HTTP 200 记录。启动完成后未发现新 ERROR/CRITICAL。
+- 当前正式库 `PRAGMA quick_check` 返回 `ok`；1,670 条运行仍在，启动按既有逻辑将遗留两条 running 标为 interrupted，总 interrupted=12，无活动运行，不自动重放工具。
+- 启动后两个目标均 paused，欲望仍 paused（用户停止）；13,619 条未归属记录仍保留。
+- 计算机工具的应用目录未能绑定未打包的 `target/debug/tlb-tauri` 进程，因此没有声称完成原生点击/键入验收。焦点/文本/离线与恢复行为由七项实际组件回归覆盖，用户可在当前应用继续使用输入框。
+
+数据库恢复、原有后台引擎启动与健康检查已完成；数据无损性仍不承诺，未归属数据继续保留。
