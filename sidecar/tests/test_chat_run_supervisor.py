@@ -1,10 +1,15 @@
 import asyncio
 import json
 import logging
+import time
 from types import SimpleNamespace
 
 from tlb_agent.core.chat_admission import chat_admission
-from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+from tlb_agent.core.chat_run_supervisor import (
+    ChatRunRecord,
+    ChatRunStore,
+    ChatRunSupervisor,
+)
 from tlb_agent.core.observability import configure_logging
 
 
@@ -225,3 +230,81 @@ def test_runner_failure_carries_provider_specific_hint(tmp_path):
         assert "opencode.ai/console" in events[-1]["message"]
 
     asyncio.run(exercise())
+
+def test_consecutive_thoughts_are_merged_into_one_event(tmp_path):
+    """逐 token 的 thought 必须合并落库，否则事件表会被碎片撑爆。"""
+
+    async def exercise() -> None:
+        chat_admission.reset()
+
+        async def runner(_req):
+            for piece in ("先读", "目录", "再", "决定"):
+                yield {"type": "thought", "content": piece, "source": "model_reasoning"}
+            yield {"type": "token", "content": "hi"}
+            yield {"type": "done"}
+
+        supervisor = ChatRunSupervisor(tmp_path / "runs.db", runner)
+        await supervisor.start(make_req("r1", "c1", "t1"), provider="openai")
+        await asyncio.sleep(0.05)
+
+        events = supervisor.events_after("r1", 0)
+        # 非 thought 事件到来时必须先 flush，因此顺序与 seq 保持单调。
+        assert [event["type"] for event in events] == ["thought", "token", "done"]
+        assert [event["seq"] for event in events] == [1, 2, 3]
+        assert events[0]["content"] == "先读目录再决定"
+        assert events[0]["source"] == "model_reasoning"
+
+    asyncio.run(exercise())
+
+
+def test_thought_batches_do_not_mix_sources(tmp_path):
+    """模型推理与 agent 旁白是两个语义来源，不能合并成同一条。"""
+
+    async def exercise() -> None:
+        chat_admission.reset()
+
+        async def runner(_req):
+            yield {"type": "thought", "content": "推理", "source": "model_reasoning"}
+            yield {"type": "thought", "content": "旁白", "source": "agent_narration"}
+            yield {"type": "done"}
+
+        supervisor = ChatRunSupervisor(tmp_path / "runs.db", runner)
+        await supervisor.start(make_req("r1", "c1", "t1"), provider="openai")
+        await asyncio.sleep(0.05)
+
+        thoughts = [e for e in supervisor.events_after("r1", 0) if e["type"] == "thought"]
+        assert [(e["content"], e["source"]) for e in thoughts] == [
+            ("推理", "model_reasoning"),
+            ("旁白", "agent_narration"),
+        ]
+
+    asyncio.run(exercise())
+
+
+def test_prune_drops_only_old_terminal_run_thoughts_and_keeps_tail(tmp_path):
+    """裁剪只动终态旧 run 的 thought，并保留每个 run 的末条事件。"""
+    store = ChatRunStore(tmp_path / "runs.db")
+    now = time.time()
+    old = now - 30 * 86400
+    store.create_run(ChatRunRecord(
+        run_id="old", conversation_id="c1", turn_id="t1",
+        status="completed", created_at=old, finished_at=old,
+    ))
+    store.create_run(ChatRunRecord(
+        run_id="recent", conversation_id="c2", turn_id="t2",
+        status="completed", created_at=now, finished_at=now,
+    ))
+    store.create_run(ChatRunRecord(
+        run_id="live", conversation_id="c3", turn_id="t3",
+        status="running", created_at=old,
+    ))
+    for run_id in ("old", "recent", "live"):
+        store.append_event(run_id, {"type": "thought", "content": "推理"})
+        store.append_event(run_id, {"type": "done"})
+
+    assert store.prune_thought_events(keep_days=7) == 1
+    assert [e["type"] for e in store.events_after("old", 0)] == ["done"]
+    assert [e["type"] for e in store.events_after("recent", 0)] == ["thought", "done"]
+    assert [e["type"] for e in store.events_after("live", 0)] == ["thought", "done"]
+    # has_more 依赖 events[-1].seq 与 last_event_seq 一致，末条必须留下。
+    assert store.get_run("old").last_event_seq == 2

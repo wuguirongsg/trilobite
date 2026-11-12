@@ -104,8 +104,35 @@ async def _reconnect_mcp_servers() -> None:
         logger.warning("MCP 自动重连跳过", exc_info=True)
 
 
+def _prune_chat_run_events() -> dict:
+    """裁剪 7 天前已终结 run 的 thought 事件并收缩 runs.db。"""
+    supervisor = get_chat_supervisor()
+    result = supervisor.prune_events(keep_thought_days=7)
+    if result["deleted"]:
+        logger.info(
+            "chat run events pruned",
+            extra={"deleted": result["deleted"], "vacuumed": result["vacuumed"]},
+        )
+    return result
+
+
+async def _prune_chat_run_events_forever() -> None:
+    """启动时补跑一次，之后每 24 小时一次。
+
+    thought 占 chat_run_events 的 97% 且按 token 落库，没有裁剪就会无界增长
+    （2026-11-12 实测 1.07 GB / 484 万行）。裁剪放后台线程，不阻塞启动。
+    """
+    while True:
+        try:
+            await asyncio.to_thread(_prune_chat_run_events)
+        except Exception:
+            logger.warning("chat run event prune failed", exc_info=True)
+        await asyncio.sleep(24 * 3600)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    prune_task: asyncio.Task | None = None
     try:
         supervisor = get_chat_supervisor()
         if supervisor.interrupted_count:
@@ -115,6 +142,12 @@ async def _lifespan(_app: FastAPI):
             )
     except RuntimeError:
         logger.warning("chat run supervisor disabled: app data directory is not configured")
+    try:
+        prune_task = asyncio.create_task(_prune_chat_run_events_forever())
+        _BACKGROUND_TASKS.add(prune_task)
+        prune_task.add_done_callback(_BACKGROUND_TASKS.discard)
+    except Exception:
+        logger.warning("chat run event prune kickoff skipped", exc_info=True)
     try:
         from tlb_agent.core.companion_b import get_companion_b_processor
         from tlb_agent.core.companion_a import get_companion_a_processor
@@ -148,6 +181,8 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("MCP 自动重连 kickoff skipped", exc_info=True)
     yield
+    if prune_task is not None:
+        prune_task.cancel()
     from tlb_agent.memory.event_capture import reset_capture_service
 
     reset_capture_service()

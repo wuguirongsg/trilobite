@@ -13,6 +13,7 @@ import inspect
 import json
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -32,6 +33,16 @@ logger = logging.getLogger("tlb_agent.chat_runs")
 ACTIVE_STATUSES = ("queued", "running", "awaiting_auth")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
 _UPDATABLE_COLUMNS = {"status", "started_at", "finished_at", "cancel_requested", "error"}
+
+# thought 占事件流 97%，且是逐个 token 落库的。一行正文摊成一条记录后，行开销
+# （约 90 B）和被索引项（约 51 B）都比正文本身（均值 68 B）更贵。缓冲到 1 KB
+# 或 400 ms 再落一条：同样的文本量下行数与索引项降一个量级。UI 本来就把连续
+# thought 拼成一个块渲染（streamBlocks.ts），重连后的粒度变化不影响观感。
+_THOUGHT_FLUSH_CHARS = 1024
+_THOUGHT_FLUSH_SECONDS = 0.4
+# append_event 用 json.dumps 落库，type 恒为第一个键，因此可用前缀匹配裁剪，
+# 不必逐行解析 JSON。
+_THOUGHT_EVENT_PREFIX = '{"type": "thought"%'
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_runs (
@@ -133,6 +144,8 @@ class ChatRunStore:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
+        # 裁剪与前台 run 会同时写这个库；没有 busy_timeout 时并发写直接报 locked。
+        conn.execute("PRAGMA busy_timeout=15000")
         return conn
 
     def create_run(self, record: ChatRunRecord) -> None:
@@ -246,6 +259,67 @@ class ChatRunStore:
                 (seq, run_id),
             )
             return seq
+
+    def prune_thought_events(self, keep_days: int = 7) -> int:
+        """删除 keep_days 前、已终结 run 的 thought 事件，返回删除行数。
+
+        只删 ``seq < last_event_seq`` 的行：run 的末条事件必须保留，否则
+        ``events_page`` 的 ``has_more``（events[-1].seq < last_event_seq）会恒真，
+        轨迹面板会一直翻页。删除形成的 seq 空洞对 ``seq > after_seq`` 无影响。
+
+        用 chat_runs.created_at 定位旧 run（该表仅千余行），再按 (run_id, seq)
+        主键范围删除，避免给 480 万行的事件表加 created_at 索引。
+        """
+        cutoff = time.time() - max(1, int(keep_days)) * 86400
+        deleted = 0
+        # autocommit + 每个 run 一条 DELETE：锁是间歇性释放的。若用一个大事务删
+        # 444 万行，前台 run 的写入会被写锁卡住十几秒（实测痛点）。
+        conn = sqlite3.connect(self.db_path, isolation_level=None, timeout=30)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout=15000")
+            run_ids = [
+                row["run_id"]
+                for row in conn.execute(
+                    "SELECT run_id FROM chat_runs WHERE created_at < ? AND status IN (?, ?, ?, ?)",
+                    (cutoff, *TERMINAL_STATUSES),
+                ).fetchall()
+            ]
+            for run_id in run_ids:
+                cursor = conn.execute(
+                    "DELETE FROM chat_run_events "
+                    "WHERE run_id = ? "
+                    "AND seq < (SELECT last_event_seq FROM chat_runs WHERE run_id = ?) "
+                    "AND event LIKE ?",
+                    (run_id, run_id, _THOUGHT_EVENT_PREFIX),
+                )
+                deleted += max(cursor.rowcount, 0)
+        finally:
+            conn.close()
+        return deleted
+
+    def freelist_bytes(self) -> int:
+        """已释放但仍占着文件的空闲页字节数。"""
+        with self._connect() as conn:
+            pages = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+            size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        return pages * size
+
+    def vacuum(self) -> bool:
+        """收缩库文件。删除事件只释放页，不 VACUUM 不会还盘。
+
+        需要独占访问：sidecar 正在服务时可能拿不到锁，返回 False，
+        由下一次启动的裁剪重试（按 freelist 大小判断，不依赖本次删除量）。
+        """
+        conn = sqlite3.connect(self.db_path, isolation_level=None, timeout=30)
+        try:
+            conn.execute("VACUUM")
+            return True
+        except sqlite3.OperationalError:
+            logger.warning("runs.db vacuum skipped: database is locked")
+            return False
+        finally:
+            conn.close()
 
     def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
         return self._events(run_id, after_seq)
@@ -385,6 +459,10 @@ class ChatRunSupervisor:
         self._runner = runner or observe_chat
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue]] = {}
+        # thought 合并缓冲：run_id -> {"content", "started", "template"}。
+        # control_event_sink 可能从工具执行线程调用 _emit，故用锁保护。
+        self._thought_buffers: dict[str, dict] = {}
+        self._thought_lock = threading.Lock()
         self.interrupted_count = self._store.mark_interrupted()
 
     async def start(
@@ -618,6 +696,8 @@ class ChatRunSupervisor:
             self._log_terminal(run_id, req, "chat.run.failed")
         finally:
             reset_control_event_sink(control_token)
+            # 兜底：异常路径下可能还有未 flush 的 thought 批次。
+            self._flush_thought(run_id)
             await chat_admission.release(run_id)
             self._tasks.pop(run_id, None)
             self._close_subscribers(run_id)
@@ -635,11 +715,72 @@ class ChatRunSupervisor:
         )
 
     def _emit(self, run_id: str, event: dict) -> int:
+        """落库并广播一个事件；thought 先攒成批次。
+
+        返回本次落库分配的 seq。thought 被缓冲时返回 0（尚未分配 seq）；
+        现有调用方（control_event_sink、_run 内的状态事件）都不使用返回值。
+        """
+        if event.get("type") == "thought":
+            self._buffer_thought(run_id, event)
+            return 0
+        # 非 thought 事件必须排在自己之前的思考之后：先 flush 再落库。
+        self._flush_thought(run_id)
+        return self._emit_now(run_id, event)
+
+    def _emit_now(self, run_id: str, event: dict) -> int:
         seq = self._store.append_event(run_id, event)
         payload = {**event, "seq": seq}
         for queue in list(self._subscribers.get(run_id, ())):
             queue.put_nowait(payload)
         return seq
+
+    def _buffer_thought(self, run_id: str, event: dict) -> None:
+        content = event.get("content")
+        if not isinstance(content, str) or not content:
+            # 非文本 thought（inner_agent 的结构化事件）原样落库，不改形态。
+            self._flush_thought(run_id)
+            self._emit_now(run_id, event)
+            return
+        source = event.get("source")
+        now = time.time()
+        with self._thought_lock:
+            buffer = self._thought_buffers.get(run_id)
+            if buffer is not None and buffer["template"].get("source") != source:
+                # source 变了（模型推理 ↔ agent 旁白），不混成一批。
+                stale = self._thought_buffers.pop(run_id)
+                buffer = None
+            else:
+                stale = None
+            if buffer is None:
+                buffer = {
+                    "content": "",
+                    "started": now,
+                    "template": {key: value for key, value in event.items()
+                                 if key not in ("type", "content")},
+                }
+                self._thought_buffers[run_id] = buffer
+            buffer["content"] += content
+            ready = (
+                len(buffer["content"]) >= _THOUGHT_FLUSH_CHARS
+                or now - buffer["started"] >= _THOUGHT_FLUSH_SECONDS
+            )
+            flushed = self._thought_buffers.pop(run_id) if ready else None
+        if stale:
+            self._emit_pending_thought(run_id, stale)
+        if flushed:
+            self._emit_pending_thought(run_id, flushed)
+
+    def _flush_thought(self, run_id: str) -> None:
+        with self._thought_lock:
+            buffer = self._thought_buffers.pop(run_id, None)
+        self._emit_pending_thought(run_id, buffer)
+
+    def _emit_pending_thought(self, run_id: str, buffer: dict | None) -> None:
+        if not buffer or not buffer["content"]:
+            return
+        self._emit_now(run_id, {
+            **buffer["template"], "type": "thought", "content": buffer["content"],
+        })
 
     def _close_subscribers(self, run_id: str) -> None:
         for queue in list(self._subscribers.get(run_id, ())):
@@ -724,6 +865,21 @@ class ChatRunSupervisor:
 
     def events_page(self, run_id: str, after_seq: int = 0, limit: int = 200) -> list[dict]:
         return self._store.events_page(run_id,after_seq,limit)
+
+    def prune_events(self, keep_thought_days: int = 7, vacuum: bool = True) -> dict:
+        """裁剪已终结 run 的 thought 事件，并按需收缩库文件。
+
+        不裁剪任何正在进行中的 run（status 非终态），也不裁 run 的末条事件，
+        因此 SSE 重连与 events_page 分页语义不变。
+        """
+        deleted = self._store.prune_thought_events(keep_thought_days)
+        reclaimed = self._store.freelist_bytes()
+        vacuumed = False
+        # 本次可能因为 sidecar 正忙而 VACUUM 失败，留下大片 freelist；
+        # 下次启动据 freelist 大小重试，不依赖「这次删了多少」。
+        if vacuum and (deleted or reclaimed > 16 * 1024 * 1024):
+            vacuumed = self._store.vacuum()
+        return {"deleted": deleted, "vacuumed": vacuumed, "freelist_bytes": reclaimed}
 
     def list_inner_runs(
         self, conversation_id: str | None = None, limit: int = 50, offset: int = 0
