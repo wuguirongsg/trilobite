@@ -1,4 +1,16 @@
-"""Deterministic review inputs with durable, scoped originals; no summary model."""
+"""DEPRECATED — no production caller since 2026-11-04 (B 共用 ReAct).
+
+The independent structured review loop this module packed inputs for was removed
+when B moved onto ``research_agent.run_chat``
+(see docs/testing/2026-11-04-companion-shared-react.md). Nothing in
+``tlb_agent`` imports this module any more; only its own tests still do.
+
+Kept rather than deleted: removing a source file is destructive, and the
+packing strategy here may be worth reusing if 认知输入膨胀 reappears on the
+shared ReAct path. **Do not assume review inputs are still compressed by this
+code** — B's context is now assembled by ``research_agent``, and whether the
+original bloat problem persists there has not been re-assessed.
+"""
 from __future__ import annotations
 
 import hashlib
