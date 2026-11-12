@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompanionGoalPanel } from "./CompanionGoalPanel";
+import { useI18n } from "../../i18n";
 import type { CompanionGoalAgenda } from "./companionMessagesClient";
 
 const mutate = vi.hoisted(() => vi.fn());
@@ -25,6 +26,8 @@ describe("CompanionGoalPanel", () => {
   const onChange = vi.fn(), onOpenTask = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
+    // 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+    useI18n.setState({ locale: "zh-CN" });
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
     mutate.mockResolvedValue({ goal_agenda: fixture() });

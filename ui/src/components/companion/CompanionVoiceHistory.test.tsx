@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionVoiceHistory from "./CompanionVoiceHistory";
+import { useI18n } from "../../i18n";
 
 const voiceFetchMock = vi.fn();
 const openResultMock = vi.fn();
@@ -42,6 +43,7 @@ function rowButton(container: HTMLElement, text: string) {
 }
 
 beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
   voiceFetchMock.mockReset();
 });
 

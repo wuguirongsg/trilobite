@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessageSquare, Wrench } from "lucide-react";
+import { useLocale, useT } from "../../i18n";
 import { requestIdentity, voiceConnection, voiceFetch } from "../../lib/voice/client";
 import { ToolCallGroup } from "../agent/ToolCallBlock";
 import type { ToolCall } from "../agent/types";
@@ -36,9 +37,9 @@ export interface VoiceHistoryTurn {
   results?: VoiceResultRef[];
 }
 
-function formatMoment(seconds: number): string {
+function formatMoment(seconds: number, locale: string): string {
   if (!seconds) return "";
-  return new Date(seconds * 1000).toLocaleString("zh-CN", {
+  return new Date(seconds * 1000).toLocaleString(locale, {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   });
 }
@@ -72,6 +73,8 @@ function toToolCalls(tools: readonly VoiceToolTrace[]): ToolCall[] {
 }
 
 function TurnList({ turns }: { turns: readonly VoiceHistoryTurn[] }) {
+  const t = useT();
+  const locale = useLocale();
   return (
     <ol className="flex flex-col gap-5">
       {turns.map((turn, index) => {
@@ -96,7 +99,7 @@ function TurnList({ turns }: { turns: readonly VoiceHistoryTurn[] }) {
               )}
             </div>
             <div className="mt-1 px-1 text-[10px] text-on-surface-variant/50">
-              {mine ? "你" : "机器人"} · {formatMoment(turn.created_at)}
+              {mine ? t("companion.voice_history.speaker_me") : t("companion.voice_history.speaker_robot")} · {formatMoment(turn.created_at, locale)}
             </div>
           </li>
         );
@@ -113,6 +116,8 @@ function TurnList({ turns }: { turns: readonly VoiceHistoryTurn[] }) {
  * 推测——看不到的内容就是没有记录过。
  */
 export default function CompanionVoiceHistory() {
+  const t = useT();
+  const locale = useLocale();
   const [threads, setThreads] = useState<VoiceThreadSummary[]>([]);
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [selected, setSelected] = useState("");
@@ -161,25 +166,25 @@ export default function CompanionVoiceHistory() {
 
   return (
     <div className="flex h-full min-h-0">
-      <aside className="flex w-[240px] shrink-0 flex-col border-r border-outline-variant/30" aria-label="语音对话列表">
+      <aside className="flex w-[240px] shrink-0 flex-col border-r border-outline-variant/30" aria-label={t("companion.voice_history.list_aria")}>
         <div className="flex items-center justify-between px-3 py-2 text-[12px] font-semibold">
-          <span className="flex items-center gap-1.5"><MessageSquare size={13} />机器人对话</span>
-          <button type="button" className="opacity-60 hover:opacity-100" onClick={() => void reload()} aria-label="刷新语音对话列表">
-            刷新
+          <span className="flex items-center gap-1.5"><MessageSquare size={13} />{t("companion.voice_history.title")}</span>
+          <button type="button" className="opacity-60 hover:opacity-100" onClick={() => void reload()} aria-label={t("companion.voice_history.refresh_aria")}>
+            {t("companion.voice_history.refresh")}
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {listState === "loading" && (
             <p className="flex items-center gap-1.5 px-1 py-2 text-[12px] opacity-60" role="status">
-              <Loader2 size={12} className="animate-spin" />正在读取…
+              <Loader2 size={12} className="animate-spin" />{t("companion.voice_history.loading")}
             </p>
           )}
           {listState === "error" && (
-            <p className="px-1 py-2 text-[12px] text-error" role="alert">语音历史读取失败，稍后再试。</p>
+            <p className="px-1 py-2 text-[12px] text-error" role="alert">{t("companion.voice_history.load_error")}</p>
           )}
           {listState === "ready" && threads.length === 0 && (
             <p className="px-1 py-2 text-[12px] leading-5 opacity-60">
-              还没有语音对话记录。和机器人说过话之后，这里会出现每一段对话。
+              {t("companion.voice_history.empty")}
             </p>
           )}
           <ul className="space-y-1">
@@ -194,41 +199,41 @@ export default function CompanionVoiceHistory() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="opacity-60">{formatMoment(thread.started_at)}</span>
+                    <span className="opacity-60">{formatMoment(thread.started_at, locale)}</span>
                     <span className="flex items-center gap-1.5 opacity-50">
-                      {thread.has_tools && <Wrench size={10} aria-label="含工具调用" />}
-                      {thread.turns} 轮
+                      {thread.has_tools && <Wrench size={10} aria-label={t("companion.voice_history.tool_badge")} />}
+                      {t("companion.voice_history.turns", { count: thread.turns })}
                     </span>
                   </div>
-                  <div className="mt-0.5 line-clamp-2 leading-5">{thread.preview || "（无文字记录）"}</div>
+                  <div className="mt-0.5 line-clamp-2 leading-5">{thread.preview || t("companion.voice_history.no_text")}</div>
                 </button>
               </li>
             ))}
           </ul>
         </div>
       </aside>
-      <section className="min-w-0 flex-1 overflow-y-auto px-4 py-3" aria-label="语音对话内容">
+      <section className="min-w-0 flex-1 overflow-y-auto px-4 py-3" aria-label={t("companion.voice_history.content_aria")}>
         {detailState === "ready" && turns.some((turn) => turn.results?.length) && <div className="mb-4">
           <button type="button" aria-expanded={showResults} onClick={() => setShowResults((value) => !value)} className="text-sm underline underline-offset-4">
-            结果 {turns.reduce((count, turn) => count + (turn.results?.length ?? 0), 0)}
+            {t("companion.voice_history.results", { count: turns.reduce((count, turn) => count + (turn.results?.length ?? 0), 0) })}
           </button>
           {showResults && <VoiceResultCards results={turns.flatMap((turn) => turn.results ?? [])} />}
         </div>}
         {!selected && detailState === "idle" && (
           <p className="mt-8 text-center text-[12px] leading-6 opacity-55">
-            选择左侧的一段对话，查看当时说了什么、机器人调用了哪些工具。
+            {t("companion.voice_history.select_hint")}
           </p>
         )}
         {detailState === "loading" && (
           <p className="flex items-center gap-1.5 text-[12px] opacity-60" role="status">
-            <Loader2 size={12} className="animate-spin" />正在展开这段对话…
+            <Loader2 size={12} className="animate-spin" />{t("companion.voice_history.detail_loading")}
           </p>
         )}
         {detailState === "error" && (
-          <p className="text-[12px] text-error" role="alert">这段对话读取失败，稍后再试。</p>
+          <p className="text-[12px] text-error" role="alert">{t("companion.voice_history.detail_error")}</p>
         )}
         {detailState === "ready" && turns.length === 0 && (
-          <p className="text-[12px] opacity-55">这一段没有可显示的文字记录。</p>
+          <p className="text-[12px] opacity-55">{t("companion.voice_history.detail_empty")}</p>
         )}
         {detailState === "ready" && turns.length > 0 && <TurnList turns={turns} />}
       </section>

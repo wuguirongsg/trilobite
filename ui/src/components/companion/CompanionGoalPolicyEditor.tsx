@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { X } from "lucide-react";
+import { useT } from "../../i18n";
 import type { ProjectSummary } from "../../types";
 import type { CompanionGoal, CompanionGoalMutation, CompanionGoalPolicy } from "./companionMessagesClient";
 
@@ -8,34 +9,40 @@ export function CompanionGoalPolicyEditor({ goal, projects, busy, onSave, onClos
   goal: CompanionGoal; projects: ProjectSummary[]; busy: boolean;
   onSave: (mutation: CompanionGoalMutation) => Promise<void>; onClose: () => void;
 }) {
+  const t = useT();
   const id = useId();
   const [policy, setPolicy] = useState<CompanionGoalPolicy>(() => goal.policy ?? INITIAL);
   const [paths, setPaths] = useState(policy.path_prefixes.join("\n"));
   const [expiry, setExpiry] = useState(() => policy.expires_at ? new Date(policy.expires_at * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
   const toggle = (key: "sources" | "project_ids", value: string) => setPolicy((p) => ({ ...p, [key]: p[key].includes(value) ? p[key].filter((x) => x !== value) : [...p[key], value] }));
-  return <form className="companion-goals__editor" aria-label="目标行动规则" onSubmit={(event) => {
+  const sources: [string, string][] = [
+    ["project", t("companion.goals.policy_source_project")],
+    ["files", t("companion.goals.policy_source_files")],
+    ["main_runs", t("companion.goals.policy_source_main_runs")],
+  ];
+  return <form className="companion-goals__editor" aria-label={t("companion.goals.policy_aria")} onSubmit={(event) => {
     event.preventDefault();
     const { version, ...rules } = policy;
     void onSave({ operation: "policy", goal_id: goal.goal_id, version, policy: { ...rules,
       path_prefixes: paths.split("\n").map((s) => s.trim()).filter(Boolean), expires_at: expiry ? new Date(expiry).getTime() / 1000 : null } });
   }}>
-    <div className="companion-goals__editor-heading"><h3>行动规则</h3><button type="button" aria-label="关闭行动规则" disabled={busy} onClick={onClose}><X size={16} /></button></div>
+    <div className="companion-goals__editor-heading"><h3>{t("companion.goals.policy_title")}</h3><button type="button" aria-label={t("companion.goals.policy_close")} disabled={busy} onClick={onClose}><X size={16} /></button></div>
     <p>{goal.statement}</p>
-    <p>规则由 B 和 A 共同遵守。修改规则会使此前待审与未执行批准失效；不会扩大项目本身的权限。</p>
-    <label htmlFor={`${id}-write`}>文件写入<select id={`${id}-write`} value={policy.file_write} disabled={busy} onChange={(e) => setPolicy({ ...policy, file_write: e.target.value as CompanionGoalPolicy["file_write"] })}>
-      <option value="ask">每次先问我</option><option value="allow">范围内常规文件可自主修改</option><option value="deny">只读，不允许写入</option>
+    <p>{t("companion.goals.policy_note")}</p>
+    <label htmlFor={`${id}-write`}>{t("companion.goals.policy_write")}<select id={`${id}-write`} value={policy.file_write} disabled={busy} onChange={(e) => setPolicy({ ...policy, file_write: e.target.value as CompanionGoalPolicy["file_write"] })}>
+      <option value="ask">{t("companion.goals.policy_write_ask")}</option><option value="allow">{t("companion.goals.policy_write_allow")}</option><option value="deny">{t("companion.goals.policy_write_deny")}</option>
     </select></label>
-    <fieldset disabled={busy}><legend>允许读取的来源</legend><div className="companion-goals__checks">{[["project", "项目信息与任务"], ["files", "项目文件"], ["main_runs", "主 Agent 运行证据"]].map(([value, label]) => <label key={value}><input type="checkbox" checked={policy.sources.includes(value)} onChange={() => toggle("sources", value)} />{label}</label>)}</div></fieldset>
-    <fieldset disabled={busy}><legend>项目范围</legend><p>不勾选时可在已登记项目中选择；主目标指定的项目仍是上限。</p>
+    <fieldset disabled={busy}><legend>{t("companion.goals.policy_sources")}</legend><div className="companion-goals__checks">{sources.map(([value, label]) => <label key={value}><input type="checkbox" checked={policy.sources.includes(value)} onChange={() => toggle("sources", value)} />{label}</label>)}</div></fieldset>
+    <fieldset disabled={busy}><legend>{t("companion.goals.policy_projects")}</legend><p>{t("companion.goals.policy_projects_hint")}</p>
       <div className="companion-goals__checks">{projects.map((p) => <label key={p.id}><input type="checkbox" checked={policy.project_ids.includes(p.id)} onChange={() => toggle("project_ids", p.id)} />{p.title}</label>)}</div>
-      {policy.project_ids.filter((pid) => !projects.some((p) => p.id === pid)).map((pid) => <label key={pid}><input type="checkbox" checked onChange={() => toggle("project_ids", pid)} />不可用项目 {pid}</label>)}
+      {policy.project_ids.filter((pid) => !projects.some((p) => p.id === pid)).map((pid) => <label key={pid}><input type="checkbox" checked onChange={() => toggle("project_ids", pid)} />{t("companion.goals.policy_project_missing", { id: pid })}</label>)}
     </fieldset>
-    <label htmlFor={`${id}-paths`}>路径范围（相对所选项目，每行一个目录或文件）</label>
-    <textarea id={`${id}-paths`} rows={2} value={paths} disabled={busy} placeholder="留空表示项目内可访问路径" onChange={(e) => setPaths(e.target.value)} />
-    <div className="companion-goals__fields"><label htmlFor={`${id}-budget`}>每阶段工具调用上限<input id={`${id}-budget`} type="number" min={1} max={10000} required value={policy.max_tool_calls} disabled={busy} onChange={(e) => setPolicy({ ...policy, max_tool_calls: Number(e.target.value) })} /></label>
-      <label htmlFor={`${id}-expiry`}>规则截止时间<input id={`${id}-expiry`} type="datetime-local" value={expiry} disabled={busy} onChange={(e) => setExpiry(e.target.value)} /></label></div>
-    <details><summary>固定边界与当前执行能力</summary><p>Trilobite 自身界面和运行代码的调整需要先征求你的意见。凭据、监督器、授权规则、评测与晋升、代际回退不能由自主目标修改。</p>
-      <p>日志读取、检索、分析、命令执行等日常工具沿用会话已有权限，不额外要求逐项决定。自身代码和启用型产物仍需隔离变体与验证流程；发布等外部操作遵守现有授权。此处的预算限制工具次数与有效期。</p></details>
-    <div className="companion-goals__actions"><button type="submit" className="companion-goals__primary" disabled={busy}>{busy ? "保存中…" : "保存行动规则"}</button><button type="button" disabled={busy} onClick={onClose}>取消</button></div>
+    <label htmlFor={`${id}-paths`}>{t("companion.goals.policy_paths")}</label>
+    <textarea id={`${id}-paths`} rows={2} value={paths} disabled={busy} placeholder={t("companion.goals.policy_paths_placeholder")} onChange={(e) => setPaths(e.target.value)} />
+    <div className="companion-goals__fields"><label htmlFor={`${id}-budget`}>{t("companion.goals.policy_budget")}<input id={`${id}-budget`} type="number" min={1} max={10000} required value={policy.max_tool_calls} disabled={busy} onChange={(e) => setPolicy({ ...policy, max_tool_calls: Number(e.target.value) })} /></label>
+      <label htmlFor={`${id}-expiry`}>{t("companion.goals.policy_expiry")}<input id={`${id}-expiry`} type="datetime-local" value={expiry} disabled={busy} onChange={(e) => setExpiry(e.target.value)} /></label></div>
+    <details><summary>{t("companion.goals.policy_boundaries")}</summary><p>{t("companion.goals.policy_boundaries_body1")}</p>
+      <p>{t("companion.goals.policy_boundaries_body2")}</p></details>
+    <div className="companion-goals__actions"><button type="submit" className="companion-goals__primary" disabled={busy}>{busy ? t("companion.goals.saving") : t("companion.goals.policy_save")}</button><button type="button" disabled={busy} onClick={onClose}>{t("companion.goals.cancel")}</button></div>
   </form>;
 }
