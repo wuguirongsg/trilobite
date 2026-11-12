@@ -23,6 +23,12 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const archived = (goal: CompanionGoal) => ["completed", "ended"].includes(goal.status);
+  // 停滞只表示「agent 该动却没动」，人对人的等待不会进这个分支。
+  const stalledFor = (seconds?: number | null) => {
+    if (!seconds) return "";
+    if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+    return `${(seconds / 3600).toFixed(1)} 小时`;
+  };
   const views = [
     { id: "decisions" as const, label: "待你决定", icon: Inbox, count: agenda.pending_decision_count ?? 0 },
     { id: "all" as const, label: "目标总览", icon: Target, count: agenda.goals.filter((g) => !archived(g)).length },
@@ -135,6 +141,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
                 {agenda.focus_goal_id === goal.goal_id && <span className="companion-goals__focus">当前调度</span>}</div><h3>{goal.statement}</h3></div>
               {nodes.length > 0 && <div className="companion-goals__progress"><span>{done}/{nodes.length}</span><progress aria-label={`${goal.statement}的子目标验收进度`} value={done} max={nodes.length} /></div>}
               {goal.status === "active" && goal.stage === "awaiting_decision" && <span className="companion-goals__status">待你决定</span>}
+              {goal.progress?.state === "stalled" && <span className="companion-goals__status" data-status="stalled" title={`声称在工作但已 ${stalledFor(goal.progress.since_progress_seconds)} 无进展：${goal.progress.waiting_for?.reason ?? ""}`}>停滞 {stalledFor(goal.progress.since_progress_seconds)}</span>}
               {["active", "paused"].includes(goal.status) ? <button type="button" role="switch"
                 aria-label={`自主推进：${goal.statement}`} aria-checked={goal.status === "active"} disabled={busy}
                 className="companion-goals__run-switch" title="仅控制此目标；停止后保留进度，取消该目标正在运行的 B/A 任务。"

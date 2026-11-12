@@ -79,11 +79,20 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     decisions = GoalDecisionStore(desires.db_path)
     inbox = decisions.snapshot()
     agenda = CompanionGoalStore(desires.db_path).snapshot()
+    from tlb_agent.core.companion_goal_status import project
     for goal in agenda["goals"]:
         goal["policy"] = decisions.policies.get(goal["goal_id"])
+        # 每个目标的进展水位。现有 execution_state 只描述 focus goal 的等待原因，
+        # 这里补的是「每个目标多久没动了」，不重复上面的文案。
+        # run_active 传 False：有 inflight_run_id 时 project 会保守视为在跑。
+        goal["progress"] = project(goal, goal.get("nodes") or [], run_active=False)
     agenda["decisions"] = inbox
     agenda["pending_decision_count"] = sum(d["status"] == "pending" for d in inbox)
-    agenda["revision"] = hashlib.sha256(json.dumps([agenda["revision"], [g["policy"] for g in agenda["goals"]], inbox], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    # 指纹里只放 progress.state，不放 since_progress_seconds：时间一直在流逝，
+    # 把秒数放进来会让指纹永远在变，等于没有指纹。
+    agenda["revision"] = hashlib.sha256(json.dumps([agenda["revision"], [g["policy"] for g in agenda["goals"]],
+                                                     [g["progress"]["state"] for g in agenda["goals"]], inbox],
+                                                    sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     active = [g for g in agenda["goals"] if g["status"] == "active"]
     focus = max(active, key=lambda g: g["last_scheduled_at"]) if any(g["last_scheduled_at"] for g in active) else next(
         (g for g in active if g["source"] == "user"), next(g for g in agenda["goals"] if g["goal_id"] == DEFAULT_GOAL_ID))

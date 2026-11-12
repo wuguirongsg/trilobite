@@ -103,6 +103,14 @@ export interface CompanionGoal {
   reason: string; stage: string; nodes: CompanionGoalNode[];
   policy?: CompanionGoalPolicy;
   a_capacity?: { limit: number; running: number; queued: number; available: number; dispatch_slots: number; waiting_reasons: string[]; model_waiting?: number };
+  /** 每个目标的进展水位。与 execution_state 互补：那个只描述焦点目标的等待原因，
+   *  这个补「多久没动了」。alive/progressing/legal_wait/stalled。 */
+  progress?: {
+    state: "alive" | "progressing" | "legal_wait" | "stalled";
+    waiting_for?: { kind: string; reason: string };
+    since_progress_seconds?: number | null;
+    last_progress_at?: number | null;
+  };
   phase_id?: string;
   phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number | null;
     snapshot?: { goal?: { statement?: string; success_signal?: string }; nodes?: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;

@@ -40,6 +40,21 @@ describe("CompanionGoalPanel", () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  it("marks a goal that claims to be working but has not moved", async () => {
+    const agenda = fixture();
+    agenda.goals[1].progress = { state: "stalled", waiting_for: { kind: "working", reason: "正在执行已批准的步骤" }, since_progress_seconds: 3600 };
+    await render(agenda);
+    expect(container.textContent).toContain("停滞 1.0 小时");
+    expect(container.querySelector('[data-status="stalled"]')?.getAttribute("title")).toContain("正在执行已批准的步骤");
+  });
+
+  it("hides the stall badge for a legitimate wait", async () => {
+    const agenda = fixture();
+    agenda.goals[1].progress = { state: "legal_wait", waiting_for: { kind: "scheduled", reason: "等待下次自动检查" }, since_progress_seconds: 86400 };
+    await render(agenda);
+    expect(container.textContent).not.toContain("停滞");
+  });
+
   it("shows real source, queue, node criteria, provenance and evaluation without editable default root", async () => {
     await render();
     expect(container.textContent).toContain("主 Agent 观察 3 条 · A 运行 1 · 排队 2 · 每目标上限 2");

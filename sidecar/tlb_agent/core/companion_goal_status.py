@@ -66,6 +66,10 @@ def project(goal: dict, nodes: list[dict], run_active: bool, now: float | None =
         # A live run owns its own timing. Detecting a stall *inside* a run needs
         # run event timestamps, which this projection deliberately does not read.
         state = 'progressing'
+    elif goal.get('inflight_run_id'):
+        # Same reasoning when the caller cannot reach the supervisor: an in-flight
+        # run must never be reported as stalled just because we did not look it up.
+        state = 'progressing'
     elif progressed and now - progressed > STALL_SECONDS:
         state = 'stalled'
     elif progressed:

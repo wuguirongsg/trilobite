@@ -71,3 +71,44 @@ def test_describe_covers_every_stage_the_runtime_writes():
         kind, reason = describe(stage)
         assert kind != "unknown", stage
         assert reason
+
+
+
+def test_goal_state_attaches_progress_to_every_goal(tmp_path, monkeypatch):
+    """端到端：桌面端真正消费的读模型必须带 progress，而不只是投影函数单测通过。"""
+    from types import SimpleNamespace
+
+    from tlb_agent.core import companion_routes
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+
+    path = tmp_path / "state.db"
+    goal = CompanionGoalStore(path).save_user(statement="交付报告", success_signal="证据可回查", start_enabled=True)
+    monkeypatch.setattr(companion_routes, "get_companion_desire_store",
+                        lambda: SimpleNamespace(db_path=path, state=lambda: {"enabled": True}))
+
+    agenda = companion_routes.goal_state()["goal_agenda"]
+
+    assert agenda["goals"], "snapshot 至少要有一个目标"
+    for entry in agenda["goals"]:
+        assert entry["progress"]["state"] in {"alive", "progressing", "legal_wait", "stalled"}
+        assert "kind" in entry["progress"]["waiting_for"]
+        assert "reason" in entry["progress"]["waiting_for"]
+    assert next(g for g in agenda["goals"] if g["goal_id"] == goal["goal_id"])["progress"]["state"]
+
+
+def test_revision_tracks_progress_state_but_not_the_elapsed_clock(tmp_path, monkeypatch):
+    """指纹只认 state：把秒数放进去会让它每毫秒都变，等于没有指纹。"""
+    from types import SimpleNamespace
+
+    from tlb_agent.core import companion_routes
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+
+    path = tmp_path / "state.db"
+    CompanionGoalStore(path).save_user(statement="交付报告", success_signal="证据可回查", start_enabled=True)
+    monkeypatch.setattr(companion_routes, "get_companion_desire_store",
+                        lambda: SimpleNamespace(db_path=path, state=lambda: {"enabled": True}))
+
+    first = companion_routes.goal_state()["goal_agenda"]
+    second = companion_routes.goal_state()["goal_agenda"]
+
+    assert first["revision"] == second["revision"], "时间流逝不应改变指纹"
