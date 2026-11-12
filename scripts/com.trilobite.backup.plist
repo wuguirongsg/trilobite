@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.trilobite.backup</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/wuguirong/sourceCode/trilobite/scripts/trilobite-backup.sh</string>
+    </array>
+
+    <!-- 每日 03:30 执行一次 -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/wuguirong/TrilobiteBackups/logs/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/wuguirong/TrilobiteBackups/logs/launchd.err.log</string>
+
+    <!-- 开机/登录时不补跑，避免与应用启动抢 IO；需要时手动执行脚本 -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>
