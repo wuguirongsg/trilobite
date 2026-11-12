@@ -51,8 +51,9 @@
 - `cargo check --manifest-path src-tauri/Cargo.toml`：exit 0，仅既有 18 条 warning，无新增。
 - `cargo build --manifest-path src-tauri/Cargo.toml`（debug）：成功，产出新 `tlb-tauri.exe`。
 - `pnpm version:bump` 0.4.74 → 0.4.75，`pnpm version:check` 一致。
-- **未验证**：真实透明效果、菜单栏是否消失、展开/挂件/气泡三态在透明窗口下的观感、等比拖动、
-  跨 DPI 缩放。这些都必须重启宿主（用户当前运行 PID 36992 为旧 binary）后目视确认。
+- **真机确认（2026-11-12 15:16）**：用户重启后的 PID 16052，binary 编译于 15:06:02（已含本次改动）。
+  屏幕截屏显示挂件直接浮在编辑器之上，**无黑框**、**无原生菜单栏**、窗口边界不可见 —— 两项均确认修复。
+- 仍未验证：展开态工作台在透明窗口下的观感、等比拖动、跨 DPI 缩放。
 
 ## 待观察的风险
 

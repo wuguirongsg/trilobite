@@ -583,11 +583,19 @@ fn apply_companion_bubble_frame(
  * 鼠标一离开窗口机器人就僵住不动；参考项目在网页里靠 window mousemove 就能跟。
  * 这里直接在系统层读光标位置，换算成「相对窗口中心、260pt 走满偏转」的归一化偏移推给前端。
  * 只在挂件态推送，工作台态不该每 70ms 打扰一次事件循环。
+ *
+ * 两个平台都要起：这个线程原来只在 macOS 上编译，Windows 上等于没有光标来源，
+ * 机器人只会对着正前方不动（前端只监听 companion-pointer 事件，没有窗口内 fallback）。
  */
+
+/// 读全局光标，统一成「主屏左上原点、逻辑点」口径（与 outer_position/inner_size 同一口径）。
+///
+/// macOS 直接读 CGEvent：tao 的 `cursor_position()` 在 macOS 上拿 `pixels_high`（物理像素）
+/// 去减 `NSEvent::mouseLocation` 的逻辑 y（tao-0.34.8 macos/util/mod.rs），Retina 下 y 会偏，
+/// 转头方向跟着歪，所以这里保留手写读取。
 #[cfg(target_os = "macos")]
-fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
+fn companion_cursor_point(_window: &tauri::WebviewWindow, _scale: f64) -> Option<(f64, f64)> {
     use std::os::raw::c_void;
-    use std::sync::Once;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -601,6 +609,31 @@ fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
         fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
         fn CFRelease(cf: *const c_void);
     }
+
+    // CGEventGetLocation 用主屏左上原点、单位点，和窗口坐标同一口径。
+    unsafe {
+        let event = CGEventCreate(std::ptr::null());
+        if event.is_null() {
+            return None;
+        }
+        let point = CGEventGetLocation(event);
+        CFRelease(event.cast());
+        Some((point.x, point.y))
+    }
+}
+
+/// Windows 走 `GetCursorPos`（tauri 的 `cursor_position()`）：主屏左上原点的物理像素，
+/// 除以窗口缩放后与 macOS 分支同为逻辑点。光标落在别的缩放比的显示器上时按窗口缩放近似，
+/// 只影响偏转幅度、不影响方向。
+#[cfg(target_os = "windows")]
+fn companion_cursor_point(window: &tauri::WebviewWindow, scale: f64) -> Option<(f64, f64)> {
+    let point = window.cursor_position().ok()?;
+    Some((point.x / scale, point.y / scale))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
+    use std::sync::Once;
 
     /// 光标离开窗口中心多少点算走满 1.0；太小会一直顶在极限，太大又看不出转头。
     const FULL_SCALE_POINTS: f64 = 260.0;
@@ -637,20 +670,13 @@ fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
                 let center_x = f64::from(position.x) / scale + width / 2.0;
                 let center_y = f64::from(position.y) / scale + height / 2.0;
 
-                // CGEventGetLocation 用主屏左上原点、单位点，和窗口坐标同一口径。
-                let pointer = unsafe {
-                    let event = CGEventCreate(std::ptr::null());
-                    if event.is_null() {
-                        continue;
-                    }
-                    let point = CGEventGetLocation(event);
-                    CFRelease(event.cast());
-                    point
+                let Some((pointer_x, pointer_y)) = companion_cursor_point(&window, scale) else {
+                    continue;
                 };
 
                 let next = (
-                    ((pointer.x - center_x) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
-                    ((pointer.y - center_y) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
+                    ((pointer_x - center_x) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
+                    ((pointer_y - center_y) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
                 );
                 // 光标静止时不要空转推事件：变化不到 0.8% 就当没动。
                 if (next.0 - last.0).abs() < 0.008 && (next.1 - last.1).abs() < 0.008 {
@@ -775,7 +801,7 @@ fn show_companion_control(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
         // 挂件要跟着桌面上任意位置的光标转头；函数内部用 Once 保证只起一个线程。
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         spawn_companion_pointer_watcher(app);
     } else {
         eprintln!("[trilobite] companion-control window missing");

@@ -1,3 +1,4 @@
+[2026-11-12 15:18] FIX Windows 挂件不跟随光标：companion-pointer watcher 由 macOS 专属 cfg 放宽到 mac+win（Windows 走 cursor_position/GetCursorPos 物理像素÷scale，macOS 保留 CGEvent 未改，因 tao macOS 实现单位混用会偏）；cargo check 通过、版本一致 0.4.76；顺带真机截屏确认上一轮黑框+原生菜单栏已修复；跟随效果待重启验证 → ../../docs/testing/2026-11-12-companion-windows-cursor-follow.md
 [2026-11-12 14:56] FIX Windows 伙伴挂件黑框：transparent/shadow 由 macOS 专属改为全平台 + 非 macOS 建窗后隐藏原生菜单栏并回正客户区；cargo check/build 通过、版本检查一致，0.4.74→0.4.75，真实透明与三态观感待重启宿主确认，features不变 → ../../docs/testing/2026-11-12-companion-windows-transparent.md
 [2026-11-12 12:35] FIX 恢复验收续：用户已确认Keychain，0.4.74 sidecar于12:33:58启动完成；实测health 200/ok、正式库quick_check ok、1670运行保留且无活动运行，原两项running按既有启动逻辑转interrupted。目标/欲望保持暂停、13619未归属记录保留；原生点击因未打包进程无法绑定未实测，七项输入组件回归通过，features不变 → ../../docs/testing/2026-11-12-chat-ledger-recovery.md
 
