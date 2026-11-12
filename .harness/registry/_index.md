@@ -1,3 +1,5 @@
+[2026-11-12 10:51] DECISION DESIGN/proposed 语音结果统一面板+历史卡片：短口语配长Markdown、HTML/外站或Excalidraw，保存固定内容版本与稳定轮次引用，区分网页重访/历史镜像及最终图/过程回放；建议底座+Markdown→页面→白板讲解。本次仅设计，代码/版本/Sprint/features不变 → decisions/2026-11-12-voice-result-presentations.md
+
 [2026-11-11 22:20] DECISION DESIGN/proposed 核对choonkeat图形丰富度：16指令包含移动/控制，专用形状仅矩形圆椭圆；简单演示可验证，长期通用画布优先Excalidraw并借鉴渐进节奏，未实施/实测 → decisions/2026-11-11-voice-whiteboard-selection.md
 
 [2026-11-11 22:10] DECISION DESIGN/proposed 用户纠正agent-whiteboard为choonkeat仓库；撤销同名项目的非商业许可/教学展示判断。该MIT项目支持渐进绘图，修订建议为先验证示意图语音首版；draw等待用户需拆分语义，复杂用户编辑再选Excalidraw。未实施/实测，版本/features不变 → decisions/2026-11-11-voice-whiteboard-selection.md

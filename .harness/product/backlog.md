@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-12] [用户·DESIGN/proposed] 语音回复保持简短口语，长结果主动展示为Markdown文档、外站/生成HTML页面或Excalidraw白板；共用结果面板，在原语音轮次留卡片并持久保存固定版本，关窗/下次会话/重启仍可重开。建议顺序为结果底座+Markdown→HTML/网页→白板与讲解；外站链接不承诺历史镜像、白板最终场景恢复与过程回放分开。本次仅设计，未改代码/版本/Sprint/features → `docs/design/2026-11-12-voice-result-presentations.md`。
+
 - [2026-11-11] [用户追问·DESIGN/proposed] 白板图形丰富度：choonkeat公开16指令并非16种形状，专用形状仅矩形/圆/椭圆，复杂图靠线段组合。将其首选建议限定于简单图快速验证；长期通用绘图优先Excalidraw并借鉴渐进讲解，Lousa作为高层节点连线备选。未实施/实测 → `.harness/registry/decisions/2026-11-11-voice-whiteboard-selection.md`。
 
 - [2026-11-11] [用户·DESIGN/proposed] 语音伙伴边讲边画选型（已按用户纠正改为choonkeat/agent-whiteboard）：当前示意图讲解优先验证该MIT许可的渐进动画白板，需适配draw默认等待用户的行为与语音同步；若需要用户直接编辑复杂画布，再优先Excalidraw。撤销此前对另一同名项目的定位与非商业许可判断；未安装/实现/实机验证，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-11-voice-whiteboard-selection.md`。
@@ -761,6 +763,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-12] 语音历史目前ThreadTurn/详情主要含文字和工具轨迹，尚无稳定turn_id与结果引用，_scan会过滤空text；新增可先于语音完成的展示结果时，须补稳定轮次关联并保留结果型/中断轮次，不能只存临时URL、当前文件路径或依赖回复播完才归档。— 当前源码核查，拟议改造未实施，见语音结果设计。
 
 - [2026-11-11] MCP修复以通用能力与已核验工具语义为依据，WPS只是案例；不得把其AX/截图/语音/串行规则传播至其他服务。兼容性矩阵含传输、旧配置、内容类型、并行、权限、故障隔离及性能，专项成功不代表整体通过。— 用户明确补充。
 
