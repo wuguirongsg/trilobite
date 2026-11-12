@@ -405,9 +405,11 @@ def test_settling_a_failed_run_applies_node_backoff_and_releases_the_marker(runt
     runtime.store.begin(goal["goal_id"], goal["version"], node["node_id"], "run-broken")
     assert runtime.store.note_pending_run(goal["goal_id"], goal["version"], "run-broken")
 
+    # 用 failed 而不是 interrupted：进程中断现在不消耗重试预算（那是环境事件，
+    # 重启三次不该把目标停摆），真实失败的退避由这个测试来守。
     class FakeSupervisor:
         def get_run(self, run_id):
-            return SimpleNamespace(status="interrupted")
+            return SimpleNamespace(status="failed")
 
     monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: FakeSupervisor())
     runtime.settle_finished_runs()

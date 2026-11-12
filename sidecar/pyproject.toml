@@ -1,6 +1,6 @@
 [project]
 name = "tlb-agent"
-version = "0.4.71"
+version = "0.4.73"
 requires-python = ">=3.11"
 dependencies = [
     "pip>=24.0",

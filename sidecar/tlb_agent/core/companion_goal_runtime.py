@@ -388,7 +388,8 @@ class CompanionGoalRuntime:
         finally:
             self.store.clear_pending_run(goal["goal_id"], run_id)
         if finished is None or finished.status != "completed":
-            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
+            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id,
+                      outcome=finished.status if finished is not None else "interrupted")
 
     async def submit_cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> str | None:
         """Submit a cognitive cycle without waiting; the tick settles it afterwards.
@@ -481,7 +482,8 @@ class CompanionGoalRuntime:
             with self.store.connect() as conn:
                 owner = conn.execute('SELECT node_id FROM companion_goal_runs WHERE run_id=?', (run_id,)).fetchone()
             node = next((n for n in self.store.nodes(goal['goal_id']) if owner and n['node_id'] == owner[0]), None)
-            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id)
+            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id,
+                      outcome=record.status if record is not None else "interrupted")
 
     def status_projection(self) -> dict:
         """Read-only: what each active goal waits for and when it last moved.
@@ -500,15 +502,25 @@ class CompanionGoalRuntime:
             goals.append({**project(goal, state['nodes'], run_active), 'runtime_state': summary(state)})
         return {"goals": goals, "generated_at": time.time()}
 
-    def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None) -> None:
+    def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None,
+             outcome: str | None = None) -> None:
         if self.store.goal(goal["goal_id"])["phase_id"] != goal["phase_id"]:
             return
-        attempts = (node["attempts"] if node else goal.get("failures", 0)) + 1
-        delay = min(60 * 2 ** min(attempts, 4), 900) if attempts < 3 else None
-        reason += f"；第 {attempts} 次失败，{int(delay)} 秒后重新诊断" if delay is not None else "；已达自动重试预算，等待新证据或用户恢复"
+        # interrupted / cancelled 是进程重启或用户操作，不是目标本身失败。若照样
+        # 消耗重试预算，重启三次就会把自动重试耗尽、目标永久停摆；所以这里既不
+        # 累加 attempts，也不把节点标成失败，只安排一次快速重新诊断。
+        environmental = outcome in {"interrupted", "cancelled"}
+        attempts = (node["attempts"] if node else goal.get("failures", 0)) + (0 if environmental else 1)
+        if environmental:
+            delay = 15 if outcome == "interrupted" else None
+            reason += ("；进程中断，非目标失败，不消耗重试预算" if outcome == "interrupted"
+                       else "；用户取消，等待恢复")
+        else:
+            delay = min(60 * 2 ** min(attempts, 4), 900) if attempts < 3 else None
+            reason += f"；第 {attempts} 次失败，{int(delay)} 秒后重新诊断" if delay is not None else "；已达自动重试预算，等待新证据或用户恢复"
         if node:
             self.store.finish_node(node["node_id"], "waiting", reason, node["evidence"],
-                                   failure=True, delay=delay, run_id=run_id)
+                                   failure=not environmental, delay=delay, run_id=run_id)
         else:
             with self.store.connect() as conn:
                 conn.execute("UPDATE companion_goals SET failures=? WHERE goal_id=?", (attempts, goal["goal_id"]))
@@ -517,7 +529,7 @@ class CompanionGoalRuntime:
                          observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
         from tlb_agent.core.companion_work_ledger import WorkLedger
         WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='执行未完成，待诊断：' + reason[:260],
-            data={'outcome': 'failed_or_interrupted', 'reason': reason, 'attempt': attempts,
+            data={'outcome': outcome or 'failed', 'reason': reason, 'attempt': attempts,
                   'next_wake_at': self.store.goal(goal['goal_id'])['next_wake_at']},
             request_key=f'failure:{run_id or uuid.uuid4()}:{attempts}', run_id=run_id,
             node_id=node['node_id'] if node else None, system=True)
