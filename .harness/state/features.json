@@ -2850,7 +2850,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-12-voice-result-presentations.md",
       "evidence": "docs/testing/2026-11-12-voice-results-markdown.md",
-      "note": "第一阶段代码已接入：持久固定版本、主动展示/独立回执、无项目可用、语音历史卡片与段结果汇总、复制/原生导出/删除/收起。396全量语音及最终37定向、45前端、1Host与生产构建通过，六态Chromium检查与界面审查通过；真实Tauri模型/麦克风/原生导出/重启恢复待验，passes保持false。"
+      "note": "第一阶段代码已接入：持久固定版本、主动展示/独立回执、无项目可用、语音历史卡片与段结果汇总、复制/原生导出/删除/收起。396全量语音及最终37定向、45前端、1Host与生产/源码Host release构建通过，六态Chromium检查与界面审查通过；真实Tauri模型/麦克风/原生导出/重启恢复待验，passes保持false。"
     },
     {
       "id": "feat-voice-results-pages",

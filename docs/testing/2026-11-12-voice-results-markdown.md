@@ -21,7 +21,7 @@
 - TypeScript 与 UI 生产构建通过。最终生产构建完成；版本检查一致。仓库有既有大包提示。
 - 版本：本轮执行版本脚本0.4.71→0.4.72；并行交付后当前真源与派生为0.4.73，保留该更高版本。pnpm包装器尝试依赖安装后因无TTY退出，实际递增使用同一 scripts/version.mjs；随后通过关闭脚本运行前自动安装的选项执行 pnpm version:check 并通过，未重装依赖或手改派生清单。
 - git diff --check 通过。
-- 源码模式Host的显式capability清单同步加入voice-results；原default与语音凭据窗口白名单未放宽。源码模式release构建另行核对。
+- 源码模式Host的显式capability清单同步加入voice-results；原default与语音凭据窗口白名单未放宽。`node scripts/build-source-host.mjs --offline` release构建通过（9m33s），生成可加载的源码模式Host；未启动该Host、未操作真实麦克风。
 
 ## 浏览器视觉与交互检查
 
