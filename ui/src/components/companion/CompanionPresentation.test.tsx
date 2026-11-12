@@ -4,6 +4,11 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { companionReportText } from "./companionReport";
 import { blocksFromRunEvents, CompanionRunTrace } from "./CompanionRunTrace";
+import { useI18n } from "../../i18n";
+
+// 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+useI18n.setState({ locale: "zh-CN" });
+const t = useI18n.getState().t;
 import type { CompanionRun, CompanionRunEvent } from "./companionMessagesClient";
 
 vi.hoisted(() => {
@@ -40,7 +45,7 @@ describe("companion result presentation", () => {
     ];
     const run: CompanionRun = { run_id: "run-1", conversation_id: "companion:b:one", turn_id: "turn-1",
       status: "completed", created_at: 1, last_event_seq: 4, lane_kind: "companion_b", task_id: null };
-    expect(blocksFromRunEvents(events).filter((block) => block.type === "ui_surface")).toHaveLength(1);
+    expect(blocksFromRunEvents(events, t).filter((block) => block.type === "ui_surface")).toHaveLength(1);
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -63,7 +68,7 @@ describe("companion result presentation", () => {
       { seq: 2, type: "tool_end", name: "edit_file", ok: false, output: "尚未执行", pending_decision: "d1" },
       { seq: 3, type: "companion_decision_required", decision_id: "d1" },
     ];
-    const blocks = blocksFromRunEvents(events);
+    const blocks = blocksFromRunEvents(events, t);
     expect(blocks.filter((b) => b.type === "tool")).toHaveLength(0);
     expect(blocks).toContainEqual({ type: "commentary", text: "edit_file · 等待你决定，工具尚未执行。" });
   });

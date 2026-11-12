@@ -4,6 +4,7 @@ import { ThoughtBlock } from "../agent/ThoughtBlock";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
 import { appendUiSurfaceSnapshot, applyThought, applyToolEnd, applyToolStart, parseToolLabel, parseUiSurface, RENDER_UI_TOOL } from "../agent/streamBlocks";
 import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
+import { useT, type TFunction } from "../../i18n";
 import { CompanionReviewProcess, reviewSummary } from "./CompanionReviewProcess";
 import type { StreamBlock, ToolDisplay } from "../agent/types";
 import {
@@ -99,7 +100,8 @@ export function useCompanionRunTrace(
   return snapshot.scope === scope ? snapshot : { scope, runs: [], events: {}, reviews: {}, error: "" };
 }
 
-export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] {
+/** 事件流 → 渲染块。文案在语言包里，这里只接收 `t`，保持纯函数（同一输入同一输出）。 */
+export function blocksFromRunEvents(events: CompanionRunEvent[], t: TFunction): StreamBlock[] {
   let blocks: StreamBlock[] = [];
   for (const event of events) {
     if (event.type === "thought" && typeof event.content === "string") {
@@ -118,7 +120,7 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
         const index = blocks.map((block) => block.type === "tool" && block.tool.status === "running"
           && (callId ? block.tool.callId === callId : block.tool.name === event.name)).lastIndexOf(true);
         if (index >= 0) blocks = blocks.filter((_, i) => i !== index);
-        blocks.push({ type: "commentary", text: `${event.name} · 等待你决定，工具尚未执行。` });
+        blocks.push({ type: "commentary", text: t("companion.run_trace.pending_decision_note", { tool: event.name }) });
       } else {
         blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
           event.ok !== false, event.display as ToolDisplay | undefined, callId);
@@ -130,9 +132,10 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
     } else if (event.type === "commentary" && typeof event.content === "string") {
       blocks.push({ type: "commentary", text: event.content });
     } else if (event.type === "project_selection_required") {
-      blocks.push({ type: "commentary", text: typeof event.reason === "string" ? event.reason : "需要先选择项目。" });
+      blocks.push({ type: "commentary", text: typeof event.reason === "string" ? event.reason : t("companion.run_trace.project_required") });
     } else if (event.type === "project_switched") {
-      blocks.push({ type: "commentary", text: `B 已切换项目：${String(event.project_title || event.project_id)}${event.workspace_available === false ? "（无本地目录，文件工具使用独立草稿根）" : ""}` });
+      blocks.push({ type: "commentary", text: t("companion.run_trace.project_switched", { project: String(event.project_title || event.project_id) })
+        + (event.workspace_available === false ? t("companion.run_trace.project_switched_no_workspace") : "") });
     } else if (event.type === "reflection" && typeof event.content === "string") {
       blocks.push({ type: "reflection", text: event.content });
     }
@@ -149,23 +152,30 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
   run: CompanionRun; events: CompanionRunEvent[]; role: "A" | "B";
   reviews?: CompanionReviewTrace[]; loading?: boolean;
 }) {
-  const blocks = useMemo(() => blocksFromRunEvents(events), [events]);
+  const t = useT();
+  const blocks = useMemo(() => blocksFromRunEvents(events, t), [events, t]);
   const active = ["queued", "running", "awaiting_auth"].includes(run.status);
   const failed = ["failed", "cancelled", "interrupted"].includes(run.status);
   const reviewFailed = reviews.some((review) => review.status === "failed");
-  const summary = summarizeProcess(blocks, failed ? "⚠️ 执行中断" : "");
+  const summary = summarizeProcess(blocks, failed ? t("companion.run_trace.interrupted_summary") : "");
   const needsAuth = unresolvedAuthEvents(events).length > 0 && active;
   const pendingDecision = events.some((event) => event.type === "companion_decision_required");
   const eventError = events.find((event) => event.type === "error")?.message;
   const error = run.error || (typeof eventError === "string" ? eventError : null);
+  const status = pendingDecision ? t("companion.run_trace.status_pending_decision")
+    : needsAuth ? t("companion.run_trace.status_awaiting_auth")
+      : active ? t("companion.run_trace.status_running")
+        : run.status === "failed" ? t("companion.run_trace.status_failed")
+          : failed ? t("companion.run_trace.status_interrupted")
+            : reviewFailed ? t("companion.run_trace.status_review_failed") : t("companion.run_trace.status_done");
 
   return (
     <div className="companion-workspace__run-trace" data-run-id={run.run_id}>
       <div className="companion-workspace__run-meta">
-        <strong>{role} 的执行过程</strong>
-        <span>{pendingDecision ? "待你决定" : needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : reviewFailed ? "本轮判断未执行" : "已完成"}</span>
+        <strong>{t("companion.run_trace.title", { role })}</strong>
+        <span>{status}</span>
       </div>
-      <ProcessFold summary={summary} summaryText={reviews.length ? [reviewSummary(reviews), summary.toolCount ? summary.tools : ""].filter(Boolean).join(" · ") : undefined}
+      <ProcessFold summary={summary} summaryText={reviews.length ? [reviewSummary(reviews, t), summary.toolCount ? summary.tools : ""].filter(Boolean).join(" · ") : undefined}
         defaultOpen={active || failed || reviewFailed || pendingDecision} lazy>
         <CompanionReviewProcess reviews={reviews} active={active} />
         {blocks.map((block, index) => {
@@ -176,7 +186,7 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
           );
           return null;
         })}
-        {blocks.length === 0 && reviews.length === 0 && <div className="companion-workspace__run-note">{loading ? "正在读取执行记录…" : active ? "正在准备本轮调查…" : "本轮没有可展示的工具调用。"}</div>}
+        {blocks.length === 0 && reviews.length === 0 && <div className="companion-workspace__run-note">{loading ? t("companion.run_trace.loading") : active ? t("companion.run_trace.preparing") : t("companion.run_trace.empty")}</div>}
         {error && <div className="companion-workspace__run-note" role="alert">{error}</div>}
       </ProcessFold>
       {blocks.some((block) => block.type === "ui_surface") && <div className="mt-3 flex min-w-0 flex-col gap-3">

@@ -4,6 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useI18n } from "../../i18n";
 import { CompanionReviewProcess, reviewSummary } from "./CompanionReviewProcess";
+
+// 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+useI18n.setState({ locale: "zh-CN" });
+const t = useI18n.getState().t;
 import { cardsFromReview } from "./companionReviewCards";
 import type { CompanionReviewEntry, CompanionReviewTrace } from "./companionMessagesClient";
 
@@ -28,7 +32,7 @@ describe("review audit cards", () => {
     expect(cards[0].call.output).toContain("本轮决定：等待新证据");
     expect(cards[0].call.output).toContain("继续条件：来源变更");
     expect(JSON.stringify(data)).toBe(before);
-    expect(reviewSummary([data])).toBe("1 次模型请求 · 0 次来源读取");
+    expect(reviewSummary([data], t)).toBe("1 次模型请求 · 0 次来源读取");
   });
   it("pairs reads by reference and offset, including overlapping same-reference pages", () => {
     const data = review([entry(1, { kind: "read_request", reference: "work:one", offset: 0 }),
@@ -67,7 +71,7 @@ describe("review audit cards", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0].call.input.reference).toBe("node:one");
     expect(cards[0].call.output).toContain("原文片段");
-    expect(reviewSummary([data])).toBe("0 次模型请求 · 0 次来源读取（最近记录）");
+    expect(reviewSummary([data], t)).toBe("0 次模型请求 · 0 次来源读取（最近记录）");
   });
   it("does not mark an interrupted read complete", () => {
     const cards = cardsFromReview(review([entry(1, { kind: "read_request", reference: "work:one" })],
