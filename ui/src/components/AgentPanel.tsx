@@ -357,11 +357,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // 执行期间不再禁用输入：提交会进待发区，等本回合终态后再发（REQ-178）。
-  // 只有引擎没启动 / 没有凭据这类真的发不出去的情况才禁用输入。
-  const inputDisabled = !agentOnline || !hasCredential;
+  // 文本草稿始终可编辑；引擎或凭据未就绪时仅拦截发送和依赖引擎的控件。
+  const sendDisabled = !agentOnline || !hasCredential;
   // 语音链路仍按「执行期间不可用」处理：它有自己的播报/采集生命周期，
   // 不随待发队列一起放开。
-  const voiceDisabled = inputDisabled || loading;
+  const voiceDisabled = sendDisabled || loading;
   function guessMime(path: string): string {
     const ext = path.split(".").pop()?.toLowerCase() ?? "";
     const map: Record<string, string> = {
@@ -584,12 +584,23 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
   useEffect(() => {
     let cancelled = false;
+    let statusRequest = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     async function loadStatus() {
+      const request = ++statusRequest;
+      clearTimeout(retryTimer);
+      let online = false;
+      const isCurrent = () => !cancelled && request === statusRequest;
       try {
         const active = await api.getActiveLlm();
-        const online = await api.pingSidecar().catch(() => false);
+        online = await api.pingSidecar().catch(() => false);
         // 引擎是否在线 ≠ 是否已配置 Key：分开取，避免把“未就绪”误报成“缺 Key”。
         const keyed = await api.hasApiKey(active.provider).catch(() => false);
+        if (!isCurrent()) return;
+        // 基础就绪状态不等待可选的模型能力请求，避免慢请求把发送一直锁住。
+        setActiveLlm(active);
+        setAgentOnline(online);
+        setHasCredential(keyed);
         let capabilities: LlmCapabilities | null = null;
         if (online) {
           const port = await resolveSidecarPort().catch(() => null);
@@ -603,10 +614,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             capabilities = await getLlmCapabilities(port, effectiveProvider, effectiveModel).catch(() => null);
           }
         }
-        if (!cancelled) {
-          setActiveLlm(active);
-          setAgentOnline(online);
-          setHasCredential(keyed);
+        if (isCurrent()) {
           setLlmCapabilities(capabilities);
           setReasoningEffort(
             capabilities?.efforts.includes(active.reasoning_effort)
@@ -619,11 +627,15 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           await fetchSkills(config.notes_dir).catch(() => undefined);
         }
       } catch {
-        if (!cancelled) {
+        online = false;
+        if (isCurrent()) {
           setAgentOnline(false);
           setHasCredential(false);
           setLlmCapabilities(null);
         }
+      } finally {
+        // 引擎延迟启动或恢复后无需切窗/切模型才能重新启用发送。
+        if (isCurrent() && !online) retryTimer = setTimeout(() => void loadStatus(), 3000);
       }
     }
     void loadStatus();
@@ -634,6 +646,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     window.addEventListener("tlb:conv-index-changed", refresh);
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("tlb:llm-config-changed", refresh);
       window.removeEventListener("tlb:conv-index-changed", refresh);
@@ -646,10 +659,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     getCurrentWindow().onDragDropEvent((event) => {
       const type = event.payload.type;
       if (type === "enter") {
-        if (!inputDisabled) setIsDragOver(true);
+        if (!sendDisabled) setIsDragOver(true);
       } else if (type === "drop") {
         setIsDragOver(false);
-        if (!inputDisabled) {
+        if (!sendDisabled) {
           const paths: string[] = (event.payload as { paths?: string[] }).paths ?? [];
           if (paths.length > 0) {
             addAttachments(paths.map((p) => ({
@@ -665,7 +678,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     }).then((fn) => { unlisten = fn; }).catch(() => {});
     return () => unlisten?.();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inputDisabled]);
+  }, [sendDisabled]);
 
   async function handlePaste(e: React.ClipboardEvent) {
     // 1. 优先处理文件 URL 列表（Finder 复制粘贴文件）
@@ -767,7 +780,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
   async function handleSend(overrideText?: string) {
     const text = (overrideText ?? input).trim();
-    if (!text || inputDisabled) return;
+    if (!text || sendDisabled) return;
 
     const sendMentions = overrideText ? [] : mentions;
     const sendAttachments = overrideText ? [] : attachments;
@@ -820,7 +833,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   // 只有本次页面会话内提交的项会自动补发；刷新恢复的项必须显式确认。
   const flushingRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!convId || streaming || inputDisabled) return;
+    if (!convId || streaming || sendDisabled) return;
     const next = pendingSends.find((item) => !item.restored);
     if (!next || flushingRef.current) return;
     flushingRef.current = next.id;
@@ -834,7 +847,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     // dispatchMessage 每渲染都是新闭包，纳入依赖会让 effect 反复进入；
     // 真正的触发条件是 streaming / 队列 / 在线状态变化。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convId, streaming, inputDisabled, pendingSends]);
+  }, [convId, streaming, sendDisabled, pendingSends]);
 
   /**
    * L2 提交型交互：宿主侧接住按钮上报的意图。
@@ -915,7 +928,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   // 会话级「+」工具菜单（REQ-99）：@ 引用、附件、可见浏览器统一入口，三处输入区共用同一定义。
   const composerTools = (
     <ComposerToolMenu
-      disabled={inputDisabled}
+      disabled={sendDisabled}
       onMention={() => setShowMentionPicker(true)}
       onAttach={() => void handlePickAttachments()}
       browser={{
@@ -1016,12 +1029,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     value={input}
                     onChange={handleInput}
                     onKeyDown={handleKeyDown}
-                    disabled={inputDisabled}
                   />
                   {(mentions.length > 0 || attachments.length > 0) && (
                     <div className="px-5 pb-1 flex flex-wrap gap-1.5">
                       {mentions.map((m, i) => (
-                        <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
+                        <button key={`m${i}`} onClick={() => removeMention(i)} disabled={sendDisabled}
                           className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50">
                           <FileText size={11} /><span className="max-w-[140px] truncate">{m.title}</span><X size={10} />
                         </button>
@@ -1031,7 +1043,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           key={`a${i}`}
                           attachment={a}
                           removable
-                          disabled={inputDisabled}
+                          disabled={sendDisabled}
                           onRemove={() => removeAttachment(i)}
                         />
                       ))}
@@ -1045,7 +1057,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
                           onChange={setReasoningEffort}
-                          disabled={inputDisabled}
+                          disabled={sendDisabled}
                         />
                         <ProjectAgentPicker compact />
                       </div>
@@ -1226,12 +1238,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       value={input}
                       onChange={handleInput}
                       onKeyDown={handleKeyDown}
-                      disabled={inputDisabled}
                     />
                     {(mentions.length > 0 || attachments.length > 0) && (
                       <div className="px-3 pb-1 flex flex-wrap gap-1.5">
                         {mentions.map((m, i) => (
-                          <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
+                          <button key={`m${i}`} onClick={() => removeMention(i)} disabled={sendDisabled}
                             className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50">
                             <FileText size={11} /><span className="max-w-[140px] truncate">{m.title}</span><X size={10} />
                           </button>
@@ -1241,7 +1252,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                             key={`a${i}`}
                             attachment={a}
                             removable
-                            disabled={inputDisabled}
+                            disabled={sendDisabled}
                             onRemove={() => removeAttachment(i)}
                           />
                         ))}
@@ -1254,7 +1265,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
                           onChange={setReasoningEffort}
-                          disabled={inputDisabled}
+                          disabled={sendDisabled}
                         />
                         <ProjectAgentPicker compact />
                         {convId && (
@@ -1528,12 +1539,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               value={input}
               onChange={handleInput}
               onKeyDown={handleKeyDown}
-              disabled={inputDisabled}
             />
             {(mentions.length > 0 || attachments.length > 0) && (
               <div className="px-2 pb-1 flex flex-wrap gap-1.5">
                 {mentions.map((m, i) => (
-                  <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
+                  <button key={`m${i}`} onClick={() => removeMention(i)} disabled={sendDisabled}
                     className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50 font-mono">
                     <FileText size={11} /><span className="max-w-[120px] truncate">{m.title}</span><X size={10} />
                   </button>
@@ -1543,7 +1553,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     key={`a${i}`}
                     attachment={a}
                     removable
-                    disabled={inputDisabled}
+                    disabled={sendDisabled}
                     maxNameWidth="120px"
                     onRemove={() => removeAttachment(i)}
                   />
@@ -1557,7 +1567,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   capabilities={llmCapabilities}
                   value={reasoningEffort}
                   onChange={setReasoningEffort}
-                  disabled={inputDisabled}
+                  disabled={sendDisabled}
                 />
                 <ProjectAgentPicker compact />
                 {convId && (
