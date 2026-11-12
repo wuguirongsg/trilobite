@@ -1,3 +1,5 @@
+[2026-11-12 12:33] FIX 用户确认恢复损坏runs.db：原件及启动前恢复快照已持久校验备份，无占用时原子替换；完整性检查ok，1670运行/4836309事件/13619未归属保留，目标保持暂停。0.4.74 debug编译启动、Cargo.lock派生版本同步；macOS Keychain系统确认待用户操作（SecurityAgent工具安全禁止），健康/输入原生验证待续，features不变 → ../../docs/testing/2026-11-12-chat-ledger-recovery.md
+
 [2026-11-12 12:21] FIX 主Agent输入框：引擎离线/缺凭据仍可编辑草稿，发送校验保持；基础状态不等能力查询、离线重试及过期响应隔离。0.4.73→0.4.74，27定向/类型/生产构建及版本检查通过。现场runs.db文件头损坏导致sidecar启动失败，原库未改；临时恢复库integrity_check通过但13619条未归属，替换/重启待用户确认，features不变；证据 `/private/tmp/trilobite-input-repair-20261112/README.md`。
 
 [2026-11-12 11:35] BUILD/experimental 语音结果底座+Markdown：持久固定修订、主动展示/回执、独立窗口、历史卡片/段汇总与原生导出；396语音全量及37最终定向、45前端、1Host/生产及源码Host release构建、六态浏览器和界面审查通过。真实原生语音/重启/导出待验，passes=false；第二阶段模板规范、第三阶段白板planned → sessions/2026-11-12-1135.md
