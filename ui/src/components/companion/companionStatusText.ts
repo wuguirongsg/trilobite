@@ -1,3 +1,5 @@
+import type { TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 import type { CompanionDesire } from "./companionMessagesClient";
 
 /**
@@ -7,52 +9,64 @@ import type { CompanionDesire } from "./companionMessagesClient";
  * 迟早会漂移（"等待运行证据" 在一处改了另一处没改），而这个小机器人最怕
  * 的就是屏幕上报的状态和真实状态不一致。
  *
+ * 文案本身放在 i18n（companion.desire_state.*）：这里只决定「哪个状态对应哪条 key」，
+ * 由调用方用自己的 `t` 翻译，于是工作台与机器人屏幕会跟着同一个 locale 变。
+ *
  * 只负责 desire 自身能表达的状态。目标生命周期（暂停 / 已验收 / 已结束）
  * 与连接失败属于调用方更上层的判断，带进这里会把优先级压乱。
  */
-export function describeDesireState(desire: CompanionDesire | null | undefined): string {
-  if (!desire) return "正在读取";
-  if (!desire.enabled) return "已停止";
+export function describeDesireStateKey(desire: CompanionDesire | null | undefined): I18nKey {
+  if (!desire) return "companion.desire_state.reading";
+  if (!desire.enabled) return "companion.desire_state.stopped";
 
   switch (desire.execution_state) {
     case "waiting_evidence":
-      return "等待运行证据";
+      return "companion.desire_state.waiting_evidence";
     case "waiting_a":
-      return "等待 A 执行";
+      return "companion.desire_state.waiting_a";
     case "paused_a":
-      return "A 已暂停";
+      return "companion.desire_state.paused_a";
     case "stopping_a":
-      return "A 正在停止";
+      return "companion.desire_state.stopping_a";
     case "waiting_resource":
-      return "等待项目空闲";
+      return "companion.desire_state.waiting_resource";
     case "waiting_decision":
-      return "待你决定";
+      return "companion.desire_state.waiting_decision";
     case "policy_blocked":
-      return "行动规则需更新";
+      return "companion.desire_state.policy_blocked";
     case "waiting_condition":
-      return "等待条件变化";
+      return "companion.desire_state.waiting_condition";
     case "waiting_user":
-      return "优先处理用户消息";
+      return "companion.desire_state.waiting_user";
     case "scheduled":
-      return "定时等待";
+      return "companion.desire_state.scheduled";
     case "ready":
-      return desire.cycle_no === 0 ? "等待首次调度" : "等待调度";
+      return desire.cycle_no === 0
+        ? "companion.desire_state.waiting_first_schedule"
+        : "companion.desire_state.waiting_schedule";
     default:
       break;
   }
 
   switch (desire.status) {
     case "running":
-      return "正在推进";
+      return "companion.desire_state.running";
     case "active":
-      return desire.cycle_no === 0 ? "等待首次调度" : "等待下一轮";
+      return desire.cycle_no === 0
+        ? "companion.desire_state.waiting_first_schedule"
+        : "companion.desire_state.waiting_next_cycle";
     case "paused":
-      return "等待触发";
+      return "companion.desire_state.waiting_trigger";
     case "satisfied":
-      return "目标已满足";
+      return "companion.desire_state.satisfied";
     default:
-      return "暂无目标";
+      return "companion.desire_state.no_goal";
   }
+}
+
+/** 翻译后的状态词；调用方传入自己上下文的 `t`，保持单一事实源不变。 */
+export function describeDesireState(desire: CompanionDesire | null | undefined, t: TFunction): string {
+  return t(describeDesireStateKey(desire));
 }
 
 /** 小机器人表情，语义对齐参考项目的 Emotion 集合。 */
@@ -85,30 +99,35 @@ export interface RobotMood {
 export function describeRobotMood(args: {
   desire: CompanionDesire | null | undefined;
   connected: boolean;
+  /** 调用方的翻译函数：屏幕文案跟随同一个 locale。 */
+  t: TFunction;
   fallbackLine?: string;
 }): RobotMood {
-  const { desire, connected, fallbackLine } = args;
+  const { desire, connected, t, fallbackLine } = args;
 
   if (!connected) {
     return {
       emotion: "confused",
-      state: "状态未连接",
-      marquee: fallbackLine ?? "正在连接 B 的自主状态…",
+      state: t("companion.desire_state.disconnected"),
+      marquee: fallbackLine ?? t("companion.robot_mood.connecting"),
       attention: false,
     };
   }
 
-  const state = describeDesireState(desire);
+  const state = describeDesireState(desire, t);
   const statement = desire?.statement?.trim();
   const marqueeParts = [statement, state].filter((part): part is string => Boolean(part));
   if (desire?.why_now?.trim()) marqueeParts.push(desire.why_now.trim());
   if (desire?.next_wake_at) {
     const wakeAt = new Date(desire.next_wake_at * 1000);
     if (!Number.isNaN(wakeAt.getTime())) {
-      marqueeParts.push(`下次唤醒 ${wakeAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`);
+      // 时间格式跟随宿主 locale：英文界面上不该出现中文的「下次唤醒」。
+      marqueeParts.push(t("companion.robot_mood.next_wake", {
+        time: wakeAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+      }));
     }
   }
-  const marquee = marqueeParts.join("　·　") || "B 正在观察已授权的环境；有足够依据时会形成目标。";
+  const marquee = marqueeParts.join("　·　") || t("companion.robot_mood.observe");
 
   if (desire?.status === "satisfied") {
     return { emotion: "happy", state, marquee, attention: false };

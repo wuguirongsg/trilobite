@@ -17,6 +17,7 @@ import { selectEyeExpression, type EyeExpression } from "./companionEyeExpressio
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
 import { paintVoiceStatus } from "./companionVoiceScreen";
 import type { VoiceSessionState } from "./voiceSession";
+import { useT } from "../../i18n";
 import "./companionRobot.css";
 // 屏内影片的播放器实体样式（REQ-158）单独放：它不属于 3D 机身，只是纹理的帧源。
 import "./companionMedia.css";
@@ -1193,6 +1194,7 @@ function RobotShell({
 
 /** 挂件自己取数：收起态不渲染工作台，状态必须自给。3 秒一轮，挂件不该太吵。 */
 function useCompanionMood(): { mood: RobotMood; pending: number } {
+  const t = useT();
   const [desire, setDesire] = useState<CompanionDesire | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -1218,7 +1220,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
     };
   }, []);
 
-  const mood = useMemo(() => describeRobotMood({ desire, connected }), [desire, connected]);
+  const mood = useMemo(() => describeRobotMood({ desire, connected, t }), [desire, connected, t]);
   // 待定数量的唯一来源就是 desire；取不到时按 0 处理，那一页会整页消失。
   const pending = desire?.goal_agenda?.pending_decision_count ?? 0;
   return useMemo(() => ({ mood, pending }), [mood, pending]);
