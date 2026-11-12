@@ -40,4 +40,14 @@
 - MiMo Responses：https://mimo.mi.com/docs/en-US/api/chat/responses
 - MiniMax兼容接口：https://platform.minimax.io/docs/api-reference/text-anthropic-api
 
+## 追问：Omni是否必要（16:13，proposed）
+
+对桌面观察、明确口头指令、数据分析及工具执行，建议先复用ASR文字+视觉模型+工具循环+TTS，不将Omni作为连续视频Agent的必要前置。以Qwen普通视觉接口和Qwen3.8-Omni-Flash比较，主要新增价值在原始音频与音视频联合理解，非工具调用特权或持续视频的自动能力。
+
+ASR文本保留说话内容但默认不保留完整声学证据，例如语气、声音事件、重叠说话和精细音画时间关系。时间戳与说话人标签等可辅助传统链路，不代表所有指代解析都必须Omni。需要环境声判断、依赖语音表现或复杂音画关系时，可增加Omni候选并同素材比较收益；不承诺更低成本/更低延迟/更强代码或工具质量。
+
+模型名不决定能力：MiMo等未命名Omni的模型也可能提供原生音频；按实际输入/输出/工具/Realtime协议选型。Qwen3.8-Omni-Flash普通版仅输出文本，仍需TTS发声；Realtime另行评估会话、播放和打断，不因接Omni文件接口自动替代现有语音栈。只配置视觉输入不会凭模型名恢复未提交的声音信息。
+
+能力依据：https://help.aliyun.com/zh/model-studio/qwen3-8-omni-flash 及 https://help.aliyun.com/zh/model-studio/qwen-omni （官方音视频推荐提示与文本输出说明）。未新增provider或实测A/B，建议先确认有哪项依赖原始声音的真实任务再决定接入优先级。
+
 既有设计：`2026-11-09-continuous-video-understanding.md`及`2026-11-10-audiovisual-driven-agent.md`。本轮未改运行代码、版本、Sprint、features或真实目标状态。

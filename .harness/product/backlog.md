@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-12] [用户追问·DESIGN/proposed] Omni接入必要性：桌面视觉+明确语音指令+工具任务先沿用ASR/视觉/TTS；原始音频、环境声及复杂音画关系才评估Omni增益，模型名不等于模态能力，普通Qwen3.8-Omni仅文本输出。未接线/实测，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-12-video-agent-provider-capabilities.md`。
+
 - [2026-11-12] [用户·DESIGN/proposed] 连续视频Agent候选扩为Qwen3.8-Flash、GLM-5.3-Flash、MiMo-V2.6与MiniMax-M3.1-Flash；官方资料支持视频+工具作为候选，连续采集/分段工具循环/原生Realtime及音轨支持须分开验证。千问普通视觉不理解视频音轨，其余按实际端点核对；仅研究，未接线/采集/调用，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-12-video-agent-provider-capabilities.md`。
 
 - [2026-11-12] [FIX/运行恢复已验证] 用户完成系统Keychain确认后，0.4.74引擎于12:33:58启动完成；实际health 200/ok，模型能力及chat/runs正常，无新错误，正式库quick_check=ok。1670运行保留、遗留2项按原逻辑改interrupted、无活动运行；目标/欲望均暂停，13619未归属保留。未打包debug进程无法由计算机工具绑定，未声称原生输入实测；七项组件输入回归已通过。→ `docs/testing/2026-11-12-chat-ledger-recovery.md`

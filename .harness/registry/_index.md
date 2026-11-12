@@ -1,3 +1,5 @@
+[2026-11-12 16:13] DECISION DESIGN/proposed Omni非连续视频Agent必要前置：桌面+明确指令先ASR/视觉/工具/TTS，原始声音与音画关系按任务验证增益，普通Omni输出文本且不等于Realtime。仅方案，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
+
 [2026-11-12 16:08] DECISION DESIGN/proposed 视频Agent候选扩展Qwen普通Flash/GLM/MiMo/MiniMax：核对视频与工具能力，区分音轨、持续采集、分段循环和Realtime，按实际端点验证。未实现/采集/模型实测，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
 
 [2026-11-12 12:35] FIX 恢复验收续：用户已确认Keychain，0.4.74 sidecar于12:33:58启动完成；实测health 200/ok、正式库quick_check ok、1670运行保留且无活动运行，原两项running按既有启动逻辑转interrupted。目标/欲望保持暂停、13619未归属记录保留；原生点击因未打包进程无法绑定未实测，七项输入组件回归通过，features不变 → ../../docs/testing/2026-11-12-chat-ledger-recovery.md
