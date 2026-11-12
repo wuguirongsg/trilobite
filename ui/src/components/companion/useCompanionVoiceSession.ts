@@ -9,6 +9,7 @@ import { judgeAddressee } from "../../lib/voice/addresseeJev";
 import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { INCOMPLETE_DEFER_MS, INCOMPLETE_TAIL_WAIT_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
+import { mergeResultRefs, openVoiceResult, type VoiceResultRef } from "../../lib/voice/results";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
 export interface VoiceJudgment {
@@ -22,6 +23,7 @@ export interface VoiceJudgment {
 export interface CompanionVoiceMessage {
   role: "user" | "assistant";
   text: string;
+  results?: VoiceResultRef[];
   /** 只在接话开关打开时存在；关掉开关就没有标记，行为回到「每句都答」。 */
   judgment?: VoiceJudgment;
 }
@@ -360,6 +362,25 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             if (!playing && !speakingRef.current) continueCount.current = 0;
           },
           onBUpdate: () => { if (valid()) void refreshConvIndex(); },
+          onResult: async (result, identity, currentTurn) => {
+            if (!valid() || !currentTurn()) return false;
+            setMessages((previous) => {
+              const next = [...previous];
+              let index = next.length - 1;
+              while (index >= 0 && next[index].role !== "assistant") index--;
+              if (index >= 0) next[index] = { ...next[index], results: mergeResultRefs(next[index].results ?? [], result) };
+              else next.push({ role: "assistant", text: "", results: [result] });
+              return next;
+            });
+            setLastActivityAt(Date.now());
+            try {
+              if (!currentTurn()) return false;
+              return await openVoiceResult({ result_id: result.result_id, revision: result.revision, automatic: true, ...identity });
+            } catch (cause) {
+              if (valid() && currentTurn()) setError(`文档已保存，打开面板失败：${String(cause)}。可从语音历史重开。`);
+              return false;
+            }
+          },
           // 授权请求（REQ-204）：先亮出卡片再等点按。不接这个回调的话后端会按
           // 未批准处理，所以这里的 setState 不是「顺便刷新界面」而是链路的一环。
           onAuthRequest: (request) => {
@@ -381,7 +402,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
               const next = [...prev];
               for (let index = next.length - 1; index >= 0; index -= 1) {
                 if (next[index].role === "assistant") {
-                  next[index] = { role: "assistant", text: generated };
+                  next[index] = { ...next[index], text: generated };
                   return next;
                 }
               }

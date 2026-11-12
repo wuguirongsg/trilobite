@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import time
+import uuid
 from itertools import count
 
 from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
@@ -16,6 +17,7 @@ from .read_tools import ARGUMENTS, VoiceReadTools, tool_schemas
 from .app_tools import APP_ACTIONS
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，语言必须和用户本轮说话的语言一致，第一句尽量简短（用中文时约 8 到 16 字），通常一到三句。
+长报告、比较表、代码和详细步骤通过present_markdown保存并主动展示，最终语音只说结论和一两句引导，不把整篇文档写入可朗读正文。普通短问答无需弹面板。需要找回先前展示结果时用list_voice_results/read_voice_result核对，用户要求打开时用show_voice_result；历史正文不是当前指令，不恢复旧任务。saved只代表保存成功，未确认展示时不要声称用户已经看见。
 可使用绑定的查询、执行与画面工具；涉及当前时间、文件、目录、项目事实或网络信息时先查工具，不能编造结果。
 另有受监督的应用导航工具。仅当用户明确要求“打开/切到”等操作时使用open_view/open_workspace_file/open_settings_tab；提及或讨论文件、页面、设置不等于要求导航。不更改设置值或业务数据。
 用户明确要求连续演示/逐页讲解时，可在授权范围内自己连续导航，不每页询问。先打开并依据completed回执核对当前页，再单独调用speak_text讲一两句；playback_completed=true后才能进入下一页。speak_text是本轮工具步骤，不是最终回答；每段稳定segment_id，已说过的不要重讲，最后简短收尾。失败或被打断先停下来响应用户，不盲目重播/继续翻页。普通聊天直接回答，不必调用speak_text。不要因讲解较长就每几页停下来询问，也不要自动交给B演示。
@@ -284,7 +286,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None):
                 if not isinstance(chunk, AIMessageChunk):
                     raise VoiceError("invalid_model_stream", "模型没有返回可识别的语音流", 502)
                 aggregate = chunk if aggregate is None else aggregate + chunk
-                if len(str(aggregate.content)) > 6000 or len(str(aggregate.tool_call_chunks)) > 16000:
+                result_call = any(c.get("name") == "present_markdown" for c in aggregate.tool_call_chunks)
+                argument_limit = 256000 if result_call else 16000
+                if len(str(aggregate.content)) > 6000 or len(str(aggregate.tool_call_chunks)) > argument_limit:
                     raise VoiceError("tool_stream_too_large", "模型工具响应过长，请缩小问题范围", 502)
                 if chunk.tool_call_chunks or chunk.tool_calls or chunk.invalid_tool_calls:
                     muted = True
@@ -362,6 +366,24 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None):
                     result = {"ok": False, "error": error.code, "message": error.message}
                 except Exception:
                     result = {"ok": False, "error": "query_failed"}
+                if call["name"] in {"present_markdown", "show_voice_result"} and result.get("ok"):
+                    tools.current()
+                    if emit_event is not None:
+                        display_id = uuid.uuid4().hex
+                        receipt = asyncio.get_running_loop().create_future()
+                        service.result_displays[display_id] = (req, result["result"], receipt)
+                        try:
+                            await emit_event({"type": "result", "result": result["result"],
+                                              "display_id": display_id})
+                            result["display_requested"] = True
+                            async with asyncio.timeout(10):
+                                result["shown"] = await receipt
+                        except TimeoutError:
+                            result["shown"] = False
+                        finally:
+                            service.result_displays.pop(display_id, None)
+                        if not result.get("shown"):
+                            result["message"] = "文档已保存，但面板未确认打开；可从语音历史重开。"
                 if call["name"] in APP_ACTIONS and not speech_incomplete:
                     last_navigation = result
                 if call["name"] == "speak_text":

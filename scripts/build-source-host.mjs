@@ -8,7 +8,7 @@ import process from "node:process";
 // 通过 `--dev-ui` 才注入 loopback remote 授权，且该构建不得用于晋升/正式代际。
 const devUi = process.argv.includes("--dev-ui");
 
-const capabilities = ["default"];
+const capabilities = ["default", "voice-results"];
 if (devUi) {
   capabilities.push({
     identifier: "source-runtime-loopback",

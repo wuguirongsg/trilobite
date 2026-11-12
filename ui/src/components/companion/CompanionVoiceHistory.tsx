@@ -3,6 +3,8 @@ import { Loader2, MessageSquare, Wrench } from "lucide-react";
 import { requestIdentity, voiceConnection, voiceFetch } from "../../lib/voice/client";
 import { ToolCallGroup } from "../agent/ToolCallBlock";
 import type { ToolCall } from "../agent/types";
+import { VoiceResultCards } from "./VoiceResultCards";
+import type { VoiceResultRef } from "../../lib/voice/results";
 
 /** 列表里的一段语音对话（对应后端 thread）。 */
 export interface VoiceThreadSummary {
@@ -30,6 +32,8 @@ export interface VoiceHistoryTurn {
   content: string;
   created_at: number;
   tools?: VoiceToolTrace[];
+  turn_id?: string;
+  results?: VoiceResultRef[];
 }
 
 function formatMoment(seconds: number): string {
@@ -83,6 +87,7 @@ function TurnList({ turns }: { turns: readonly VoiceHistoryTurn[] }) {
               }
             >
               <div className="whitespace-pre-wrap leading-relaxed">{turn.content}</div>
+              {!mine && !!turn.results?.length && <VoiceResultCards results={turn.results} />}
               {/* 工具区只在真的调用过工具时出现：闲聊给一个空壳会让人以为每次都执行了什么。 */}
               {!mine && (turn.tools?.length ?? 0) > 0 && (
                 <div className="mt-2.5">
@@ -113,6 +118,7 @@ export default function CompanionVoiceHistory() {
   const [selected, setSelected] = useState("");
   const [turns, setTurns] = useState<VoiceHistoryTurn[]>([]);
   const [detailState, setDetailState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [showResults, setShowResults] = useState(false);
   // 连续点两段时，先发的请求可能后到；只认最后一次点击的结果。
   const selectedRef = useRef("");
 
@@ -135,6 +141,7 @@ export default function CompanionVoiceHistory() {
     setSelected(threadId);
     setDetailState("loading");
     setTurns([]);
+    setShowResults(false);
     try {
       const connection = await voiceConnection();
       const response = await voiceFetch(connection, "/thread/detail", {
@@ -201,6 +208,12 @@ export default function CompanionVoiceHistory() {
         </div>
       </aside>
       <section className="min-w-0 flex-1 overflow-y-auto px-4 py-3" aria-label="语音对话内容">
+        {detailState === "ready" && turns.some((turn) => turn.results?.length) && <div className="mb-4">
+          <button type="button" aria-expanded={showResults} onClick={() => setShowResults((value) => !value)} className="text-sm underline underline-offset-4">
+            结果 {turns.reduce((count, turn) => count + (turn.results?.length ?? 0), 0)}
+          </button>
+          {showResults && <VoiceResultCards results={turns.flatMap((turn) => turn.results ?? [])} />}
+        </div>}
         {!selected && detailState === "idle" && (
           <p className="mt-8 text-center text-[12px] leading-6 opacity-55">
             选择左侧的一段对话，查看当时说了什么、机器人调用了哪些工具。

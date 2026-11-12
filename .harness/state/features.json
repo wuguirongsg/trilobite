@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-11",
+  "_updated": "2026-11-12",
   "features": [
     {
       "id": "feat-voice-project-selection",
@@ -2839,6 +2839,42 @@
       "plan_task": "D06",
       "note": "0.4.69提交快照b4a30658隔离复测179后端；真实Blender MCP在临时配置、关闭遥测下完成握手和只读插件状态查询，一次授权正确消费。完整跨服务并行/性能、另一个桌面应用及WPS真实模型与原生验收仍缺，passes=false。",
       "evidence": "docs/testing/2026-11-11-mcp-desktop-repair.md"
+    },
+    {
+      "id": "feat-voice-results-markdown",
+      "priority": "P1",
+      "description": "语音结果底座与Markdown展示历史恢复",
+      "acceptance": "语音Agent可主动调用展示工具保存并打开完整Markdown，语音仅简短总结；结果绑定稳定语音段/轮次与固定版本，无项目可用，历史卡片和段结果汇总可重开，关窗/结束语音/重启仍可查看；删除明确、保存失败如实反馈；插话/迟到结果不抢占新轮；自动化与真实Tauri语音验收通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-12-voice-result-presentations.md",
+      "evidence": "docs/testing/2026-11-12-voice-results-markdown.md",
+      "note": "第一阶段代码已接入：持久固定版本、主动展示/独立回执、无项目可用、语音历史卡片与段结果汇总、复制/原生导出/删除/收起。396全量语音及最终37定向、45前端、1Host与生产构建通过，六态Chromium检查与界面审查通过；真实Tauri模型/麦克风/原生导出/重启恢复待验，passes保持false。"
+    },
+    {
+      "id": "feat-voice-results-pages",
+      "priority": "P1",
+      "description": "语音HTML交互页面与外站结果恢复",
+      "acceptance": "基于已批准模板、主题token、组件/交互约定及生成规范创建HTML结果，保存代码数据资源和可恢复state；外站使用浏览器承载与URL卡片，历史可重开；隔离与消息桥、外站降级、网络和外部动作边界通过；自动化与真实原生验收通过。",
+      "depends_on": [
+        "feat-voice-results-markdown"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-12-voice-result-presentations.md"
+    },
+    {
+      "id": "feat-voice-results-whiteboard",
+      "priority": "P1",
+      "description": "语音Excalidraw白板结果与同步讲解",
+      "acceptance": "白板完整场景及资源持久保存并从原语音历史恢复；分段语音与绘图增量/高亮协同、插话暂停继续、用户修改新版本不覆盖旧卡片，十段讲解与重启恢复真实原生验收通过；完整原声过程回放另行增强。",
+      "depends_on": [
+        "feat-voice-results-markdown"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-12-voice-result-presentations.md"
     }
   ]
 }

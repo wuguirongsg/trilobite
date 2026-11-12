@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionVoiceHistory from "./CompanionVoiceHistory";
 
 const voiceFetchMock = vi.fn();
+const openResultMock = vi.fn();
+vi.mock("../../lib/voice/results", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/voice/results")>(),
+  openVoiceResult: (...args: unknown[]) => openResultMock(...args),
+}));
 
 vi.mock("../../lib/voice/client", () => ({
   voiceConnection: async () => ({ port: 1, window_id: "companion-control", token: "t" }),
@@ -46,6 +51,19 @@ afterEach(() => {
 });
 
 describe("CompanionVoiceHistory", () => {
+  it("pins a result card to its saved revision and offers a per-thread result list", async () => {
+    const result = { result_id: "a".repeat(32), revision: 2, kind: "markdown", title: "已保存的比较报告",
+      summary: "完整正文", status: "saved", turn_id: "turn:assistant", thread_id: "thread", created_at: BASE };
+    voiceFetchMock.mockImplementation(async (_connection: unknown, path: string) => ({ json: async () => path === "/thread/list"
+      ? { threads: [{ thread_id: "thread", started_at: BASE, turns: 2, preview: "比较方案" }] }
+      : { turns: [{ role: "assistant", content: "推荐第二种", created_at: BASE, results: [result] }] } }));
+    const container = renderHistory(); await settle();
+    await act(async () => { rowButton(container, "比较方案")!.click(); }); await settle();
+    expect(container.textContent).toContain("已保存的比较报告");
+    expect(container.textContent).toContain("结果 1");
+    await act(async () => { rowButton(container, "已保存的比较报告")!.click(); }); await settle();
+    expect(openResultMock).toHaveBeenCalledWith({ result_id: result.result_id, revision: 2 });
+  });
   it("列出会话段，点开后显示双方原话与工具链", async () => {
     voiceFetchMock.mockImplementation(async (_connection: unknown, path: string) => ({
       json: async () => (path === "/thread/list" ? {

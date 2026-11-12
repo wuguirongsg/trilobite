@@ -5,6 +5,7 @@ import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
 import type { VoiceAuthRequest } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import "./companionBubble.css";
+import { openVoiceResult } from "../../lib/voice/results";
 
 /** 授权卡片上的按钮：气泡配色随表情变化，内联样式比新增一份样式表更不容易撞色。 */
 const authButtonStyle: CSSProperties = {
@@ -205,6 +206,9 @@ export default function CompanionBubble({
                 className={`companion-bubble__row companion-bubble__row--${message.role}`}
               >
                 {message.text.trim() || "……"}
+                {message.results?.map((result) => <button key={result.result_id} type="button"
+                  onClick={() => void openVoiceResult({ result_id: result.result_id, revision: result.revision }).catch(console.error)}
+                  className="companion-bubble__result">查看：{result.title}</button>)}
                 {message.judgment ? (
                   // 接话判定的可见标记（REQ-195）：判错时用户能直接指认到哪句、哪条规则。
                   // 用内联样式而不是新加样式表：气泡主题随表情变化，多一处配色更容易打架。

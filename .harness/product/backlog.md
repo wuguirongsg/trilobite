@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-12] [用户确认·BUILD/experimental] 语音结果三阶段已确认，先完成结果底座+Markdown代码：文档与短口语分离、持久固定版本/稳定轮次引用、独立窗口、历史卡片/段汇总和导出删除。396全量语音及37最终定向、45前端、1Host和构建通过；原生真实组合待验，passes=false。第二阶段必须模板+样式框架+交互/状态规范指导，第三阶段白板仍planned → `docs/testing/2026-11-12-voice-results-markdown.md`。
+
 - [2026-11-12] [用户·DESIGN/proposed] 语音回复保持简短口语，长结果主动展示为Markdown文档、外站/生成HTML页面或Excalidraw白板；共用结果面板，在原语音轮次留卡片并持久保存固定版本，关窗/下次会话/重启仍可重开。建议顺序为结果底座+Markdown→HTML/网页→白板与讲解；外站链接不承诺历史镜像、白板最终场景恢复与过程回放分开。本次仅设计，未改代码/版本/Sprint/features → `docs/design/2026-11-12-voice-result-presentations.md`。
 
 - [2026-11-11] [用户追问·DESIGN/proposed] 白板图形丰富度：choonkeat公开16指令并非16种形状，专用形状仅矩形/圆/椭圆，复杂图靠线段组合。将其首选建议限定于简单图快速验证；长期通用绘图优先Excalidraw并借鉴渐进讲解，Lousa作为高层节点连线备选。未实施/实测 → `.harness/registry/decisions/2026-11-11-voice-whiteboard-selection.md`。

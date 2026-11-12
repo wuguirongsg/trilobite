@@ -1,0 +1,12 @@
+{
+  "identifier": "voice-results",
+  "description": "Trusted Markdown result viewer without voice or file access",
+  "webviews": ["voice-results"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-hide",
+    "core:window:allow-toggle-maximize",
+    "shell:allow-open",
+    "clipboard-manager:allow-write-text"
+  ]
+}

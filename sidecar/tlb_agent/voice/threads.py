@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -40,6 +42,8 @@ class ThreadTurn:
     created_at: float = 0.0
     # 这一轮执行过的工具调用（REQ-197）。旧行没有这个字段，缺省即空。
     tools: tuple[dict, ...] = ()
+    turn_id: str = ""
+    results: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -198,10 +202,33 @@ class VoiceThreadStore:
                         else ()
                     )
                     grouped.setdefault(thread_id, []).append(
-                        ThreadTurn(role, str(text), float(row.get("created_at") or 0.0), tools)
+                        ThreadTurn(role, str(text), float(row.get("created_at") or 0.0), tools,
+                                   str(row.get("turn_id") or ""))
                     )
         except OSError:
-            return {}
+            pass
+        # Results are saved before speech ends. A cancelled/killed reply may
+        # have no transcript row yet; its document still belongs in history.
+        from dataclasses import replace
+        from .results import ResultStore
+
+        store = ResultStore(self.root)
+        by_thread: dict[str, dict[str, list[dict]]] = {}
+        try:
+            for result in store.history():
+                by_thread.setdefault(result["thread_id"], {}).setdefault(result["turn_id"], []).append(result)
+        except (OSError, sqlite3.Error):
+            # A damaged result index must not erase existing spoken history.
+            logging.getLogger(__name__).warning("voice result history unavailable")
+        for thread_id, by_turn in by_thread.items():
+            turns = grouped.setdefault(thread_id, [])
+            for index, turn in enumerate(turns):
+                if turn.turn_id in by_turn:
+                    turns[index] = replace(turn, results=tuple(by_turn.pop(turn.turn_id)))
+            for turn_id, results in by_turn.items():
+                turns.append(ThreadTurn("assistant", "（本轮已保存文档，语音记录未完整结束。）",
+                                        min(r["created_at"] for r in results), (), turn_id, tuple(results)))
+            turns.sort(key=lambda turn: turn.created_at)
         return grouped
 
     def turns(self, thread_id: str) -> list[ThreadTurn]:

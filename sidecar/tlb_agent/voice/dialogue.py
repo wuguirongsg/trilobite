@@ -170,7 +170,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     if req.messages[-1].role != "user":
         raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
     llm = None if notification_text is not None else get_llm(
-        service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
+        service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=4096 if req.session_id else 512),
         session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)

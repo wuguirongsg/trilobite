@@ -1,4 +1,5 @@
 mod companion_policy;
+mod voice_results;
 mod companion_source_variants;
 pub mod app_control;
 pub mod browser_workspace;
@@ -1413,6 +1414,10 @@ pub fn run() {
             }
         })
         .invoke_handler(guard_browser_ipc(tauri::generate_handler![
+            voice_results::voice_result_request,
+            voice_results::export_voice_result,
+            voice_results::voice_result_selection,
+            voice_results::open_voice_result_window,
             browser_workspace::open_browser_workspace,
             cef_helper::open_cef_browser_workspace,
             cef_helper::browser_backend_status,

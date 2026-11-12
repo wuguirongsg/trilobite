@@ -22,6 +22,7 @@ from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
 from .dialogue import encoded_reply
+from .results import ResultDisplayAck, ResultDisplayRequest, ResultReference, ResultStore
 
 logger = logging.getLogger(__name__)
 
@@ -240,9 +241,56 @@ async def thread_detail(req: ThreadDetailRequest):
         turns = []
     return {"thread_id": req.thread_id, "turns": [
         {"role": turn.role, "content": turn.content, "created_at": turn.created_at,
-         "tools": list(turn.tools)}
+         "tools": list(turn.tools), "turn_id": turn.turn_id, "results": list(turn.results)}
         for turn in turns
     ]}
+
+
+@router.post("/results/read", dependencies=[Depends(require_token)])
+async def read_result(req: ResultReference):
+    from tlb_agent.core.paths import data_root
+    try:
+        return ResultStore(data_root()).read(req.result_id, req.revision)
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
+@router.post("/results/delete", dependencies=[Depends(require_token)])
+async def delete_result(req: ResultReference):
+    from tlb_agent.core.paths import data_root
+    try:
+        return ResultStore(data_root()).delete(req.result_id, req.revision)
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
+@router.post("/results/validate", dependencies=[Depends(require_token)])
+async def validate_result_display(req: ResultDisplayRequest):
+    try:
+        get_voice_service().tool_tasks.current(req.session_id, req.window_id, req.request_id, req.turn_revision)
+        return {"current": True}
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
+@router.post("/results/ack", dependencies=[Depends(require_token)])
+async def acknowledge_result_display(req: ResultDisplayAck):
+    service = get_voice_service()
+    try:
+        service.tool_tasks.current(req.session_id, req.window_id, req.request_id, req.turn_revision)
+        pending = service.result_displays.get(req.display_id)
+        if pending is None:
+            raise VoiceError("result_display_expired", "展示请求已失效", 409)
+        original, result, receipt = pending
+        if ((original.session_id, original.window_id, original.request_id, original.turn_revision)
+                != (req.session_id, req.window_id, req.request_id, req.turn_revision)
+                or (result["result_id"], result["revision"]) != (req.result_id, req.revision)):
+            raise VoiceError("stale_turn", "展示不属于当前语音轮次", 409)
+        if not receipt.done():
+            receipt.set_result(req.shown)
+        return {"shown": req.shown}
+    except VoiceError as error:
+        raise http_error(error) from error
 
 
 @router.post("/thread/previous", dependencies=[Depends(require_token)])

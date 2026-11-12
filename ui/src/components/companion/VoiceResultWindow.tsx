@@ -1,0 +1,152 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { open } from "@tauri-apps/plugin-shell";
+import { ArrowDownToLine, Check, Copy, FileText, History, Maximize2, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import "./voiceResults.css";
+
+interface SourceTurn { role: string; content: string; results?: VoiceResultRef[] }
+
+/** Local documents never resolve relative paths against whichever project is open. */
+export function ResultMarkdown({ content }: { content: string }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
+    a: ({ href, children }) => {
+      if (href?.startsWith("#")) return <a href={href}>{children}</a>;
+      if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
+      return <a href={href} onClick={(event) => { event.preventDefault(); void open(href).catch(console.error); }}>{children}</a>;
+    },
+    // External images remain explicit links. They are not a snapshot and must
+    // not silently contact a server when a user reopens a historical document.
+    img: ({ src, alt }) => /^https?:\/\//i.test(src ?? "")
+      ? <a href={src} onClick={(event) => { event.preventDefault(); void open(src!).catch(console.error); }}>查看图片：{alt || "图片"}</a>
+      : <span className="voice-result-image-missing">{alt || "图片"}（未附带图片资源）</span>,
+  }}>{content}</ReactMarkdown>;
+}
+
+export default function VoiceResultWindow() {
+  const [selection, setSelection] = useState<ResultSelection | null>(null);
+  const [document, setDocument] = useState<VoiceResult | null>(null);
+  const [results, setResults] = useState<VoiceResultRef[]>([]);
+  const [turns, setTurns] = useState<SourceTurn[]>([]);
+  const [pending, setPending] = useState<ResultSelection | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const follow = useRef(true);
+  const seen = useRef(0);
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const receive = (value: ResultSelection) => {
+      seen.current++;
+      if (value.automatic && !follow.current) { setPending(value); return; }
+      follow.current = value.automatic !== false;
+      setSelection(value); setPending(null); setSourceOpen(false);
+    };
+    void (async () => {
+      unlisten = await listen<ResultSelection>("voice-result-selected", ({ payload }) => { if (!disposed) receive(payload); });
+      if (disposed) { unlisten(); return; }
+      const revision = seen.current;
+      const value = await invoke<ResultSelection | null>("voice_result_selection");
+      if (!disposed && revision === seen.current) {
+        if (value) receive(value);
+        else { setLoading(false); setError("没有选中的文档，请从语音历史打开。"); }
+      }
+    })().catch((cause) => { if (!disposed) { setLoading(false); setError(String(cause)); } });
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (!selection) return;
+    let disposed = false;
+    setLoading(true); setError(""); setNotice(""); setDeleteConfirm(false); setDocument(null);
+    setTurns([]); setResults([]);
+    void resultRequest<VoiceResult>("read", { result_id: selection.result_id, revision: selection.revision })
+      .then(async (value) => {
+        if (disposed) return;
+        setDocument(value); setLoading(false);
+        try {
+          const source = await resultRequest<{ turns: SourceTurn[] }>("thread", { thread_id: value.thread_id });
+          if (!disposed) { setTurns(source.turns); setResults(source.turns.flatMap((turn) => turn.results ?? [])); }
+        } catch { if (!disposed) { setResults([value]); setTurns([]); setNotice("来源对话暂时无法读取，文档仍可查看。"); } }
+      })
+      .catch((cause) => { if (!disposed) { setLoading(false); setError(String(cause)); } });
+    return () => { disposed = true; };
+  }, [selection, retry]);
+
+  const choose = (value: ResultSelection) => {
+    follow.current = false; setSourceOpen(false); setSelection({ ...value, automatic: false });
+  };
+  const copy = async () => {
+    if (!document) return;
+    try { await writeText(document.markdown); setNotice("已复制 Markdown 正文。"); }
+    catch { setNotice("复制失败，请重试。"); }
+  };
+  const download = async () => {
+    if (!document) return;
+    try {
+      const saved = await invoke<boolean>("export_voice_result", { resultId: document.result_id, revision: document.revision });
+      setNotice(saved ? "已导出 Markdown 文件。" : "已取消导出。");
+    } catch (cause) { setNotice(`导出失败：${String(cause)}`); }
+  };
+  const remove = async () => {
+    if (!document) return;
+    setBusy(true);
+    try {
+      await resultRequest("delete", { result_id: document.result_id, revision: document.revision });
+      setRetry((value) => value + 1);
+    } catch (cause) { setNotice(String(cause)); }
+    finally { setBusy(false); setDeleteConfirm(false); }
+  };
+  return <div className="voice-results-window">
+    <header className="voice-results-toolbar">
+      <div className="voice-results-heading"><FileText size={20} /><div><h1>{document?.title ?? "对话结果"}</h1>
+        <p>{loading ? "正在读取已保存文档…" : document?.status === "deleted" ? "已删除" : document ? `文档 · 第 ${document.revision} 版 · 已保存` : "语音伙伴的完整结果"}</p></div></div>
+      <div className="voice-results-actions">
+        <select className="voice-results-picker" aria-label="切换对话结果" value={selection ? resultKey(selection) : ""}
+          onChange={(event) => { const result = results.find((item) => resultKey(item) === event.target.value); if (result) choose(result); }}>
+          {!results.length && <option value="">对话结果</option>}
+          {results.map((result) => <option key={`${result.turn_id}:${resultKey(result)}`} value={resultKey(result)}>{result.title} · 第 {result.revision} 版</option>)}
+        </select>
+        <button type="button" onClick={() => setSourceOpen((value) => !value)} disabled={!turns.length} aria-pressed={sourceOpen}><History size={16} />来源对话</button>
+        <button type="button" onClick={() => void copy()} disabled={!document || document.status === "deleted"}><Copy size={16} />复制</button>
+        <button type="button" onClick={() => void download()} disabled={!document || document.status === "deleted"}><ArrowDownToLine size={16} />导出</button>
+        <button type="button" onClick={() => void getCurrentWindow().toggleMaximize()} aria-label="切换结果窗口大小"><Maximize2 size={16} /></button>
+        <button type="button" onClick={() => void getCurrentWindow().hide()} aria-label="收起结果面板"><X size={18} /></button>
+      </div>
+    </header>
+    {pending && <div className="voice-results-notice" role="status">新的文档已就绪，当前阅读位置已保留。
+      <button type="button" onClick={() => { follow.current = true; setSelection(pending); setPending(null); }}>查看新结果</button></div>}
+    {notice && <div className="voice-results-notice" role="status">{notice}</div>}
+    <div className="voice-results-layout">
+      <aside className="voice-results-sidebar" aria-label="这段对话的结果"><h2>对话结果 <span>{results.length || ""}</span></h2>
+        {results.map((result) => <button type="button" key={`${result.turn_id}:${resultKey(result)}`} onClick={() => choose(result)}
+          aria-current={selection && resultKey(selection) === resultKey(result) ? "true" : undefined}>
+          <span>{result.title}</span><small>第 {result.revision} 版 · {result.status === "deleted" ? "已删除" : "已保存"}</small>
+        </button>)}
+      </aside>
+      <main className="voice-results-content" aria-busy={loading}>
+        {loading && <p role="status" className="voice-results-empty">正在打开文档…</p>}
+        {error && <div role="alert" className="voice-results-empty"><p>{error}</p><button type="button" onClick={() => setRetry((value) => value + 1)}>重新读取</button></div>}
+        {!loading && document?.status === "deleted" && <div className="voice-results-empty"><Trash2 size={24} /><h2>这份文档已删除</h2><p>来源对话仍然保留。</p></div>}
+        {!loading && document?.status === "saved" && (sourceOpen ? <section className="voice-results-source" aria-label="来源对话内容"><h2>来源对话</h2>
+          <p>仅查看历史，不会开麦或恢复执行。</p>{turns.map((turn, index) => <div key={index}><strong>{turn.role === "user" ? "你" : "机器人"}</strong><p>{turn.content}</p></div>)}
+          </section> : <article className="voice-results-document history-rendered workspace-markdown"><ResultMarkdown content={document.markdown} /></article>)}
+      </main>
+    </div>
+    <footer className="voice-results-footer"><span><Check size={14} />关闭面板后，仍可从机器人对话历史找回。</span>
+      {deleteConfirm ? <div><span>删除此文档的所有版本？</span><button type="button" onClick={() => setDeleteConfirm(false)} disabled={busy}>取消</button>
+        <button type="button" className="voice-results-delete" disabled={busy} onClick={() => void remove()}>{busy ? "删除中…" : "确认删除"}</button></div>
+        : <button type="button" onClick={() => setDeleteConfirm(true)} disabled={!document || document.status === "deleted"}><Trash2 size={14} />删除文档</button>}
+    </footer>
+  </div>;
+}

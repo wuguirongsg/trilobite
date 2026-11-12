@@ -32,6 +32,46 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+describe("saved presentation events", () => {
+  it("keeps the voice session alive when a document display acknowledgement cannot be delivered", async () => {
+    const handlers = { ...callbacks(), onResult: vi.fn(async () => true) };
+    fetchVoice.mockImplementation(async (_connection: unknown, path: string, body: Record<string, unknown>) => {
+      if (path === "/results/ack") throw new Error("temporary connection failure");
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(encode({ type: "result", request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision,
+          display_id: "d".repeat(32), result: { result_id: "a".repeat(32), revision: 1, title: "报告" } }));
+        controller.enqueue(encode({ type: "done", request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision }));
+        controller.close();
+      } }));
+    });
+    const dialogue = new VoiceDialogue({ ...connection, session_id: "s" }, {} as AudioContext, handlers);
+    await dialogue.reply("生成报告");
+    expect(handlers.onError).not.toHaveBeenCalled();
+    expect(handlers.onState).toHaveBeenLastCalledWith("listening");
+    dialogue.stop();
+  });
+  it("opens a current result and acknowledges it without adding its body to speech", async () => {
+    const handlers = { ...callbacks(), onResult: vi.fn(async () => true) };
+    const scoped = { ...connection, session_id: "s" };
+    fetchVoice.mockImplementation(async (_connection: unknown, path: string, body: Record<string, unknown>) => {
+      if (path === "/dialogue") return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(encode({ type: "result", request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision,
+          display_id: "d".repeat(32), result: { result_id: "a".repeat(32), revision: 1, title: "完整报告" } }));
+        controller.enqueue(encode({ type: "done", request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision }));
+        controller.close();
+      } }));
+      return new Response(JSON.stringify({ shown: true }));
+    });
+    const dialogue = new VoiceDialogue(scoped, {} as AudioContext, handlers);
+    await dialogue.reply("生成报告");
+    expect(handlers.onResult).toHaveBeenCalledOnce();
+    expect(fetchVoice).toHaveBeenCalledWith(scoped, "/results/ack", expect.objectContaining({ shown: true, result_id: "a".repeat(32), revision: 1 }), expect.any(AbortSignal));
+    expect(handlers.onText.mock.calls.flat().join("")).not.toContain("完整报告");
+    expect(players[0].append).not.toHaveBeenCalled();
+    dialogue.stop();
+  });
+});
+
 describe("HTTP reading independent of playback", () => {
   it("drains incoming audio while the event consumer is paused, and closes the reader on return", async () => {
     let pulled = 0;

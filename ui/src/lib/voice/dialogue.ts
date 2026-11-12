@@ -1,9 +1,12 @@
 import { requestIdentity, voiceFetch, voiceDecideAuth, type VoiceConnection } from "./client";
 import { PcmPlayer } from "./pcmPlayer";
+import type { VoiceResultRef } from "./results";
 
 export interface DialogueMessage { role: "user" | "assistant"; content: string }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result";
+  result?: VoiceResultRef;
+  display_id?: string;
   request_id: string;
   segment?: number;
   text?: string;
@@ -127,6 +130,7 @@ export interface DialogueHandlers {
   onBUpdate?(): void;
   /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
   onAuthRequest?(request: VoiceAuthRequest): void;
+  onResult?(result: VoiceResultRef, identity: { request_id: string; session_id: string; turn_revision: number; window_id: string }, current: () => boolean): Promise<boolean>;
 }
 
 /** 会话段的接续参数（REQ-196）：由 /voice/thread/resume 给出。 */
@@ -343,6 +347,25 @@ export class VoiceDialogue {
           throw new Error("语音回答轮次已失效");
         }
         if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
+        if (event.type === "result") {
+          if (!event.result || !event.display_id) continue;
+          const identity = { request_id: turn.id, session_id: this.connection.session_id!,
+            turn_revision: turn.revision, window_id: this.connection.window_id };
+          let shown = false;
+          try { shown = await this.handlers.onResult?.(event.result, identity, current) ?? false; }
+          catch { /* Document is already durable; a UI failure must not stop the microphone. */ }
+          if (!current()) return;
+          try {
+            await voiceFetch(this.connection, "/results/ack", { ...identity, result_id: event.result.result_id,
+              revision: event.result.revision, display_id: event.display_id, shown }, signal);
+          } catch {
+            // A presentation receipt is not a speech dependency. The backend
+            // will report unconfirmed display after its bounded wait; do not
+            // tear down the microphone for a document-window transport error.
+            console.debug("[voice] result_display_ack_unconfirmed", { request_id: turn.id });
+          }
+          continue;
+        }
         if (event.type === "auth_required") {
           // 请求先于对应工具执行到达：这里只转给界面，决策由 decideAuth 回传。
           // 不 continue 的话会掉进下面的 sentence 分支，把空文本当成一句话。
