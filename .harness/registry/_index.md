@@ -1,3 +1,5 @@
+[2026-11-12 16:08] DECISION DESIGN/proposed 视频Agent候选扩展Qwen普通Flash/GLM/MiMo/MiniMax：核对视频与工具能力，区分音轨、持续采集、分段循环和Realtime，按实际端点验证。未实现/采集/模型实测，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
+
 [2026-11-12 12:35] FIX 恢复验收续：用户已确认Keychain，0.4.74 sidecar于12:33:58启动完成；实测health 200/ok、正式库quick_check ok、1670运行保留且无活动运行，原两项running按既有启动逻辑转interrupted。目标/欲望保持暂停、13619未归属记录保留；原生点击因未打包进程无法绑定未实测，七项输入组件回归通过，features不变 → ../../docs/testing/2026-11-12-chat-ledger-recovery.md
 
 [2026-11-12 12:33] FIX 用户确认恢复损坏runs.db：原件及启动前恢复快照已持久校验备份，无占用时原子替换；完整性检查ok，1670运行/4836309事件/13619未归属保留，目标保持暂停。0.4.74 debug编译启动、Cargo.lock派生版本同步；macOS Keychain系统确认待用户操作（SecurityAgent工具安全禁止），健康/输入原生验证待续，features不变 → ../../docs/testing/2026-11-12-chat-ledger-recovery.md
