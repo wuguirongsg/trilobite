@@ -94,7 +94,7 @@ export default function TopBar() {
             ) : (
               <div className="flex items-center space-x-1 text-[11px] text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/30">
                 <Check size={11} className="text-primary" />
-                <span>{saveStatus === "unsaved" ? t("workspace_fs.unsaved") : "已锁入持久突变"}</span>
+                <span>{saveStatus === "unsaved" ? t("workspace_fs.unsaved") : t("topbar.locked")}</span>
               </div>
             )}
             {current.kind === "text" && (
@@ -112,7 +112,7 @@ export default function TopBar() {
                   ))}
                 </select>
                 <div className="flex items-center space-x-1 text-on-surface-variant/70 text-[11px]">
-                  <span>字号</span>
+                  <span>{t("topbar.font_size")}</span>
                   <span className="text-on-surface bg-surface-container px-1.5 py-0.5 rounded border border-outline-variant/30 font-semibold">{fontSize}</span>
                 </div>
               </>
@@ -134,7 +134,7 @@ export default function TopBar() {
         <button
           onClick={toggleTopbarPin}
           className="p-1.5 rounded transition-all duration-150 text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface"
-          title={topbarPinned ? "切换为自动收缩（鼠标靠上方展开）" : "固定显示工具栏"}
+          title={topbarPinned ? t("topbar.pin_auto") : t("topbar.pin_fixed")}
         >
           {topbarPinned ? <PanelTopClose size={14} /> : <PanelTop size={14} />}
         </button>

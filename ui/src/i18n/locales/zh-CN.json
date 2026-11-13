@@ -116,6 +116,14 @@
     "hide_window": "隐藏到托盘",
     "about": "关于 Trilobite"
   },
+  "commit": {
+    "title": "提交变更",
+    "files": "{{count}} 个文件",
+    "hint": "留空则自动填充时间戳 · ⌘↵ 快速提交",
+    "cancel": "取消",
+    "submitting": "提交中…",
+    "submit": "提交"
+  },
   "database": {
     "loading": "加载数据库中...",
     "load_failed": "加载失败: {{error}}",
@@ -261,6 +269,10 @@
     "nav_close": "Esc 关闭"
   },
   "topbar": {
+    "locked": "已锁入持久突变",
+    "font_size": "字号",
+    "pin_auto": "切换为自动收缩（鼠标靠上方展开）",
+    "pin_fixed": "固定显示工具栏",
     "apps": "应用",
     "browser": "浏览器",
     "back": "后退",
@@ -2130,6 +2142,40 @@
     "group_submenus": "二级菜单"
   },
   "project": {
+    "page": {
+      "pick_code_dir": "选择本地代码库作为项目工作空间",
+      "pick_workspace_dir": "选择项目工作空间物理目录",
+      "open_local_hint": "选择已有代码目录，直接纳管为敏捷工程项目",
+      "open_local": "打开本地项目",
+      "metric_requirements": "需求池",
+      "metric_tasks": "看板任务",
+      "metric_materials": "参考材料",
+      "progress_label": "推进完成度",
+      "workspace_dir_label": "工作空间目录 (物理路径)",
+      "workspace_dir_placeholder": "留空则使用当前默认目录，或点击浏览选择新文件夹",
+      "browse": "浏览...",
+      "default_description": "一个持续感知、自主协同的敏捷工程项目。",
+      "kind_type_label": "项目形态类型",
+      "kind_code": "代码工程 (Codebase)",
+      "kind_writing": "文稿写作 (Writing)",
+      "kind_data": "数据分析 (Data)",
+      "kind_general": "通用敏捷 (General)",
+      "next_up": "接下来推进 (Next Up)",
+      "goto_board": "进入看板 →",
+      "no_next_tasks": "暂无待推进任务，可从需求中拆解",
+      "core_requirements": "核心需求 (Requirements)",
+      "req_pool_link": "需求池 ({{count}}) →",
+      "no_requirements": "尚未创建需求，点击上方需求池开始定义",
+      "materials_title": "参考材料 (Materials)",
+      "all_materials_link": "全部材料 ({{count}}) →",
+      "metrics_title": "项目概览 (Metrics)",
+      "metric_req_total": "需求总数",
+      "metric_req_accepted": "已验收: {{count}}",
+      "metric_task_total": "任务总数",
+      "metric_task_done": "已完成: {{count}}",
+      "metric_materials_label": "参考材料",
+      "metric_whiteboards": "架构白板"
+    },
     "title": "项目",
     "studio_label": "项目空间",
     "hero_title": "项目空间",

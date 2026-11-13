@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GitCommit, Loader2, X } from "lucide-react";
+import { useT } from "../i18n";
 import { useUiStore } from "../stores/uiStore";
 
 function nowTimestamp() {
@@ -15,6 +16,7 @@ export function CommitDialog() {
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const t = useT();
 
   const pendingCount = gitStatus
     ? gitStatus.staged + gitStatus.modified + gitStatus.untracked
@@ -65,10 +67,10 @@ export function CommitDialog() {
         <div className="flex items-center justify-between px-5 py-4 border-b border-outline-variant/20">
           <div className="flex items-center gap-2.5">
             <GitCommit size={16} className="text-primary" />
-            <span className="text-sm font-semibold text-on-surface">提交变更</span>
+            <span className="text-sm font-semibold text-on-surface">{t("commit.title")}</span>
             {pendingCount > 0 && (
               <span className="text-2xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
-                {pendingCount} 个文件
+                {t("commit.files", { count: pendingCount })}
               </span>
             )}
           </div>
@@ -92,7 +94,7 @@ export function CommitDialog() {
             className="w-full text-sm font-mono bg-surface-container border border-outline-variant/20 rounded-xl px-3 py-2.5 resize-none placeholder:text-on-surface-variant/30 focus:outline-none focus:border-primary/40 text-on-surface"
           />
           <p className="text-2xs text-on-surface-variant/40">
-            留空则自动填充时间戳 · ⌘↵ 快速提交
+            {t("commit.hint")}
           </p>
           {error && (
             <p className="text-xs text-error bg-error/5 px-3 py-2 rounded-lg">{error}</p>
@@ -105,7 +107,7 @@ export function CommitDialog() {
             onClick={closeCommitDialog}
             className="px-4 py-2 text-sm rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors"
           >
-            取消
+            {t("commit.cancel")}
           </button>
           <button
             onClick={handleCommit}
@@ -113,7 +115,7 @@ export function CommitDialog() {
             className="px-4 py-2 text-sm rounded-lg bg-primary text-on-primary hover:opacity-90 disabled:opacity-50 transition-all flex items-center gap-1.5"
           >
             {committing ? <Loader2 size={14} className="animate-spin" /> : <GitCommit size={14} />}
-            {committing ? "提交中…" : "提交"}
+            {committing ? t("commit.submitting") : t("commit.submit")}
           </button>
         </div>
       </div>

@@ -116,6 +116,14 @@
     "hide_window": "Hide to tray",
     "about": "About Trilobite"
   },
+  "commit": {
+    "title": "Commit changes",
+    "files": "{{count}} files",
+    "hint": "Leave blank to auto-fill a timestamp · ⌘↵ to commit",
+    "cancel": "Cancel",
+    "submitting": "Committing…",
+    "submit": "Commit"
+  },
   "database": {
     "loading": "Loading databases…",
     "load_failed": "Failed to load: {{error}}",
@@ -261,6 +269,10 @@
     "nav_close": "Esc to close"
   },
   "topbar": {
+    "locked": "Locked into persistent mutation",
+    "font_size": "Font size",
+    "pin_auto": "Switch to auto-collapse (hover the top edge to reveal)",
+    "pin_fixed": "Keep toolbar pinned",
     "apps": "Apps",
     "browser": "Browser",
     "back": "Back",
@@ -2130,6 +2142,40 @@
     "group_submenus": "Sub-menus"
   },
   "project": {
+    "page": {
+      "pick_code_dir": "Choose a local codebase as the project workspace",
+      "pick_workspace_dir": "Choose the project workspace directory",
+      "open_local_hint": "Adopt an existing code directory as an agile project",
+      "open_local": "Open local project",
+      "metric_requirements": "Requirements",
+      "metric_tasks": "Board tasks",
+      "metric_materials": "Materials",
+      "progress_label": "Progress",
+      "workspace_dir_label": "Workspace directory (physical path)",
+      "workspace_dir_placeholder": "Leave blank to use the current default, or browse to pick a folder",
+      "browse": "Browse…",
+      "default_description": "An agile project that keeps sensing and coordinating autonomously.",
+      "kind_type_label": "Project type",
+      "kind_code": "Codebase",
+      "kind_writing": "Writing",
+      "kind_data": "Data analysis",
+      "kind_general": "General agile",
+      "next_up": "Next Up",
+      "goto_board": "Open board →",
+      "no_next_tasks": "No tasks queued — decompose them from requirements",
+      "core_requirements": "Core Requirements",
+      "req_pool_link": "Requirement pool ({{count}}) →",
+      "no_requirements": "No requirements yet — start from the requirement pool above",
+      "materials_title": "Reference Materials",
+      "all_materials_link": "All materials ({{count}}) →",
+      "metrics_title": "Project Metrics",
+      "metric_req_total": "Requirements",
+      "metric_req_accepted": "Accepted: {{count}}",
+      "metric_task_total": "Tasks",
+      "metric_task_done": "Done: {{count}}",
+      "metric_materials_label": "Materials",
+      "metric_whiteboards": "Whiteboards"
+    },
     "title": "Projects",
     "studio_label": "Workspace",
     "hero_title": "Workspace",

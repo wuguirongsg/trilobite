@@ -216,7 +216,7 @@ export default function ProjectsPage() {
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: "选择本地代码库作为项目工作空间",
+        title: t("project.page.pick_code_dir"),
       });
       if (typeof selected === "string" && selected.trim()) {
         const canLeave = await confirmLeave();
@@ -239,7 +239,7 @@ export default function ProjectsPage() {
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: "选择项目工作空间物理目录",
+        title: t("project.page.pick_workspace_dir"),
       });
       if (typeof selected === "string" && selected.trim()) {
         setNewPath(selected);
@@ -339,10 +339,10 @@ export default function ProjectsPage() {
                   type="button"
                   onClick={() => void handleOpenExistingFolder()}
                   className="inline-flex h-11 items-center gap-2 rounded-xl border border-outline-variant/30 bg-surface/75 px-4 text-sm font-semibold text-on-surface shadow-xs transition-all hover:-translate-y-0.5 hover:bg-surface-container hover:border-primary/40 backdrop-blur-sm"
-                  title="选择已有代码目录，直接纳管为敏捷工程项目"
+                  title={t("project.page.open_local_hint")}
                 >
                   <FolderOpen size={16} className="text-primary" />
-                  打开本地项目
+                  {t("project.page.open_local")}
                 </button>
                 <span className="text-xs leading-5 text-on-surface-variant/60">
                   {t("project.create_hint")}
@@ -516,15 +516,15 @@ export default function ProjectsPage() {
                         <div className="mt-4 rounded-xl border border-outline-variant/15 bg-surface-container-low/40 p-3">
                           <div className="grid grid-cols-3 gap-2 text-center">
                             <div className="rounded-lg bg-surface/70 px-2 py-1.5">
-                              <div className="text-[10px] font-medium text-on-surface-variant/60">需求池</div>
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">{t("project.page.metric_requirements")}</div>
                               <div className="mt-0.5 text-xs font-semibold text-on-surface">{reqCount}</div>
                             </div>
                             <div className="rounded-lg bg-surface/70 px-2 py-1.5">
-                              <div className="text-[10px] font-medium text-on-surface-variant/60">看板任务</div>
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">{t("project.page.metric_tasks")}</div>
                               <div className="mt-0.5 text-xs font-semibold text-on-surface">{taskDone}/{taskCount}</div>
                             </div>
                             <div className="rounded-lg bg-surface/70 px-2 py-1.5">
-                              <div className="text-[10px] font-medium text-on-surface-variant/60">参考材料</div>
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">{t("project.page.metric_materials")}</div>
                               <div className="mt-0.5 text-xs font-semibold text-on-surface">{matCount}</div>
                             </div>
                           </div>
@@ -532,7 +532,7 @@ export default function ProjectsPage() {
                           {taskCount > 0 && (
                             <div className="mt-2.5 space-y-1">
                               <div className="flex items-center justify-between text-[10px] text-on-surface-variant/60">
-                                <span>推进完成度</span>
+                                <span>{t("project.page.progress_label")}</span>
                                 <span className="font-mono font-medium text-on-surface">{progressPercent}%</span>
                               </div>
                               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
@@ -614,14 +614,14 @@ export default function ProjectsPage() {
             <div className="space-y-4 px-6 py-5">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">
-                  工作空间目录 (物理路径)
+                  {t("project.page.workspace_dir_label")}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     value={newPath}
                     onChange={(event) => setNewPath(event.target.value)}
                     className="h-11 min-w-0 flex-1 rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 text-xs font-mono text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
-                    placeholder="留空则使用当前默认目录，或点击浏览选择新文件夹"
+                    placeholder={t("project.page.workspace_dir_placeholder")}
                   />
                   <button
                     type="button"
@@ -629,7 +629,7 @@ export default function ProjectsPage() {
                     className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-outline-variant/30 bg-surface-container-low px-3.5 text-xs font-medium text-on-surface hover:bg-surface-container transition-colors shrink-0"
                   >
                     <FolderOpen size={14} className="text-primary" />
-                    浏览...
+                    {t("project.page.browse")}
                   </button>
                 </div>
               </div>
@@ -791,7 +791,7 @@ function ProjectHome({
                     </div>
                   )}
                   <p className="mt-2 max-w-2xl text-sm leading-relaxed text-on-surface-variant/65">
-                    {project.goal || project.description || "一个持续感知、自主协同的敏捷工程项目。"}
+                    {project.goal || project.description || t("project.page.default_description")}
                   </p>
                 </div>
                 <div className="flex items-center gap-4 self-stretch lg:self-auto">
@@ -962,16 +962,16 @@ function ProjectSettingsDialog({
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
           </label>
           <label>
-            <span className="text-xs text-on-surface-variant/60">项目形态类型</span>
+            <span className="text-xs text-on-surface-variant/60">{t("project.page.kind_type_label")}</span>
             <select
               value={kind}
               onChange={(event) => setKind(event.target.value)}
               className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm"
             >
-              <option value="code">代码工程 (Codebase)</option>
-              <option value="writing">文稿写作 (Writing)</option>
-              <option value="data">数据分析 (Data)</option>
-              <option value="general">通用敏捷 (General)</option>
+              <option value="code">{t("project.page.kind_code")}</option>
+              <option value="writing">{t("project.page.kind_writing")}</option>
+              <option value="data">{t("project.page.kind_data")}</option>
+              <option value="general">{t("project.page.kind_general")}</option>
             </select>
           </label>
           <label>
@@ -1129,18 +1129,18 @@ function OverviewTab({
         {/* 待办与执行任务 */}
         <section>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-on-surface">接下来推进 (Next Up)</h2>
+            <h2 className="text-base font-semibold text-on-surface">{t("project.page.next_up")}</h2>
             <button
               type="button"
               onClick={() => onNavigate("tasks")}
               className="text-xs text-primary hover:underline"
             >
-              进入看板 →
+              {t("project.page.goto_board")}
             </button>
           </div>
           <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest overflow-hidden">
             {nextTasks.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-on-surface-variant/50">暂无待推进任务，可从需求中拆解</div>
+              <div className="px-4 py-6 text-sm text-on-surface-variant/50">{t("project.page.no_next_tasks")}</div>
             ) : (
               nextTasks.map((task) => (
                 <button
@@ -1168,18 +1168,18 @@ function OverviewTab({
         {/* 核心需求 */}
         <section>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-on-surface">核心需求 (Requirements)</h2>
+            <h2 className="text-base font-semibold text-on-surface">{t("project.page.core_requirements")}</h2>
             <button
               type="button"
               onClick={() => onNavigate("requirements")}
               className="text-xs text-primary hover:underline"
             >
-              需求池 ({requirements.length}) →
+              {t("project.page.req_pool_link", { count: requirements.length })}
             </button>
           </div>
           <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-3 space-y-2">
             {topRequirements.length === 0 ? (
-              <div className="px-3 py-4 text-sm text-on-surface-variant/50">尚未创建需求，点击上方需求池开始定义</div>
+              <div className="px-3 py-4 text-sm text-on-surface-variant/50">{t("project.page.no_requirements")}</div>
             ) : (
               topRequirements.map((req) => (
                 <button
@@ -1205,13 +1205,13 @@ function OverviewTab({
         {/* 参考材料 */}
         <section>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-on-surface">参考材料 (Materials)</h2>
+            <h2 className="text-base font-semibold text-on-surface">{t("project.page.materials_title")}</h2>
             <button
               type="button"
               onClick={() => onNavigate("materials")}
               className="text-xs text-primary hover:underline"
             >
-              全部材料 ({detail.materials.length}) →
+              {t("project.page.all_materials_link", { count: detail.materials.length })}
             </button>
           </div>
           <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest overflow-hidden">
@@ -1239,31 +1239,31 @@ function OverviewTab({
       </div>
 
       <aside className="space-y-4">
-        <h2 className="text-base font-semibold text-on-surface">项目概览 (Metrics)</h2>
+        <h2 className="text-base font-semibold text-on-surface">{t("project.page.metrics_title")}</h2>
         <div className="grid grid-cols-2 gap-3">
           <Metric
             icon={Layers3}
-            label="需求总数"
+            label={t("project.page.metric_req_total")}
             value={`${requirements.length}`}
-            hint={`已验收: ${reqAccepted}`}
+            hint={t("project.page.metric_req_accepted", { count: reqAccepted })}
             onClick={() => onNavigate("requirements")}
           />
           <Metric
             icon={FolderKanban}
-            label="任务总数"
+            label={t("project.page.metric_task_total")}
             value={`${tasks.length}`}
-            hint={`已完成: ${taskDone}`}
+            hint={t("project.page.metric_task_done", { count: taskDone })}
             onClick={() => onNavigate("tasks")}
           />
           <Metric
             icon={FileText}
-            label="参考材料"
+            label={t("project.page.metric_materials_label")}
             value={`${detail.materials.length}`}
             onClick={() => onNavigate("materials")}
           />
           <Metric
             icon={Rows3}
-            label="架构白板"
+            label={t("project.page.metric_whiteboards")}
             value={`${detail.whiteboards.length}`}
             onClick={() => onNavigate("whiteboards")}
           />
