@@ -154,6 +154,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               workspace: t("companion.goals.capacity_reason_workspace"),
               scheduler: t("companion.goals.capacity_reason_scheduler"),
             } as Record<string, string>)[reason] ?? ` · ${reason}`).join("")}</p>}
+            {goal.cost && goal.cost.runs > 0 && <p className="companion-goals__telemetry" data-testid="goal-cost">{t("companion.goals.cost", { calls: goal.cost.model_calls, input: goal.cost.input_tokens.toLocaleString(), output: goal.cost.output_tokens.toLocaleString() })}{goal.cost.measured_runs < goal.cost.runs && t("companion.goals.cost_partial", { measured: goal.cost.measured_runs, total: goal.cost.runs })}</p>}
             <div className="companion-goals__goal-head">
               <button type="button" className="companion-goals__disclosure" aria-expanded={!isCollapsed} aria-controls={`${formId}-${goal.goal_id}`} aria-label={t(isCollapsed ? "companion.goals.disclosure_expand" : "companion.goals.disclosure_collapse", { statement: goal.statement })} onClick={() => toggle(goal.goal_id)} disabled={view === "tasks"}><ChevronDown size={16} className={isCollapsed ? "is-collapsed" : ""} /></button>
               <div className="companion-goals__goal-title"><div><span className="companion-goals__source">{goal.source === "default" ? t("companion.goals.source_default") : t("companion.goals.source_user")}</span>

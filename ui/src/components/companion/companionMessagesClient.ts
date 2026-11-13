@@ -111,6 +111,13 @@ export interface CompanionGoal {
     since_progress_seconds?: number | null;
     last_progress_at?: number | null;
   };
+  /** 这个目标累计花掉的模型调用与 token。
+   *  measured_runs 是其中真正有成本数据的轮次数：它小于 runs 时，说明有轮次
+   *  没有结算出成本（NULL），此时 token 之和是「已知部分的合计」而非全量。 */
+  cost?: {
+    runs: number; model_calls: number; input_tokens: number; output_tokens: number;
+    cache_read_tokens: number; measured_runs: number;
+  };
   phase_id?: string;
   phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number | null;
     snapshot?: { goal?: { statement?: string; success_signal?: string }; nodes?: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;

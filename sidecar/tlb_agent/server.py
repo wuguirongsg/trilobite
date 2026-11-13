@@ -130,6 +130,23 @@ async def _prune_chat_run_events_forever() -> None:
         await asyncio.sleep(24 * 3600)
 
 
+def _backfill_chat_run_cost() -> dict:
+    """补算历史 run 的成本列。
+
+    record_cost 在 2026-11-13 22:29 才接入 run 收尾，之前每一轮都没有成本列，
+    界面上线后会把「没记账」显示成「没花钱」。幂等：只补还有 context_usage 事件
+    且 model_calls 为 NULL 的 run，重复执行只会越来越空。
+    """
+    supervisor = get_chat_supervisor()
+    result = supervisor.backfill_cost()
+    if result["filled"]:
+        logger.info(
+            "chat run cost backfilled",
+            extra={"filled": result["filled"], "model_calls": result["model_calls"]},
+        )
+    return result
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     prune_task: asyncio.Task | None = None
@@ -148,6 +165,15 @@ async def _lifespan(_app: FastAPI):
         prune_task.add_done_callback(_BACKGROUND_TASKS.discard)
     except Exception:
         logger.warning("chat run event prune kickoff skipped", exc_info=True)
+    # 成本回填与裁剪同一时机：都在启动后台做，只影响历史行，不影响新 run。
+    try:
+        backfill_task = asyncio.create_task(
+            asyncio.to_thread(_backfill_chat_run_cost)
+        )
+        _BACKGROUND_TASKS.add(backfill_task)
+        backfill_task.add_done_callback(_BACKGROUND_TASKS.discard)
+    except Exception:
+        logger.warning("chat run cost backfill kickoff skipped", exc_info=True)
     try:
         from tlb_agent.core.companion_b import get_companion_b_processor
         from tlb_agent.core.companion_a import get_companion_a_processor

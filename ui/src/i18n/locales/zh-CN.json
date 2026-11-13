@@ -3015,6 +3015,8 @@
     "capacity_model_wait": " · {{count}} 个等待模型容量",
     "capacity_reason_capacity": " · 等待执行名额",
     "capacity_reason_workspace": " · 等待共享工作区",
+    "cost": "已用 {{calls}} 次模型调用 · 输入 {{input}} / 输出 {{output}} token",
+    "cost_partial": "（仅 {{measured}}/{{total}} 轮有成本数据，其余未结算）",
     "capacity_reason_scheduler": " · 等待调度",
     "disclosure_expand": "展开目标：{{statement}}",
     "disclosure_collapse": "收起目标：{{statement}}",

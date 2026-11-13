@@ -284,12 +284,44 @@ class ChatRunStore:
             )
             return seq
 
-    def record_cost(self, run_id: str) -> dict | None:
-        """把本轮的成本口径算出来并落在 run 行上。
+    # context_usage 事件的固定前缀。口径计算与历史回填共用这一份字面量，
+    # 避免两处各写一遍 LIKE 前缀后悄悄漂移。
+    _CONTEXT_USAGE_PREFIX = '{"type": "context_usage"%'
+
+    def _cost_snapshot(self, conn: sqlite3.Connection, run_id: str) -> dict:
+        """按既有口径算出某个 run 的成本，不写库。
 
         口径来自 run 自己的 context_usage 事件：``current.source == 'estimate'``
         是每次模型调用开始时的快照，``exact`` 是拿到真实 usage 后的同一次调用。
         因此调用次数 = ``estimate`` 条数，token 取末条的 ``run_total``（累计值）。
+        """
+        prefix = self._CONTEXT_USAGE_PREFIX
+        calls = conn.execute(
+            "SELECT COUNT(*) FROM chat_run_events WHERE run_id=? AND event LIKE ? "
+            "  AND json_extract(event,'$.current.source')='estimate'",
+            (run_id, prefix),
+        ).fetchone()[0]
+        if not calls:
+            return {"model_calls": 0, "input_tokens": 0, "output_tokens": 0,
+                    "cache_read_tokens": 0}
+        # run_total 是累计值且只随事件增长，取 seq 最大的一条就是全轮总数。
+        totals = conn.execute(
+            "SELECT json_extract(event,'$.run_total.input_tokens') AS i, "
+            "       json_extract(event,'$.run_total.output_tokens') AS o, "
+            "       json_extract(event,'$.run_total.cache_read_tokens') AS c "
+            "FROM chat_run_events WHERE run_id=? AND event LIKE ? "
+            "ORDER BY seq DESC LIMIT 1",
+            (run_id, prefix),
+        ).fetchone()
+        return {
+            "model_calls": int(calls),
+            "input_tokens": int((totals["i"] if totals else 0) or 0),
+            "output_tokens": int((totals["o"] if totals else 0) or 0),
+            "cache_read_tokens": int((totals["c"] if totals else 0) or 0),
+        }
+
+    def record_cost(self, run_id: str) -> dict | None:
+        """把本轮的成本口径算出来并落在 run 行上。
 
         为什么落库而不是每次现算：这些事件单轮就有上百条，跨轮统计要扫数万行；
         而「每轮成本」是要长期观察、做预算基线的指标，必须能直接按列聚合。
@@ -297,30 +329,12 @@ class ChatRunStore:
         直写而不用 ``update_run``：那个方法按 ``_UPDATABLE_COLUMNS`` 白名单过滤，
         成本列不在其中，走它会被静默丢弃、看起来「做了」实际没写。
         """
-        prefix = '{"type": "context_usage"%'
         with self._connect() as conn:
-            calls = conn.execute(
-                "SELECT COUNT(*) FROM chat_run_events WHERE run_id=? AND event LIKE ? "
-                "  AND json_extract(event,'$.current.source')='estimate'",
-                (run_id, prefix),
-            ).fetchone()[0]
-            # run_total 是累计值且只随事件增长，取 seq 最大的一条就是全轮总数。
-            totals = conn.execute(
-                "SELECT json_extract(event,'$.run_total.input_tokens') AS i, "
-                "       json_extract(event,'$.run_total.output_tokens') AS o, "
-                "       json_extract(event,'$.run_total.cache_read_tokens') AS c "
-                "FROM chat_run_events WHERE run_id=? AND event LIKE ? "
-                "ORDER BY seq DESC LIMIT 1",
-                (run_id, prefix),
-            ).fetchone()
-            if not calls:
-                return {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
-            cost = {
-                "model_calls": int(calls),
-                "input_tokens": int((totals["i"] if totals else 0) or 0),
-                "output_tokens": int((totals["o"] if totals else 0) or 0),
-                "cache_read_tokens": int((totals["c"] if totals else 0) or 0),
-            }
+            cost = self._cost_snapshot(conn, run_id)
+            # 零调用没有需要表达的成本，保持 model_calls 为 NULL 而不是写 0：
+            # NULL 表示「没有结算出成本」，0 会被读成「确认调用过零次」。
+            if not cost["model_calls"]:
+                return cost
             conn.execute(
                 "UPDATE chat_runs SET model_calls=?, input_tokens=?, output_tokens=?, "
                 "cache_read_tokens=? WHERE run_id=?",
@@ -328,6 +342,49 @@ class ChatRunStore:
                  cost["cache_read_tokens"], run_id),
             )
         return cost
+
+    def backfill_cost(self, limit: int | None = None) -> dict:
+        """为历史 run 补算成本口径（幂等，可反复执行）。
+
+        ``record_cost`` 只在 run 收尾时调用，因此它上线之前的每一轮都没有成本列。
+        这里按完全相同的口径从既有 context_usage 事件补算，让成本在时间轴上连续；
+        否则界面上线后会把「没记账」显示成「没花钱」。
+
+        只补「有 context_usage 事件」且 ``model_calls IS NULL`` 的 run。其余保持
+        NULL：那些 run 里，有的确实一次模型都没调用（run 在进入循环前就结束了），
+        但也有的有 token 输出却缺 usage 事件。两者现今无法区分，写 0 会造出精确
+        的假数据；NULL 至少诚实地表示「这轮花了多少不知道」。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT run_id FROM chat_runs WHERE model_calls IS NULL AND EXISTS ("
+                "  SELECT 1 FROM chat_run_events e WHERE e.run_id=chat_runs.run_id"
+                "    AND e.event LIKE ?)",
+                (self._CONTEXT_USAGE_PREFIX,),
+            ).fetchall()
+            run_ids = [row["run_id"] for row in rows]
+            if limit is not None:
+                run_ids = run_ids[:limit]
+            filled = 0
+            calls = 0
+            for run_id in run_ids:
+                cost = self._cost_snapshot(conn, run_id)
+                if not cost["model_calls"]:
+                    continue
+                conn.execute(
+                    "UPDATE chat_runs SET model_calls=?, input_tokens=?, output_tokens=?, "
+                    "cache_read_tokens=? WHERE run_id=? AND model_calls IS NULL",
+                    (cost["model_calls"], cost["input_tokens"], cost["output_tokens"],
+                     cost["cache_read_tokens"], run_id),
+                )
+                filled += 1
+                calls += cost["model_calls"]
+                # 分批提交：一次补上千行若放在单个事务里，会把写锁持住整段耗时，
+                # 前台 run 的写入只能排队等 busy_timeout。
+                if filled % 200 == 0:
+                    conn.commit()
+            conn.commit()
+        return {"candidates": len(run_ids), "filled": filled, "model_calls": calls}
 
     def cost_summary(self, run_ids: list[str]) -> dict:
         """汇总若干 run 的成本。没有成本的 run（未结算或零调用）不参与平均。"""
@@ -1033,6 +1090,10 @@ class ChatRunSupervisor:
         if vacuum and (deleted or reclaimed > 16 * 1024 * 1024):
             vacuumed = self._store.vacuum()
         return {"deleted": deleted, "vacuumed": vacuumed, "freelist_bytes": reclaimed}
+
+    def backfill_cost(self, limit: int | None = None) -> dict:
+        """补算历史 run 的成本列，复用 record_cost 的同一份口径。"""
+        return self._store.backfill_cost(limit=limit)
 
     def list_inner_runs(
         self, conversation_id: str | None = None, limit: int = 50, offset: int = 0

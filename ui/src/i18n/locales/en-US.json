@@ -3015,6 +3015,8 @@
     "capacity_model_wait": " · {{count}} waiting for model capacity",
     "capacity_reason_capacity": " · waiting for an execution slot",
     "capacity_reason_workspace": " · waiting for the shared workspace",
+    "cost": "{{calls}} model calls · {{input}} in / {{output}} out tokens",
+    "cost_partial": " (only {{measured}}/{{total}} runs measured, rest unsettled)",
     "capacity_reason_scheduler": " · waiting to be scheduled",
     "disclosure_expand": "Expand goal: {{statement}}",
     "disclosure_collapse": "Collapse goal: {{statement}}",

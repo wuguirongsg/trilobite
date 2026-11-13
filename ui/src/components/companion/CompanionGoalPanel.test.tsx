@@ -58,6 +58,34 @@ describe("CompanionGoalPanel", () => {
     expect(container.textContent).not.toContain("停滞");
   });
 
+  it("shows accumulated cost so spending is visible per goal", async () => {
+    const agenda = fixture();
+    agenda.goals[1].cost = { runs: 18, model_calls: 214, input_tokens: 1830000,
+      output_tokens: 42000, cache_read_tokens: 0, measured_runs: 18 };
+    await render(agenda);
+    expect(container.textContent).toContain("已用 214 次模型调用");
+    expect(container.textContent).toContain("1,830,000");
+    expect(container.textContent).not.toContain("未结算");
+  });
+
+  it("admits when only part of the runs have cost data", async () => {
+    // 回填与历史缺口并存时，token 之和只是「已知部分」；不标注就会被当成全量。
+    const agenda = fixture();
+    agenda.goals[1].cost = { runs: 105, model_calls: 60, input_tokens: 500000,
+      output_tokens: 12000, cache_read_tokens: 0, measured_runs: 30 };
+    await render(agenda);
+    expect(container.textContent).toContain("已用 60 次模型调用");
+    expect(container.textContent).toContain("仅 30/105 轮有成本数据");
+  });
+
+  it("stays quiet for a goal with no runs yet", async () => {
+    const agenda = fixture();
+    agenda.goals[1].cost = { runs: 0, model_calls: 0, input_tokens: 0,
+      output_tokens: 0, cache_read_tokens: 0, measured_runs: 0 };
+    await render(agenda);
+    expect(container.querySelector('[data-testid="goal-cost"]')).toBeNull();
+  });
+
   it("shows real source, queue, node criteria, provenance and evaluation without editable default root", async () => {
     await render();
     expect(container.textContent).toContain("主 Agent 观察 3 条 · A 运行 1 · 排队 2 · 每目标上限 2");
