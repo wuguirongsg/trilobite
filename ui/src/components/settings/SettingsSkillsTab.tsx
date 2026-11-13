@@ -25,22 +25,24 @@ import {
 import { fetchSkillContent } from "../../lib/skill/settings";
 import type { SkillInfo, SkillContent } from "../../lib/skill/types";
 import { api } from "../../lib/tauri";
+import { useT, type I18nKey } from "../../i18n";
 
-const SOURCE_LABELS: Record<string, string> = {
-  builtin: "内置",
-  vault: "本地",
+const SOURCE_KEYS: Record<string, I18nKey> = {
+  builtin: "settings.skills.source_builtin",
+  vault: "settings.skills.source_vault",
 };
 
 const MARKETING_SKILLS_REPO = "https://github.com/coreyhaines31/marketingskills";
 
 const CURATED_MARKETING_SKILLS = [
-  { id: "customer-research", name: "客户研究", description: "访谈、评论、社群和 VOC 的证据归纳" },
-  { id: "competitors", name: "竞品研究", description: "竞品比较、替代方案与事实核查" },
-  { id: "copywriting", name: "营销文案", description: "基于证据的落地页、价值主张与 CTA 文案" },
-  { id: "content-strategy", name: "内容策略", description: "主题、内容支柱和发布优先级规划" },
+  { id: "customer-research", nameKey: "settings.skills.curated.customer_research_name", descKey: "settings.skills.curated.customer_research_desc" },
+  { id: "competitors", nameKey: "settings.skills.curated.competitors_name", descKey: "settings.skills.curated.competitors_desc" },
+  { id: "copywriting", nameKey: "settings.skills.curated.copywriting_name", descKey: "settings.skills.curated.copywriting_desc" },
+  { id: "content-strategy", nameKey: "settings.skills.curated.content_strategy_name", descKey: "settings.skills.curated.content_strategy_desc" },
 ] as const;
 
 export function SettingsSkillsTab() {
+  const t = useT();
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -156,7 +158,7 @@ export function SettingsSkillsTab() {
   };
 
   const handleDelete = async (skillId: string) => {
-    if (!window.confirm(`确定要删除技能 "${skillId}" 吗？此操作不可撤销。`)) return;
+    if (!window.confirm(t("settings.skills.delete_confirm", { id: skillId }))) return;
     try {
       const vp = await getVaultPath();
       await deleteSkill(skillId, vp);
@@ -181,7 +183,7 @@ export function SettingsSkillsTab() {
       });
       setShowInstall(false);
       setGithubUrl("");
-      alert(`成功安装 ${installed.length} 个技能：${installed.map((s) => s.name).join("、")}`);
+      alert(t("settings.skills.installed_alert", { count: installed.length, names: installed.map((s) => s.name).join(t("settings.skills.list_separator")) }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -204,7 +206,7 @@ export function SettingsSkillsTab() {
         const merged = prev.filter((s) => !installed.find((i) => i.id === s.id));
         return [...merged, ...installed].sort((a, b) => a.id.localeCompare(b.id));
       });
-      alert(`成功安装 ${installed.length} 个精选营销技能：${installed.map((s) => s.name).join("、")}`);
+      alert(t("settings.skills.installed_marketing_alert", { count: installed.length, names: installed.map((s) => s.name).join(t("settings.skills.list_separator")) }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -234,7 +236,7 @@ export function SettingsSkillsTab() {
                   v{preview.version}
                 </span>
                 <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                  {SOURCE_LABELS[preview.source] ?? preview.source}
+                  {SOURCE_KEYS[preview.source] ? t(SOURCE_KEYS[preview.source]) : preview.source}
                 </span>
               </div>
               <button
@@ -260,7 +262,7 @@ export function SettingsSkillsTab() {
               />
             </div>
             <div className="border-t border-outline-variant/15 px-4 py-2 text-[11px] text-on-surface-variant/50">
-              SKILL.md · {preview.content.length} 字符 · ID: {preview.id}
+              {t("settings.skills.preview_meta", { chars: preview.content.length, id: preview.id })}
             </div>
           </div>
         </div>
@@ -278,7 +280,7 @@ export function SettingsSkillsTab() {
             <div className="flex items-center justify-between border-b border-outline-variant/15 px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <Pencil size={16} className="text-primary" />
-                <h3 className="text-sm font-semibold text-on-surface">编辑技能</h3>
+                <h3 className="text-sm font-semibold text-on-surface">{t("settings.skills.edit_title")}</h3>
                 <span className="rounded bg-surface-container-high px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant">
                   {editingSkill.id}
                 </span>
@@ -293,7 +295,7 @@ export function SettingsSkillsTab() {
             </div>
             <div className="flex-1 overflow-auto p-4 space-y-3">
               <p className="text-xs text-on-surface-variant/70">
-                直接编辑 SKILL.md 完整内容。修改后保存将覆盖 vault 中的原文件。YAML frontmatter 必须保持完整。
+                {t("settings.skills.edit_hint")}
               </p>
               <textarea
                 value={editContent}
@@ -304,7 +306,7 @@ export function SettingsSkillsTab() {
             </div>
             <div className="flex items-center justify-between border-t border-outline-variant/15 px-4 py-3">
               <span className="text-[11px] text-on-surface-variant/50">
-                {editContent.length} 字符
+                {t("settings.skills.chars", { count: editContent.length })}
               </span>
               <div className="flex gap-2">
                 <button
@@ -312,7 +314,7 @@ export function SettingsSkillsTab() {
                   onClick={handleSaveEdit}
                   className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary hover:bg-primary/90"
                 >
-                  保存
+                  {t("settings.skills.save")}
                 </button>
                 <button
                   type="button"
@@ -322,7 +324,7 @@ export function SettingsSkillsTab() {
                   }}
                   className="rounded-md border border-outline-variant/40 px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-high"
                 >
-                  取消
+                  {t("settings.skills.cancel")}
                 </button>
               </div>
             </div>
@@ -331,25 +333,24 @@ export function SettingsSkillsTab() {
       )}
 
       <section>
-        <h2 className="text-xl font-semibold text-on-surface">技能</h2>
+        <h2 className="text-xl font-semibold text-on-surface">{t("settings.skills.title")}</h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          管理 Agent 技能。启用后对应的能力指引将注入 Agent 对话上下文。技能不注册新工具，仅提供行为指引与方法论。
-          支持内置技能、从 GitHub 安装第三方技能、以及自己编写技能。
+          {t("settings.skills.subtitle")}
         </p>
       </section>
 
       {/* 推荐技能仓库 */}
       <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-on-surface">推荐技能仓库</h3>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.skills.marketing_repo_title")}</h3>
           <p className="mt-0.5 text-xs text-on-surface-variant/70">
-            可直接一键安装，或打开 GitHub 查看详情后再手动安装。
+            {t("settings.skills.marketing_repo_hint")}
           </p>
         </div>
         <div className="rounded-md border border-outline-variant/25 bg-surface px-3 py-2.5">
-          <div className="text-sm font-medium text-on-surface">Marketing Skills（精选安装）</div>
+          <div className="text-sm font-medium text-on-surface">{t("settings.skills.marketing_title")}</div>
           <p className="mt-0.5 text-[11px] leading-relaxed text-on-surface-variant">
-            仅提供可由当前 Agent 的搜索、笔记与写作能力有效执行的研究与内容技能；不默认安装依赖网站代码、埋点或实验工具的条目。
+            {t("settings.skills.marketing_body")}
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {CURATED_MARKETING_SKILLS.map((skill) => {
@@ -365,8 +366,8 @@ export function SettingsSkillsTab() {
                     className="mt-0.5 h-4 w-4 accent-primary"
                   />
                   <span>
-                    <span className="block text-xs font-medium text-on-surface">{skill.name}</span>
-                    <span className="block text-[11px] leading-relaxed text-on-surface-variant">{skill.description}</span>
+                    <span className="block text-xs font-medium text-on-surface">{t(skill.nameKey)}</span>
+                    <span className="block text-[11px] leading-relaxed text-on-surface-variant">{t(skill.descKey)}</span>
                   </span>
                 </label>
               );
@@ -380,7 +381,7 @@ export function SettingsSkillsTab() {
               className="flex items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
             >
               <Download size={11} />
-              {installing ? "安装中…" : `安装已选 ${selectedMarketingSkills.length} 项`}
+              {installing ? t("settings.skills.installing") : t("settings.skills.install_selected", { count: selectedMarketingSkills.length })}
             </button>
             <a
               href={MARKETING_SKILLS_REPO}
@@ -388,7 +389,7 @@ export function SettingsSkillsTab() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-0.5 text-[11px] text-on-surface-variant hover:text-primary"
             >
-              查看仓库
+              {t("settings.skills.view_repo")}
               <ExternalLink size={10} />
             </a>
           </div>
@@ -403,7 +404,7 @@ export function SettingsSkillsTab() {
           className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-high"
         >
           <Plus size={14} />
-          新建技能
+          {t("settings.skills.new_skill")}
         </button>
         <button
           type="button"
@@ -411,7 +412,7 @@ export function SettingsSkillsTab() {
           className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-high"
         >
           <Download size={14} />
-          安装技能
+          {t("settings.skills.install_skill")}
         </button>
         <button
           type="button"
@@ -422,65 +423,55 @@ export function SettingsSkillsTab() {
           className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-high"
         >
           <RefreshCw size={14} />
-          刷新
+          {t("settings.skills.refresh")}
         </button>
       </div>
 
       {/* 新建技能表单 */}
       {showCreate && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-on-surface">新建技能</h3>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.skills.create_title")}</h3>
           <p className="text-xs text-on-surface-variant/70">
-            技能将作为 SKILL.md 文件保存到 <code>~/.trilobite/projects/&lt;项目&gt;/skills/</code>，不进入工作区 Git。
-            内容区可填写 Markdown 格式的技能指引（YAML frontmatter 可选，未提供会自动生成）。
+            {t("settings.skills.create_hint")}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-on-surface-variant mb-1">ID（英文）</label>
+              <label className="block text-xs text-on-surface-variant mb-1">{t("settings.skills.field_id")}</label>
               <input
                 type="text"
                 value={createId}
                 onChange={(e) => setCreateId(e.target.value)}
-                placeholder="my-custom-skill"
+                placeholder={t("settings.skills.field_id_placeholder")}
                 className="w-full rounded border border-outline-variant/30 bg-surface px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40"
               />
             </div>
             <div>
-              <label className="block text-xs text-on-surface-variant mb-1">名称</label>
+              <label className="block text-xs text-on-surface-variant mb-1">{t("settings.skills.field_name")}</label>
               <input
                 type="text"
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
-                placeholder="我的技能"
+                placeholder={t("settings.skills.field_name_placeholder")}
                 className="w-full rounded border border-outline-variant/30 bg-surface px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs text-on-surface-variant mb-1">描述（可选，用于智能匹配）</label>
+            <label className="block text-xs text-on-surface-variant mb-1">{t("settings.skills.field_desc")}</label>
             <input
               type="text"
               value={createDesc}
               onChange={(e) => setCreateDesc(e.target.value)}
-              placeholder="中文触发词 When user asks to..."
+              placeholder={t("settings.skills.field_desc_placeholder")}
               className="w-full rounded border border-outline-variant/30 bg-surface px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40"
             />
           </div>
           <div>
-            <label className="block text-xs text-on-surface-variant mb-1">技能正文（Markdown）</label>
+            <label className="block text-xs text-on-surface-variant mb-1">{t("settings.skills.field_body")}</label>
             <textarea
               value={createContent}
               onChange={(e) => setCreateContent(e.target.value)}
-              placeholder={`# 我的技能
-
-## Trigger
-什么情况下触发此技能
-
-## Instructions
-具体的指引内容...
-
-## Examples
-示例...`}
+              placeholder={t("settings.skills.field_body_placeholder")}
               rows={10}
               className="w-full rounded border border-outline-variant/30 bg-surface px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40 font-mono leading-relaxed"
             />
@@ -492,7 +483,7 @@ export function SettingsSkillsTab() {
               disabled={!createId.trim() || !createName.trim()}
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary hover:bg-primary/90 disabled:opacity-40"
             >
-              创建
+              {t("settings.skills.create")}
             </button>
             <button
               type="button"
@@ -505,7 +496,7 @@ export function SettingsSkillsTab() {
               }}
               className="rounded-md border border-outline-variant/40 px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-high"
             >
-              取消
+              {t("settings.skills.cancel")}
             </button>
           </div>
         </div>
@@ -514,17 +505,16 @@ export function SettingsSkillsTab() {
       {/* 安装技能表单 */}
       {showInstall && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-on-surface">从 GitHub 安装技能</h3>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.skills.install_title")}</h3>
           <p className="text-xs text-on-surface-variant/70">
-            输入 GitHub 仓库 URL，系统将自动下载并扫描其中的 SKILL.md 文件安装到 vault。
-            兼容 <code>agentskills.io</code> 规范的技能仓库（如 marketingskills、Deep-Research-skills）。
+            {t("settings.skills.install_hint")}
           </p>
           <div className="flex gap-2">
             <input
               type="text"
               value={githubUrl}
               onChange={(e) => setGithubUrl(e.target.value)}
-              placeholder="https://github.com/user/repo"
+              placeholder={t("settings.skills.install_url_placeholder")}
               className="flex-1 rounded border border-outline-variant/30 bg-surface px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40"
             />
             <button
@@ -533,7 +523,7 @@ export function SettingsSkillsTab() {
               disabled={!githubUrl.trim() || installing}
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary hover:bg-primary/90 disabled:opacity-40"
             >
-              {installing ? "安装中…" : "安装"}
+              {installing ? t("settings.skills.installing") : t("settings.skills.install")}
             </button>
           </div>
         </div>
@@ -542,26 +532,26 @@ export function SettingsSkillsTab() {
       {loading && (
         <div className="flex items-center gap-2 text-sm text-on-surface-variant">
           <RefreshCw size={14} className="animate-spin" />
-          加载中…
+          {t("settings.skills.loading")}
         </div>
       )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
-          <button type="button" onClick={() => load()} className="ml-3 underline hover:no-underline">重试</button>
+          <button type="button" onClick={() => load()} className="ml-3 underline hover:no-underline">{t("settings.skills.retry")}</button>
         </div>
       )}
 
       {!loading && !error && skills.length === 0 && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface px-4 py-8 text-center text-sm text-on-surface-variant">
-          没有可用技能。请确认 sidecar 已启动且技能目录正确。
+          {t("settings.skills.empty")}
         </div>
       )}
 
       {!loading && builtinSkills.length > 0 && (
         <>
-          <h3 className="text-sm font-semibold text-on-surface-variant">内置技能</h3>
+          <h3 className="text-sm font-semibold text-on-surface-variant">{t("settings.skills.builtin_title")}</h3>
           <div className="overflow-hidden rounded-lg border border-outline-variant/20 bg-surface">
             {builtinSkills.map(renderSkillRow)}
           </div>
@@ -571,7 +561,7 @@ export function SettingsSkillsTab() {
       {!loading && vaultSkills.length > 0 && (
         <>
           <h3 className="text-sm font-semibold text-on-surface-variant">
-            本地技能（{vaultSkills.length} 个）
+            {t("settings.skills.vault_title", { count: vaultSkills.length })}
           </h3>
           <div className="overflow-hidden rounded-lg border border-outline-variant/20 bg-surface">
             {vaultSkills.map(renderSkillRow)}
@@ -581,10 +571,9 @@ export function SettingsSkillsTab() {
 
       <div className="flex items-center justify-between rounded-lg border border-outline-variant/20 bg-surface-container/40 px-4 py-3">
         <div>
-          <div className="text-sm font-medium text-on-surface">下次对话生效</div>
+          <div className="text-sm font-medium text-on-surface">{t("settings.skills.next_hint_title")}</div>
           <div className="mt-0.5 text-xs text-on-surface-variant/70">
-            已启用技能的 prompt 内容将在发送下一条 Agent 消息时自动注入系统提示词。
-            内置技能存放在 sidecar skills/ 目录，本地技能存放在 ~/.trilobite/projects/&lt;项目&gt;/skills/。
+            {t("settings.skills.next_hint_body")}
           </div>
         </div>
       </div>
@@ -604,7 +593,7 @@ export function SettingsSkillsTab() {
               v{skill.version}
             </span>
             <span className={`rounded px-1.5 py-0.5 text-[10px] ${isBuiltin ? "bg-blue-50 text-blue-600" : "bg-green-50 text-green-600"}`}>
-              {SOURCE_LABELS[skill.source] ?? skill.source}
+              {SOURCE_KEYS[skill.source] ? t(SOURCE_KEYS[skill.source]) : skill.source}
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-on-surface-variant/50">{skill.id}</div>
@@ -618,7 +607,7 @@ export function SettingsSkillsTab() {
             type="button"
             onClick={() => handlePreview(skill.id)}
             className={`rounded p-1.5 hover:bg-surface-container-high ${isPreviewOpen ? "text-primary bg-primary/10" : "text-on-surface-variant/50 hover:text-on-surface"}`}
-            title={isPreviewOpen ? "收起" : "查看内容"}
+            title={isPreviewOpen ? t("settings.skills.action_preview_on") : t("settings.skills.action_preview_off")}
           >
             {isPreviewOpen ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
@@ -628,7 +617,7 @@ export function SettingsSkillsTab() {
                 type="button"
                 onClick={() => handleEdit(skill.id)}
                 className="rounded p-1.5 text-on-surface-variant/50 hover:bg-surface-container-high hover:text-on-surface"
-                title="编辑"
+                title={t("settings.skills.action_edit")}
               >
                 <Pencil size={14} />
               </button>
@@ -636,7 +625,7 @@ export function SettingsSkillsTab() {
                 type="button"
                 onClick={() => handleDelete(skill.id)}
                 className="rounded p-1.5 text-red-400/70 hover:bg-red-50 hover:text-red-500"
-                title="删除"
+                title={t("settings.skills.action_delete")}
               >
                 <Trash2 size={14} />
               </button>
@@ -649,7 +638,7 @@ export function SettingsSkillsTab() {
               onChange={(e) => handleToggle(skill.id, e.target.checked)}
               className="h-4 w-4 accent-primary"
             />
-            启用
+            {t("settings.skills.toggle")}
           </label>
         </div>
       </div>

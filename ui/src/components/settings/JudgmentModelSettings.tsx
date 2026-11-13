@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Brain, CheckCircle2, CircleAlert, KeyRound, Loader2, Play, Server } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { requestSidecarJson, resolveSidecarPort } from "../../lib/sidecar";
+import { useT, type I18nKey } from "../../i18n";
 
 type JudgeVerdict = "yes" | "no" | "uncertain";
 
@@ -23,18 +24,18 @@ interface ProbeResponse {
   note?: string | null;
 }
 
-const QUESTION_LABELS: Record<string, string> = {
-  wake_name: "叫了名字",
-  addressed: "在对我说话",
-  third_party: "在跟别人说",
-  follows_up: "延续上一轮",
-  urgent: "要求立刻回应",
+const QUESTION_KEYS: Record<string, I18nKey> = {
+  wake_name: "settings.llm.judgment.question_wake_name",
+  addressed: "settings.llm.judgment.question_addressed",
+  third_party: "settings.llm.judgment.question_third_party",
+  follows_up: "settings.llm.judgment.question_follows_up",
+  urgent: "settings.llm.judgment.question_urgent",
 };
 
-const VERDICT_TEXT: Record<JudgeVerdict, string> = {
-  yes: "是",
-  no: "否",
-  uncertain: "不确定",
+const VERDICT_KEYS: Record<JudgeVerdict, I18nKey> = {
+  yes: "settings.llm.judgment.verdict_yes",
+  no: "settings.llm.judgment.verdict_no",
+  uncertain: "settings.llm.judgment.verdict_uncertain",
 };
 
 /**
@@ -44,6 +45,7 @@ const VERDICT_TEXT: Record<JudgeVerdict, string> = {
  * 这里只负责「配置 + 实测」——语音是否采纳判定属 REQ-193，本面板不改变现有行为。
  */
 export function JudgmentModelSettings() {
+  const t = useT();
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
   const [model, setModel] = useState("jev-latest");
@@ -78,7 +80,7 @@ export function JudgmentModelSettings() {
         setBaseUrl(config.base_url || "https://api.typesafe.ai/v1");
         setHasKey(Boolean(keyPresent));
       } catch (error) {
-        if (!cancelled) notify(`读取配置失败：${String(error)}`, "error");
+        if (!cancelled) notify(t("settings.llm.judgment.config_load_failed", { error: String(error) }), "error");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -93,9 +95,9 @@ export function JudgmentModelSettings() {
     setFeedback("");
     try {
       await api.setJudgmentConfig(enabled, "typesafe", model.trim(), baseUrl.trim());
-      notify("已保存。开关与模型无需重启即可生效；Key 需要重启 AI 引擎后才能被判定服务读到。");
+      notify(t("settings.llm.judgment.save_done"));
     } catch (error) {
-      notify(`保存失败：${String(error)}`, "error");
+      notify(t("settings.llm.judgment.save_failed", { error: String(error) }), "error");
     } finally {
       setSaving(false);
     }
@@ -103,7 +105,7 @@ export function JudgmentModelSettings() {
 
   async function saveKey() {
     if (!keyDraft.trim()) {
-      notify("请先填写 API Key", "error");
+      notify(t("settings.llm.judgment.key_required"), "error");
       return;
     }
     setSaving(true);
@@ -114,19 +116,19 @@ export function JudgmentModelSettings() {
       setKeyDraft("");
       // 与聊天 Provider 的「保存并启用」保持一致：Key 在同一操作里注入并生效，
       // 否则用户会误以为「保存成功但测试失败」是配置写错了。
-      notify("Key 已保存，正在重启 AI 引擎以注入…");
+      notify(t("settings.llm.judgment.key_saved_restarting"));
       try {
         await api.restartSidecar();
       } catch (restartError) {
         notify(
-          `Key 已保存，但重启 AI 引擎失败：${String(restartError)}。请手动点「重启 AI 引擎并重试」。`,
+          t("settings.llm.judgment.key_saved_restart_failed", { error: String(restartError) }),
           "error",
         );
         return;
       }
       await probe();
     } catch (error) {
-      notify(`保存 Key 失败：${String(error)}`, "error");
+      notify(t("settings.llm.judgment.key_save_failed", { error: String(error) }), "error");
     } finally {
       setSaving(false);
     }
@@ -134,13 +136,13 @@ export function JudgmentModelSettings() {
 
   async function restartEngine() {
     setRestarting(true);
-    notify("正在重启 AI 引擎…");
+    notify(t("settings.llm.judgment.restarting_engine"));
     try {
       await api.restartSidecar();
-      notify("AI 引擎已重启，正在重试连接…");
+      notify(t("settings.llm.judgment.engine_restarted"));
       await probe();
     } catch (error) {
-      notify(`重启失败：${String(error)}`, "error");
+      notify(t("settings.llm.judgment.restart_failed", { error: String(error) }), "error");
     } finally {
       setRestarting(false);
     }
@@ -155,16 +157,16 @@ export function JudgmentModelSettings() {
         method: "POST",
         body: { model: model.trim() || null, base_url: baseUrl.trim() || null },
       });
-      const ids = data.models.map((item) => item.id || item.name || "?").join("、");
+      const ids = data.models.map((item) => item.id || item.name || "?").join(t("settings.llm.judgment.list_separator"));
       // 网关没有 /models 时，服务端降级探测会带回 note；此时模型清单本就拿不到，
       // 不能再显示"未返回"，那会被误读成签名有问题。
       if (data.note) {
-        notify(`连接正常（${data.elapsed_ms} ms）。${data.note}`);
+        notify(t("settings.llm.judgment.probe_ok_note", { ms: data.elapsed_ms, note: data.note }));
       } else {
-        notify(`连接正常（${data.elapsed_ms} ms）。可用模型：${ids || "未返回"}`);
+        notify(t("settings.llm.judgment.probe_ok", { ms: data.elapsed_ms, models: ids || t("settings.llm.judgment.probe_models_empty") }));
       }
     } catch (error) {
-      notify(`连接失败：${String(error)}`, "error");
+      notify(t("settings.llm.judgment.probe_failed", { error: String(error) }), "error");
     } finally {
       setProbing(false);
     }
@@ -188,7 +190,7 @@ export function JudgmentModelSettings() {
       });
       setResult(data);
     } catch (error) {
-      notify(`试跑失败：${String(error)}`, "error");
+      notify(t("settings.llm.judgment.sample_failed", { error: String(error) }), "error");
     } finally {
       setEvaluating(false);
     }
@@ -198,14 +200,14 @@ export function JudgmentModelSettings() {
     <div className="border border-outline-variant/20 rounded-lg bg-surface-container-lowest p-6 shadow-[0_8px_24px_rgba(26,28,27,0.03)]">
       <div className="flex items-center gap-2 text-primary">
         <Brain size={15} />
-        <h4 className="text-sm font-semibold text-on-surface">判断模型（TypeSafe Jev）</h4>
+        <h4 className="text-sm font-semibold text-on-surface">{t("settings.llm.judgment.title")}</h4>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-on-surface-variant/45">
-        只做判定、不生成文本；默认关闭，不影响现有语音的接话与播报。
+        {t("settings.llm.judgment.subtitle")}
       </p>
 
       <div className="mt-5 grid gap-4">
-        <JudgeField label="模型 id" hint="默认 jev-latest">
+        <JudgeField label={t("settings.llm.judgment.model_label")} hint={t("settings.llm.judgment.model_hint")}>
           <input
             className="h-10 w-full text-xs font-mono bg-surface-container border border-outline-variant/25 rounded-md px-3 outline-none focus:border-primary/45"
             value={model}
@@ -215,7 +217,7 @@ export function JudgmentModelSettings() {
           />
         </JudgeField>
 
-        <JudgeField label="Endpoint" hint="官方为 api.typesafe.ai/v1；接聚合渠道时可改">
+        <JudgeField label={t("settings.llm.judgment.endpoint_label")} hint={t("settings.llm.judgment.endpoint_hint")}>
           <div className="relative h-10">
             <Server size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/35" />
             <input
@@ -227,7 +229,7 @@ export function JudgmentModelSettings() {
           </div>
         </JudgeField>
 
-        <JudgeField label="API Key" hint={hasKey ? "已保存（系统安全存储）" : "未配置"}>
+        <JudgeField label={t("settings.llm.judgment.api_key_label")} hint={hasKey ? t("settings.llm.judgment.key_saved_hint") : t("settings.llm.judgment.key_missing_hint")}>
           <div className="flex gap-2">
             <div className="relative h-10 min-w-0 flex-1">
               <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/35" />
@@ -236,7 +238,7 @@ export function JudgmentModelSettings() {
                 className="h-10 w-full text-xs bg-surface-container border border-outline-variant/25 rounded-md pl-9 pr-3 outline-none focus:border-primary/45"
                 value={keyDraft}
                 onChange={(event) => setKeyDraft(event.target.value)}
-                placeholder={hasKey ? "已保存，留空则不修改" : "粘贴 TypeSafe API Key"}
+                placeholder={hasKey ? t("settings.llm.judgment.key_placeholder_saved") : t("settings.llm.judgment.key_placeholder")}
               />
             </div>
             <button
@@ -246,7 +248,7 @@ export function JudgmentModelSettings() {
               onClick={() => void saveKey()}
             >
               <KeyRound size={13} />
-              保存 Key
+              {t("settings.llm.judgment.save_key")}
             </button>
           </div>
         </JudgeField>
@@ -260,10 +262,9 @@ export function JudgmentModelSettings() {
             className="mt-0.5"
           />
           <span>
-            <span className="block text-xs font-medium text-on-surface">启用判断模型</span>
+            <span className="block text-xs font-medium text-on-surface">{t("settings.llm.judgment.enable_label")}</span>
             <span className="mt-0.5 block text-2xs leading-relaxed text-on-surface-variant/40">
-              开启后灰区句子交给判定模型判；关闭则只用规则判断。
-              是否要判这句另由「接话判断」开关决定。
+              {t("settings.llm.judgment.enable_hint")}
             </span>
           </span>
         </label>
@@ -282,7 +283,7 @@ export function JudgmentModelSettings() {
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/15 pt-4">
         <p className="text-2xs leading-relaxed text-on-surface-variant/40">
-          保存开关与模型无需重启；Key 需重启 AI 引擎后才能被判定服务读到。
+          {t("settings.llm.judgment.save_footer")}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -291,7 +292,7 @@ export function JudgmentModelSettings() {
             disabled={probing || loading}
             onClick={() => void probe()}
           >
-            {probing ? "测试中…" : "测试连接"}
+            {probing ? t("settings.llm.judgment.probing") : t("settings.llm.judgment.probe")}
           </button>
           <button
             type="button"
@@ -299,7 +300,7 @@ export function JudgmentModelSettings() {
             disabled={restarting || loading}
             onClick={() => void restartEngine()}
           >
-            {restarting ? "重启中…" : "重启 AI 引擎"}
+            {restarting ? t("settings.llm.judgment.restarting") : t("settings.llm.judgment.restart")}
           </button>
           <button
             type="button"
@@ -308,7 +309,7 @@ export function JudgmentModelSettings() {
             onClick={() => void saveConfig()}
           >
             {saving ? <Loader2 size={13} className="animate-spin" /> : <Brain size={13} />}
-            保存配置
+            {t("settings.llm.judgment.save_config")}
           </button>
         </div>
       </div>
@@ -316,9 +317,9 @@ export function JudgmentModelSettings() {
       <div className="mt-5 border-t border-outline-variant/15 pt-5">
         <div className="flex items-center gap-2">
           <Play size={13} className="text-primary/70" />
-          <span className="text-xs font-medium text-on-surface">试跑</span>
+          <span className="text-xs font-medium text-on-surface">{t("settings.llm.judgment.sample_title")}</span>
           <span className="text-2xs text-on-surface-variant/40">
-            用一句话看它怎么判（预设 5 个原子问题）
+            {t("settings.llm.judgment.sample_hint")}
           </span>
         </div>
         <textarea
@@ -334,24 +335,25 @@ export function JudgmentModelSettings() {
           onClick={() => void runSample()}
         >
           {evaluating ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-          {evaluating ? "判定中…" : "试跑判定"}
+          {evaluating ? t("settings.llm.judgment.sample_running") : t("settings.llm.judgment.sample_run")}
         </button>
 
         {result ? (
           <div className="mt-3 rounded-md border border-outline-variant/20 bg-surface-container p-3">
             <div className="text-2xs text-on-surface-variant/45">
-              {result.model ? `模型 ${result.model} · ` : ""}
-              {result.elapsed_ms} ms · 阈值 {result.thresholds.no} / {result.thresholds.yes}
+              {result.model ? t("settings.llm.judgment.result_model", { model: result.model }) : ""}
+              {t("settings.llm.judgment.result_meta", { elapsed: result.elapsed_ms, no: result.thresholds.no, yes: result.thresholds.yes })}
             </div>
             <ul className="mt-2 space-y-1">
               {Object.entries(result.results).map(([qid, item]) => {
                 const raw = (item.answer as { noul?: number }).noul;
+                const questionKey = QUESTION_KEYS[qid];
                 return (
                   <li key={qid} className="flex items-center justify-between text-xs">
-                    <span className="text-on-surface">{QUESTION_LABELS[qid] ?? qid}</span>
+                    <span className="text-on-surface">{questionKey ? t(questionKey) : qid}</span>
                     <span className="text-on-surface-variant/60">
                       {typeof raw === "number" ? raw.toFixed(2) : "—"} ·{" "}
-                      {item.verdict ? VERDICT_TEXT[item.verdict] : "—"}
+                      {item.verdict ? t(VERDICT_KEYS[item.verdict]) : "—"}
                     </span>
                   </li>
                 );
