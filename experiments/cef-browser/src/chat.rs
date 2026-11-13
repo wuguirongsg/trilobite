@@ -64,6 +64,57 @@ fn send(value: Value) -> bool {
         && out.flush().is_ok()
 }
 
+/// Wait until the inherited stdin pipe has data, or the timeout elapses.
+///
+/// The bounded wait is what lets `shutdown` join this CEF-calling thread before
+/// the framework unloads; a plain blocking read would hang that join.
+#[cfg(unix)]
+fn stdin_readable(timeout_ms: i32) -> bool {
+    let mut fd = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    (unsafe { libc::poll(&mut fd, 1, timeout_ms) }) > 0
+}
+
+/// Windows has no `poll(2)` for pipes, so wait on the inherited stdin handle.
+#[cfg(windows)]
+fn stdin_readable(timeout_ms: u32) -> bool {
+    unsafe {
+        let handle = GetStdHandle(STD_INPUT_HANDLE);
+        if handle.is_null() {
+            return false;
+        }
+        WaitForSingleObject(handle, timeout_ms) == WAIT_OBJECT_0
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetStdHandle(n_std_handle: u32) -> *mut core::ffi::c_void;
+    fn WaitForSingleObject(h_handle: *mut core::ffi::c_void, dw_milliseconds: u32) -> u32;
+}
+
+#[cfg(windows)]
+const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+#[cfg(windows)]
+const WAIT_OBJECT_0: u32 = 0;
+
+/// Read one chunk from the inherited stdin pipe.
+#[cfg(unix)]
+fn read_stdin(chunk: &mut [u8]) -> isize {
+    unsafe { libc::read(0, chunk.as_mut_ptr().cast(), chunk.len()) }
+}
+
+/// `libc::read` on Windows takes a 32-bit length and returns an `int`.
+#[cfg(windows)]
+fn read_stdin(chunk: &mut [u8]) -> isize {
+    let len = chunk.len().min(u32::MAX as usize) as u32;
+    unsafe { libc::read(0, chunk.as_mut_ptr().cast(), len) as isize }
+}
+
 pub fn start() {
     if std::env::var("TLB_CEF_CHAT_PIPE").as_deref() != Ok("1") {
         return;
@@ -74,17 +125,12 @@ pub fn start() {
         let mut bytes = Vec::new();
         let mut chunk = [0u8; 8192];
         'reading: while !STOPPING.load(Ordering::SeqCst) {
-            let mut fd = libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // Only the inherited private pipe. A bounded poll lets shutdown
-            // join this CEF-calling thread before unloading the framework.
-            if unsafe { libc::poll(&mut fd, 1, 100) } <= 0 {
+            // A bounded wait keeps shutdown able to join this CEF-calling
+            // thread before the framework unloads.
+            if !stdin_readable(100) {
                 continue;
             }
-            let n = unsafe { libc::read(0, chunk.as_mut_ptr().cast(), chunk.len()) };
+            let n = read_stdin(&mut chunk);
             if n <= 0 {
                 break;
             }

@@ -34,10 +34,28 @@ impl CefHelperState {
 
     /// Terminate and reap the helper. Called on application exit so no CEF
     /// host or its helpers survive the main app.
+    #[cfg(target_os = "macos")]
     pub fn shutdown(&self) {
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut child) = guard.take() {
                 let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// Windows: CEF runs renderer, GPU and utility processes beneath the host.
+    /// Killing only the host would orphan them, so take the whole tree.
+    #[cfg(not(target_os = "macos"))]
+    pub fn shutdown(&self) {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let pid = child.id().to_string();
+                let _ = Command::new("taskkill")
+                    .args(["/PID", pid.as_str(), "/T", "/F"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
                 let _ = child.wait();
             }
         }
@@ -71,6 +89,14 @@ struct HelperResolution {
     origin: HelperOrigin,
 }
 
+/// macOS ships a bundle directory; Windows ships a plain directory holding the
+/// executable next to the `libcef.dll` it loads. Only the leaf name differs — the
+/// search order stays identical on both platforms.
+#[cfg(target_os = "macos")]
+const HELPER_DIR_NAME: &str = "trilobite-cef-c0.app";
+#[cfg(not(target_os = "macos"))]
+const HELPER_DIR_NAME: &str = "trilobite-cef-c0";
+
 /// Candidate bundles in priority order.
 ///
 /// The data root copy is deliberately last: it survives `cargo clean` and disk
@@ -84,15 +110,16 @@ fn helper_candidates(
 ) -> Vec<(PathBuf, HelperOrigin)> {
     let mut candidates = Vec::new();
     if let Some(dir) = exe_dir {
-        for name in ["cef/trilobite-cef-c0.app", "trilobite-cef-c0.app"] {
-            candidates.push((dir.join(name), HelperOrigin::ExeDir));
-        }
+        candidates.push((dir.join("cef").join(HELPER_DIR_NAME), HelperOrigin::ExeDir));
+        candidates.push((dir.join(HELPER_DIR_NAME), HelperOrigin::ExeDir));
     }
     if let Some(dir) = cwd {
         let mut current = Some(dir);
         while let Some(level) = current {
             candidates.push((
-                level.join("experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app"),
+                level
+                    .join("experiments/cef-browser/target/c0-bundle")
+                    .join(HELPER_DIR_NAME),
                 HelperOrigin::DevBuild,
             ));
             current = level.parent();
@@ -100,7 +127,7 @@ fn helper_candidates(
     }
     if let Some(root) = app_data_root {
         candidates.push((
-            helper_data_root(root).join("trilobite-cef-c0.app"),
+            helper_data_root(root).join(HELPER_DIR_NAME),
             HelperOrigin::DataRoot,
         ));
     }
@@ -142,9 +169,18 @@ fn resolve_helper_bundle(app_data_root: Option<&Path>) -> Result<HelperResolutio
 
 /// The framework needs the inner `Contents/MacOS/<name>` executable, not the
 /// bundle directory, when launched directly.
+#[cfg(target_os = "macos")]
 fn helper_executable(bundle: &Path) -> Option<PathBuf> {
     let name = bundle.file_stem()?.to_str()?;
     let exe = bundle.join("Contents/MacOS").join(name);
+    exe.is_file().then_some(exe)
+}
+
+/// On Windows the executable sits at the top of the helper directory, beside the
+/// `libcef.dll` the loader resolves relative to it.
+#[cfg(not(target_os = "macos"))]
+fn helper_executable(bundle: &Path) -> Option<PathBuf> {
+    let exe = bundle.join("trilobite-cef-c0.exe");
     exe.is_file().then_some(exe)
 }
 
@@ -201,16 +237,23 @@ fn cef_outcome(found: &HelperResolution, running: bool) -> BrowserOpenOutcome {
     }
 }
 
+/// Why the entry could not use the CEF host, worded for the platform that can
+/// act on it. macOS has a WebKit workspace to fall back to; Windows has no
+/// embedded fallback, so the hint names the directory to populate instead.
+#[cfg(target_os = "macos")]
+const FALLBACK_REASON: &str =
+    "未找到 Tbrowser 打包产物 trilobite-cef-c0.app，已回退到 WebKit 浏览器工作区；运行 scripts/tbrowser-build.sh 可重建。";
+#[cfg(not(target_os = "macos"))]
+const FALLBACK_REASON: &str =
+    "未找到 Tbrowser 宿主目录 trilobite-cef-c0（Windows 没有 WebKit 回退路径）。请在 experiments/cef-browser 构建后，把可执行文件与 CEF 运行库一起放到数据根下的 browser-cef/trilobite-cef-c0。";
+
 fn fallback_outcome(searched: Vec<String>) -> BrowserOpenOutcome {
     BrowserOpenOutcome {
         backend: "webkit-fallback",
         running: false,
         helper: None,
         origin: None,
-        reason: Some(
-            "未找到 Tbrowser 打包产物 trilobite-cef-c0.app，已回退到 WebKit 浏览器工作区；运行 scripts/tbrowser-build.sh 可重建。"
-                .to_string(),
-        ),
+        reason: Some(FALLBACK_REASON.to_string()),
         searched,
     }
 }
@@ -233,7 +276,13 @@ pub async fn open_cef_browser_workspace(
     if state.live_pid().is_some() {
         return match resolve_helper_bundle(Some(&app_data_root)) {
             Ok(found) => {
-                let _ = Command::new("open").arg(&found.bundle).spawn();
+                // macOS re-activates the bundle through LaunchServices. Windows
+                // has no `open`; the helper already owns a visible window, so
+                // reporting it as running is the whole job here.
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = Command::new("open").arg(&found.bundle).spawn();
+                }
                 Ok(cef_outcome(&found, true))
             }
             Err(searched) => {
@@ -252,6 +301,10 @@ pub async fn open_cef_browser_workspace(
                 candidates = ?searched,
                 "CEF helper bundle not found; falling back to the WebKit workspace"
             );
+            // Windows has no embedded fallback yet: the WebKit workspace is
+            // macOS-only, so opening it would replace the actionable message
+            // returned below with an unrelated platform error.
+            #[cfg(target_os = "macos")]
             crate::browser_workspace::open_browser_workspace(app, webview).await?;
             return Ok(fallback_outcome(searched));
         }
@@ -345,9 +398,12 @@ mod tests {
         assert!(dev < stable, "a fresh dev build must win over the copy");
         assert_eq!(
             candidates[stable].0,
-            PathBuf::from("/data/browser-cef/trilobite-cef-c0.app")
+            PathBuf::from("/data/browser-cef").join(HELPER_DIR_NAME)
         );
-        assert_eq!(candidates[0].0, PathBuf::from("/app/bin/cef/trilobite-cef-c0.app"));
+        assert_eq!(
+            candidates[0].0,
+            PathBuf::from("/app/bin/cef").join(HELPER_DIR_NAME)
+        );
     }
 
     #[test]
@@ -357,7 +413,10 @@ mod tests {
         assert!(!outcome.running);
         assert_eq!(outcome.searched.len(), 1);
         let reason = outcome.reason.expect("a reason for the fallback");
+        #[cfg(target_os = "macos")]
         assert!(reason.contains("tbrowser-build.sh"), "{reason}");
+        #[cfg(not(target_os = "macos"))]
+        assert!(reason.contains("browser-cef"), "{reason}");
     }
 
     #[test]
@@ -372,6 +431,7 @@ mod tests {
         assert!(outcome.reason.is_none());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn helper_executable_requires_the_inner_macos_binary() {
         let tmp = std::env::temp_dir().join(format!("tlb-cef-helper-{}", std::process::id()));
@@ -382,6 +442,20 @@ mod tests {
         let exe = bundle.join("Contents/MacOS/trilobite-cef-c0");
         std::fs::write(&exe, b"#!/bin/sh\nexit 0\n").expect("write fake executable");
         assert_eq!(helper_executable(&bundle), Some(exe));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn helper_executable_requires_the_windows_binary_beside_the_dll() {
+        let tmp = std::env::temp_dir().join(format!("tlb-cef-helper-win-{}", std::process::id()));
+        let dir = tmp.join(HELPER_DIR_NAME);
+        std::fs::create_dir_all(&dir).expect("create fake helper dir");
+        // The directory alone is not launchable; the exe must sit beside libcef.dll.
+        assert_eq!(helper_executable(&dir), None);
+        let exe = dir.join("trilobite-cef-c0.exe");
+        std::fs::write(&exe, b"stub").expect("write fake executable");
+        assert_eq!(helper_executable(&dir), Some(exe));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

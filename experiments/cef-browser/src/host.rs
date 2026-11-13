@@ -5,6 +5,13 @@ use trilobite_cef_c0::toolbar_visibility::ToolbarVisibility;
 use trilobite_cef_c0::bookmarks::BookmarkStore;
 use trilobite_cef_c0::session::SessionStore;
 
+// The two capabilities borrowed from the host OS. `mac.rs` is unchanged; this
+// alias is the only place that decides which platform module supplies them.
+#[cfg(target_os = "macos")]
+use crate::mac as platform;
+#[cfg(windows)]
+use crate::win as platform;
+
 thread_local! {
     static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
     // One entry per content tab. The window shows exactly one of them; the rest
@@ -125,7 +132,7 @@ fn reset_toolbar_visibility(url: &str) {
 pub fn native_scroll_down(window_number: isize) {
     let window = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone());
     if let Some(window) = window
-        && let Some((_, y, number)) = crate::mac::pointer_in_window(window.window_handle())
+        && let Some((_, y, number)) = platform::pointer_in_window(window.window_handle())
         && number == window_number && y >= f64::from(CHROME_HEIGHT.with(Cell::get))
     {
         CHROME.with(|state| state.borrow_mut().visibility.scroll_down());
@@ -144,13 +151,13 @@ wrap_task! {
         fn execute(&self) {
             let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) else { return; };
             let previous = CHROME_HEIGHT.with(Cell::get);
-            let hovering = crate::mac::pointer_in_window(window.window_handle())
+            let hovering = platform::pointer_in_window(window.window_handle())
                 .is_some_and(|(_, y, _)| y <= f64::from(previous.max(40) + 6));
             let focused = TOOLBAR_FOCUSED.with(Cell::get);
             let panel = BOOKMARK_PANEL.with(Cell::get);
             let menu = controls_open() || panel;
             let now = Instant::now();
-            let reduce_motion = crate::mac::reduced_motion();
+            let reduce_motion = platform::reduced_motion();
             let (height, moving) = CHROME.with(|state| {
                 let mut state = state.borrow_mut();
                 let visible = state.visibility.update(now, hovering, focused, menu);
@@ -1219,20 +1226,41 @@ wrap_task! {
 wrap_keyboard_handler! {
     struct ControlKeys;
     impl KeyboardHandler {
+        #[cfg(target_os = "macos")]
         fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: *mut u8, _shortcut: Option<&mut i32>) -> i32 {
-            if controls_open() && event.is_some_and(|e| e.windows_key_code == 27 && e.type_ == KeyEventType::RAWKEYDOWN) {
-                let mut task = DismissControls::new(); post_task(ThreadId::UI, Some(&mut task)); return 1;
-            }
-            if browser.is_some_and(|b| b.identifier() == ACTIVE_TAB.with(Cell::get))
-                && let Some(event) = event
-                && matches!(event.type_, KeyEventType::RAWKEYDOWN | KeyEventType::KEYDOWN) && event.focus_on_editable_field == 0
-                && matches!(event.windows_key_code, 34 | 40 | 32)
-                && event.modifiers & cef::sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0 == 0
-            { CHROME.with(|state| state.borrow_mut().visibility.scroll_down()); }
-            0
+            control_keys_pre_key(browser, event)
+        }
+        #[cfg(windows)]
+        fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut cef::sys::tagMSG>, _shortcut: Option<&mut i32>) -> i32 {
+            control_keys_pre_key(browser, event)
         }
     }
 }
+/// Shared key handling: Esc dismisses the controls overlay, and
+/// PageDown/Down/Space scrolls the chrome back to the page.
+///
+/// Kept outside the handler impl because the `os_event` parameter type differs
+/// between the macOS and Windows CEF bindings.
+fn control_keys_pre_key(browser: Option<&mut Browser>, event: Option<&KeyEvent>) -> i32 {
+    if controls_open()
+        && event.is_some_and(|e| e.windows_key_code == 27 && e.type_ == KeyEventType::RAWKEYDOWN)
+    {
+        let mut task = DismissControls::new();
+        post_task(ThreadId::UI, Some(&mut task));
+        return 1;
+    }
+    if browser.is_some_and(|b| b.identifier() == ACTIVE_TAB.with(Cell::get))
+        && let Some(event) = event
+        && matches!(event.type_, KeyEventType::RAWKEYDOWN | KeyEventType::KEYDOWN)
+        && event.focus_on_editable_field == 0
+        && matches!(event.windows_key_code, 34 | 40 | 32)
+        && event.modifiers & (cef::sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0 as u32) == 0
+    {
+        CHROME.with(|state| state.borrow_mut().visibility.scroll_down());
+    }
+    0
+}
+
 wrap_focus_handler! {
     struct ContentFocus;
     impl FocusHandler {
