@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-13] [用户·DESIGN/proposed] 已编写应用内自操作实现设计：复用Host动作/回执，细化PPT逐页放映、Excel工作表、Agent草稿/附件/会话模型与提交、设置分组暂存保存；含v2目标/版本、幂等恢复、提交与回复流分离、全局激活重启和S0–S6验收切片。仅文档，未实施/实机验收，版本/Sprint/features不变 → `docs/design/2026-11-13-app-self-operation.md`。
+
 - [2026-11-12] [用户追问·DESIGN/proposed] Omni接入必要性：桌面视觉+明确语音指令+工具任务先沿用ASR/视觉/TTS；原始音频、环境声及复杂音画关系才评估Omni增益，模型名不等于模态能力，普通Qwen3.8-Omni仅文本输出。未接线/实测，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-12-video-agent-provider-capabilities.md`。
 
 - [2026-11-12] [用户·DESIGN/proposed] 连续视频Agent候选扩为Qwen3.8-Flash、GLM-5.3-Flash、MiMo-V2.6与MiniMax-M3.1-Flash；官方资料支持视频+工具作为候选，连续采集/分段工具循环/原生Realtime及音轨支持须分开验证。千问普通视觉不理解视频音轨，其余按实际端点核对；仅研究，未接线/采集/调用，版本/Sprint/features不变 → `.harness/registry/decisions/2026-11-12-video-agent-provider-capabilities.md`。

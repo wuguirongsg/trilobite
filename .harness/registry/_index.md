@@ -1,6 +1,9 @@
 [2026-11-13 15:20] FIX Windows 设置界面字号（补充）：用户追问是否只改了 Windows，遂补 macOS 回归实测——从构建产物正则删掉全部 settings-page 覆盖规则作「改动前」基线（17 块，残留 0），同 Chromium 对比 macos 逐项 diff_count=0、windows=10（证明测试有效），源码 diff 为 72 增 0 删。同时修正自引入副作用：`.text-sm` 行高兜底加 `:not(.agent-md)`，避免技能正文 1.65 行高被压成 19px（实测回 15px/24.75px）。版本 0.4.78→0.4.79 → ../../docs/testing/2026-11-13-settings-windows-font-size.md
 
 [2026-11-13 15:14] FIX Windows 设置界面字号整体 +1 档：根因是 `:root` font-size 14px 把 Tailwind 的 rem token 压成 text-xs 10.5px / text-sm 12.25px，同一中文在微软雅黑下比苹方更瘦；在 App.css 紧接 `.agent-conversation` 之后新增 `:root[data-platform="windows"] .settings-page` 覆盖（档位映射一致，只改 font-size 与未显式 leading-* 时的 line-height，作用域仅设置页根节点）。tsc 0 错、`vite build` 通过；Chromium 加载 dist 产物实测 mac→win 逐档 +1、作用域外元素不变。原生窗口观感待重载确认，features 不变，0.4.77→0.4.78 → ../../docs/testing/2026-11-13-settings-windows-font-size.md
+
+[2026-11-13 13:54] DECISION DESIGN/proposed 应用内自操作实现设计：文档/Agent/设置领域工具、v2目标和版本、幂等恢复、发送受理与回复流分离及设置保存/激活；建议S0–S6验收，未实施，版本/Sprint/features不变 → decisions/2026-11-13-app-self-operation.md
+
 [2026-11-12 16:13] DECISION DESIGN/proposed Omni非连续视频Agent必要前置：桌面+明确指令先ASR/视觉/工具/TTS，原始声音与音画关系按任务验证增益，普通Omni输出文本且不等于Realtime。仅方案，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
 
 [2026-11-12 16:08] DECISION DESIGN/proposed 视频Agent候选扩展Qwen普通Flash/GLM/MiMo/MiniMax：核对视频与工具能力，区分音轨、持续采集、分段循环和Realtime，按实际端点验证。未实现/采集/模型实测，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
