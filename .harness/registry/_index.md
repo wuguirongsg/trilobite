@@ -1,3 +1,5 @@
+[2026-11-13 13:54] DECISION DESIGN/proposed 应用内自操作实现设计：文档/Agent/设置领域工具、v2目标和版本、幂等恢复、发送受理与回复流分离及设置保存/激活；建议S0–S6验收，未实施，版本/Sprint/features不变 → decisions/2026-11-13-app-self-operation.md
+
 [2026-11-12 16:13] DECISION DESIGN/proposed Omni非连续视频Agent必要前置：桌面+明确指令先ASR/视觉/工具/TTS，原始声音与音画关系按任务验证增益，普通Omni输出文本且不等于Realtime。仅方案，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
 
 [2026-11-12 16:08] DECISION DESIGN/proposed 视频Agent候选扩展Qwen普通Flash/GLM/MiMo/MiniMax：核对视频与工具能力，区分音轨、持续采集、分段循环和Realtime，按实际端点验证。未实现/采集/模型实测，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
