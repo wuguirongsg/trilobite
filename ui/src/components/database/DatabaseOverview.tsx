@@ -1,4 +1,5 @@
 import { Database, Plus, Trash2, Check } from "lucide-react";
+import { useT } from "../../i18n";
 import type { DatabaseMeta } from "../../types";
 import { cx, formatCount } from "./shared";
 
@@ -22,8 +23,9 @@ export function DatabaseOverview({
   onDelete: (db: DatabaseMeta) => void;
   onOpen: (db: DatabaseMeta) => void;
 }) {
+  const t = useT();
   const totalTables = databases.reduce((s, d) => s + d.tables.length, 0);
-  const totalRows = databases.reduce((s, d) => s + d.tables.reduce((i, t) => i + t.rowCount, 0), 0);
+  const totalRows = databases.reduce((s, d) => s + d.tables.reduce((i, tb) => i + tb.rowCount, 0), 0);
 
   return (
     <div className="h-full bg-background overflow-y-auto">
@@ -34,32 +36,32 @@ export function DatabaseOverview({
               <Database size={18} />
               <span className="text-xs font-bold uppercase tracking-widest">Databases</span>
             </div>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-on-surface">数据库</h1>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-on-surface">{t("database.overview_title")}</h1>
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-on-surface-variant/65">
-              管理研究数据、项目跟踪、联系人和创作设定。建数据库 → 建表 → 添加数据，或从 CSV 导入。
+              {t("database.overview_subtitle")}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onCreateRequest} className="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary hover:opacity-90">
-              <Plus size={15} className="inline mr-2" />新建数据库
+              <Plus size={15} className="inline mr-2" />{t("database.new_db")}
             </button>
           </div>
         </div>
 
         <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="数据库" value={databases.length} />
-          <StatCard label="数据表" value={totalTables} />
-          <StatCard label="总行数" value={totalRows.toLocaleString()} />
-          <StatCard label="Git 策略" value="默认排除" small />
+          <StatCard label={t("database.stat_databases")} value={databases.length} />
+          <StatCard label={t("database.stat_tables")} value={totalTables} />
+          <StatCard label={t("database.stat_rows")} value={totalRows.toLocaleString()} />
+          <StatCard label={t("database.stat_git")} value={t("database.git_excluded")} small />
         </div>
 
         {databases.length === 0 ? (
           <div className="mt-12 text-center py-16 rounded-xl border border-dashed border-outline-variant/35">
             <Database size={40} className="mx-auto text-on-surface-variant/25 mb-4" />
-            <div className="text-sm font-medium text-on-surface-variant/50 mb-2">还没有数据库</div>
-            <div className="text-xs text-on-surface-variant/35 mb-4">创建第一个数据库来开始管理结构化数据</div>
+            <div className="text-sm font-medium text-on-surface-variant/50 mb-2">{t("database.empty_title")}</div>
+            <div className="text-xs text-on-surface-variant/35 mb-4">{t("database.empty_hint")}</div>
             <button type="button" onClick={onCreateRequest} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90">
-              <Plus size={15} />新建数据库
+              <Plus size={15} />{t("database.new_db")}
             </button>
           </div>
         ) : (
@@ -82,14 +84,14 @@ export function DatabaseOverview({
                         <span className="truncate">{db.name}</span>
                       </div>
                       <p className="mt-2 min-h-[40px] text-sm leading-relaxed text-on-surface-variant/65">
-                        {db.description || "用户自建数据库"}
+                        {db.description || t("database.no_description")}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); onDelete(db); }}
                       className="opacity-0 group-hover:opacity-100 text-on-surface-variant/35 hover:text-error transition-opacity"
-                      title="删除数据库"
+                      title={t("database.delete_db")}
                     >
                       <Trash2 size={15} />
                     </button>
@@ -103,12 +105,12 @@ export function DatabaseOverview({
                     )}
                   </div>
                   <div className="mt-4 flex items-center justify-between border-t border-outline-variant/20 pt-3 text-xs text-on-surface-variant/50">
-                    <span>{formatCount(db)}</span>
-                    <span>{db.updatedAt ? new Date(db.updatedAt).toLocaleDateString("zh-CN") : ""}</span>
+                    <span>{formatCount(db, t)}</span>
+                    <span>{db.updatedAt ? new Date(db.updatedAt).toLocaleDateString() : ""}</span>
                   </div>
                   {db.template && (
                     <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
-                      <Check size={12} />默认模板，可删除
+                      <Check size={12} />{t("database.template_badge")}
                     </div>
                   )}
                 </div>
@@ -117,8 +119,8 @@ export function DatabaseOverview({
             <button type="button" onClick={onCreateRequest} className="rounded-xl border border-dashed border-outline-variant/35 bg-surface-container-lowest p-5 flex min-h-[145px] items-center justify-center text-center hover:border-primary/35 transition-colors">
               <div>
                 <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary"><Plus size={20} /></div>
-                <div className="mt-3 text-sm font-semibold text-on-surface">新建数据库</div>
-                <div className="mt-1 text-xs text-on-surface-variant/55">从零开始或后续导入 CSV</div>
+                <div className="mt-3 text-sm font-semibold text-on-surface">{t("database.new_db")}</div>
+                <div className="mt-1 text-xs text-on-surface-variant/55">{t("database.new_db_hint")}</div>
               </div>
             </button>
           </div>

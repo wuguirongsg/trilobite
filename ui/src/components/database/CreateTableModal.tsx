@@ -1,6 +1,17 @@
 import { useState } from "react";
+import { useT } from "../../i18n";
 import type { ColumnDef } from "../../types";
 import { secondaryButton } from "./shared";
+
+/** 列类型是写入数据库 schema 的存储值，必须保持中文原样；仅展示标签随语言切换。 */
+const COL_TYPES = [
+  { value: "文本", label: "database.type_text" },
+  { value: "数字", label: "database.type_number" },
+  { value: "整数", label: "database.type_integer" },
+  { value: "日期", label: "database.type_date" },
+  { value: "布尔", label: "database.type_boolean" },
+  { value: "单选", label: "database.type_select" },
+] as const;
 
 export function CreateTableModal({
   dbId,
@@ -13,6 +24,7 @@ export function CreateTableModal({
   onClose: () => void;
   onCreate: (dbId: string, tableName: string, columns: ColumnDef[]) => void;
 }) {
+  const t = useT();
   const [tableName, setTableName] = useState("");
   const [columns, setColumns] = useState<{ name: string; type: string; comment: string; optionsString: string }[]>([
     { name: "", type: "文本", comment: "", optionsString: "" },
@@ -47,40 +59,38 @@ export function CreateTableModal({
       }));
       await onCreate(dbId, tableName.trim(), colDefs);
     } catch (e) {
-      alert(`创建失败: ${e}`);
+      alert(t("database.create_failed", { error: String(e) }));
     } finally {
       setSubmitting(false);
     }
   }
-
-  const COL_TYPES = ["文本", "数字", "整数", "日期", "布尔", "单选"];
 
   return (
     <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/20 p-6">
       <div className="w-full max-w-4xl overflow-hidden rounded-xl border border-outline-variant/20 bg-surface shadow-2xl">
         <div className="flex items-start justify-between border-b border-outline-variant/20 px-6 py-5">
           <div>
-            <div className="text-xl font-semibold text-on-surface">新建数据表</div>
+            <div className="text-xl font-semibold text-on-surface">{t("database.create_table_title")}</div>
             <div className="mt-1 text-sm text-on-surface-variant/60">
-              在「{dbName}」中创建新表。系统会自动维护 _rowid、_created_at、_updated_at 列。
+              {t("database.create_table_desc", { db: dbName })}
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 text-on-surface-variant/60 hover:bg-surface-container">×</button>
         </div>
         <div className="space-y-4 px-6 py-5">
           <label className="block">
-            <span className="text-xs font-semibold text-on-surface-variant/70">表名</span>
+            <span className="text-xs font-semibold text-on-surface-variant/70">{t("database.table_name_label")}</span>
             <input
               autoFocus
               value={tableName}
               onChange={(e) => setTableName(e.target.value)}
               className="mt-2 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm text-on-surface outline-none focus:border-primary"
-              placeholder="例如：literature_review"
+              placeholder={t("database.table_name_placeholder")}
             />
           </label>
           <div className="overflow-hidden rounded-xl border border-outline-variant/20">
             <div className="grid grid-cols-[1fr_100px_1fr_36px] gap-2 bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface-variant/65">
-              <div>列名</div><div>类型</div><div>注释（可选）</div><div />
+              <div>{t("database.col_name")}</div><div>{t("database.col_type")}</div><div>{t("database.col_comment")}</div><div />
             </div>
             <div className="max-h-[300px] overflow-y-auto">
               {columns.map((col, i) => (
@@ -89,7 +99,7 @@ export function CreateTableModal({
                     <input
                       value={col.name}
                       onChange={(e) => updateColumn(i, "name", e.target.value)}
-                      placeholder="列名"
+                      placeholder={t("database.col_name")}
                       className="rounded-lg border border-outline-variant/20 bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
                     />
                     <select
@@ -97,23 +107,23 @@ export function CreateTableModal({
                       onChange={(e) => updateColumn(i, "type", e.target.value)}
                       className="rounded-lg border border-outline-variant/20 bg-surface px-2 py-2 text-sm text-on-surface outline-none focus:border-primary"
                     >
-                      {COL_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      {COL_TYPES.map((opt) => <option key={opt.value} value={opt.value}>{t(opt.label)}</option>)}
                     </select>
                     <input
                       value={col.comment}
                       onChange={(e) => updateColumn(i, "comment", e.target.value)}
-                      placeholder="字段说明"
+                      placeholder={t("database.col_comment_placeholder")}
                       className="rounded-lg border border-outline-variant/20 bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
                     />
                     <button type="button" onClick={() => removeColumn(i)} disabled={columns.length <= 1} className="text-on-surface-variant/45 hover:text-error disabled:opacity-20">×</button>
                   </div>
                   {col.type === "单选" && (
                     <div className="flex items-center gap-2 pl-2">
-                      <span className="text-[11px] text-on-surface-variant/65 shrink-0">单选项列表:</span>
+                      <span className="text-[11px] text-on-surface-variant/65 shrink-0">{t("database.col_options_label")}</span>
                       <input
                         value={col.optionsString || ""}
                         onChange={(e) => updateColumn(i, "optionsString", e.target.value)}
-                        placeholder="用逗号分隔多个选项，如：红色,黄色,蓝色"
+                        placeholder={t("database.col_options_placeholder")}
                         className="flex-1 rounded border border-outline bg-surface px-2 py-1 text-xs text-on-surface outline-none focus:border-primary"
                       />
                     </div>
@@ -121,18 +131,18 @@ export function CreateTableModal({
                 </div>
               ))}
             </div>
-            <button type="button" onClick={addColumn} className="w-full border-t border-outline-variant/20 px-3 py-3 text-left text-sm font-medium text-primary hover:bg-surface-container/50">＋ 添加列</button>
+            <button type="button" onClick={addColumn} className="w-full border-t border-outline-variant/20 px-3 py-3 text-left text-sm font-medium text-primary hover:bg-surface-container/50">{t("database.add_column")}</button>
           </div>
           <div className="rounded-lg border border-outline-variant/20 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface-variant/65">
-            系统会自动维护 `_rowid`、`_created_at`、`_updated_at`，这些列不在编辑器中作为普通字段暴露。
+            {t("database.system_columns_hint")}
           </div>
         </div>
         <div className="flex items-center justify-between border-t border-outline-variant/20 px-6 py-4">
-          <div className="text-xs text-on-surface-variant/45">{columns.filter((c) => c.name.trim()).length} 个用户定义列</div>
+          <div className="text-xs text-on-surface-variant/45">{t("database.user_columns", { count: columns.filter((c) => c.name.trim()).length })}</div>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className={secondaryButton()}>取消</button>
+            <button type="button" onClick={onClose} className={secondaryButton()}>{t("database.cancel")}</button>
             <button type="button" onClick={handleCreate} disabled={submitting || !tableName.trim() || columns.every((c) => !c.name.trim())} className="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary hover:opacity-90 disabled:opacity-50">
-              {submitting ? "创建中..." : "创建表"}
+              {submitting ? t("database.creating") : t("database.create_table")}
             </button>
           </div>
         </div>

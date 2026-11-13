@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Loader2, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
 import type { TableMeta } from "../../types";
 import { api } from "../../lib/tauri";
 import { cx, secondaryButton } from "./shared";
@@ -17,6 +18,7 @@ export function ImportPreview({
   onSuccess: (newTableName?: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<"append" | "new">("append");
   const [newTableName, setNewTableName] = useState(table.name + "_import");
   const [isDragOver, setIsDragOver] = useState(false);
@@ -38,7 +40,7 @@ export function ImportPreview({
     const isNew = currentMode === "new";
     const targetName = isNew ? currentTableName.trim() : table.name;
     if (isNew && !targetName) {
-      alert("请输入新表名");
+      alert(t("database.enter_new_table_name"));
       return;
     }
 
@@ -46,10 +48,10 @@ export function ImportPreview({
     setImporting(true);
     try {
       const result = await api.importCsv(dbId, targetName, filePath, isNew);
-      alert(`导入成功！共导入了 ${result.rowsImported} 行数据。`);
+      alert(t("database.import_success", { count: result.rowsImported }));
       onSuccess(isNew ? targetName : undefined);
     } catch (e) {
-      alert(`导入失败: ${e}`);
+      alert(t("database.import_failed", { error: String(e) }));
     } finally {
       isImportingRef.current = false;
       setImporting(false);
@@ -72,7 +74,7 @@ export function ImportPreview({
         await doImport(selected);
       }
     } catch (e) {
-      alert(`选择文件失败: ${e}`);
+      alert(t("database.select_file_failed", { error: String(e) }));
     }
   }
 
@@ -96,7 +98,7 @@ export function ImportPreview({
           if (csvPath) {
             void doImport(csvPath);
           } else if (paths.length > 0) {
-            alert("仅支持 CSV 格式的文件进行导入");
+            alert(t("database.csv_only"));
           }
         } else if (type === "leave") {
           setIsDragOver(false);
@@ -121,7 +123,7 @@ export function ImportPreview({
     <div className="min-h-0 flex-1 overflow-auto p-5">
       <div className="mb-5 flex items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/55">导入目标</div>
+          <div className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/55">{t("database.import_target")}</div>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
@@ -133,7 +135,7 @@ export function ImportPreview({
                 importing && "opacity-50"
               )}
             >
-              追加到 {table.name}
+              {t("database.append_to", { name: table.name })}
             </button>
             <button
               type="button"
@@ -145,7 +147,7 @@ export function ImportPreview({
                 importing && "opacity-50"
               )}
             >
-              创建新表
+              {t("database.create_new_table")}
             </button>
           </div>
           {mode === "new" && (
@@ -154,7 +156,7 @@ export function ImportPreview({
                 disabled={importing}
                 value={newTableName}
                 onChange={(e) => setNewTableName(e.target.value)}
-                placeholder="新表名称"
+                placeholder={t("database.new_table_name_placeholder")}
                 className="h-10 w-64 rounded-lg border border-outline bg-surface px-3 text-sm text-on-surface outline-none focus:border-primary disabled:opacity-50"
               />
             </div>
@@ -166,7 +168,7 @@ export function ImportPreview({
           disabled={importing}
           className={secondaryButton()}
         >
-          返回表格
+          {t("database.back_to_table")}
         </button>
       </div>
 
@@ -185,23 +187,23 @@ export function ImportPreview({
         {importing ? (
           <div className="flex flex-col items-center justify-center gap-2">
             <Loader2 className="animate-spin text-primary" size={30} />
-            <div className="text-sm font-semibold text-primary">正在导入 CSV 数据...</div>
+            <div className="text-sm font-semibold text-primary">{t("database.importing")}</div>
           </div>
         ) : (
           <>
             <UploadCloud className="mx-auto" size={30} />
             <div className="mt-3 text-sm font-semibold">
-              {isDragOver ? "释放文件以导入" : "拖拽 CSV 文件至此，或点击此处选择文件"}
+              {isDragOver ? t("database.drag_active") : t("database.drag_hint")}
             </div>
             <div className="mt-1 text-xs opacity-60">
-              首行将识别为列名，自动推断列类型
+              {t("database.header_hint")}
             </div>
           </>
         )}
       </button>
 
       <div className="mt-4 rounded-lg border border-outline-variant/20 bg-surface-container-lowest p-3 text-sm text-on-surface-variant/65">
-        CSV 导入支持大文件增量插入，新表模式下会自动分析表头字段类型并动态建表。
+        {t("database.import_footer")}
       </div>
     </div>
   );

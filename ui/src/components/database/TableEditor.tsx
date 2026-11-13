@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight, Filter, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useT, type I18nKey } from "../../i18n";
 import { api } from "../../lib/tauri";
 import type { TableMeta, FilterCondition, ColumnDef } from "../../types";
 import { cx, secondaryButton, statusClass } from "./shared";
@@ -21,29 +22,29 @@ function getOperatorsForType(type: string) {
     case "数字":
     case "整数":
       return [
-        { label: "等于", value: "=" },
-        { label: "不等于", value: "!=" },
-        { label: "大于", value: ">" },
-        { label: "小于", value: "<" },
-        { label: "大于等于", value: ">=" },
-        { label: "小于等于", value: "<=" },
+        { label: "database.op_equals", value: "=" },
+        { label: "database.op_not_equals", value: "!=" },
+        { label: "database.op_gt", value: ">" },
+        { label: "database.op_lt", value: "<" },
+        { label: "database.op_gte", value: ">=" },
+        { label: "database.op_lte", value: "<=" },
       ];
     case "日期":
       return [
-        { label: "等于", value: "=" },
-        { label: "大于等于", value: ">=" },
-        { label: "小于等于", value: "<=" },
+        { label: "database.op_equals", value: "=" },
+        { label: "database.op_gte", value: ">=" },
+        { label: "database.op_lte", value: "<=" },
       ];
     case "布尔":
       return [
-        { label: "等于", value: "=" },
+        { label: "database.op_equals", value: "=" },
       ];
     case "文本":
     case "单选":
     default:
       return [
-        { label: "等于", value: "=" },
-        { label: "包含", value: "like" },
+        { label: "database.op_equals", value: "=" },
+        { label: "database.op_contains", value: "like" },
       ];
   }
 }
@@ -61,6 +62,7 @@ function CellInput({
 }) {
   const [val, setVal] = useState(initialValue);
   const isComposingRef = useRef(false);
+  const t = useT();
 
   if (column.type === "布尔") {
     const isTrue = val === "true" || val === "1" || val === "真" || val === "yes";
@@ -81,8 +83,8 @@ function CellInput({
         onClick={(e) => e.stopPropagation()}
         className="w-full bg-surface border border-outline rounded text-sm px-1 py-0.5 text-on-surface focus:border-primary outline-none"
       >
-        <option value="true">真</option>
-        <option value="false">假</option>
+        <option value="true">{t("database.bool_true")}</option>
+        <option value="false">{t("database.bool_false")}</option>
       </select>
     );
   }
@@ -100,7 +102,7 @@ function CellInput({
         onClick={(e) => e.stopPropagation()}
         className="w-full bg-surface border border-outline rounded text-sm px-1 py-0.5 text-on-surface focus:border-primary outline-none"
       >
-        <option value="">(空)</option>
+        <option value="">{t("database.empty_option")}</option>
         {column.options.map((opt) => (
           <option key={opt} value={opt}>
             {opt}
@@ -191,6 +193,7 @@ export function TableEditor({
   onDeleteRows: () => void;
   onUpdateCell: (rowId: string, col: string, value: unknown) => void;
 }) {
+  const t = useT();
   const [rows, setRows] = useState<RowData[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -229,7 +232,7 @@ export function TableEditor({
       setRows(result.rows);
       setTotal(result.total);
     } catch (e) {
-      console.error("加载行数据失败:", e);
+      console.error(t("database.load_rows_failed"), e);
     } finally {
       setLoading(false);
     }
@@ -365,8 +368,8 @@ export function TableEditor({
             if (col.type === "布尔") {
               const isTrue = rawVal === true || rawVal === 1 || String(rawVal).toLowerCase() === "true" || String(rawVal) === "1";
               const isFalse = rawVal === false || rawVal === 0 || String(rawVal).toLowerCase() === "false" || String(rawVal) === "0";
-              if (isTrue) return <span className="text-primary font-medium">真</span>;
-              if (isFalse) return <span className="text-on-surface-variant/50">假</span>;
+              if (isTrue) return <span className="text-primary font-medium">{t("database.bool_true")}</span>;
+              if (isFalse) return <span className="text-on-surface-variant/50">{t("database.bool_false")}</span>;
               return <span className="text-on-surface-variant/30">-</span>;
             }
             if (col.type === "单选") {
@@ -385,7 +388,7 @@ export function TableEditor({
         }),
       ),
     ];
-  }, [table.columns, selectedRows, rows.length, allSelected, editingCell]);
+  }, [table.columns, selectedRows, rows.length, allSelected, editingCell, t]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -419,16 +422,16 @@ export function TableEditor({
             onClick={() => setShowFilterPanel(!showFilterPanel)}
             className={secondaryButton(showFilterPanel)}
           >
-            <Filter size={14} className="inline mr-2" />筛选
+            <Filter size={14} className="inline mr-2" />{t("database.filter")}
           </button>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={onImport} className={secondaryButton()}>
-            <UploadCloud size={14} className="inline mr-2" />导入 CSV
+            <UploadCloud size={14} className="inline mr-2" />{t("database.import_csv")}
           </button>
           {selectedRows.size > 0 && (
             <button type="button" onClick={onDeleteRows} className="h-10 rounded-lg border border-error/30 px-3 text-sm font-medium text-error hover:bg-error/10">
-              <Trash2 size={14} className="inline mr-2" />删除选中 ({selectedRows.size})
+              <Trash2 size={14} className="inline mr-2" />{t("database.delete_selected", { count: selectedRows.size })}
             </button>
           )}
         </div>
@@ -437,17 +440,17 @@ export function TableEditor({
       {showFilterPanel && (
         <div className="border-b border-outline-variant/20 bg-surface-container-low px-4 py-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-on-surface-variant/70">查询条件筛选</span>
+            <span className="text-xs font-semibold text-on-surface-variant/70">{t("database.filter_title")}</span>
             <button
               type="button"
               onClick={clearFilters}
               className="text-xs text-error font-medium hover:underline"
             >
-              清空条件
+              {t("database.clear_filters")}
             </button>
           </div>
           {filters.length === 0 ? (
-            <div className="text-xs text-on-surface-variant/40 py-2">暂无筛选条件，点击下方按钮添加</div>
+            <div className="text-xs text-on-surface-variant/40 py-2">{t("database.no_filters")}</div>
           ) : (
             <div className="flex flex-col gap-2">
               {filters.map((f, i) => {
@@ -474,7 +477,7 @@ export function TableEditor({
                     >
                       {ops.map((op) => (
                         <option key={op.value} value={op.value}>
-                          {op.label}
+                          {t(op.label as I18nKey)}
                         </option>
                       ))}
                     </select>
@@ -485,8 +488,8 @@ export function TableEditor({
                         onChange={(e) => updateFilter(i, "value", e.target.value)}
                         className="rounded border border-outline bg-surface px-2 py-1 text-on-surface outline-none focus:border-primary"
                       >
-                        <option value="true">真</option>
-                        <option value="false">假</option>
+                        <option value="true">{t("database.bool_true")}</option>
+                        <option value="false">{t("database.bool_false")}</option>
                       </select>
                     ) : colDef?.type === "日期" ? (
                       <input
@@ -500,7 +503,7 @@ export function TableEditor({
                         type="number"
                         value={f.value}
                         onChange={(e) => updateFilter(i, "value", e.target.value)}
-                        placeholder="输入数值..."
+                        placeholder={t("database.enter_number")}
                         className="rounded border border-outline bg-surface px-2 py-1 text-on-surface outline-none focus:border-primary w-28"
                       />
                     ) : (
@@ -508,7 +511,7 @@ export function TableEditor({
                         type="text"
                         value={f.value}
                         onChange={(e) => updateFilter(i, "value", e.target.value)}
-                        placeholder="输入搜索值..."
+                        placeholder={t("database.enter_search_value")}
                         className="rounded border border-outline bg-surface px-2 py-1 text-on-surface outline-none focus:border-primary w-40"
                       />
                     )}
@@ -517,7 +520,7 @@ export function TableEditor({
                       type="button"
                       onClick={() => removeFilter(i)}
                       className="rounded p-1 text-on-surface-variant/60 hover:bg-surface-container hover:text-error"
-                      title="删除此条件"
+                      title={t("database.delete_condition")}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -532,7 +535,7 @@ export function TableEditor({
               onClick={addFilter}
               className="inline-flex items-center gap-1 text-xs text-primary font-medium hover:underline"
             >
-              + 添加筛选条件
+              {t("database.add_filter_condition")}
             </button>
           </div>
         </div>
@@ -541,7 +544,7 @@ export function TableEditor({
       <div ref={tableWrapRef} className="w-full overflow-x-auto p-4">
         {loading && rows.length === 0 ? (
           <div className="flex items-center justify-center h-32 text-on-surface-variant/45">
-            <Loader2 size={20} className="animate-spin mr-2" /> 加载中...
+            <Loader2 size={20} className="animate-spin mr-2" /> {t("database.loading_rows")}
           </div>
         ) : (
           <div className={cx("rounded-lg border border-outline-variant/40 bg-surface-container-lowest shadow-sm transition-opacity", loading && "opacity-60")}>
@@ -616,7 +619,7 @@ export function TableEditor({
                 {rows.length === 0 && (
                   <tr>
                     <td colSpan={table.columns.length + 1} className="py-12 text-center text-on-surface-variant/40 text-sm border-b border-outline-variant/20">
-                      暂无数据，点击「添加行」或「导入 CSV」开始填充
+                      {t("database.empty_table")}
                     </td>
                   </tr>
                 )}
@@ -627,13 +630,13 @@ export function TableEditor({
       </div>
 
       <div className="flex h-11 items-center justify-between border-t border-outline-variant/20 px-4 text-xs text-on-surface-variant/55">
-        <span>共 {total.toLocaleString()} 行 · 已选 {selectedRows.size} 行</span>
+        <span>{t("database.rows_summary", { total: total.toLocaleString(), selected: selectedRows.size })}</span>
         <span className="flex items-center gap-2">
-          每页 {pageSize} 行
+          {t("database.per_page", { count: pageSize })}
           <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="disabled:opacity-30">
             <ChevronLeft size={13} />
           </button>
-          第 {page} / {totalPages} 页
+          {t("database.page_of", { page, total: totalPages })}
           <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="disabled:opacity-30">
             <ChevronRight size={13} />
           </button>

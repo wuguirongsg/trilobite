@@ -1,3 +1,4 @@
+import type { TFunction } from "../../i18n";
 import type { DatabaseMeta } from "../../types";
 
 export function cx(...classes: Array<string | false | null | undefined>) {
@@ -12,9 +13,9 @@ export function statusClass(value: unknown) {
   return "bg-surface-container text-on-surface-variant";
 }
 
-export function formatCount(db: DatabaseMeta) {
-  const rows = db.tables.reduce((sum, t) => sum + t.rowCount, 0);
-  return `${db.tables.length} 张表 · ${rows.toLocaleString()} 行`;
+export function formatCount(db: DatabaseMeta, t: TFunction) {
+  const rows = db.tables.reduce((sum, tb) => sum + tb.rowCount, 0);
+  return t("database.count_summary", { tables: db.tables.length, rows: rows.toLocaleString() });
 }
 
 export function secondaryButton(active = false) {
