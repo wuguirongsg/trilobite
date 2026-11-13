@@ -1,7 +1,7 @@
 import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe, Link2 } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useLocale, useT } from "../../i18n";
+import { useLocale, useT, type TFunction } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { ensureProjectBoundConversation } from "../../lib/projectConversation";
@@ -104,7 +104,9 @@ function MessageMetaBar({ msg, align }: { msg: Message; align: "start" | "end" }
 // ── 消息气泡 ──────────────────────────────────────────────────
 
 function ReflectionBlock({ reflection }: { reflection: string }) {
+  const t = useT();
   const trimmed = reflection.trim();
+  // 与提示词输出格式耦合：前缀必须保持中文原样，翻译会让复盘卡识别失效。
   const isPassedTaskReview = /^任务复盘通过(?:[：:]|$)/.test(trimmed);
   const isTaskReview = trimmed.includes("任务复盘") || /task review/i.test(trimmed);
 
@@ -116,13 +118,13 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
           <summary className="flex cursor-pointer list-none items-center space-x-2 [&::-webkit-details-marker]:hidden">
             <div className="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/30 text-primary text-[11px] font-semibold shadow-sm hover:bg-primary/15 transition-colors flex-shrink-0">
               <CheckCircle2 size={13} className="text-primary" />
-              <span>任务复盘通过</span>
+              <span>{t("agent.review.passed")}</span>
               <ChevronDown size={11} className="opacity-70 text-primary transition-transform group-open:rotate-180" />
             </div>
             <div className="h-[1px] flex-1 bg-gradient-to-r from-primary/30 to-transparent" />
           </summary>
           <div className="mt-1.5 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap text-on-surface">
-            {detail || "已对照用户目标检查，本轮交付未发现明显缺口。"}
+            {detail || t("agent.review.default_detail")}
           </div>
         </details>
       </div>
@@ -136,7 +138,7 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
         : "border-tertiary/40 bg-tertiary/10 text-tertiary"
     }`}>
       <div className="mb-1 font-semibold uppercase tracking-wider">
-        {isTaskReview ? "任务复盘" : "自检修正"}
+        {isTaskReview ? t("agent.review.task_review") : t("agent.review.self_check")}
       </div>
       <div className="text-on-surface">{reflection}</div>
     </div>
@@ -144,6 +146,7 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
 }
 
 function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
+  const t = useT();
   const [open, setOpen] = useState(true);
   if (grounding.silent) return null;
 
@@ -152,8 +155,8 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
       <div className="w-full rounded-lg border border-outline-variant/30 bg-surface px-3 py-1.5 text-[10px] font-mono text-on-surface-variant/80">
         <div className="flex items-center gap-1.5">
           <Globe size={12} className="text-secondary shrink-0" />
-          <span className="font-semibold tracking-wider">当下世界</span>
-          <span className="text-on-surface-variant/60">未匹配到相关采集观察</span>
+          <span className="font-semibold tracking-wider">{t("agent.grounding.title")}</span>
+          <span className="text-on-surface-variant/60">{t("agent.grounding.none")}</span>
         </div>
       </div>
     );
@@ -168,9 +171,9 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
       >
         <div className="flex items-center gap-1.5">
           <Globe size={12} className="shrink-0" />
-          <span>当下世界</span>
+          <span>{t("agent.grounding.title")}</span>
           <span className="text-on-surface-variant/70 font-normal">
-            提供了 {grounding.facts.length} 条观察
+            {t("agent.grounding.facts", { count: grounding.facts.length })}
           </span>
         </div>
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -196,6 +199,7 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
 }
 
 function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstructions }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const total = instructions.sources.reduce((sum, source) => sum + source.bytes, 0);
   return (
@@ -207,11 +211,11 @@ function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstr
       >
         <div className="flex items-center gap-1.5">
           <FileText size={12} className="shrink-0" />
-          <span>项目规则</span>
+          <span>{t("agent.rules.title")}</span>
           <span className="text-on-surface-variant/70 font-normal">
-            已加载 {instructions.sources.length} 个来源 · {total} B
+            {t("agent.rules.loaded", { count: instructions.sources.length, bytes: total })}
           </span>
-          {instructions.truncated && <span className="text-amber-500">· 已截断</span>}
+          {instructions.truncated && <span className="text-amber-500">{t("agent.rules.truncated_inline")}</span>}
         </div>
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
       </button>
@@ -221,7 +225,7 @@ function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstr
             <li key={source.path} className="flex items-center justify-between gap-2 text-on-surface/85">
               <span className="truncate" title={source.path}>{source.path}</span>
               <span className="text-on-surface-variant/60 shrink-0">
-                {source.bytes} B{source.truncated ? " · 截断" : ""}
+                {source.bytes} B{source.truncated ? t("agent.rules.truncated") : ""}
               </span>
             </li>
           ))}
@@ -235,6 +239,7 @@ function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstr
 }
 
 function RepoStatusBlock({ status }: { status: RepoStatus }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const { vcs } = status;
   const isGit = vcs.kind === "git";
@@ -242,9 +247,9 @@ function RepoStatusBlock({ status }: { status: RepoStatus }) {
   if (isGit) {
     summary.push(vcs.branch || "unknown");
     if (vcs.head) summary.push(vcs.head.slice(0, 8));
-    summary.push(`${vcs.dirty} 项未提交`);
+    summary.push(t("agent.repo.dirty", { count: vcs.dirty }));
   }
-  if (status.candidateCommands.length) summary.push(`${status.candidateCommands.length} 条建议命令`);
+  if (status.candidateCommands.length) summary.push(t("agent.repo.commands", { count: status.candidateCommands.length }));
   return (
     <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
       <button
@@ -254,7 +259,7 @@ function RepoStatusBlock({ status }: { status: RepoStatus }) {
       >
         <div className="flex items-center gap-1.5">
           <GitBranch size={12} className="shrink-0" />
-          <span>代码仓库</span>
+          <span>{t("agent.repo.title")}</span>
           <span className="text-on-surface-variant/70 font-normal">{summary.join(" · ")}</span>
         </div>
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -304,6 +309,7 @@ function renderTimelineRange(
   to: number,
   streaming: boolean | undefined,
   hasDeepAnalysis: boolean,
+  t: TFunction,
 ) {
   const nodes: ReactNode[] = [];
   let i = from;
@@ -335,7 +341,7 @@ function renderTimelineRange(
     }
     if (block.type === "commentary") {
       if (!block.expressionPending || block.spokenText) {
-        nodes.push(<p key={key} className="text-xs text-on-surface-variant leading-relaxed" aria-label="执行旁白">{block.spokenText ?? block.text}</p>);
+        nodes.push(<p key={key} className="text-xs text-on-surface-variant leading-relaxed" aria-label={t("agent.proc.commentary")}>{block.spokenText ?? block.text}</p>);
       }
       continue;
     }
@@ -384,8 +390,9 @@ function renderTimelineBlocks(
   blocks: StreamBlock[],
   streaming: boolean | undefined,
   hasDeepAnalysis: boolean,
+  t: TFunction,
 ) {
-  return renderTimelineRange(blocks, 0, blocks.length, streaming, hasDeepAnalysis);
+  return renderTimelineRange(blocks, 0, blocks.length, streaming, hasDeepAnalysis, t);
 }
 
 /**
@@ -399,11 +406,12 @@ function renderAssistantTimeline(
   blocks: StreamBlock[],
   streaming: boolean | undefined,
   hasDeepAnalysis: boolean,
+  t: TFunction,
   content?: string,
 ) {
-  const summary = summarizeProcess(blocks, content ?? "", hasDeepAnalysis);
+  const summary = summarizeProcess(blocks, content ?? "", hasDeepAnalysis, t);
   if (streaming || summary.blockCount === 0) {
-    return renderTimelineBlocks(blocks, streaming, hasDeepAnalysis);
+    return renderTimelineBlocks(blocks, streaming, hasDeepAnalysis, t);
   }
 
   // 按「过程 / 非过程」切成连续区间；所有过程区间合并进一个面板，落在第一个过程块的位置，
@@ -424,7 +432,7 @@ function renderAssistantTimeline(
   let folded = false;
   segments.forEach((segment, index) => {
     if (!segment.process) {
-      nodes.push(...renderTimelineRange(blocks, segment.from, segment.to, false, hasDeepAnalysis));
+      nodes.push(...renderTimelineRange(blocks, segment.from, segment.to, false, hasDeepAnalysis, t));
       return;
     }
     if (folded) return;
@@ -436,7 +444,7 @@ function renderAssistantTimeline(
         defaultOpen={false}
       >
         {processSegments.map((processSegment) =>
-          renderTimelineRange(blocks, processSegment.from, processSegment.to, false, hasDeepAnalysis),
+          renderTimelineRange(blocks, processSegment.from, processSegment.to, false, hasDeepAnalysis, t),
         )}
       </ProcessFold>,
     );
@@ -462,6 +470,7 @@ function ProjectBindingSuggestionCard({
   suggestion: ProjectBindingSuggestion;
   messageId?: string;
 }) {
+  const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -483,7 +492,7 @@ function ProjectBindingSuggestionCard({
       setDecision("accepted");
     } catch (cause) {
       setDecision("error");
-      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+      setError(cause instanceof Error ? cause.message : t("agent.bind.failed"));
     } finally {
       setPending(false);
     }
@@ -492,7 +501,7 @@ function ProjectBindingSuggestionCard({
   if (suggestion.decision === "accepted") {
     return (
       <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
-        已绑定到项目「{suggestion.title}」。从下一条消息开始，Agent 才会读取该项目上下文或执行项目工作。
+        {t("agent.bind.bound_to", { title: suggestion.title })}
       </div>
     );
   }
@@ -503,10 +512,10 @@ function ProjectBindingSuggestionCard({
       <div className="flex items-start gap-2">
         <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">建议绑定项目：{suggestion.title}</p>
-          <p className="mt-1 text-on-surface-variant">{suggestion.reason || "后续工作需要明确项目边界。"}</p>
+          <p className="font-semibold">{t("agent.bind.suggest_title", { title: suggestion.title })}</p>
+          <p className="mt-1 text-on-surface-variant">{suggestion.reason || t("agent.bind.default_reason")}</p>
           <p className="mt-1.5 text-[11px] text-on-surface-variant/75">
-            {suggestion.kind} · {suggestion.stage || "未设阶段"} · {suggestion.status || "未设状态"}
+            {suggestion.kind} · {suggestion.stage || t("agent.bind.no_stage")} · {suggestion.status || t("agent.bind.no_status")}
             {suggestion.goal ? ` · ${suggestion.goal}` : ""}
           </p>
           {error && <p className="mt-2 text-red-500">{error}</p>}
@@ -517,7 +526,7 @@ function ProjectBindingSuggestionCard({
               onClick={() => void bindProject()}
               className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-on-primary disabled:opacity-60"
             >
-              {pending ? "绑定中…" : "绑定此项目"}
+              {pending ? t("agent.bind.binding") : t("agent.bind.bind_this")}
             </button>
             <button
               type="button"
@@ -525,7 +534,7 @@ function ProjectBindingSuggestionCard({
               onClick={() => setDecision("rejected")}
               className="rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
             >
-              暂不绑定
+              {t("agent.bind.not_now")}
             </button>
           </div>
         </div>
@@ -541,6 +550,7 @@ function ProjectBindingSelectionCard({
   selection: ProjectBindingSelection;
   messageId?: string;
 }) {
+  const t = useT();
   const [pendingProjectId, setPendingProjectId] = useState("");
   const [error, setError] = useState("");
 
@@ -562,7 +572,7 @@ function ProjectBindingSelectionCard({
       setDecision("accepted");
     } catch (cause) {
       setDecision("error");
-      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+      setError(cause instanceof Error ? cause.message : t("agent.bind.failed"));
     } finally {
       setPendingProjectId("");
     }
@@ -571,7 +581,7 @@ function ProjectBindingSelectionCard({
   if (selection.decision === "accepted") {
     return (
       <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
-        项目已绑定。从下一条消息开始，Agent 才会读取项目文件。
+        {t("agent.bind.bound_ok")}
       </div>
     );
   }
@@ -582,7 +592,7 @@ function ProjectBindingSelectionCard({
       <div className="flex items-start gap-2">
         <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">请选择要绑定的项目</p>
+          <p className="font-semibold">{t("agent.bind.pick_title")}</p>
           <p className="mt-1 text-on-surface-variant">{selection.reason}</p>
           <div className="mt-3 grid gap-2">
             {selection.projects.map((project) => (
@@ -593,9 +603,9 @@ function ProjectBindingSelectionCard({
                 onClick={() => void chooseProject(project)}
                 className="rounded-md border border-outline-variant/50 bg-surface px-3 py-2 text-left hover:border-secondary/60 disabled:opacity-60"
               >
-                <span className="font-medium">{pendingProjectId === project.projectId ? "绑定中…" : project.title}</span>
+                <span className="font-medium">{pendingProjectId === project.projectId ? t("agent.bind.binding") : project.title}</span>
                 <span className="mt-0.5 block text-[11px] text-on-surface-variant/75">
-                  {project.kind} · {project.stage || "未设阶段"} · {project.status || "未设状态"}
+                  {project.kind} · {project.stage || t("agent.bind.no_stage")} · {project.status || t("agent.bind.no_status")}
                   {project.goal ? ` · ${project.goal}` : ""}
                 </span>
               </button>
@@ -608,7 +618,7 @@ function ProjectBindingSelectionCard({
             onClick={() => setDecision("rejected")}
             className="mt-3 rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
           >
-            暂不绑定
+            {t("agent.bind.not_now")}
           </button>
         </div>
       </div>
@@ -617,6 +627,7 @@ function ProjectBindingSelectionCard({
 }
 
 export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
+  const t = useT();
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
   const hasTools = !isUser && !isPlan && msg.toolCalls && msg.toolCalls.length > 0;
@@ -665,10 +676,10 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
           >
             <div className="flex items-center gap-1.5 text-secondary">
               <Brain size={12} className="text-secondary" />
-              <span>推理：{msg.inference.effective_effort}</span>
-              {inferenceFellBack && <span className="text-amber-500">· 已回退</span>}
+              <span>{t("agent.inference.label", { effort: msg.inference.effective_effort })}</span>
+              {inferenceFellBack && <span className="text-amber-500">{t("agent.inference.fell_back")}</span>}
               {!inferenceFellBack && msg.inference.warnings.length > 0 && (
-                <span className="text-amber-500">· 参数提示</span>
+                <span className="text-amber-500">{t("agent.inference.param_hint")}</span>
               )}
               <span className="text-on-surface-variant/40 font-normal">
                 · {msg.inference.provider} · {msg.inference.model}
@@ -697,7 +708,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
             messageId={msg.messageId}
           />
         )}
-        {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, msg.content)}
+        {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, t, msg.content)}
         {!msg.streaming && fileChanges.length > 0 && <ArtifactPanel changes={fileChanges} />}
         <MessageMetaBar msg={msg} align="start" />
       </div>
@@ -763,10 +774,10 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
         >
           <div className="flex items-center gap-1.5 text-secondary">
             <Brain size={12} className="text-secondary" />
-            <span>推理：{msg.inference.effective_effort}</span>
-            {inferenceFellBack && <span className="text-amber-500">· 已回退</span>}
+            <span>{t("agent.inference.label", { effort: msg.inference.effective_effort })}</span>
+            {inferenceFellBack && <span className="text-amber-500">{t("agent.inference.fell_back")}</span>}
             {!inferenceFellBack && msg.inference.warnings.length > 0 && (
-              <span className="text-amber-500">· 参数提示</span>
+              <span className="text-amber-500">{t("agent.inference.param_hint")}</span>
             )}
             <span className="text-on-surface-variant/40 font-normal">
               · {msg.inference.provider} · {msg.inference.model}

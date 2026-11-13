@@ -1,3 +1,4 @@
+import { useT, useI18n, type TFunction } from "../../i18n";
 import type { FileDisplay } from "./types";
 
 // ── 文件编辑 diff 展示（标题摘要 + 带行号/上下文的增删行） ──────────
@@ -30,6 +31,7 @@ function noText(n: number | null): string {
  */
 export function buildTurnDiffText(
   file: FileDisplay | null | undefined,
+  t: TFunction = useI18n.getState().t,
 ): { original: string; modified: string } | null {
   if (!file || file.hunks.length === 0) return null;
   const original: string[] = [];
@@ -49,8 +51,8 @@ export function buildTurnDiffText(
     }
   }
   const notes: string[] = [];
-  if (file.omitted_hunks > 0) notes.push(`… 另有 ${file.omitted_hunks} 个 hunk 未包含`);
-  if (file.truncated) notes.push("… 内容已截断");
+  if (file.omitted_hunks > 0) notes.push(t("agent.diff.more_hunks", { count: file.omitted_hunks }));
+  if (file.truncated) notes.push(t("agent.diff.truncated"));
   if (notes.length > 0) {
     original.push(...notes);
     modified.push(...notes);
@@ -68,6 +70,7 @@ export function DiffStat({ file }: { file: FileDisplay }) {
 }
 
 export function FileDiffView({ file }: { file: FileDisplay }) {
+  const t = useT();
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-1.5 text-[10px]">
@@ -88,9 +91,11 @@ export function FileDiffView({ file }: { file: FileDisplay }) {
           </table>
           {file.truncated && (
             <div className="px-2 py-1 text-[10px] text-on-surface-variant/60 bg-surface-container/60 border-t border-outline-variant/20">
-              {file.omitted_hunks > 0 && <>… 还有 {file.omitted_hunks} 个片段</>}
+              {file.omitted_hunks > 0 && <>{t("agent.diff.remaining_hunks", { count: file.omitted_hunks })}</>}
               {file.omitted_lines > 0 && (
-                <>{file.omitted_hunks > 0 ? "、" : "… "}省略 {file.omitted_lines} 行</>
+                <>{file.omitted_hunks > 0
+                  ? t("agent.diff.omitted_lines_after", { count: file.omitted_lines })
+                  : t("agent.diff.omitted_lines", { count: file.omitted_lines })}</>
               )}
             </div>
           )}
@@ -101,6 +106,7 @@ export function FileDiffView({ file }: { file: FileDisplay }) {
 }
 
 function HunkRows({ file, hunkIndex }: { file: FileDisplay; hunkIndex: number }) {
+  const t = useT();
   const hunk = file.hunks[hunkIndex];
   const showHeader = hunk.header !== "" || (file.full_cover && hunkIndex === 0);
   return (
@@ -108,7 +114,7 @@ function HunkRows({ file, hunkIndex }: { file: FileDisplay; hunkIndex: number })
       {showHeader && (
         <tr>
           <td colSpan={3} className="px-2 py-0.5 text-[9px] text-on-surface-variant/50 bg-surface-container/60 select-none">
-            {hunk.header || (file.created ? "新文件" : "全量覆盖")}
+            {hunk.header || (file.created ? t("agent.diff.new_file") : t("agent.diff.full_overwrite"))}
           </td>
         </tr>
       )}

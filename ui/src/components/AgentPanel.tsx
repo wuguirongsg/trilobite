@@ -149,10 +149,11 @@ const EMPTY_RESOURCES: { id: string; name: string }[] = [];
 const PANEL_PEEK_PX = 30;
 
 function QueuedNotice({ status }: { status?: string }) {
+  const t = useT();
   if (status !== "queued") return null;
   return (
     <div className="mb-2 rounded-lg border border-warning/25 bg-warning/5 px-2.5 py-1.5 text-2xs text-warning">
-      排队中：等待可用并发额度
+      {t("agent.panel_more.queued")}
     </div>
   );
 }
@@ -1078,7 +1079,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ConversationApprovalSelector placement="up" />
                       <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={voiceDisabled} inline />
                       {loading && (
-                        <button onClick={handleStop} title="停止生成" aria-label="停止生成"
+                        <button onClick={handleStop} title={t("agent.panel_more.stop_generating")} aria-label={t("agent.panel_more.stop_generating")}
                           className="group flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
                           <Square size={10} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
                         </button>
@@ -1190,7 +1191,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <QueuedNotice status={activeRunStatus} />
                   {loadedSkills.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-                      <span className="text-2xs text-on-surface-variant/40">已加载技能</span>
+                      <span className="text-2xs text-on-surface-variant/40">{t("agent.panel_more.loaded_skills")}</span>
                       {loadedSkills.map((s) => (
                         <span
                           key={s.id}
@@ -1203,7 +1204,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   )}
                   {loadedPacks.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-                      <span className="text-2xs text-on-surface-variant/40">已加载工具包</span>
+                      <span className="text-2xs text-on-surface-variant/40">{t("agent.panel_more.loaded_packs")}</span>
                       {loadedPacks.map((p) => (
                         <span
                           key={p.id}
@@ -1282,7 +1283,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ConversationApprovalSelector placement="up" />
                         <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={voiceDisabled} inline />
                         {loading && (
-                          <button onClick={handleStop} title="停止生成" aria-label="停止生成"
+                          <button onClick={handleStop} title={t("agent.panel_more.stop_generating")} aria-label={t("agent.panel_more.stop_generating")}
                             className="group flex h-8 w-8 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
                             <Square size={9} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
                           </button>
@@ -1365,7 +1366,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="调整面板宽度"
+          aria-label={t("agent.panel_more.resize")}
           onPointerDown={onResizeStart}
           className="absolute left-0 top-0 bottom-0 z-20 w-2 -translate-x-1/2 cursor-col-resize group"
         >
@@ -1403,8 +1404,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <button
                 onClick={() => setAgentPanelHidden(false)}
                 className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/50 hover:text-primary transition-colors"
-                title="固定显示（不再自动隐藏）"
-                aria-label="固定显示"
+                title={t("agent.panel_more.pin")}
+                aria-label={t("agent.panel_more.pin_aria")}
               >
                 <PanelRightOpen size={16} />
               </button>
@@ -1412,8 +1413,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <button
                 onClick={hidePanelToEdge}
                 className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/50 hover:text-on-surface transition-colors"
-                title="隐藏到右侧（鼠标靠近右边界时自动显示）"
-                aria-label="隐藏到右侧"
+                title={t("agent.panel_more.hide")}
+                aria-label={t("agent.panel_more.hide_aria")}
               >
                 <PanelRightClose size={16} />
               </button>
@@ -1491,7 +1492,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <QueuedNotice status={activeRunStatus} />
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-              <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
+              <span className="text-2xs font-mono text-on-surface-variant/40">{t("agent.panel_more.loaded_skills")}</span>
               {loadedSkills.map((s) => (
                 <span
                   key={s.id}
@@ -1504,7 +1505,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           )}
           {loadedPacks.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-              <span className="text-2xs font-mono text-on-surface-variant/40">已加载工具包</span>
+              <span className="text-2xs font-mono text-on-surface-variant/40">{t("agent.panel_more.loaded_packs")}</span>
               {loadedPacks.map((p) => (
                 <span
                   key={p.id}
@@ -1534,7 +1535,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             <textarea
               ref={textareaRef}
               className="w-full bg-transparent p-3 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none resize-none leading-relaxed"
-              placeholder="向 Agent 提问或注入突变刺激... (Enter 发送 · Shift+Enter 换行)"
+              placeholder={t("agent.panel_more.input_placeholder")}
               rows={1}
               value={input}
               onChange={handleInput}

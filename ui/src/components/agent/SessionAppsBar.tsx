@@ -1,4 +1,5 @@
 import { Globe } from "lucide-react";
+import { useT } from "../../i18n";
 import type { VisibleBrowserAction, VisibleBrowserStatus } from "../../lib/visibleBrowser";
 
 /**
@@ -16,6 +17,7 @@ export interface SessionBrowserApp {
 }
 
 export function SessionAppsBar({ browser }: { browser: SessionBrowserApp }) {
+  const t = useT();
   const open = Boolean(browser.status?.open);
   if (!open && !browser.error) return null;
   const human = browser.status?.owner === "human";
@@ -25,9 +27,9 @@ export function SessionAppsBar({ browser }: { browser: SessionBrowserApp }) {
       {open && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5">
           <Globe size={13} className="shrink-0 text-primary" />
-          <span className="text-2xs font-medium text-on-surface">可见浏览器</span>
+          <span className="text-2xs font-medium text-on-surface">{t("agent.apps.browser")}</span>
           <span className="text-2xs text-on-surface-variant">
-            {human ? "你正在操作" : "Agent 可操作"}
+            {human ? t("agent.apps.you_operating") : t("agent.apps.agent_operating")}
           </span>
           <div className="ml-auto flex items-center gap-1.5">
             <button
@@ -36,7 +38,7 @@ export function SessionAppsBar({ browser }: { browser: SessionBrowserApp }) {
               onClick={() => browser.onControl(human ? "return" : "takeover")}
               className="rounded-md border border-primary/25 bg-surface px-2 py-1 text-2xs text-primary hover:bg-primary/10 disabled:opacity-50"
             >
-              {human ? "交还 Agent" : "我来操作"}
+              {human ? t("agent.apps.hand_back") : t("agent.apps.take_over")}
             </button>
             <button
               type="button"
@@ -44,7 +46,7 @@ export function SessionAppsBar({ browser }: { browser: SessionBrowserApp }) {
               onClick={() => browser.onControl("close")}
               className="rounded-md px-2 py-1 text-2xs text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
             >
-              关闭
+              {t("agent.apps.close")}
             </button>
           </div>
         </div>

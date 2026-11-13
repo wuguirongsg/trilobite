@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useI18n } from "../../i18n";
 import { AnalysisChecklist, AnalysisOutlineCard } from "./AnalysisCard";
 import type { AnalysisCheckpoint, AnalysisOutline } from "./types";
+
+beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 
 /**
  * 回归：历史会话中的分析快照可能缺少数组字段（由字段集更早的版本写入，

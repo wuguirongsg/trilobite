@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { useI18n } from "../../i18n";
+
+beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 import type { PlanRun } from "../../lib/agentPlans";
 import {
   ANALYSIS_CHECKPOINT_TOOL,

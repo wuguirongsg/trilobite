@@ -1,3 +1,4 @@
+import { useT, type I18nKey } from "../../i18n";
 import type { ContextWindowSource, MessageContextUsage } from "./types";
 
 /** 环形进度圈：直径与描边按状态栏行高收敛。 */
@@ -20,13 +21,13 @@ function meterColor(percent: number): string {
 }
 
 /** 窗口来源说明：默认值必须能被认出来，不能和实测混在一起。 */
-const WINDOW_SOURCE_LABEL: Record<string, string> = {
-  manual: "手动设置",
-  local: "本地运行时",
-  probe: "网关 /models 声明",
-  catalog: "模型目录（官方值）",
-  builtin: "内置窗口表",
-  default: "默认估算值，未探测到网关或目录信息",
+const WINDOW_SOURCE_KEYS: Record<string, I18nKey> = {
+  manual: "agent.ctx.src_manual",
+  local: "agent.ctx.src_local",
+  probe: "agent.ctx.src_probe",
+  catalog: "agent.ctx.src_catalog",
+  builtin: "agent.ctx.src_builtin",
+  default: "agent.ctx.src_default",
 };
 
 export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowSource }: {
@@ -35,6 +36,7 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
   /** 历史快照没有 windowSource 时用它标注窗口可信度。 */
   fallbackWindowSource?: ContextWindowSource | null;
 }) {
+  const t = useT();
   const current = usage?.current;
   // 当前模型的窗口优先于消息快照：切换模型后状态栏要立刻反映新窗口，
   // 快照只在 capabilities 拿不到时兜底。
@@ -51,7 +53,8 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
   // 窗口未知时也要给出已用量：聚合网关的模型名常常不在窗口表里，
   // 但「这一轮吃了多少 token」本身是可估算的真实数据，不该被一起吞掉。
   const usedLabel = used == null ? null : `${exact ? "" : "≈"}${formatTokens(used)}`;
-  const sourceLabel = windowSource ? WINDOW_SOURCE_LABEL[windowSource] : null;
+  const sourceKey = windowSource ? WINDOW_SOURCE_KEYS[windowSource] : undefined;
+  const sourceLabel = sourceKey ? t(sourceKey) : null;
   // 默认值不是实测：文本加 * 让它在状态栏里一眼可辨，细节放 tooltip。
   const approximateWindow = windowSource === "default";
   const text = usedLabel == null
@@ -61,19 +64,29 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
       : usedLabel;
   const detail = usage
     ? [
-        `本次调用：${exact ? "精确" : "估算"} ${formatTokens(used)} 输入${current?.output_tokens != null ? ` + ${formatTokens(current.output_tokens)} 输出` : ""}`,
-        `本轮累计：${formatTokens(usage.runTotal.total_tokens)} tokens`,
+        t("agent.ctx.call", {
+          mode: exact ? t("agent.ctx.exact") : t("agent.ctx.estimate"),
+          used: formatTokens(used),
+          output: current?.output_tokens != null
+            ? t("agent.ctx.output_part", { tokens: formatTokens(current.output_tokens) })
+            : "",
+        }),
+        t("agent.ctx.run_total", { total: formatTokens(usage.runTotal.total_tokens) }),
         windowTokens != null
-          ? `上下文窗口：${formatTokens(windowTokens)} tokens${sourceLabel ? `（${sourceLabel}）` : ""}${percent != null ? ` · 已用 ${percent}%` : ""}`
-          : "上下文窗口：未知（该模型未收录窗口表；可在设置 → 模型 中填写上下文窗口）",
+          ? t("agent.ctx.window", {
+              tokens: formatTokens(windowTokens),
+              source: sourceLabel ? t("agent.ctx.window_source", { label: sourceLabel }) : "",
+              percent: percent != null ? t("agent.ctx.window_percent", { percent }) : "",
+            })
+          : t("agent.ctx.unknown"),
       ]
-    : ["等待首个模型调用后统计上下文；可在模型设置中填写上下文窗口上限。"];
+    : [t("agent.ctx.waiting")];
   const dashOffset = percent != null
     ? RING_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, percent)) / 100)
     : RING_CIRCUMFERENCE;
 
   return (
-    <div className="group relative flex items-center gap-1.5" tabIndex={0} aria-label={`上下文使用：${text}`}>
+    <div className="group relative flex items-center gap-1.5" tabIndex={0} aria-label={t("agent.ctx.aria", { text })}>
       <span className="shrink-0 text-on-surface-variant" aria-hidden="true">
         <svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} className="block">
           <circle

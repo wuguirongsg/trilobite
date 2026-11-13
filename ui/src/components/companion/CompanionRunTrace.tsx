@@ -157,7 +157,7 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
   const active = ["queued", "running", "awaiting_auth"].includes(run.status);
   const failed = ["failed", "cancelled", "interrupted"].includes(run.status);
   const reviewFailed = reviews.some((review) => review.status === "failed");
-  const summary = summarizeProcess(blocks, failed ? t("companion.run_trace.interrupted_summary") : "");
+  const summary = summarizeProcess(blocks, failed ? t("companion.run_trace.interrupted_summary") : "", false, t);
   const needsAuth = unresolvedAuthEvents(events).length > 0 && active;
   const pendingDecision = events.some((event) => event.type === "companion_decision_required");
   const eventError = events.find((event) => event.type === "error")?.message;

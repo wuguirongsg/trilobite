@@ -1,8 +1,12 @@
+import { useI18n } from "../../i18n";
 import type {
   DeepAnalysisInteraction,
   DeepAnalysisRun,
   DeepAnalysisStage,
 } from "./types";
+
+/** 纯 reducer 没有 React 作用域，取当前 locale 的 t（随语言切换实时生效）。 */
+const t = () => useI18n.getState().t;
 
 type SseLikeEvent = Record<string, unknown>;
 
@@ -256,7 +260,7 @@ export function applyDeepAnalysisEvent(
         kind: "tool",
         status: "running",
         turn: numberValue(event.turn),
-        toolName: typeof event.tool_name === "string" ? event.tool_name : "工具调用",
+        toolName: typeof event.tool_name === "string" ? event.tool_name : t()("agent.deep.tool_call"),
         input: recordValue(event.input),
       });
       next = withUsageIncrement(result.run, "toolCalls", result.inserted);
@@ -272,7 +276,7 @@ export function applyDeepAnalysisEvent(
         kind: "tool",
         status: type === "deep_analysis_evidence_complete" ? "completed" : "error",
         turn: numberValue(event.turn),
-        toolName: typeof event.tool_name === "string" ? event.tool_name : "工具调用",
+        toolName: typeof event.tool_name === "string" ? event.tool_name : t()("agent.deep.tool_call"),
         output: typeof event.output === "string" ? event.output : undefined,
         durationMs: numberValue(event.duration_ms),
         error: typeof event.error_summary === "string"
@@ -298,7 +302,7 @@ export function applyDeepAnalysisEvent(
         status: "error",
         error: typeof event.error_summary === "string"
           ? event.error_summary
-          : String(event.reason ?? "阶段执行失败"),
+          : String(event.reason ?? t()("agent.deep.stage_failed")),
       });
     }
   } else if (type === "deep_analysis_complete") {
@@ -327,10 +331,10 @@ export function applyDeepAnalysisEvent(
     next = {
       ...base,
       status: "cancelled",
-      stages: settleRunningInteractions(base.stages, "cancelled", "分析已取消"),
+      stages: settleRunningInteractions(base.stages, "cancelled", t()("agent.deep.analysis_cancelled")),
     };
   } else if (type === "deep_analysis_error") {
-    const error = typeof event.error === "string" ? event.error : "深度分析执行失败";
+    const error = typeof event.error === "string" ? event.error : t()("agent.deep.failed");
     next = {
       ...base,
       status: "error",

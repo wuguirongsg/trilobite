@@ -2,6 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { File, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
+import { useT } from "../../i18n";
 import { ImageLightbox } from "../common/ImageLightbox";
 import type { Attachment } from "./types";
 
@@ -26,6 +27,7 @@ function ImagePreview({ attachment }: { attachment: Attachment }) {
     isVaultScopedPath(attachment.path) ? convertFileSrc(attachment.path) : null,
   );
   const [previewOpen, setPreviewOpen] = useState(false);
+  const t = useT();
 
   useEffect(() => {
     let cancelled = false;
@@ -64,8 +66,8 @@ function ImagePreview({ attachment }: { attachment: Attachment }) {
         type="button"
         onClick={() => setPreviewOpen(true)}
         className="block cursor-zoom-in rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-        title="点击查看大图"
-        aria-label={`查看大图：${attachment.name}`}
+        title={t("agent.attach_chip.view_large")}
+        aria-label={t("agent.attach_chip.view_large_aria", { name: attachment.name })}
       >
         <img
           src={src}

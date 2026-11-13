@@ -1,11 +1,13 @@
 import { Mic, MicOff, Square, Volume2, VolumeX, Play } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { mergeTranscript } from "../../lib/voice/client";
 import { beginCapture, finishCapture, initializeVoice, resumeVoice, setVoiceMuted, stopVoice, useVoiceStore } from "../../lib/voice/controller";
 
 export function VoiceControls({ conversationId, draft, onDraft, disabled = false, test = false, inline = false }: {
   conversationId: string; draft: string; onDraft: (text: string) => void; disabled?: boolean; test?: boolean; inline?: boolean;
 }) {
+  const t = useT();
   const state = useVoiceStore();
   const [preview, setPreview] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -23,17 +25,17 @@ export function VoiceControls({ conversationId, draft, onDraft, disabled = false
   const button = "rounded-md p-1.5 text-on-surface-variant hover:bg-surface-container hover:text-primary disabled:opacity-40";
 
   const buttons = <>
-    <button type="button" className={button} title={recording ? "结束录音并转写" : "语音输入"}
-      aria-label={recording ? "结束录音并转写" : "语音输入"} disabled={disabled || (capturing && !recording)}
+    <button type="button" className={button} title={recording ? t("agent.voice_ctl.stop_and_transcribe") : t("agent.voice_ctl.voice_input")}
+      aria-label={recording ? t("agent.voice_ctl.stop_and_transcribe") : t("agent.voice_ctl.voice_input")} disabled={disabled || (capturing && !recording)}
       onClick={() => recording ? finishCapture() : void beginCapture(conversationId, setPreview)}>
       {recording ? <Square size={15} className="text-red-500" /> : <Mic size={15} />}
     </button>
-    {capturing && <><span role="status">{recording ? `录音 ${seconds}/30 秒` : state.phase === "connecting" ? "连接语音…" : "转写中…"}</span>
-      <button type="button" className={button} onClick={() => stopVoice(conversationId)} aria-label="取消录音"><MicOff size={15} /></button></>}
-    {!test && <button type="button" className={button} aria-label={state.muted ? "开启语音解说" : "静音语音解说"}
+    {capturing && <><span role="status">{recording ? t("agent.voice_ctl.recording", { seconds }) : state.phase === "connecting" ? t("agent.voice_ctl.connecting") : t("agent.voice_ctl.transcribing")}</span>
+      <button type="button" className={button} onClick={() => stopVoice(conversationId)} aria-label={t("agent.voice_ctl.cancel")}><MicOff size={15} /></button></>}
+    {!test && <button type="button" className={button} aria-label={state.muted ? t("agent.voice_ctl.unmute") : t("agent.voice_ctl.mute")}
       aria-pressed={state.muted} onClick={() => setVoiceMuted(!state.muted)}>{state.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button>}
-    {["generating", "playing", "ready"].includes(state.phase) && <button type="button" className={button} onClick={() => stopVoice()} aria-label="停止语音"><Square size={15} /></button>}
-    {state.phase === "ready" && <button type="button" className={button} onClick={resumeVoice} aria-label="播放语音"><Play size={15} /></button>}
+    {["generating", "playing", "ready"].includes(state.phase) && <button type="button" className={button} onClick={() => stopVoice()} aria-label={t("agent.voice_ctl.stop_speech")}><Square size={15} /></button>}
+    {state.phase === "ready" && <button type="button" className={button} onClick={resumeVoice} aria-label={t("agent.voice_ctl.play")}><Play size={15} /></button>}
     {owns && state.error && <span role="alert" className="text-red-500">{state.error}</span>}
   </>;
 
@@ -45,15 +47,15 @@ export function VoiceControls({ conversationId, draft, onDraft, disabled = false
   const inlineSpeech = inline ? null : speechText;
 
   const previewBox = preview !== null ? <div className="mt-2 rounded-md border border-primary/20 p-2 space-y-2">
-    <label className="block">转写预览（确认后再发送）<textarea aria-label="转写预览" value={preview}
+    <label className="block">{t("agent.voice_ctl.preview_label")}<textarea aria-label={t("agent.voice_ctl.preview_aria")} value={preview}
       className="mt-1 w-full rounded bg-surface-container p-2 text-on-surface focus:outline-primary" rows={2}
       onChange={(event) => setPreview(event.target.value)} /></label>
     <div className="flex gap-3">
       <button type="button" className="text-primary disabled:opacity-40" disabled={disabled || !preview.trim()}
-        onClick={() => { onDraft(mergeTranscript(draft, preview, false)); setPreview(null); }}>追加到输入框</button>
+        onClick={() => { onDraft(mergeTranscript(draft, preview, false)); setPreview(null); }}>{t("agent.voice_ctl.append_draft")}</button>
       <button type="button" className="text-primary disabled:opacity-40" disabled={disabled || !preview.trim()}
-        onClick={() => { onDraft(mergeTranscript(draft, preview, true)); setPreview(null); }}>替换输入框</button>
-      <button type="button" onClick={() => setPreview(null)}>丢弃</button>
+        onClick={() => { onDraft(mergeTranscript(draft, preview, true)); setPreview(null); }}>{t("agent.voice_ctl.replace_draft")}</button>
+      <button type="button" onClick={() => setPreview(null)}>{t("agent.voice_ctl.discard")}</button>
     </div>
   </div> : null;
 

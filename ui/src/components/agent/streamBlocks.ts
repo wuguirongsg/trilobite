@@ -1,4 +1,5 @@
 import type { PlanRun } from "../../lib/agentPlans";
+import { useI18n, type TFunction } from "../../i18n";
 import { parseUiSurfacePayload } from "../a2ui/parseSurface";
 import type { A2uiSurfaceSnapshot } from "../a2ui/types";
 import type {
@@ -404,7 +405,10 @@ export function parseToolLabel(raw: unknown): ToolCall["mcpLabel"] {
   return { server, title: title || server };
 }
 
-export function summarizeToolCalls(tools: { name: string; mcpLabel?: ToolCall["mcpLabel"] }[]): string {
+export function summarizeToolCalls(
+  tools: { name: string; mcpLabel?: ToolCall["mcpLabel"] }[],
+  t: TFunction = useI18n.getState().t,
+): string {
   if (tools.length === 0) return "";
   const counts = new Map<string, number>();
   for (const tool of tools) {
@@ -416,5 +420,5 @@ export function summarizeToolCalls(tools: { name: string; mcpLabel?: ToolCall["m
     count > 1 ? `${name} ×${count}` : name,
   );
   if (counts.size === 1) return parts[0] ?? "";
-  return `${tools.length} 次工具调用 · ${parts.join(" · ")}`;
+  return t("agent.proc.tool_calls", { count: tools.length, parts: parts.join(" · ") });
 }

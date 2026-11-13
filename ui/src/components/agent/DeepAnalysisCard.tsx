@@ -10,11 +10,23 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useT, type I18nKey, type TFunction } from "../../i18n";
 import type {
   DeepAnalysisInteraction,
   DeepAnalysisRun,
   DeepAnalysisStage,
 } from "./types";
+
+const METHOD_KEYS: Record<string, I18nKey> = {
+  systems_thinking: "agent.deep.method_systems",
+  first_principles: "agent.deep.method_first",
+  critical_thinking: "agent.deep.method_critical",
+};
+
+const LENS_KEYS: Record<string, I18nKey> = {
+  steelman: "agent.deep.lens_steelman",
+  premortem: "agent.deep.lens_premortem",
+};
 
 function stageIcon(stage: DeepAnalysisStage) {
   if (stage.status === "completed") return <CheckCircle2 size={14} className="text-emerald-600" />;
@@ -23,13 +35,13 @@ function stageIcon(stage: DeepAnalysisStage) {
   return <Circle size={14} className="text-on-surface-variant/35" />;
 }
 
-function statusLabel(run: DeepAnalysisRun): string {
-  if (run.status === "planning") return "正在生成计划";
-  if (run.status === "running") return "分析中";
-  if (run.status === "completed") return "已完成";
-  if (run.status === "partial") return "部分完成";
-  if (run.status === "cancelled") return "已取消";
-  return "执行失败";
+function statusLabel(run: DeepAnalysisRun, t: TFunction): string {
+  if (run.status === "planning") return t("agent.deep.status_planning");
+  if (run.status === "running") return t("agent.deep.status_running");
+  if (run.status === "completed") return t("agent.deep.status_completed");
+  if (run.status === "partial") return t("agent.deep.status_partial");
+  if (run.status === "cancelled") return t("agent.deep.status_cancelled");
+  return t("agent.deep.status_failed");
 }
 
 function formatDuration(durationMs: number | undefined): string {
@@ -41,7 +53,9 @@ function interactionIcon(interaction: DeepAnalysisInteraction) {
   if (interaction.status === "running") {
     return <LoaderCircle size={12} className="animate-spin text-primary" />;
   }
-  if (interaction.status === "error") return <XCircle size={12} className="text-error" />;
+  if (interaction.status === "error") {
+    return <XCircle size={12} className="text-error" />;
+  }
   if (interaction.status === "cancelled") {
     return <XCircle size={12} className="text-on-surface-variant/45" />;
   }
@@ -51,21 +65,19 @@ function interactionIcon(interaction: DeepAnalysisInteraction) {
 // Persisted cards created before method presentation metadata was introduced
 // only contain the stable id. Keep their existing systems-thinking label while
 // all new methods are rendered from backend registry metadata.
-function methodDisplayName(run: DeepAnalysisRun): string {
+function methodDisplayName(run: DeepAnalysisRun, t: TFunction): string {
   if (run.methodDisplayName) return run.methodDisplayName;
-  if (run.method === "systems_thinking") return "系统思考";
-  if (run.method === "first_principles") return "第一性原理";
-  if (run.method === "critical_thinking") return "批判性思维";
-  return run.method;
+  const key = METHOD_KEYS[run.method];
+  return key ? t(key) : run.method;
 }
 
-function lensDisplayName(lensId: string): string {
-  if (lensId === "steelman") return "钢人化";
-  if (lensId === "premortem") return "失败预演";
-  return lensId;
+function lensDisplayName(lensId: string, t: TFunction): string {
+  const key = LENS_KEYS[lensId];
+  return key ? t(key) : lensId;
 }
 
 function ThoughtStream({ thought, streaming }: { thought: string; streaming?: boolean }) {
+  const t = useT();
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
@@ -74,7 +86,7 @@ function ThoughtStream({ thought, streaming }: { thought: string; streaming?: bo
   return (
     <div className="ml-5 mt-1 border-l border-outline-variant/20 pl-2">
       <div className="mb-0.5 text-[10px] text-on-surface-variant/45">
-        {streaming ? "正在思考" : "思考过程"}
+        {streaming ? t("agent.deep.thinking_streaming") : t("agent.deep.thinking_title")}
       </div>
       {thought ? (
         <pre
@@ -84,16 +96,17 @@ function ThoughtStream({ thought, streaming }: { thought: string; streaming?: bo
           {thought}
         </pre>
       ) : (
-        <p className="text-[10px] text-on-surface-variant/40">等待模型输出思考…</p>
+        <p className="text-[10px] text-on-surface-variant/40">{t("agent.deep.waiting")}</p>
       )}
     </div>
   );
 }
 
 function InteractionRow({ interaction }: { interaction: DeepAnalysisInteraction }) {
+  const t = useT();
   const label = interaction.kind === "model"
-    ? `第 ${interaction.turn ?? "?"} 轮模型分析`
-    : interaction.toolName ?? "工具调用";
+    ? t("agent.deep.turn", { turn: interaction.turn ?? "?" })
+    : interaction.toolName ?? t("agent.deep.tool_call");
   const hasToolDetails = interaction.input || interaction.output || interaction.error;
   const showThought = interaction.kind === "model"
     && (Boolean(interaction.thought) || interaction.status === "running");
@@ -130,13 +143,13 @@ function InteractionRow({ interaction }: { interaction: DeepAnalysisInteraction 
       {hasToolDetails && interaction.kind === "tool" && (
         <details className="group/interaction mt-1">
           <summary className="flex cursor-pointer list-none items-center gap-1 pl-5 text-[10px] text-on-surface-variant/45 [&::-webkit-details-marker]:hidden">
-            查看交互
+            {t("agent.deep.view_interactions")}
             <ChevronDown size={10} className="transition-transform group-open/interaction:rotate-180" />
           </summary>
           <div className="ml-5 mt-1.5 space-y-1.5 border-l border-outline-variant/20 pl-2 text-[10px] leading-relaxed">
             {interaction.input && (
               <div>
-                <span className="text-on-surface-variant/45">输入</span>
+                <span className="text-on-surface-variant/45">{t("agent.deep.input")}</span>
                 <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-all text-on-surface-variant/70">
                   {JSON.stringify(interaction.input, null, 2)}
                 </pre>
@@ -144,7 +157,7 @@ function InteractionRow({ interaction }: { interaction: DeepAnalysisInteraction 
             )}
             {interaction.output && (
               <div>
-                <span className="text-on-surface-variant/45">输出摘要</span>
+                <span className="text-on-surface-variant/45">{t("agent.deep.output_summary")}</span>
                 <pre className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words text-on-surface-variant/70">
                   {interaction.output}
                 </pre>
@@ -159,6 +172,7 @@ function InteractionRow({ interaction }: { interaction: DeepAnalysisInteraction 
 }
 
 export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
+  const t = useT();
   const completed = run.stages.filter((stage) => stage.status === "completed").length;
   const isWarning = run.status === "partial" || run.status === "error" || run.status === "cancelled";
 
@@ -174,18 +188,18 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-semibold text-on-surface">
             {run.supportingLenses && run.supportingLenses.length > 0
-              ? `深度分析 · 主方法：${methodDisplayName(run)}`
-              : `深度分析 · ${methodDisplayName(run)}`}
+              ? t("agent.deep.title_main", { method: methodDisplayName(run, t) })
+              : t("agent.deep.title_plain", { method: methodDisplayName(run, t) })}
             {run.supportingLenses && run.supportingLenses.length > 0 && (
               <span className="ml-2 font-normal text-primary/85">
-                辅助视角：{run.supportingLenses.map(lensDisplayName).join("、")}
+                {t("agent.deep.supporting", { lenses: run.supportingLenses.map((lens) => lensDisplayName(lens, t)).join(t("agent.deep.list_sep")) })}
               </span>
             )}
           </span>
           <span className={`block text-2xs ${isWarning ? "text-amber-700" : "text-on-surface-variant/65"}`}>
-            {statusLabel(run)}{run.stages.length > 0 ? ` · ${completed}/${run.stages.length}` : ""}
-            {run.usage?.modelCalls !== undefined ? ` · ${run.usage.modelCalls} 模型` : ""}
-            {run.usage?.toolCalls !== undefined ? ` · ${run.usage.toolCalls} 工具` : ""}
+            {statusLabel(run, t)}{run.stages.length > 0 ? ` · ${completed}/${run.stages.length}` : ""}
+            {run.usage?.modelCalls !== undefined ? t("agent.deep.usage_models", { count: run.usage.modelCalls }) : ""}
+            {run.usage?.toolCalls !== undefined ? t("agent.deep.usage_tools", { count: run.usage.toolCalls }) : ""}
           </span>
         </span>
         {isWarning && <AlertTriangle size={14} className="text-amber-600" />}
@@ -209,8 +223,8 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
           <div className="mb-2 flex items-center gap-1.5 rounded-lg bg-surface-container-lowest/55 px-2.5 py-1.5 text-[10px] text-on-surface-variant/60">
             <Bot size={12} className="text-primary/75" />
             <CheckCircle2 size={12} className="text-emerald-600" />
-            <span className="flex-1">生成分析计划</span>
-            <span>{run.plannerModelCalls} 次模型调用</span>
+            <span className="flex-1">{t("agent.deep.plan_stage")}</span>
+            <span>{t("agent.deep.planner_calls", { count: run.plannerModelCalls })}</span>
           </div>
         )}
 
@@ -226,7 +240,7 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
                       key={req.lens_id}
                       className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-medium text-primary"
                     >
-                      +{lensDisplayName(req.lens_id)}
+                      +{lensDisplayName(req.lens_id, t)}
                     </span>
                   ))}
                 </span>
@@ -239,14 +253,17 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
               {(stage.summary || stage.error || stage.assumptions?.length || stage.unknowns?.length || stage.interactions?.length || (stage.status !== "running" && stage.thought)) && (
                 <details open={stage.status === "running"} className="group/stage mt-1">
                   <summary className="ml-5 flex cursor-pointer list-none items-center gap-1 text-2xs text-on-surface-variant/45 [&::-webkit-details-marker]:hidden">
-                    查看详情
+                    {t("agent.deep.view_detail")}
                     <ChevronDown size={12} className="transition-transform group-open/stage:rotate-180" />
                   </summary>
                   <div className="ml-5 mt-2 space-y-2 border-l border-outline-variant/20 pl-3 text-2xs leading-relaxed text-on-surface-variant/75">
                     {stage.interactions && stage.interactions.length > 0 && (
                       <div className="space-y-1.5">
                         <div className="text-[10px] font-medium text-on-surface-variant/55">
-                          执行过程 · {stage.interactions.filter((item) => item.kind === "model").length} 次模型 · {stage.interactions.filter((item) => item.kind === "tool").length} 次工具
+                          {t("agent.deep.exec_process", {
+                            models: stage.interactions.filter((item) => item.kind === "model").length,
+                            tools: stage.interactions.filter((item) => item.kind === "tool").length,
+                          })}
                         </div>
                         {stage.interactions.map((interaction) => (
                           <InteractionRow key={interaction.id} interaction={interaction} />
@@ -261,10 +278,10 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
                     {stage.summary && <p>{stage.summary}</p>}
                     {stage.error && <p className="text-error">{stage.error}</p>}
                     {stage.assumptions && stage.assumptions.length > 0 && (
-                      <div><span className="font-medium">假设：</span>{stage.assumptions.join("；")}</div>
+                      <div><span className="font-medium">{t("agent.deep.assumptions")}</span>{stage.assumptions.join(t("agent.deep.join_sep"))}</div>
                     )}
                     {stage.unknowns && stage.unknowns.length > 0 && (
-                      <div><span className="font-medium">未知项：</span>{stage.unknowns.join("；")}</div>
+                      <div><span className="font-medium">{t("agent.deep.unknowns")}</span>{stage.unknowns.join(t("agent.deep.join_sep"))}</div>
                     )}
                   </div>
                 </details>
@@ -282,7 +299,7 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
         {run.lensOutputs && Object.keys(run.lensOutputs).length > 0 && (
           <div className="mt-3 space-y-2 border-t border-primary/15 pt-2.5">
             <div className="text-2xs font-semibold text-primary">
-              辅助视角输出
+              {t("agent.deep.lens_output")}
             </div>
             {Object.entries(run.lensOutputs).map(([lensId, raw]) => {
               const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
@@ -293,31 +310,31 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
                 >
                   <div className="flex items-center gap-1.5 font-semibold text-on-surface">
                     <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary" />
-                    {lensDisplayName(lensId)}视角
+                    {t("agent.deep.lens_view", { lens: lensDisplayName(lensId, t) })}
                   </div>
                   {lensId === "steelman" && (
                     <div className="space-y-1 pl-3 text-on-surface-variant/85">
                       {data.strongest_interpretation && (
-                        <p><span className="font-medium text-on-surface">最强合理解释：</span>{data.strongest_interpretation}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.strongest")}</span>{data.strongest_interpretation}</p>
                       )}
                       {Array.isArray(data.key_counterexamples) && data.key_counterexamples.length > 0 && (
-                        <p><span className="font-medium text-on-surface">关键反例：</span>{data.key_counterexamples.join("；")}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.counterexamples")}</span>{data.key_counterexamples.join(t("agent.deep.join_sep"))}</p>
                       )}
                       {data.conclusion_adjustment_space && (
-                        <p><span className="font-medium text-on-surface">结论调整空间：</span>{data.conclusion_adjustment_space}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.adjust_space")}</span>{data.conclusion_adjustment_space}</p>
                       )}
                     </div>
                   )}
                   {lensId === "premortem" && (
                     <div className="space-y-1 pl-3 text-on-surface-variant/85">
                       {Array.isArray(data.failure_scenarios) && data.failure_scenarios.length > 0 && (
-                        <p><span className="font-medium text-on-surface">失败情景：</span>{data.failure_scenarios.join("；")}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.failure_scenarios")}</span>{data.failure_scenarios.join(t("agent.deep.join_sep"))}</p>
                       )}
                       {Array.isArray(data.hidden_triggers) && data.hidden_triggers.length > 0 && (
-                        <p><span className="font-medium text-on-surface">隐蔽诱因：</span>{data.hidden_triggers.join("；")}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.hidden_triggers")}</span>{data.hidden_triggers.join(t("agent.deep.join_sep"))}</p>
                       )}
                       {Array.isArray(data.preventive_safeguards) && data.preventive_safeguards.length > 0 && (
-                        <p><span className="font-medium text-on-surface">预防熔断动作：</span>{data.preventive_safeguards.join("；")}</p>
+                        <p><span className="font-medium text-on-surface">{t("agent.deep.safeguards")}</span>{data.preventive_safeguards.join(t("agent.deep.join_sep"))}</p>
                       )}
                     </div>
                   )}
@@ -333,14 +350,14 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
         )}
         {(run.error || run.stopReason) && (
           <div className="mt-2 text-2xs text-amber-700">
-            {run.error || `停止原因：${run.stopReason}`}
+            {run.error || t("agent.deep.stop_reason", { reason: run.stopReason ?? "" })}
           </div>
         )}
         {run.usage && (
           <div className="mt-2 text-right text-[10px] text-on-surface-variant/40">
-            {run.usage.elapsedSeconds !== undefined ? `${run.usage.elapsedSeconds.toFixed(1)}s` : ""}
-            {run.usage.modelCalls !== undefined ? `${run.usage.elapsedSeconds !== undefined ? " · " : ""}${run.usage.modelCalls} 次模型调用` : ""}
-            {run.usage.toolCalls !== undefined ? ` · ${run.usage.toolCalls} 次工具交互` : ""}
+            {run.usage.elapsedSeconds !== undefined ? t("agent.deep.usage_elapsed", { seconds: run.usage.elapsedSeconds.toFixed(1) }) : ""}
+            {run.usage.modelCalls !== undefined ? `${run.usage.elapsedSeconds !== undefined ? " · " : ""}${t("agent.deep.usage_models_n", { count: run.usage.modelCalls })}` : ""}
+            {run.usage.toolCalls !== undefined ? t("agent.deep.usage_tools_n", { count: run.usage.toolCalls }) : ""}
           </div>
         )}
       </div>

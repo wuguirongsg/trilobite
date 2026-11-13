@@ -8,25 +8,26 @@ import {
   Layers,
   MinusCircle,
 } from "lucide-react";
+import { useT, type I18nKey } from "../../i18n";
 import type { AnalysisCheckpoint, AnalysisClaimKind, AnalysisOutline, AnalysisStepStatus } from "./types";
 
-const METHOD_LABELS: Record<string, string> = {
-  systems_thinking: "系统思考",
-  first_principles: "第一性原理",
-  critical_thinking: "批判性思维",
+const METHOD_KEYS: Record<string, I18nKey> = {
+  systems_thinking: "agent.deep.method_systems",
+  first_principles: "agent.deep.method_first",
+  critical_thinking: "agent.deep.method_critical",
 };
 
-const COMPLEXITY_LABELS: Record<string, string> = {
-  simple: "轻档",
-  moderate: "中档",
-  deep: "深档",
+const COMPLEXITY_KEYS: Record<string, I18nKey> = {
+  simple: "agent.acard.level_simple",
+  moderate: "agent.acard.level_moderate",
+  deep: "agent.acard.level_deep",
 };
 
-const KIND_LABELS: Record<AnalysisClaimKind, string> = {
-  fact: "事实",
-  inference: "推断",
-  assumption: "假设",
-  unknown: "未知",
+const KIND_KEYS: Record<AnalysisClaimKind, I18nKey> = {
+  fact: "agent.acard.ev_fact",
+  inference: "agent.acard.ev_inference",
+  assumption: "agent.acard.ev_assumption",
+  unknown: "agent.acard.ev_unknown",
 };
 
 /** 主张按可信度分层：事实最实、未知最虚，靠色阶而不是编号区分。 */
@@ -36,11 +37,6 @@ const KIND_STYLES: Record<AnalysisClaimKind, string> = {
   assumption: "bg-on-surface-variant/10 text-on-surface-variant/65",
   unknown: "bg-on-surface-variant/8 text-on-surface-variant/45",
 };
-
-function methodLabel(method: string | null | undefined): string | null {
-  if (!method) return null;
-  return METHOD_LABELS[method] ?? method;
-}
 
 function stepIcon(status: AnalysisStepStatus) {
   if (status === "completed") return <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-primary" />;
@@ -92,16 +88,19 @@ function PanelSection({
 }
 
 export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline }) {
-  const method = methodLabel(snapshot.method);
+  const t = useT();
+  const methodKey = snapshot.method ? METHOD_KEYS[snapshot.method] : undefined;
+  const method = methodKey ? t(methodKey) : (snapshot.method ?? null);
   // 防御历史/异常数据：字段可能缺失，兜底避免整块渲染崩溃。
   const steps = snapshot.steps ?? [];
-  const complexity = snapshot.complexity ? COMPLEXITY_LABELS[snapshot.complexity] ?? snapshot.complexity : null;
+  const complexityKey = snapshot.complexity ? COMPLEXITY_KEYS[snapshot.complexity] : undefined;
+  const complexity = complexityKey ? t(complexityKey) : (snapshot.complexity ?? null);
   return (
     <div className="w-full overflow-hidden rounded-xl border border-primary/20 bg-primary/5">
       <div className="px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <BrainCircuit size={13} className="text-primary/80" aria-hidden />
-          <span className="text-2xs font-bold uppercase tracking-widest text-primary/70">分析方向</span>
+          <span className="text-2xs font-bold uppercase tracking-widest text-primary/70">{t("agent.acard.directions")}</span>
           {method && <span className="text-2xs text-on-surface-variant/45">{method}</span>}
           {complexity && <span className="text-2xs text-on-surface-variant/45">{complexity}</span>}
         </div>
@@ -114,7 +113,7 @@ export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline })
             <div className="min-w-0">
               <span className={`text-xs ${step.status === "completed" || step.status === "skipped" ? "text-on-surface-variant/50" : "text-on-surface"}`}>
                 {step.title}
-                {step.status === "skipped" && <span className="ml-1 text-2xs">已跳过</span>}
+                {step.status === "skipped" && <span className="ml-1 text-2xs">{t("agent.acard.skipped")}</span>}
               </span>
               {step.purpose && step.status === "pending" && (
                 <p className="mt-0.5 text-2xs text-on-surface-variant/45">{step.purpose}</p>
@@ -131,7 +130,9 @@ export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline })
 }
 
 export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }) {
-  const method = methodLabel(snapshot.method);
+  const t = useT();
+  const methodKey = snapshot.method ? METHOD_KEYS[snapshot.method] : undefined;
+  const method = methodKey ? t(methodKey) : (snapshot.method ?? null);
   // 防御历史/异常数据：数组字段可能缺失，统一在消费点兜底，避免整块渲染崩溃。
   const claims = snapshot.claims ?? [];
   const evidence = snapshot.evidence ?? [];
@@ -155,12 +156,13 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
         question: undefined as string | undefined,
         report: slot,
       }));
-  const complexity = snapshot.complexity ? COMPLEXITY_LABELS[snapshot.complexity] ?? snapshot.complexity : null;
+  const complexityKey = snapshot.complexity ? COMPLEXITY_KEYS[snapshot.complexity] : undefined;
+  const complexity = complexityKey ? t(complexityKey) : (snapshot.complexity ?? null);
   const stats = [
-    claims.length > 0 ? `${claims.length} 主张` : "",
-    evidence.length > 0 ? `${evidence.length} 证据` : "",
-    objections.length > 0 ? `${objections.length} 反例` : "",
-    unresolvedQuestions.length > 0 ? `${unresolvedQuestions.length} 未决` : "",
+    claims.length > 0 ? t("agent.acard.claims_count", { count: claims.length }) : "",
+    evidence.length > 0 ? t("agent.acard.evidence_count", { count: evidence.length }) : "",
+    objections.length > 0 ? t("agent.acard.objections_count", { count: objections.length }) : "",
+    unresolvedQuestions.length > 0 ? t("agent.acard.unresolved_count", { count: unresolvedQuestions.length }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -173,7 +175,7 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-on-surface">分析结果</span>
+            <span className="text-xs font-semibold text-on-surface">{t("agent.acard.result")}</span>
             {method && <Tag>{method}</Tag>}
             {complexity && <Tag>{complexity}</Tag>}
           </div>
@@ -188,16 +190,20 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {snapshot.judgement && (
-        <PanelSection title="为什么不展开" icon={<HelpCircle size={12} />} tone="muted">
+        <PanelSection title={t("agent.acard.why_not")} icon={<HelpCircle size={12} />} tone="muted">
           <p className="text-xs leading-relaxed text-on-surface-variant/75">{snapshot.judgement}</p>
         </PanelSection>
       )}
 
       {slotRows.length > 0 && (
-        <PanelSection title="方法维度" count={slotRows.filter((row) => row.report?.status === "done").length} icon={<Layers size={12} />}>
+        <PanelSection title={t("agent.acard.dimensions")} count={slotRows.filter((row) => row.report?.status === "done").length} icon={<Layers size={12} />}>
           {slotRows.map((row) => {
             const status = row.report?.status;
-            const statusLabel = status === "done" ? "已检验" : status === "skipped" ? "已跳过" : "未涉及";
+            const statusLabel = status === "done"
+              ? t("agent.acard.status_done")
+              : status === "skipped"
+                ? t("agent.acard.status_skipped")
+                : t("agent.acard.status_untouched");
             const icon = status === "done"
               ? <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-primary" />
               : status === "skipped"
@@ -227,11 +233,11 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {claims.length > 0 && (
-        <PanelSection title="主张" count={claims.length} icon={<Layers size={12} />}>
+        <PanelSection title={t("agent.acard.sec_claims")} count={claims.length} icon={<Layers size={12} />}>
           {claims.map((claim, index) => (
             <div key={`${claim.kind}-${index}`} className="flex items-start gap-2">
               <span className={`mt-px shrink-0 rounded px-1.5 py-px text-[10px] font-medium leading-4 ${KIND_STYLES[claim.kind] ?? KIND_STYLES.inference}`}>
-                {KIND_LABELS[claim.kind] ?? claim.kind}
+                {t(KIND_KEYS[claim.kind] ?? KIND_KEYS.inference)}
               </span>
               <span className="min-w-0 text-xs leading-relaxed text-on-surface">{claim.text}</span>
             </div>
@@ -240,7 +246,7 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {evidence.length > 0 && (
-        <PanelSection title="证据" count={evidence.length} icon={<FileText size={12} />}>
+        <PanelSection title={t("agent.acard.sec_evidence")} count={evidence.length} icon={<FileText size={12} />}>
           {evidence.map((item, index) => (
             <div key={`${item.text}-${index}`} className="flex items-start gap-2">
               <span className="mt-0.5 w-4 shrink-0 text-center text-[10px] font-medium text-on-surface-variant/35">
@@ -256,7 +262,7 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {objections.length > 0 && (
-        <PanelSection title="反例 / 竞争性解释" count={objections.length} icon={<AlertTriangle size={12} />} tone="warn">
+        <PanelSection title={t("agent.acard.sec_objections")} count={objections.length} icon={<AlertTriangle size={12} />} tone="warn">
           {objections.map((item) => (
             <div key={item} className="flex items-start gap-2">
               <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-error/50" />
@@ -267,7 +273,7 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {uncoveredSteps.length > 0 && (
-        <PanelSection title="未覆盖步骤" count={uncoveredSteps.length} icon={<Circle size={12} />} tone="muted">
+        <PanelSection title={t("agent.acard.sec_uncovered")} count={uncoveredSteps.length} icon={<Circle size={12} />} tone="muted">
           {uncoveredSteps.map((item) => (
             <div key={item} className="text-xs leading-relaxed text-on-surface-variant/70">{item}</div>
           ))}
@@ -275,7 +281,7 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
       )}
 
       {unresolvedQuestions.length > 0 && (
-        <PanelSection title="未决问题" count={unresolvedQuestions.length} icon={<HelpCircle size={12} />}>
+        <PanelSection title={t("agent.acard.sec_unresolved")} count={unresolvedQuestions.length} icon={<HelpCircle size={12} />}>
           {unresolvedQuestions.map((item) => (
             <div key={item} className="flex items-start gap-2">
               <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-on-surface-variant/35" />

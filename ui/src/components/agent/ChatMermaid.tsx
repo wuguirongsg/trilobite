@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { renderDiagram } from "../../lib/diagrams/mermaidRenderer";
 import { DiagramLightbox } from "../../lib/blocks/DiagramLightbox";
+import { useT } from "../../i18n";
 import { useDiagramStyleStore } from "../../stores/diagramStyleStore";
 import { useThemeStore } from "../../stores/themeStore";
 
 export function ChatMermaid({ code, pending }: { code: string; pending?: boolean }) {
+  const t = useT();
   const resolvedTheme = useThemeStore((state) => state.resolved);
   const mermaidStyle = useDiagramStyleStore((state) => state.config.mermaid);
   const [svg, setSvg] = useState("");
@@ -53,12 +55,12 @@ export function ChatMermaid({ code, pending }: { code: string; pending?: boolean
               onClick={() => setLightboxOpen(true)}
               className="ml-auto rounded border border-outline-variant/40 px-2 py-0.5 text-[11px] text-on-surface-variant hover:bg-surface-container"
             >
-              放大查看
+              {t("agent.diagram.zoom")}
             </button>
           )}
         </div>
         {pending ? (
-          <div className="px-3 py-2 text-[11px] text-on-surface-variant/60 font-mono">图表绘制中…</div>
+          <div className="px-3 py-2 text-[11px] text-on-surface-variant/60 font-mono">{t("agent.diagram.drawing")}</div>
         ) : err ? (
           <pre className="px-3 py-2 text-[11px] font-mono text-error/80 whitespace-pre-wrap overflow-x-auto">
             {err}
@@ -70,7 +72,7 @@ export function ChatMermaid({ code, pending }: { code: string; pending?: boolean
             <div dangerouslySetInnerHTML={{ __html: svg }} />
           </div>
         ) : (
-          <div className="p-3 text-[11px] text-on-surface-variant/40 text-center select-none">渲染中…</div>
+          <div className="p-3 text-[11px] text-on-surface-variant/40 text-center select-none">{t("agent.diagram.rendering")}</div>
         )}
       </div>
       {lightboxOpen && (
