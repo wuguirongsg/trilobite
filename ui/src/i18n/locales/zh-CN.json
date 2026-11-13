@@ -116,6 +116,17 @@
     "hide_window": "隐藏到托盘",
     "about": "关于 Trilobite"
   },
+  "search": {
+    "placeholder": "搜索工作区文件...",
+    "searching": "搜索中...",
+    "no_matches": "没有匹配的文件",
+    "hint": "输入关键词搜索当前工作区的文本与代码",
+    "untitled": "无标题",
+    "results": "{{count}} 条结果",
+    "nav_move": "↑↓ 移动",
+    "nav_open": "Enter 打开",
+    "nav_close": "Esc 关闭"
+  },
   "topbar": {
     "apps": "应用",
     "browser": "浏览器",

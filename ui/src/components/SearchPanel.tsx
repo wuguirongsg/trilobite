@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Search, X } from "lucide-react";
+import { useT } from "../i18n";
 import { api } from "../lib/tauri";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore } from "../stores/uiStore";
@@ -26,6 +27,7 @@ function highlight(text: string, query: string): React.ReactNode {
 }
 
 export default function SearchPanel({ open, onClose }: SearchPanelProps) {
+  const t = useT();
   const [text, setText] = useState("");
   const [results, setResults] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -128,7 +130,7 @@ export default function SearchPanel({ open, onClose }: SearchPanelProps) {
             ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="搜索工作区文件..."
+            placeholder={t("search.placeholder")}
             className="flex-1 bg-transparent text-on-surface placeholder:text-on-surface-variant outline-none text-sm"
           />
           <button onClick={handleClose} className="text-on-surface-variant hover:text-on-surface transition-colors">
@@ -140,7 +142,7 @@ export default function SearchPanel({ open, onClose }: SearchPanelProps) {
         <div className="overflow-y-auto max-h-[50vh]">
           {loading && (
             <div className="flex items-center justify-center py-8 text-on-surface-variant text-sm">
-              搜索中...
+              {t("search.searching")}
             </div>
           )}
           {!loading && error && (
@@ -148,12 +150,12 @@ export default function SearchPanel({ open, onClose }: SearchPanelProps) {
           )}
           {!loading && !error && results.length === 0 && text.trim() && (
             <div className="flex items-center justify-center py-8 text-on-surface-variant text-sm">
-              没有匹配的文件
+              {t("search.no_matches")}
             </div>
           )}
           {!loading && !error && results.length === 0 && !text.trim() && (
             <div className="flex items-center justify-center py-6 text-on-surface-variant text-xs">
-              输入关键词搜索当前工作区的文本与代码
+              {t("search.hint")}
             </div>
           )}
           {results.map((hit, idx) => (
@@ -168,7 +170,7 @@ export default function SearchPanel({ open, onClose }: SearchPanelProps) {
               <div className="flex items-start justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-on-surface leading-tight">
                   <FileText size={14} className="shrink-0 text-on-surface-variant" />
-                  {highlight(hit.title || "无标题", text)}
+                  {highlight(hit.title || t("search.untitled"), text)}
                 </span>
               </div>
               <div className="mt-1 truncate pl-[22px] text-xs text-on-surface-variant">{hit.id}</div>
@@ -179,11 +181,11 @@ export default function SearchPanel({ open, onClose }: SearchPanelProps) {
         {/* 底部提示 */}
         {results.length > 0 && (
           <div className="px-4 py-2 flex items-center justify-between text-xs text-on-surface-variant border-t border-outline bg-surface-container">
-            <span>{results.length} 条结果</span>
+            <span>{t("search.results", { count: results.length })}</span>
             <span className="flex items-center gap-3">
-              <span>↑↓ 移动</span>
-              <span>Enter 打开</span>
-              <span>Esc 关闭</span>
+              <span>{t("search.nav_move")}</span>
+              <span>{t("search.nav_open")}</span>
+              <span>{t("search.nav_close")}</span>
             </span>
           </div>
         )}

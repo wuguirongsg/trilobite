@@ -116,6 +116,17 @@
     "hide_window": "Hide to tray",
     "about": "About Trilobite"
   },
+  "search": {
+    "placeholder": "Search workspace files…",
+    "searching": "Searching…",
+    "no_matches": "No matching files",
+    "hint": "Type a keyword to search text and code in this workspace",
+    "untitled": "Untitled",
+    "results": "{{count}} results",
+    "nav_move": "↑↓ move",
+    "nav_open": "Enter to open",
+    "nav_close": "Esc to close"
+  },
   "topbar": {
     "apps": "Apps",
     "browser": "Browser",
