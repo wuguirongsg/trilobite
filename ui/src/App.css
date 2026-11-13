@@ -702,6 +702,78 @@ select.border:focus {
   line-height: 19px;
 }
 
+/* ── Windows：设置界面字号整体 +1 档（仅 Windows；其它平台不受影响）──────
+ * 作用域锚点 `.settings-page` 是 SettingsPage 的根节点（全项目唯一使用点），
+ * 因此只覆盖设置页（左侧导航 + 所有 Tab 内容），不波及工作区 / 侧栏 / Agent 对话。
+ *
+ * 为什么 Windows 需要单独放大：`:root` 的 font-size 是 14px，Tailwind 的 rem 字号
+ * token 在这里被压成 text-xs = 10.5px、text-sm = 12.25px；同一串中文在微软雅黑下
+ * 比 macOS 的苹方更瘦，10–12px 的设置项标签 / 说明文字就明显读不清。
+ *
+ * 档位映射与上面的 `.agent-conversation` 完全一致，保证两块区域观感统一：
+ *   10（text-2xs、text-[10px]）→ 11 ｜ 10.5（text-xs）与 11（text-[11px]）→ 12
+ *   12（text-[12px]）→ 13 ｜ 12.25（text-sm）→ 13
+ *   14（text-base）→ 15 ｜ 15.75（text-lg）→ 17 ｜ 17.5（text-xl）→ 19
+ *   .agent-md（技能正文预览，自身 14px）→ 15，标题 16/14/13 → 17/15/14
+ * 只动 font-size 与（未显式写 leading-* 时的）line-height，不动 padding / gap / 图标尺寸，
+ * 避免把「放大字号」做成「整体缩放」。
+ */
+:root[data-platform="windows"] .settings-page .text-2xs,
+:root[data-platform="windows"] .settings-page .text-\[10px\] {
+  font-size: 11px;
+}
+:root[data-platform="windows"] .settings-page .text-xs,
+:root[data-platform="windows"] .settings-page .text-\[11px\] {
+  font-size: 12px;
+}
+:root[data-platform="windows"] .settings-page .text-\[12px\] {
+  font-size: 13px;
+}
+:root[data-platform="windows"] .settings-page .text-sm {
+  font-size: 13px;
+}
+:root[data-platform="windows"] .settings-page .text-base {
+  font-size: 15px;
+}
+:root[data-platform="windows"] .settings-page .text-lg {
+  font-size: 17px;
+}
+:root[data-platform="windows"] .settings-page .text-xl {
+  font-size: 19px;
+}
+:root[data-platform="windows"] .settings-page .agent-md {
+  font-size: 15px;
+}
+:root[data-platform="windows"] .settings-page .agent-md h1 {
+  font-size: 17px;
+}
+:root[data-platform="windows"] .settings-page .agent-md h2 {
+  font-size: 15px;
+}
+:root[data-platform="windows"] .settings-page .agent-md h3 {
+  font-size: 14px;
+}
+
+/* 行高兜底：规则同上（具名 token 的 rem 行高会随字号放大而塌，已写 leading-* 的不碰）。 */
+:root[data-platform="windows"] .settings-page .text-2xs:not([class*="leading-"]) {
+  line-height: 15px;
+}
+:root[data-platform="windows"] .settings-page .text-xs:not([class*="leading-"]) {
+  line-height: 16px;
+}
+:root[data-platform="windows"] .settings-page .text-sm:not([class*="leading-"]) {
+  line-height: 19px;
+}
+:root[data-platform="windows"] .settings-page .text-base:not([class*="leading-"]) {
+  line-height: 22px;
+}
+:root[data-platform="windows"] .settings-page .text-lg:not([class*="leading-"]) {
+  line-height: 26px;
+}
+:root[data-platform="windows"] .settings-page .text-xl:not([class*="leading-"]) {
+  line-height: 26px;
+}
+
 .dark {
   --ink-primary: #00ff9d;
   --ink-on-primary: #070a0e;

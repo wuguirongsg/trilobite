@@ -1,3 +1,4 @@
+[2026-11-13 15:14] FIX Windows 设置界面字号整体 +1 档：根因是 `:root` font-size 14px 把 Tailwind 的 rem token 压成 text-xs 10.5px / text-sm 12.25px，同一中文在微软雅黑下比苹方更瘦；在 App.css 紧接 `.agent-conversation` 之后新增 `:root[data-platform="windows"] .settings-page` 覆盖（档位映射一致，只改 font-size 与未显式 leading-* 时的 line-height，作用域仅设置页根节点）。tsc 0 错、`vite build` 通过；Chromium 加载 dist 产物实测 mac→win 逐档 +1、作用域外元素不变。原生窗口观感待重载确认，features 不变，0.4.77→0.4.78 → ../../docs/testing/2026-11-13-settings-windows-font-size.md
 [2026-11-12 16:13] DECISION DESIGN/proposed Omni非连续视频Agent必要前置：桌面+明确指令先ASR/视觉/工具/TTS，原始声音与音画关系按任务验证增益，普通Omni输出文本且不等于Realtime。仅方案，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
 
 [2026-11-12 16:08] DECISION DESIGN/proposed 视频Agent候选扩展Qwen普通Flash/GLM/MiMo/MiniMax：核对视频与工具能力，区分音轨、持续采集、分段循环和Realtime，按实际端点验证。未实现/采集/模型实测，版本/Sprint/features不变 → decisions/2026-11-12-video-agent-provider-capabilities.md
