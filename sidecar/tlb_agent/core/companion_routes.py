@@ -102,6 +102,17 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
         focus = next(g for g in agenda['goals'] if g['goal_id'] == selected['goal_id'])
     pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
     running = next((n for n in pending if n["status"] == "running"), None)
+    # 每目标累计成本。先度量再谈预算：界面要能看到「这个目标烧了多少」。
+    try:
+        from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+        supervisor = get_chat_supervisor()
+        focus["cost"] = supervisor.get_store().cost_summary(
+            supervisor.companion_run_ids(focus["goal_id"]))
+        for goal in agenda["goals"]:
+            goal["cost"] = supervisor.get_store().cost_summary(
+                supervisor.companion_run_ids(goal["goal_id"]))
+    except Exception:  # noqa: BLE001 - 度量缺失不能让目标状态整体不可读
+        focus.setdefault("cost", None)
     awaiting = running and running["task_id"]
     with CompanionGoalStore(desires.db_path).connect() as conn:
         has_tasks = conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone()
@@ -157,6 +168,7 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
             "pause_reason": reason,
             "tension": len(pending) / len(focus["nodes"]) if focus["nodes"] else 0,
             "cycle_no": focus["cycle_no"], "waiting_task_id": running["task_id"] if running else None,
+            "cost": focus.get("cost"),
             "next_wake_at": focus["next_wake_at"], "updated_at": focus["updated_at"], "goal_agenda": agenda}
 
 

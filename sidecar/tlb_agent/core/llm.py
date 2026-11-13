@@ -38,6 +38,14 @@ LOCAL_PROVIDERS = frozenset({"ollama", "llama_cpp", "llamacpp", "local", "lmstud
 _LOCAL_PROVIDERS = LOCAL_PROVIDERS
 _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
+# 云端请求的兜底时限。本地模型早已显式设了 timeout，云端却依赖各 SDK 的默认值：
+# openai 默认 600s、anthropic 默认 600s、google 默认无上限，且流式请求一旦服务端
+# 停止发送，连接会一直挂着。认知轮等待的是「这一轮什么时候结束」，没有上限就
+# 会让 tick 与整个目标一起停在一次挂起的请求上。
+_CLOUD_REQUEST_TIMEOUT_SECONDS = 600
+# 流式中断检测：两次 chunk 之间超过这个时间视为连接已死。单独设它，是因为总时限
+# 管不住「一直有输出但永远不结束」的慢速流。
+_CLOUD_STREAM_CHUNK_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
 _llm_session_id: ContextVar[str | None] = ContextVar("tlb_llm_session_id", default=None)
 # 对话级模型绑定：由 run_chat 在回合开始时按 session_id 解析后绑定。
@@ -214,6 +222,26 @@ def _restore_deepseek_reasoning_content(
     for request in request_assistants:
         request.setdefault("reasoning_content", "")
     return payload
+
+
+def _cloud_timeouts(client: str) -> dict:
+    """Request deadline per SDK, keyed by the field name that client actually accepts.
+
+    Each LangChain chat client names this differently (``request_timeout`` /
+    ``default_request_timeout`` / ``timeout``); passing all three would push the
+    strangers into ``model_kwargs`` and ship them to the provider as unknown params.
+    Only the field the client declares is returned, so an explicit override placed
+    in ``model_kwargs`` still wins via ``setdefault`` at the call site.
+    """
+    if client == "anthropic":
+        return {"default_request_timeout": _CLOUD_REQUEST_TIMEOUT_SECONDS}
+    if client == "gemini":
+        return {"timeout": _CLOUD_REQUEST_TIMEOUT_SECONDS}
+    # openai / deepseek / openai_compatible
+    return {
+        "request_timeout": _CLOUD_REQUEST_TIMEOUT_SECONDS,
+        "stream_chunk_timeout": _CLOUD_STREAM_CHUNK_TIMEOUT_SECONDS,
+    }
 
 
 def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
@@ -438,6 +466,8 @@ def _build_chat_model(
                 kwargs["base_url"] = base_url.rstrip("/").removesuffix("/v1")
         if api_key:
             kwargs["api_key"] = api_key
+        for key, value in _cloud_timeouts("anthropic").items():
+            kwargs.setdefault(key, value)
         return _anthropic_chat_model(**kwargs)
 
     if adapter.client == "gemini":
@@ -456,6 +486,8 @@ def _build_chat_model(
         if _uses_opencode_go(provider, base_url):
             # google 客户端用 additional_headers，而不是 default_headers。
             kwargs["additional_headers"] = _opencode_default_headers(session_id)
+        for key, value in _cloud_timeouts("gemini").items():
+            kwargs.setdefault(key, value)
         return ChatGoogleGenerativeAI(**kwargs)  # type: ignore[arg-type]
 
     if adapter.client == "deepseek":
@@ -467,6 +499,8 @@ def _build_chat_model(
         _attach_opencode_headers(kwargs, provider, base_url, session_id)
         if routed_provider == "opencode":
             kwargs["stream_usage"] = True
+        for key, value in _cloud_timeouts("deepseek").items():
+            kwargs.setdefault(key, value)
         return _deepseek_chat_model(**kwargs)
 
     from langchain_openai import ChatOpenAI
@@ -474,6 +508,11 @@ def _build_chat_model(
         provider, model, api_key, base_url, session_id=session_id
     )
     kwargs.update(resolved.model_kwargs)
+    # 本地模型已在 _openai_compatible_kwargs 里设了更紧的 timeout；再补一次
+    # request_timeout 会与 timeout 别名撞车（同一字段两个值），所以只补云端。
+    if provider not in _LOCAL_PROVIDERS:
+        for key, value in _cloud_timeouts("openai").items():
+            kwargs.setdefault(key, value)
     if adapter.use_responses_api:
         # Grok / GPT Luna / Muse Spark 只提供 OpenAI Responses 协议，用
         # chat/completions 会报 401「not supported for format oa-compat」。

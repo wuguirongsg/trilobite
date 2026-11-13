@@ -493,14 +493,32 @@ class CompanionGoalRuntime:
         """
         from tlb_agent.core.companion_goal_status import project
         from tlb_agent.core.companion_goal_state import read_state, summary
+        from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+        supervisor = get_chat_supervisor()
         goals = []
         for goal in self.store.active_goals():
             state = read_state(self.store, goal['goal_id'])
             goal = state['goal']
             run_id = goal.get("inflight_run_id")
             run_active = bool(run_id) and self._run_in_flight(run_id)
-            goals.append({**project(goal, state['nodes'], run_active), 'runtime_state': summary(state)})
+            goals.append({**project(goal, state['nodes'], run_active),
+                          'runtime_state': summary(state),
+                          'cost': self._goal_cost(supervisor, goal['goal_id'])})
         return {"goals": goals, "generated_at": time.time()}
+
+    @staticmethod
+    def _goal_cost(supervisor, goal_id: str) -> dict:
+        """这个目标累计花掉的模型调用与 token。
+
+        先度量、后预算：没有这组数，任何「每轮限额」都只能拍脑袋定。
+        """
+        try:
+            run_ids = supervisor.companion_run_ids(goal_id)
+            return supervisor.get_store().cost_summary(run_ids)
+        except Exception:  # noqa: BLE001 - 度量缺失不应让状态投影整体失败
+            logger.exception("goal cost summary failed: %s", goal_id)
+            return {"runs": 0, "model_calls": 0, "input_tokens": 0, "output_tokens": 0,
+                    "cache_read_tokens": 0, "measured_runs": 0}
 
     def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None,
              outcome: str | None = None) -> None:

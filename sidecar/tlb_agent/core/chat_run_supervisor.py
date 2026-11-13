@@ -40,6 +40,11 @@ _UPDATABLE_COLUMNS = {"status", "started_at", "finished_at", "cancel_requested",
 # thought 拼成一个块渲染（streamBlocks.ts），重连后的粒度变化不影响观感。
 _THOUGHT_FLUSH_CHARS = 1024
 _THOUGHT_FLUSH_SECONDS = 0.4
+# 伙伴 lane 的轮次墙钟上限。云端请求超时只能保证「单次模型调用」不会永远挂着，
+# 管不住「一轮里几十次调用叠加」——一轮跑了两小时，目标的下一次唤醒就被它一直占住。
+# 只约束 companion_a/companion_b：用户自己的对话不该因为跑得久而被打断。
+_COMPANION_TURN_WALL_CLOCK_SECONDS = 45 * 60
+_WALL_CLOCK_LANES = ("companion_a", "companion_b")
 # append_event 用 json.dumps 落库，type 恒为第一个键，因此可用前缀匹配裁剪，
 # 不必逐行解析 JSON。
 _THOUGHT_EVENT_PREFIX = '{"type": "thought"%'
@@ -87,6 +92,11 @@ class ChatRunRecord:
     lane_kind: str = "chat"
     lane_id: str = ""
     task_id: str | None = None
+    # 成本口径；None 表示这一轮没有模型调用（或尚未结算），要与 0 token 区分开。
+    model_calls: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -103,6 +113,10 @@ class ChatRunRecord:
             "lane_kind": self.lane_kind,
             "lane_id": self.lane_id,
             "task_id": self.task_id,
+            "model_calls": self.model_calls,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "cache_read_tokens": self.cache_read_tokens,
         }
 
 
@@ -121,6 +135,10 @@ def _row_to_record(row: sqlite3.Row) -> ChatRunRecord:
         lane_kind=row["lane_kind"],
         lane_id=row["lane_id"],
         task_id=row["task_id"],
+        model_calls=row["model_calls"],
+        input_tokens=row["input_tokens"],
+        output_tokens=row["output_tokens"],
+        cache_read_tokens=row["cache_read_tokens"],
     )
 
 
@@ -135,6 +153,12 @@ class ChatRunStore:
                 ("lane_kind", "TEXT NOT NULL DEFAULT 'chat'"),
                 ("lane_id", "TEXT NOT NULL DEFAULT ''"),
                 ("task_id", "TEXT"),
+                # 每轮的成本口径。之前只数工具调用次数，模型调用与 token 从来没落库，
+                # 于是「这一轮花了多少」只能靠翻 4 万条 context_usage 事件现算。
+                ("model_calls", "INTEGER"),
+                ("input_tokens", "INTEGER"),
+                ("output_tokens", "INTEGER"),
+                ("cache_read_tokens", "INTEGER"),
             ):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE chat_runs ADD COLUMN {name} {definition}")
@@ -259,6 +283,72 @@ class ChatRunStore:
                 (seq, run_id),
             )
             return seq
+
+    def record_cost(self, run_id: str) -> dict | None:
+        """把本轮的成本口径算出来并落在 run 行上。
+
+        口径来自 run 自己的 context_usage 事件：``current.source == 'estimate'``
+        是每次模型调用开始时的快照，``exact`` 是拿到真实 usage 后的同一次调用。
+        因此调用次数 = ``estimate`` 条数，token 取末条的 ``run_total``（累计值）。
+
+        为什么落库而不是每次现算：这些事件单轮就有上百条，跨轮统计要扫数万行；
+        而「每轮成本」是要长期观察、做预算基线的指标，必须能直接按列聚合。
+
+        直写而不用 ``update_run``：那个方法按 ``_UPDATABLE_COLUMNS`` 白名单过滤，
+        成本列不在其中，走它会被静默丢弃、看起来「做了」实际没写。
+        """
+        prefix = '{"type": "context_usage"%'
+        with self._connect() as conn:
+            calls = conn.execute(
+                "SELECT COUNT(*) FROM chat_run_events WHERE run_id=? AND event LIKE ? "
+                "  AND json_extract(event,'$.current.source')='estimate'",
+                (run_id, prefix),
+            ).fetchone()[0]
+            # run_total 是累计值且只随事件增长，取 seq 最大的一条就是全轮总数。
+            totals = conn.execute(
+                "SELECT json_extract(event,'$.run_total.input_tokens') AS i, "
+                "       json_extract(event,'$.run_total.output_tokens') AS o, "
+                "       json_extract(event,'$.run_total.cache_read_tokens') AS c "
+                "FROM chat_run_events WHERE run_id=? AND event LIKE ? "
+                "ORDER BY seq DESC LIMIT 1",
+                (run_id, prefix),
+            ).fetchone()
+            if not calls:
+                return {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+            cost = {
+                "model_calls": int(calls),
+                "input_tokens": int((totals["i"] if totals else 0) or 0),
+                "output_tokens": int((totals["o"] if totals else 0) or 0),
+                "cache_read_tokens": int((totals["c"] if totals else 0) or 0),
+            }
+            conn.execute(
+                "UPDATE chat_runs SET model_calls=?, input_tokens=?, output_tokens=?, "
+                "cache_read_tokens=? WHERE run_id=?",
+                (cost["model_calls"], cost["input_tokens"], cost["output_tokens"],
+                 cost["cache_read_tokens"], run_id),
+            )
+        return cost
+
+    def cost_summary(self, run_ids: list[str]) -> dict:
+        """汇总若干 run 的成本。没有成本的 run（未结算或零调用）不参与平均。"""
+        if not run_ids:
+            return {"runs": 0, "model_calls": 0, "input_tokens": 0, "output_tokens": 0,
+                    "cache_read_tokens": 0, "measured_runs": 0}
+        chunks = ",".join("?" * len(run_ids))
+        with self._connect() as conn:
+            row = conn.execute(
+                f"SELECT COUNT(*) AS runs, "
+                f"  COALESCE(SUM(model_calls),0) AS calls, "
+                f"  COALESCE(SUM(input_tokens),0) AS i, "
+                f"  COALESCE(SUM(output_tokens),0) AS o, "
+                f"  COALESCE(SUM(cache_read_tokens),0) AS c, "
+                f"  COUNT(model_calls) AS measured "
+                f"FROM chat_runs WHERE run_id IN ({chunks})",
+                run_ids,
+            ).fetchone()
+        return {"runs": int(row["runs"]), "model_calls": int(row["calls"]),
+                "input_tokens": int(row["i"]), "output_tokens": int(row["o"]),
+                "cache_read_tokens": int(row["c"]), "measured_runs": int(row["measured"])}
 
     def prune_thought_events(self, keep_days: int = 7) -> int:
         """删除 keep_days 前、已终结 run 的 thought 事件，返回删除行数。
@@ -646,10 +736,34 @@ class ChatRunSupervisor:
         )
         return StartResult(kind="started", run=record)
 
+    async def _enforce_wall_clock(self, run_id: str, req) -> None:
+        """终止跑太久的伙伴轮次。
+
+        为什么要一个独立的 watchdog 而不是 ``asyncio.wait_for``：wait_for 到点会
+        向 run 抛 CancelledError，而 ``_run`` 把 CancelledError 一律当作「用户取消」
+        ——那样超时会变成不重试、不消耗预算，目标是永久停摆而不是重试。这里先打下
+        标记再取消，让收尾分支能区分「用户取消」与「我们自己叫停」。
+        """
+        try:
+            await asyncio.sleep(_COMPANION_TURN_WALL_CLOCK_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        record = self._store.get_run(run_id)
+        if record is None or record.status not in ACTIVE_STATUSES:
+            return
+        setattr(req, "_wall_clock_exceeded", True)
+        task = self._tasks.get(run_id)
+        if task is not None and not task.done():
+            task.cancel()
+
     async def _run(self, req, admission, runner=None) -> None:
         run_id = req.run_id
         from tlb_agent.core.companion_execution import bind_control_event_sink, reset_control_event_sink
         control_token = bind_control_event_sink(lambda event: self._emit(run_id, event))
+        watchdog = None
+        queued_record = self._store.get_run(run_id)
+        if queued_record is not None and queued_record.lane_kind in _WALL_CLOCK_LANES:
+            watchdog = asyncio.create_task(self._enforce_wall_clock(run_id, req))
         try:
             record = self._store.get_run(run_id)
             if record is not None and record.cancel_requested:
@@ -679,9 +793,20 @@ class ChatRunSupervisor:
                 self._store.update_run(run_id, status="completed", finished_at=time.time())
                 self._log_terminal(run_id, req, "chat.run.completed")
         except asyncio.CancelledError:
-            self._store.update_run(run_id, status="cancelled", finished_at=time.time())
-            self._emit(run_id, {"type": "cancelled"})
-            self._log_terminal(run_id, req, "chat.run.cancelled")
+            if getattr(req, "_wall_clock_exceeded", False):
+                # 是我们自己叫停的：记为 failed，让它按退避重试，而不是像用户取消
+                # 那样不重试地把目标挂住。
+                message = (f"本轮超过 {_COMPANION_TURN_WALL_CLOCK_SECONDS // 60} 分钟墙钟上限，"
+                           "已终止；工具可能已有副作用，下一轮先核对实际环境与执行记录")
+                self._store.update_run(
+                    run_id, status="failed", finished_at=time.time(), error=message
+                )
+                self._emit(run_id, {"type": "error", "message": message})
+                self._log_terminal(run_id, req, "chat.run.wall_clock_exceeded")
+            else:
+                self._store.update_run(run_id, status="cancelled", finished_at=time.time())
+                self._emit(run_id, {"type": "cancelled"})
+                self._log_terminal(run_id, req, "chat.run.cancelled")
         except Exception as exc:  # noqa: BLE001 - surface any runner failure as a run error
             config = getattr(req, "_run_llm_config", None) or {}
             message = describe_llm_error(
@@ -695,6 +820,14 @@ class ChatRunSupervisor:
             self._emit(run_id, {"type": "error", "message": message})
             self._log_terminal(run_id, req, "chat.run.failed")
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
+            # 结算成本口径：无论成功、失败、取消还是超时，这一轮花了多少都要落库，
+            # 否则「卡死的轮次」恰恰是成本最高、最需要被看到的那一类。
+            try:
+                self._store.record_cost(run_id)
+            except Exception:  # noqa: BLE001 - 度量失败不能影响 run 的收尾语义
+                logger.exception("record_cost failed: %s", run_id)
             reset_control_event_sink(control_token)
             # 兜底：异常路径下可能还有未 flush 的 thought 批次。
             self._flush_thought(run_id)
@@ -865,6 +998,26 @@ class ChatRunSupervisor:
 
     def events_page(self, run_id: str, after_seq: int = 0, limit: int = 200) -> list[dict]:
         return self._store.events_page(run_id,after_seq,limit)
+
+    def cost_summary(self, run_ids: list[str]) -> dict:
+        return self._store.cost_summary(run_ids)
+
+    def companion_run_ids(self, goal_id: str) -> list[str]:
+        """这个目标所有 B 轮次的 run_id。只读，供成本汇总使用。"""
+        with self._store._connect() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='companion_goal_runs'"
+            ).fetchone():
+                return []
+            rows = conn.execute(
+                "SELECT g.run_id FROM companion_goal_runs g JOIN chat_runs r ON r.run_id=g.run_id "
+                "WHERE g.goal_id=? ORDER BY r.created_at",
+                (goal_id,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def get_store(self) -> ChatRunStore:
+        return self._store
 
     def prune_events(self, keep_thought_days: int = 7, vacuum: bool = True) -> dict:
         """裁剪已终结 run 的 thought 事件，并按需收缩库文件。
