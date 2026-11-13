@@ -1,8 +1,20 @@
-"""任务结束前复盘（替代「仅写笔记前反思」重心）。"""
+"""任务复盘：Reflexion 模型自评 + 确定性行为事实兜底。"""
 
 from __future__ import annotations
 
+import asyncio
+from typing import Any
+
+from langchain_core.messages import AIMessage
+
 from tlb_agent.memory.task_completion_reflect import review_task_completion
+from tlb_agent.memory.task_review_agent import (
+    build_review_messages,
+    format_tool_records,
+    parse_review_payload,
+    review_task_completion_with_model,
+    should_call_model,
+)
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 
 
@@ -28,27 +40,29 @@ def test_simple_greeting_ok_without_tools() -> None:
     assert result.get("visible") is False
 
 
-def test_incomplete_note_task_is_visible() -> None:
+def test_note_intent_is_deferred_to_model_review() -> None:
+    """「要保存笔记」属于意图判断，归模型自评（Reflexion）。
+
+    确定性兜底只看行为事实，不能因为原话里有「保存」就断言缺口。
+    """
     result = review_task_completion(
         user_goal="帮我写一篇关于本地 AI 的笔记并保存",
         tool_names=["web_search"],
         draft_answer="我已经整理好了内容，如下……",
         enabled=True,
     )
-    assert result["ok"] is False
-    assert result.get("visible") is True
+    assert result["ok"] is True
+    assert "用户要求" not in result["summary"]
 
 
-def test_create_note_requested_but_not_called() -> None:
+def test_write_intent_is_deferred_to_model_review() -> None:
     result = review_task_completion(
-        user_goal="帮我写一篇关于本地 AI 的笔记并保存",
-        tool_names=["web_search"],
-        draft_answer="我已经整理好了内容，如下……",
+        user_goal="把这篇文章改一下再保存",
+        tool_names=["read_file"],
+        draft_answer="读完了，建议先确认要改哪一段。",
         enabled=True,
     )
-    assert result["ok"] is False
-    assert "write_file" in result["continue_prompt"] or "保存" in result["continue_prompt"]
-    assert result["summary"]
+    assert result["ok"] is True
 
 
 def test_empty_draft_after_tools_incomplete() -> None:
@@ -108,7 +122,8 @@ def test_nested_deep_analysis_search_counts_as_completed_search() -> None:
     assert "已计入Deep Analysis内部执行" in result["summary"]
 
 
-def test_failed_nested_search_does_not_count_as_completed_search() -> None:
+def test_failed_search_record_is_deferred_to_model_review() -> None:
+    """检索失败的记录会作为取证材料交给模型自评；确定性层不再按关键词判缺口。"""
     ledger = ToolExecutionLedger()
     ledger.record_result(
         "search_arxiv",
@@ -128,11 +143,11 @@ def test_failed_nested_search_does_not_count_as_completed_search() -> None:
         enabled=True,
     )
 
-    assert result["ok"] is False
-    assert "未成功使用搜索类工具" in result["summary"]
+    assert result["ok"] is True
+    assert "用户要求" not in result["summary"]
 
 
-def test_failed_search_is_not_hidden_when_no_other_tool_succeeded() -> None:
+def test_search_wording_without_tools_is_not_a_gap() -> None:
     ledger = ToolExecutionLedger()
     ledger.record_result(
         "web_search",
@@ -147,8 +162,7 @@ def test_failed_search_is_not_hidden_when_no_other_tool_succeeded() -> None:
         enabled=True,
     )
 
-    assert result["ok"] is False
-    assert "未成功使用搜索类工具" in result["summary"]
+    assert result["ok"] is True
 
 
 def test_partial_deep_analysis_requires_completion_retry() -> None:
@@ -238,3 +252,151 @@ def test_plan_executor_tools_are_included_in_review() -> None:
 
     assert result["ok"] is True
     assert "已计入Plan内部执行" in result["summary"]
+
+# ---------------------------------------------------------------------------
+# Reflexion 模型自评层
+# ---------------------------------------------------------------------------
+
+
+class _FakeLLM:
+    def __init__(self, content: str) -> None:
+        self.content = content
+        self.calls: list[Any] = []
+
+    async def ainvoke(self, messages: Any) -> AIMessage:
+        self.calls.append(messages)
+        return AIMessage(content=self.content)
+
+
+class _BoomLLM:
+    async def ainvoke(self, messages: Any) -> AIMessage:
+        raise RuntimeError("model unavailable")
+
+
+class _SlowLLM:
+    async def ainvoke(self, messages: Any) -> AIMessage:
+        await asyncio.sleep(0.3)
+        return AIMessage(content='{"ok": true}')
+
+
+def test_inspect_wording_does_not_trigger_search_gap() -> None:
+    """用户原话「检查一下看看」曾被「查一下」子串命中，误报搜索缺口。"""
+    result = review_task_completion(
+        user_goal="设置里面有几个页面没有做多语言国际化，你检查一下看看。",
+        tool_names=["search_files", "read_file"],
+        draft_answer="扫完了，16 个文件已接入，未接入的是语音页、技能页和记忆页主体。",
+        enabled=True,
+    )
+    assert result["ok"] is True
+    assert "搜索" not in result["summary"]
+
+
+def test_should_call_model_gates_smalltalk_and_short_replies() -> None:
+    assert (
+        should_call_model(user_goal="你好", draft_answer="你好！", has_tool_activity=False)
+        is False
+    )
+    assert (
+        should_call_model(user_goal="解释 Z3", draft_answer="短答", has_tool_activity=False)
+        is False
+    )
+    assert (
+        should_call_model(user_goal="解释 Z3", draft_answer="短答", has_tool_activity=True)
+        is True
+    )
+    assert (
+        should_call_model(user_goal="解释 Z3", draft_answer="x" * 700, has_tool_activity=False)
+        is True
+    )
+
+
+def test_parse_review_payload_accepts_fenced_and_noisy_json() -> None:
+    fenced = parse_review_payload(
+        '```json\n{"ok": false, "gaps": ["没给结果"], '
+        '"continue_prompt": "补结果", "summary": "缺结果"}\n```'
+    )
+    assert fenced is not None
+    assert fenced["ok"] is False
+    assert fenced["gaps"] == ["没给结果"]
+
+    noisy = parse_review_payload('判断如下：{"ok": true, "summary": "交付完整"} 以上。')
+    assert noisy is not None
+    assert noisy["ok"] is True
+
+
+def test_parse_review_payload_rejects_unusable_output() -> None:
+    assert parse_review_payload("我觉得还行") is None
+    assert parse_review_payload('{"ok": false}') is None
+
+
+def test_model_review_passes_with_model_summary() -> None:
+    llm = _FakeLLM(
+        '{"ok": true, "gaps": [], "continue_prompt": "", '
+        '"summary": "语言包已逐个比对完，结论与证据一致。"}'
+    )
+    review = asyncio.run(
+        review_task_completion_with_model(
+            llm=llm,
+            user_goal="检查一下多语言包",
+            draft_answer="16 个文件已接入……",
+            tool_records=[],
+        )
+    )
+    assert review is not None
+    assert review["ok"] is True
+    assert review["source"] == "model"
+    assert review["summary"].startswith("语言包已逐个比对完")
+    assert llm.calls, "应实际调用模型"
+
+
+def test_model_review_reports_gap_and_continue_prompt() -> None:
+    llm = _FakeLLM(
+        '{"ok": false, "gaps": ["用户要的导出文件没有生成"], '
+        '"continue_prompt": "调用 write_file 生成导出文件", "summary": "还差导出"}'
+    )
+    review = asyncio.run(
+        review_task_completion_with_model(
+            llm=llm,
+            user_goal="把结果导出成文件",
+            draft_answer="已经查完了。",
+            tool_records=[],
+        )
+    )
+    assert review is not None
+    assert review["ok"] is False
+    assert "write_file" in review["continue_prompt"]
+
+
+def test_model_review_returns_none_on_error_and_timeout() -> None:
+    base = dict(user_goal="导出结果", draft_answer="好了", tool_records=[])
+    assert asyncio.run(review_task_completion_with_model(llm=_BoomLLM(), **base)) is None
+    assert (
+        asyncio.run(
+            review_task_completion_with_model(llm=_SlowLLM(), timeout=0.01, **base)
+        )
+        is None
+    )
+
+
+def test_review_messages_include_goal_records_and_draft() -> None:
+    messages = build_review_messages(
+        user_goal="把设置页接上 i18n",
+        draft_answer="已接入 16 个文件。",
+        tool_records=[
+            {"name": "edit_file", "status": "success", "source": "parent", "output": "ok"}
+        ],
+    )
+    body = messages[-1].content
+    assert "把设置页接上 i18n" in body
+    assert "edit_file" in body
+    assert "已接入 16 个文件。" in body
+
+
+def test_format_tool_records_handles_empty_and_truncates() -> None:
+    assert "没有执行任何工具" in format_tool_records([])
+    long_output = "x" * 500
+    text = format_tool_records(
+        [{"name": "web_search", "status": "success", "output": long_output}]
+    )
+    assert "web_search×1" in text
+    assert "…" in text
