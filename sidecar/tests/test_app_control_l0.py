@@ -1,3 +1,5 @@
+import json
+
 from tlb_agent.core import host_client
 from tlb_agent.tools import app_control as tools
 
@@ -88,3 +90,56 @@ def test_background_visibility_is_never_used_by_l0_tools(monkeypatch):
     tools.open_view.invoke({"view": "agent", "reason": "user asked"})
     assert seen["origin"] == "user_delegated"
     assert seen["visibility"] == "foreground"
+
+
+
+def test_action_identity_is_stable_within_one_tool_call():
+    from tlb_agent.core import app_action_origin as origin
+
+    token = origin.bind("run-1", "call-1")
+    try:
+        first = origin.action_identity("navigation.open_view", {"view": "agent"})
+        second = origin.action_identity("navigation.open_view", {"view": "agent"})
+    finally:
+        origin.reset(token)
+    assert first == second
+    assert first[2] == "run"
+
+
+def test_action_identity_differs_across_tool_calls():
+    from tlb_agent.core import app_action_origin as origin
+
+    token = origin.bind("run-1", "call-1")
+    try:
+        first = origin.action_identity("navigation.open_view", {"view": "agent"})
+    finally:
+        origin.reset(token)
+    token = origin.bind("run-1", "call-2")
+    try:
+        second = origin.action_identity("navigation.open_view", {"view": "agent"})
+    finally:
+        origin.reset(token)
+    assert first[0] != second[0]
+
+
+def test_action_identity_without_context_is_random_and_labeled():
+    from tlb_agent.core import app_action_origin as origin
+
+    first = origin.action_identity("navigation.open_view", {"view": "agent"})
+    second = origin.action_identity("navigation.open_view", {"view": "agent"})
+    assert first[0] != second[0]
+    assert first[2] == "random"
+
+
+def test_envelope_reports_unknown_execution_on_transport_error(monkeypatch):
+    def boom(action):
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(host_client, "submit_app_action", boom)
+    action, source = tools._build_action(
+        "navigation.open_view", {"view": "agent"}, "user asked"
+    )
+    out = json.loads(tools.submit_and_wait(action, source))
+    assert out["actionId"] == action["id"]
+    assert out["executionKnown"] is False
+    assert "不要直接重发" in out["note"]

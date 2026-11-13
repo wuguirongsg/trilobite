@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from langchain_core.tools import tool
 
-from tlb_agent.core import host_client
+from tlb_agent.core import app_action_origin, host_client
 from tlb_agent.core.app_control import AppAction
 
 POLL_SECONDS = 8
@@ -25,23 +24,34 @@ def _iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def build_user_action(action_type: str, args: dict[str, Any], reason: str) -> dict[str, Any]:
+def _build_action(
+    action_type: str, args: dict[str, Any], reason: str
+) -> tuple[dict[str, Any], str]:
+    """构造动作，并给出 ID 的来源标记（run=可幂等复用 / random=无运行身份）。"""
     now = datetime.now(timezone.utc)
+    action_id, idempotency_key, id_source = app_action_origin.action_identity(
+        action_type, args
+    )
     action = AppAction.model_validate(
         {
             "schemaVersion": 1,
-            "id": str(uuid.uuid4()),
+            "id": action_id,
             "actionType": action_type,
             "args": args,
             "origin": "user_delegated",
             "reason": reason.strip() or "user asked to open this in the app",
-            "idempotencyKey": str(uuid.uuid4()),
+            "idempotencyKey": idempotency_key,
             "visibility": "foreground",
             "createdAt": _iso(now),
             "expiresAt": _iso(now + timedelta(minutes=2)),
         }
     )
-    return action.model_dump(by_alias=True, exclude_none=True)
+    return action.model_dump(by_alias=True, exclude_none=True), id_source
+
+
+def build_user_action(action_type: str, args: dict[str, Any], reason: str) -> dict[str, Any]:
+    """兼容旧调用点：只返回动作本体。需要 idSource 时用 `_build_action`。"""
+    return _build_action(action_type, args, reason)[0]
 
 
 def _format_receipt(receipt: dict[str, Any]) -> str:
@@ -54,18 +64,75 @@ def _format_receipt(receipt: dict[str, Any]) -> str:
     return " ".join(part for part in parts if part).strip()
 
 
-def submit_and_wait(action: dict[str, Any]) -> str:
-    receipt = host_client.submit_app_action(action)
+def _envelope(
+    action_id: str,
+    id_source: str,
+    receipt: dict[str, Any],
+    *,
+    execution_known: bool,
+    note: str = "",
+) -> str:
+    """统一的机器可读回执。
+
+    `executionKnown=false` 表示「动作可能已经发生，也可能没有」——调用方必须按同一个
+    actionId 查询，不得据此重发（设计 6.3）。
+    """
+    status = str(receipt.get("status") or "unknown")
+    payload: dict[str, Any] = {
+        "ok": status in ("completed", "accepted"),
+        "actionId": action_id,
+        "idSource": id_source,
+        "status": status,
+        "code": receipt.get("code", ""),
+        "summary": receipt.get("summary", ""),
+        "executionKnown": execution_known,
+    }
+    result = receipt.get("result")
+    if result:
+        payload["result"] = result
+    if receipt.get("auditEventId"):
+        payload["auditEventId"] = receipt["auditEventId"]
+    if note:
+        payload["note"] = note
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def submit_and_wait(action: dict[str, Any], id_source: str = "random") -> str:
+    action_id = str(action["id"])
+    try:
+        receipt = host_client.submit_app_action(action)
+    except Exception as exc:  # 网络/序列化失败都不能证明动作没发生
+        return _envelope(
+            action_id,
+            id_source,
+            {"status": "unknown", "code": "transport_error", "summary": f"提交未确认：{exc}"},
+            execution_known=False,
+            note="先按同一 actionId 查询再决定，不要直接重发。",
+        )
     if receipt.get("status") != "accepted":
-        return _format_receipt(receipt)
-    action_id = str(receipt.get("actionId") or action["id"])
+        return _envelope(action_id, id_source, receipt, execution_known=True)
+
     deadline = time.monotonic() + POLL_SECONDS
     while time.monotonic() < deadline:
         _sleep(POLL_INTERVAL)
-        receipt = host_client.get_app_action(action_id)
+        try:
+            receipt = host_client.get_app_action(action_id)
+        except Exception:
+            continue  # 查询失败不等于执行失败，继续等到 deadline
         if receipt.get("status") != "accepted":
-            return _format_receipt(receipt)
-    return _format_receipt(receipt)
+            return _envelope(action_id, id_source, receipt, execution_known=True)
+    return _envelope(
+        action_id,
+        id_source,
+        receipt,
+        execution_known=False,
+        note="受理超时，界面可能仍在执行；按同一 actionId 查询，不要重发。",
+    )
+
+
+def _submit(action_type: str, args: dict[str, Any], reason: str) -> str:
+    action, id_source = _build_action(action_type, args, reason)
+    return submit_and_wait(action, id_source)
 
 
 @tool
@@ -85,9 +152,7 @@ def get_app_config() -> str:
 @tool
 def open_view(view: str, reason: str = "") -> str:
     """打开应用内页面。view: workspace / gallery / projects / agent / git / settings。"""
-    return submit_and_wait(
-        build_user_action("navigation.open_view", {"view": view}, reason)
-    )
+    return _submit("navigation.open_view", {"view": view}, reason)
 
 
 @tool
@@ -96,12 +161,10 @@ def open_workspace_file(path: str, reason: str = "", line: int | None = None) ->
     args: dict[str, Any] = {"path": path}
     if line is not None:
         args["line"] = line
-    return submit_and_wait(build_user_action("workspace.open_file", args, reason))
+    return _submit("workspace.open_file", args, reason)
 
 
 @tool
 def open_settings_tab(tab: str, reason: str = "") -> str:
     """打开设置页并切换到指定栏目，例如 tools、llm、runtime、appearance。"""
-    return submit_and_wait(
-        build_user_action("settings.open_tab", {"tab": tab}, reason)
-    )
+    return _submit("settings.open_tab", {"tab": tab}, reason)

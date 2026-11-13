@@ -3129,8 +3129,18 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             validate_execution()
             from tlb_agent.core.companion_goal_policy import goal_tool_action
             async with goal_tool_action(tc["name"], tc["args"]):
+                from tlb_agent.core import app_action_origin
                 from tlb_agent.core.companion_execution import invoke_owned_tool
-                output = await invoke_owned_tool(fn, tc["args"])
+
+                # 把本轮运行身份注入工具上下文，应用动作据此派生稳定的 actionId
+                # （设计 6.4-1）。工具在线程池里执行，ContextVar 会被复制过去。
+                origin_token = app_action_origin.bind(
+                    getattr(trace, "run_id", "") or "", str(tc.get("id") or "")
+                )
+                try:
+                    output = await invoke_owned_tool(fn, tc["args"])
+                finally:
+                    app_action_origin.reset(origin_token)
             output_str = str(output)
             if tc["name"] == "switch_project":
                 # The owner still has to load project rules and activate this grant.
