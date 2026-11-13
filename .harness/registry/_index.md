@@ -1,3 +1,5 @@
+[2026-11-13 15:59] DECISION DESIGN/proposed 应用控制改为整体按需：4个领域接口复用既有search/load包，主Agent默认应用schema为0，原5常驻工具迁包，请求内复用/结束释放；语音另行按需适配、保留当前兼容。仅修订文档，版本/Sprint/features不变 → decisions/2026-11-13-app-self-operation.md
+
 [2026-11-13 15:35] FIX 解决 origin/main 合并冲突并提交：`registry/_index.md` 双方都在文件头部新增条目导致冲突，按时间倒序合并保留两端内容（Windows 设置页字号 15:20/15:14 + 应用内自操作设计 13:54），backlog 与两份新文档按 incoming 原样带入。`pnpm version:check` 一致（0.4.79），纯文档改动不递增版本；合并提交 978b82d5，工作区已干净，未 push。
 
 [2026-11-13 15:20] FIX Windows 设置界面字号（补充）：用户追问是否只改了 Windows，遂补 macOS 回归实测——从构建产物正则删掉全部 settings-page 覆盖规则作「改动前」基线（17 块，残留 0），同 Chromium 对比 macos 逐项 diff_count=0、windows=10（证明测试有效），源码 diff 为 72 增 0 删。同时修正自引入副作用：`.text-sm` 行高兜底加 `:not(.agent-md)`，避免技能正文 1.65 行高被压成 19px（实测回 15px/24.75px）。版本 0.4.78→0.4.79 → ../../docs/testing/2026-11-13-settings-windows-font-size.md

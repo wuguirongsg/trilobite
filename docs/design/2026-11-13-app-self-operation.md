@@ -52,7 +52,7 @@
 
 | 模块 | 已有实现 | 本次缺口 |
 |---|---|---|
-| `sidecar/tlb_agent/tools/app_control.py` | `get_app_state`、`get_app_config`、`open_view`、`open_workspace_file`、`open_settings_tab` | 文档/会话/设置写入工具；统一机器可读回执；动作查询入口 |
+| `sidecar/tlb_agent/tools/app_control.py` | `get_app_state`、`get_app_config`、`open_view`、`open_workspace_file`、`open_settings_tab` | 常驻应用工具需迁至按需包；新增领域接口、统一机器可读回执 |
 | `src-tauri/src/app_control.rs` | AppAction、幂等键、TTL、动作账本、ack 和脱敏快照 | 当前动作描述均为 L0；新增动作策略、目标/版本条件、执行领取与恢复 |
 | `ui/src/lib/appActions.ts` | 导航、打开文件、设置栏目、语音动作及当前 UI 状态上报 | 文档/编辑器/设置处理器；异步事件之间的资源顺序；细粒度状态 |
 | `DocumentPreview.tsx` | `@file-viewer/react` 内嵌预览、加载失败回退、复制选区 | 没有绑定控制 ref；没有发布当前页、工作表和放映状态 |
@@ -91,31 +91,79 @@
 
 ## 5. 工具与能力发现
 
-### 5.1 模型侧接口草案
+### 5.1 暴露策略：应用控制默认按需，不新增常驻工具
 
-保留已有导航工具；新增工具按领域能力包逐阶段加载。下列名称为拟议接口，实施时可按现有注册方式调整。
+2026-11-13 根据用户对常驻工具过多的反馈修订：原稿约 13 个新增工具的拆法不再作为模型暴露方案。模型侧收敛为 4 个领域接口，**这 4 个也不常驻**；内部业务动作继续分别校验和实现。
 
-| 能力包 | 工具 | 主要参数/用途 |
+主 Agent 复用现有常驻 `search_tools` / `load_tool_pack`，不再为应用控制增加专用常驻发现入口。系统工具包目录只提供短摘要；用户提出应用操作时，模型搜索并加载相关包，下一次模型调用才绑定该包 schema。
+
+本轮源码确认的基础：
+
+- `tools/registry.py` 当前把 `get_app_state/get_app_config/open_view/open_workspace_file/open_settings_tab` 五个工具放在 `ALWAYS_ON_EXTRA`，`tools/catalog.py` 的应用控制组也是 `kind=always_on`。实施时要同时改变实际注册与目录展示，不能只改徽标。
+- `tools/tool_search.py` 已支持工具级检索，`research_agent.load_tool_pack` 已支持加载后重建工具集合及 `bind_tools`。
+- `_set_request_tool_state` 的包集合以单次请求为作用域初始化；UI 的“已加载”历史展示不是跨请求授权或自动挂载依据。
+- 语音走独立 `voice/read_tools.py` / `voice/react.py`，不能假设它已具备主 Agent 的动态加载机制。
+
+现有五个工具的函数与 v1 Host API 保留兼容，**从主 Agent 的常驻注册中迁出**，按下表放进包。`get_app_state/get_app_config` 的旧工具别名仅在显式兼容路径中按需提供，正常新工具集合用 `app_inspect`，不重复绑定两套读取 schema。其他独立工具（如既有语音讲解）的常驻策略不在本次一并调整。
+
+### 5.2 模型侧 4 个领域接口
+
+| 新接口 | 主要操作 | 暴露时机 |
 |---|---|---|
-| 通用 | `get_app_capabilities(domain?)` | 返回已注册且当前可用的动作、参数、限制和不可用原因 |
-| 通用 | `read_app_action(action_id)` | 查询已提交动作，不创建新动作 |
-| 文档 | `get_document_state(document_id?)` | 当前实例、就绪状态、页数、页码、工作表、放映能力 |
-| 文档 | `control_document(target, operation, expected_revision)` | `go_to_page` / `start_presentation` / `stop_presentation` / `select_sheet` 的严格参数联合 |
-| Agent | `get_agent_editor_state(conversation_id?)` | 会话、草稿版本、附件摘要、推理选择、忙闲与待发数 |
-| Agent | `select_agent_conversation(conversation_id)` | 选择已有主会话并展示；不改变项目/会话归属 |
-| Agent | `update_agent_draft(conversation_id, expected_revision, changes)` | 更新文本，添加/移除附件；返回新版本 |
-| Agent | `configure_agent_conversation(conversation_id, expected_revision, selection)` | 会话级模型和思考档位；不隐式修改全局默认 |
-| Agent | `submit_agent_draft(conversation_id, draft_revision, selection_revision, busy_policy)` | 默认忙时排队；立即返回提交结果和引用 |
-| 设置 | `describe_settings(section)` | 字段类型、可选值、保存范围、脱敏值和生效语义 |
-| 设置 | `stage_settings(section, expected_revision, changes)` | 暂存并校验，显示在对应设置页，不写入有效配置 |
-| 设置 | `commit_settings(draft_id, expected_revision, mode)` | `save` 或已明确授权的 `save_and_activate` |
-| 设置 | `discard_settings_draft(draft_id, expected_revision)` | 丢弃本次草稿，不撤销已生效项 |
+| `app_inspect(domain, query, target?)` | 当前状态、可用能力、设置字段描述、动作回执；按目标分页/限量读取 | 加载任一应用包时共享，按名称去重 |
+| `document_control(operation, target, params, expected_revision)` | 指定页、进入/退出放映、选择工作表 | 仅 `app_document` |
+| `agent_control(operation, target, params, preconditions)` | 选择会话、更新草稿/附件、配置模型/档位、提交 | 仅 `app_agent` |
+| `settings_control(operation, target, params, preconditions)` | 暂存、保存/应用、丢弃设置草稿 | 仅 `app_settings` |
 
-`operation` 使用可判别联合，每种动作只有自己的字段。例如 `select_sheet` 必须提供 `sheetId`，不能接受任意 `extra` 或 renderer 方法名。模型通常一次只需要导航加当前领域的工具，无需常驻整张工具表。
+`operation` 使用严格枚举与分操作参数校验。例如 `select_sheet` 必须提供 `sheetId`，不能接受任意 renderer 方法名；`settings_control` 不接受任意配置 key。`app_inspect` 只允许当前已加载领域和调用方已提交动作的读取，不借共享工具读取未加载/未授权领域。
 
-能力区分三层：`registered`（Host 理解）、`available`（当前实例具备）、`authorized`（本次调用已获授权）。可发现不等于可执行。未挂载、加载中、不支持、无权限应返回不同原因。
+设置字段列表、可选模型、详细说明等由按需查询返回，不把全部设置字段和所有动作教程塞进常驻 prompt。分领域工具只发布已实施的操作；加载设置包不顺便带文档和会话操作 schema。
 
-### 5.2 内部动作名称
+后文的 `stage_settings`、`select_agent_conversation` 等名字表示对应领域服务/操作，**不再是独立模型工具**；统一通过上述接口分派，回执与授权要求保持不变。
+
+### 5.3 工具包划分
+
+| 包 ID（拟议） | 绑定的工具 | 用途 |
+|---|---|---|
+| `app_navigation` | `app_inspect`、原 `open_view/open_workspace_file/open_settings_tab` | 只需查看应用或打开页面、文件、设置栏目 |
+| `app_document` | `app_inspect`、`document_control`、原 `open_workspace_file` | PPT 翻页/放映、Excel 工作表；打开文件不必再加载整个导航包 |
+| `app_agent` | `app_inspect`、`agent_control`、原 `open_view` | Agent 页草稿、模型、附件与提交 |
+| `app_settings` | `app_inspect`、`settings_control`、原 `open_settings_tab` | 设置字段编辑与保存 |
+
+重复工具按名称与一致 schema 合并。未加载时，主 Agent 的应用控制 schema 数为 **0**；只加载文档包时增加 3 个，读取全部领域后工具集合取并集，不重复增加共享查询工具。包 ID 以实际登记目录为准，模型不得凭猜测调用。
+
+例如用户说“打开工作区的演示文稿并讲解前三页”：
+
+```text
+search_tools("Trilobite 工作区 PPT 放映 翻页")
+  → 命中 app_document 的工具摘要
+load_tool_pack("app_document")
+  → 下一次模型请求绑定 app_inspect / document_control / open_workspace_file
+打开文件 → 查询就绪与页数 → 指定页展示 → 语音讲解 → 下一页
+```
+
+“帮我生成 PPT”或讨论如何做演示不等于要求操作当前应用。应用包首期不参加宽泛关键词自动预加载，尤其不能因出现“Agent”“设置”“PPT”就把整包加入首个请求；发现摘要需清楚区分内容生成、外部软件控制与本应用操作。
+
+### 5.4 加载生命周期与上下文预算
+
+1. 首期复用当前请求内加载集合：同一用户请求的多步 ReAct 中保留所需包，避免每翻一页都重新加载；多领域任务可显式加载多个包。
+2. 请求结束后按原请求作用域释放。下一次用户请求重新从默认集合开始；历史 `tool_pack_loaded`、结果卡片或压缩摘要不自动恢复应用包，也不恢复旧动作。
+3. 首期不新增 `unload_tool_pack` 工具、不按“用户说完了”等启发式在执行中卸载。若未来长请求实测仍积累过多包，再独立设计卸载策略；不能卸载在途动作所需的回执处理器。
+4. 工具 schema/说明按“本次请求已加载”集合生成和重绑；未加载工具不出现在传给模型的 tools 中，也不能靠伪造工具名直接执行。Host handler 与回执查询服务不因模型 schema 释放而停止。
+5. 新请求要查旧动作时可重新加载对应包或导航包，通过稳定 actionId 查询；不因等待结果而永久钉住整套工具。
+6. 详细能力说明在包内按需提供；不每轮重复追加全文，也不重写原始历史工具调用/结果配对。记录实际工具 schema token 估算量和说明增量，而非仅以工具数宣称节省。
+
+这项按需加载是上下文组织方式，不是新的权限来源。包存在、加载成功、当前可用与获准执行分别检查；`registered/available/authorized` 的区分继续有效。tiny/light 等档位沿用原能力策略，不能因包可搜到而越过档位或权限限制。
+
+### 5.5 语音通道的分阶段接入
+
+语音现有少量查询与导航先保持兼容，**不直接移除以致现有语音失效，也不把上述 4 个接口全部新增常驻**。主 Agent 的动态包与业务接口先验收，语音新增动作在有等价按需装配后再开放。
+
+语音接入时为其提供仅限应用包的发现/加载适配，复用相同包元数据和 action handler；支持下一次模型请求重新绑定，加载集合绑定 voice session + turn，插话/新轮次释放，已提交动作仍可按原身份查回执。只加载必要领域，不扩为完整主工具目录。
+
+如果语音该阶段尚不能重绑工具，就明确返回新应用操作未接入，不能为图省事把全量 schema 永久加进精简语音目录。旧五个语音应用工具的迁移另经原有导航/项目感知回归后进行，主 Agent 与语音分别统计常驻数量和 schema 开销。
+
+### 5.6 内部动作名称
 
 沿用现有 `navigation.open_view`、`workspace.open_file`、`settings.open_tab`、`voice.speak_text`，增量登记：
 
@@ -383,7 +431,7 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 
 | 切片 | 内容 | 退出条件 |
 |---|---|---|
-| S0 | 锁定预览器能力验证；协议 v2/查询/执行领取的最小契约 | PPT/XLSX 能力矩阵有证据；版本兼容、目标失效、重复领取行为清楚 |
+| S0 | 锁定预览器能力验证；应用工具迁入按需包；协议 v2/查询/执行领取的最小契约 | 默认无应用控制 schema，搜索/加载/重绑及原导航可用；PPT/XLSX 能力矩阵与版本兼容有证据 |
 | S1 | PPT 指定页、应用内放映、真实状态、语音按页接续 | 真文件三页连续讲解；播完才翻页，人工切页/插话后旧流程停止 |
 | S2 | Excel 工作表列表与选择 | 多 sheet 真文件可切换；重复/隐藏标签、切文件竞态与复制回归通过 |
 | S3 | 主 Agent 会话选择、草稿与附件、会话模型/档位 | 所填即所见，用户草稿不丢，模型合法档位/会话隔离通过 |
@@ -391,7 +439,7 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | S5 | 设置首批 A/B，领域草稿和版本保存 | 主题/语言与 profile 保存可见可核对；即时/保存语义、并发冲突明确 |
 | S6 | 全局激活与安全重启，再逐组扩设置 | 在途运行不被误杀；Host 可回查保存/激活/健康结果，失败不重放 |
 
-各切片通过后，再将对应窄工具接入语音工具目录并做该通道验收；共用业务服务，但沿用 voice 身份、插话与审批，不恢复已撤回的全量语音工具方案。
+各切片通过后，再按第 5.5 节为语音接入已验收的领域包；共用业务服务，保持 voice 身份、插话与审批。没有动态装配验收前不增加全量常驻工具，不恢复已撤回的全量语音工具方案。
 
 复杂度判断：文档基本控制、编辑器抽取和发送受理各为中等增量；设置全面覆盖、全局激活恢复复杂度较高。S0 验证前不承诺精确工期；若预览器缺关键 API，应先调整 S1/S2 的实现方案，不把完整 Office 兼容塞入原切片。
 
@@ -403,7 +451,8 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | `src-tauri/src/host_api.rs` 及现有领域命令 | 接查询路由、会话/附件/设置权限检查；全局激活的 Host 协调后置 |
 | `sidecar/tlb_agent/core/app_control.py`、`ui/src/lib/appControl.ts` | 三端协议与错误码对齐、兼容测试 |
 | `sidecar/tlb_agent/core/host_client.py` | 结构化动作查询、状态和能力读取 |
-| `sidecar/tlb_agent/tools/app_control.py`、`tools/catalog.py`、`tools/registry.py` | 分领域工具与说明；保留旧工具兼容 |
+| `sidecar/tlb_agent/tools/app_control.py`、`tools/tool_packs.py`、`tools/tool_search.py`、`tools/catalog.py`、`tools/registry.py` | 4 个领域接口与应用包元数据；迁出五个常驻工具；保留兼容导出与搜索可发现性 |
+| `sidecar/tlb_agent/agents/research_agent.py` | 复用请求级加载和重绑；应用包不宽泛自动预加载，不从历史标记恢复 |
 | `ui/src/lib/appActions.ts` | 调用领域处理器、应用级生命周期、资源内顺序与取消 |
 | `ui/src/lib/appControl/`（按切片新增小模块） | `documentController`、`agentEditor`、设置描述与组适配器；避免一个巨大 switch |
 | `ui/src/components/workspace/DocumentPreview.tsx` | ref、就绪事件、实例注册、页码/sheet/放映回读 |
@@ -411,7 +460,7 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | `ui/src/components/agent/chatRunClient.ts`、`pendingSends.ts` | 受理与消费分离、稳定业务 ID、推理快照、单消费者与恢复 |
 | 原 Chat Run 准入/账本模块 | 仅在现有契约不足时补同 runId/payload 去重核对，不新建账本 |
 | `SettingsLlmTab.tsx`、`SettingsAppearanceTab.tsx` 及原 store | 只抽取当前接入组的共享草稿/保存逻辑；其余栏目保持原实现 |
-| `sidecar/tlb_agent/voice/app_tools.py` 与对应语音目录 | 分片接入可用动作，不复制领域逻辑 |
+| `sidecar/tlb_agent/voice/app_tools.py`、`voice/read_tools.py`、`voice/react.py` | 后续按 turn 接应用领域包并重绑；现有导航兼容，不复制领域逻辑 |
 
 具体新文件名在对应切片开始时按现有结构确定；不为本设计提前创建空目录或未用抽象。
 
@@ -422,6 +471,11 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | 场景 | 必须验证的结果 |
 |---|---|
 | 新旧协议混用 | v1 导航继续工作；旧端不理解 v2 时清楚报不可用 |
+| 默认请求无应用任务 | 实际 bind_tools 无五个旧应用工具和四个新接口；仅发现目录短摘要 |
+| 搜索与加载文档包 | 能通过任务用语发现；下一次请求只新增该包 3 个工具，重复加载幂等；设置/Agent 写工具不混入 |
+| 多领域/新请求/历史恢复 | 共享 schema 去重；同请求可接续，后续无关请求不继承应用包；历史加载标记不触发挂载 |
+| 按需后权限与开销 | 未加载的伪造工具调用被拒绝，已加载仍受 Host 校验；分别记录实际 schema/说明 token 估算 |
+| 语音兼容与后续加载 | 原导航/项目感知不退化；新增领域仅在按需重绑通过后开放；插话清除加载状态不重发已提交动作 |
 | 同一动作重复送达/轮询与事件竞态 | 只执行一次，回同一结果；相同 key 不同 payload 被拒绝 |
 | 动作执行后 ack 丢失 | 通过文档状态/固定 runId/设置提交版本核对，不盲目重发 |
 | 换文件、项目、会话、UI 重载 | 旧目标失效；同路径重新打开也不会继承旧 documentId |
