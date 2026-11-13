@@ -1,3 +1,5 @@
+[2026-11-13 15:35] FIX 解决 origin/main 合并冲突并提交：`registry/_index.md` 双方都在文件头部新增条目导致冲突，按时间倒序合并保留两端内容（Windows 设置页字号 15:20/15:14 + 应用内自操作设计 13:54），backlog 与两份新文档按 incoming 原样带入。`pnpm version:check` 一致（0.4.79），纯文档改动不递增版本；合并提交 978b82d5，工作区已干净，未 push。
+
 [2026-11-13 15:20] FIX Windows 设置界面字号（补充）：用户追问是否只改了 Windows，遂补 macOS 回归实测——从构建产物正则删掉全部 settings-page 覆盖规则作「改动前」基线（17 块，残留 0），同 Chromium 对比 macos 逐项 diff_count=0、windows=10（证明测试有效），源码 diff 为 72 增 0 删。同时修正自引入副作用：`.text-sm` 行高兜底加 `:not(.agent-md)`，避免技能正文 1.65 行高被压成 19px（实测回 15px/24.75px）。版本 0.4.78→0.4.79 → ../../docs/testing/2026-11-13-settings-windows-font-size.md
 
 [2026-11-13 15:14] FIX Windows 设置界面字号整体 +1 档：根因是 `:root` font-size 14px 把 Tailwind 的 rem token 压成 text-xs 10.5px / text-sm 12.25px，同一中文在微软雅黑下比苹方更瘦；在 App.css 紧接 `.agent-conversation` 之后新增 `:root[data-platform="windows"] .settings-page` 覆盖（档位映射一致，只改 font-size 与未显式 leading-* 时的 line-height，作用域仅设置页根节点）。tsc 0 错、`vite build` 通过；Chromium 加载 dist 产物实测 mac→win 逐档 +1、作用域外元素不变。原生窗口观感待重载确认，features 不变，0.4.77→0.4.78 → ../../docs/testing/2026-11-13-settings-windows-font-size.md
