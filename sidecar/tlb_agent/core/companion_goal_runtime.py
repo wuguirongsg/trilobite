@@ -554,6 +554,19 @@ class CompanionGoalRuntime:
                           'cost': self._goal_cost(supervisor, goal['goal_id'])})
         return {"goals": goals, "generated_at": time.time()}
 
+    def health_projection(self) -> dict:
+        """外部监督用的合并视图：循环心跳 + 每个目标的卡住判定。
+
+        光看目标投影分不清「目标在合法等待」和「整个循环已经不再运行」——
+        循环停摆时所有目标都停在原来的 stage 上，看起来全都正常。Host 必须
+        同时看到心跳才能做出可区分判断。
+        """
+        from tlb_agent.core.companion_goal_status import STALL_SECONDS
+        return {**self.status_projection(),
+                "liveness": self.controller.liveness(),
+                # 与 project() 的判定阈值同源，避免外部用另一套数字重新解释。
+                "stall_seconds": STALL_SECONDS}
+
     @staticmethod
     def _goal_cost(supervisor, goal_id: str) -> dict:
         """这个目标累计花掉的模型调用与 token。

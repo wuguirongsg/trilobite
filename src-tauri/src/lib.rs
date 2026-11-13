@@ -1,4 +1,5 @@
 mod companion_policy;
+mod companion_watchdog;
 mod voice_results;
 mod companion_source_variants;
 pub mod app_control;
@@ -1396,6 +1397,65 @@ pub fn run() {
                         }
                         Err(e) => {
                             tracing::warn!("sidecar not started: {e}");
+                        }
+                    }
+                });
+            }
+
+            // ── 伙伴循环的外部监督 ─────────────────────────────────────
+            // 判定逻辑（四态投影、排除 heartbeat 的 last_progress_at）早已写好，
+            // 但消费方只有 UI 的一个标签：界面写「已停滞」，然后没有任何动作。
+            // 自己判自己也不成立——循环卡住时它连「我卡住了」都不会说。
+            {
+                let handle_watch = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    // 等 sidecar 起来并拿到端口/token；启动失败就不监督，交给既有告警。
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    let mut last_wake_at: Option<f64> = None;
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                        let (port, token) = {
+                            let state = handle_watch.state::<AppState>();
+                            if state.runtime.sidecar_port().is_none() {
+                                continue;
+                            }
+                            let token = state.host_token.lock().ok().and_then(|t| t.clone());
+                            match (state.runtime.sidecar_port(), token) {
+                                (Some(port), Some(token)) => (port, token),
+                                _ => continue,
+                            }
+                        };
+                        let verdict = companion_watchdog::probe(port, &token).await;
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs_f64())
+                            .unwrap_or(0.0);
+                        match &verdict {
+                            companion_watchdog::Verdict::Healthy => {}
+                            companion_watchdog::Verdict::Unreachable { error } => {
+                                // sidecar 正在重启也会走到这里，不是故障结论。
+                                tracing::debug!("companion watchdog probe unavailable: {error}");
+                            }
+                            companion_watchdog::Verdict::LoopDead { since_seconds } => {
+                                tracing::warn!(
+                                    "companion loop appears dead (since_tick_seconds={since_seconds:?})"
+                                );
+                                let _ = handle_watch.emit("tlb:companion-watchdog", &verdict);
+                            }
+                            companion_watchdog::Verdict::StalledGoal { goal_id, since_seconds } => {
+                                tracing::warn!(
+                                    "companion goal {goal_id} stalled for {since_seconds}s; waking once"
+                                );
+                                let _ = handle_watch.emit("tlb:companion-watchdog", &verdict);
+                                if companion_watchdog::should_wake(&verdict, last_wake_at, now) {
+                                    match companion_watchdog::wake(port, &token).await {
+                                        Ok(()) => last_wake_at = Some(now),
+                                        Err(error) => {
+                                            tracing::warn!("companion watchdog wake failed: {error}")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 });

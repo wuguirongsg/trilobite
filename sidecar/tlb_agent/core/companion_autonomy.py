@@ -133,8 +133,27 @@ class CompanionAutonomyController:
         self._loop_task: asyncio.Task[None] | None = None
         self._wake_event = asyncio.Event()
         self._event_loop: asyncio.AbstractEventLoop | None = None
+        # 心跳：Host 需要区分「目标卡住」和「整个循环已死」。只看目标投影时，
+        # 循环停摆会让所有目标都显得像在合法等待，外部永远等不到动作。这里只记
+        # 事实（最近一次 tick 的时刻与错误），判定留给调用方。
+        self._last_tick_at: float | None = None
+        self._last_tick_error: str | None = None
+        self._tick_count = 0
         from tlb_agent.core.companion_goal_runtime import CompanionGoalRuntime
         self.goal_runtime = CompanionGoalRuntime(self)
+
+    def liveness(self) -> dict:
+        """只读：循环是否在跑、最近一次 tick 何时、上次错在哪。"""
+        task = self._loop_task
+        return {
+            "loop_running": bool(task is not None and not task.done()),
+            "last_tick_at": self._last_tick_at,
+            "since_tick_seconds": (round(time.time() - self._last_tick_at, 1)
+                                   if self._last_tick_at else None),
+            "tick_count": self._tick_count,
+            "last_error": self._last_tick_error,
+            "generated_at": time.time(),
+        }
 
     def start(self) -> None:
         if self._loop_task is None or self._loop_task.done():
@@ -168,11 +187,18 @@ class CompanionAutonomyController:
             try:
                 await self.tick()
                 retry_delay = 30
+                self._last_tick_error = None
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as exc:
                 logger.exception("B autonomous wake failed; will retry observation")
                 retry_delay = min(retry_delay * 2, 600)
+                self._last_tick_error = f"{type(exc).__name__}: {exc}"[:400]
+            finally:
+                # 心跳放在 finally：tick 抛异常也算「循环还活着、刚试过」，
+                # 否则 Host 会把「反复失败」误判成「进程没在跑」。
+                self._last_tick_at = time.time()
+                self._tick_count += 1
             try:
                 await asyncio.wait_for(self._wake_event.wait(), timeout=retry_delay)
             except asyncio.TimeoutError:

@@ -178,6 +178,34 @@ def _require_host(token: str | None) -> None:
         raise HTTPException(status_code=403, detail="host_auth_required")
 
 
+@router.get("/health")
+def companion_health(x_tlb_host_token: str | None = Header(None)) -> dict:
+    """供 Host 的外部监督使用：循环心跳 + 每个目标的卡住判定。
+
+    原来的 /companion/goals/status 只给 UI 显示用，没有心跳，Host 无法区分
+    「目标在合法等待」和「循环已经不再运行」——循环停摆时所有目标都停在原
+    stage 上，看起来全都正常，于是没有人采取任何动作。
+    """
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+    return get_companion_autonomy_controller().goal_runtime.health_projection()
+
+
+@router.post("/wake")
+def companion_wake(x_tlb_host_token: str | None = Header(None)) -> dict:
+    """幂等地让 B 立刻跑一次 tick。
+
+    供 Host 的外部监督者在「目标卡住但循环还活着」时使用。刻意不带任何业务
+    参数：监督者只能催一次调度，不能替目标做决定（改状态、重启、放弃都超出
+    它的职责）。重复调用最多多算一轮，不会产生副作用。
+    """
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+    controller = get_companion_autonomy_controller()
+    controller.wake()
+    return {"ok": True, "liveness": controller.liveness()}
+
+
 @router.get('/settings')
 def get_runtime_settings(x_tlb_host_token: str | None = Header(None)) -> dict:
     _require_host(x_tlb_host_token)
