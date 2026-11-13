@@ -306,6 +306,11 @@ export const api = {
     result?: Record<string, unknown>;
   }) => invoke<unknown>("ack_app_action", { input }),
   listPendingAppActions: () => invoke<unknown[]>("list_pending_app_actions"),
+  registerAppUiCapabilities: (capabilities: {
+    supportedSchemaVersions: number[];
+    supportedActions: string[];
+    uiInstanceId?: string | null;
+  }) => invoke<unknown>("register_app_ui_capabilities", { capabilities }),
   reportAppUiState: (snapshot: {
     bridgeConnected: boolean;
     view: string | null;

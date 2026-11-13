@@ -21,6 +21,8 @@ use crate::host_api::HostState;
 use crate::state::AppState;
 
 const SCHEMA_VERSION: u8 = 1;
+/// 动作协议的最新版本。`SCHEMA_VERSION` 表示状态快照版本，两者独立演进。
+const PROTOCOL_SCHEMA_VERSION: u8 = 2;
 const MAX_ACTION_TTL_MINUTES: i64 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +78,101 @@ pub struct AppAction {
     pub expires_at: String,
 }
 
+/// v2 的显式目标。v2 只在 `target.projectId` 上表达项目，
+/// 顶层不再接受重复的 `projectId`（`deny_unknown_fields` 会直接拒绝）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActionTarget {
+    pub ui_instance_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_section: Option<String>,
+}
+
+/// 执行前置条件。某维度缺省表示调用方没有声明它，不等于"任意值都可以"。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActionPreconditions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_revision: Option<String>,
+}
+
+/// v2 与 v1 共享身份、TTL、幂等键与 receipt 结构，只增加 target/preconditions。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppActionV2 {
+    pub schema_version: u8,
+    pub id: String,
+    pub action_type: String,
+    pub args: Map<String, Value>,
+    pub origin: AppActionOrigin,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_id: Option<String>,
+    pub idempotency_key: String,
+    pub visibility: VisibilityPolicy,
+    pub created_at: String,
+    pub expires_at: String,
+    pub target: ActionTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preconditions: Option<ActionPreconditions>,
+}
+
+impl AppActionV2 {
+    /// 投影成内部统一形状：校验、幂等比较和审计只看这一份，避免双真源。
+    fn into_action(self) -> AppAction {
+        AppAction {
+            schema_version: self.schema_version,
+            id: self.id,
+            action_type: self.action_type,
+            args: self.args,
+            origin: self.origin,
+            reason: self.reason,
+            session_id: self.session_id,
+            run_id: self.run_id,
+            parent_run_id: self.parent_run_id,
+            goal_id: self.goal_id,
+            project_id: self.target.project_id.clone(),
+            idempotency_key: self.idempotency_key,
+            visibility: self.visibility,
+            created_at: self.created_at,
+            expires_at: self.expires_at,
+        }
+    }
+}
+
+/// 按 `schemaVersion` 分派到各自的严格结构；不做全字段并集。
+fn parse_action_payload(raw: &Value) -> Result<AppAction, String> {
+    let version = raw
+        .get("schemaVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
+    match version {
+        1 => serde_json::from_value::<AppAction>(raw.clone()).map_err(|error| error.to_string()),
+        2 => serde_json::from_value::<AppActionV2>(raw.clone())
+            .map(AppActionV2::into_action)
+            .map_err(|error| error.to_string()),
+        other => Err(format!("unsupported schemaVersion {other}")),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionStatus {
@@ -112,6 +209,14 @@ pub enum ReceiptCode {
     UserConfirmationRequired,
     Timeout,
     InternalError,
+    /// 以下错误码只会在 v2 动作或协议入口上出现。v1 动作继续返回上面九种，
+    /// 避免新增枚举破坏已部署的严格解析客户端。
+    Unsupported,
+    NotReady,
+    RevisionConflict,
+    Busy,
+    UserInterrupted,
+    PartialFailure,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -303,10 +408,39 @@ pub struct AppConfigSnapshot {
     pub features: FeaturesConfigSnapshot,
 }
 
+/// UI 登记的协议能力。未登记视为"只支持 v1"，Host 据此在分发前阻断 v2。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiCapabilities {
+    #[serde(default)]
+    pub supported_schema_versions: Vec<u8>,
+    #[serde(default)]
+    pub supported_actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_instance_id: Option<String>,
+}
+
+impl Default for UiCapabilities {
+    fn default() -> Self {
+        Self {
+            supported_schema_versions: vec![1],
+            supported_actions: Vec::new(),
+            ui_instance_id: None,
+        }
+    }
+}
+
+impl UiCapabilities {
+    fn supports(&self, version: u8) -> bool {
+        self.supported_schema_versions.contains(&version)
+    }
+}
+
 #[derive(Clone)]
 pub struct AppControlStore {
     connection: Arc<Mutex<Connection>>,
     ui: Arc<Mutex<UiSnapshot>>,
+    ui_caps: Arc<Mutex<UiCapabilities>>,
 }
 
 impl AppControlStore {
@@ -335,6 +469,7 @@ impl AppControlStore {
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             ui: Arc::new(Mutex::new(UiSnapshot::default())),
+            ui_caps: Arc::new(Mutex::new(UiCapabilities::default())),
         })
     }
 
@@ -347,7 +482,31 @@ impl AppControlStore {
         Ok(self.ui.lock().map_err(|error| error.to_string())?.clone())
     }
 
-    pub fn list_pending(&self) -> Result<Vec<AppAction>, String> {
+    /// UI 启动时登记"能解析什么"，这不是授权——权限仍由 Host 的动作表决定。
+    pub fn register_ui(&self, caps: UiCapabilities) -> Result<UiCapabilities, String> {
+        let mut next = caps;
+        next.supported_schema_versions.sort_unstable();
+        next.supported_schema_versions.dedup();
+        // v1 是所有 UI 的底线能力，不允许登记成"不支持 v1"。
+        if !next.supported_schema_versions.contains(&1) {
+            next.supported_schema_versions.push(1);
+            next.supported_schema_versions.sort_unstable();
+        }
+        *self.ui_caps.lock().map_err(|error| error.to_string())? = next.clone();
+        Ok(next)
+    }
+
+    pub fn ui_capabilities(&self) -> Result<UiCapabilities, String> {
+        Ok(self
+            .ui_caps
+            .lock()
+            .map_err(|error| error.to_string())?
+            .clone())
+    }
+
+    /// 返回原始请求 JSON（v1 或 v2 形状），由接收方按 `schemaVersion` 自行解析。
+    /// 存原始形状而不是投影后的 v1 形状，前端才能读到 v2 的 target/preconditions。
+    pub fn list_pending(&self) -> Result<Vec<Value>, String> {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         let mut statement = connection
             .prepare(
@@ -367,11 +526,30 @@ impl AppControlStore {
         Ok(actions)
     }
 
-    pub fn submit(
+    /// v1 便捷入口：请求体由动作本身生成。测试与内部调用走这条。
+    pub fn submit(&self, action: AppAction, now: DateTime<Utc>) -> Result<AppActionReceipt, String> {
+        let raw = serde_json::to_value(&action).unwrap_or(Value::Null);
+        self.submit_with_payload(action, raw, now)
+    }
+
+    /// 带原始请求体的入口：v2 的 target/preconditions 只能从这里保留下来。
+    pub fn submit_with_payload(
         &self,
         action: AppAction,
+        raw: Value,
         now: DateTime<Utc>,
     ) -> Result<AppActionReceipt, String> {
+        // 分发前阻断：UI 没登记支持该版本就不让它进入可执行队列，
+        // 否则旧界面会把看不懂的动作当成"点了没反应"。
+        if action.schema_version >= 2 && !self.ui_capabilities()?.supports(action.schema_version) {
+            return Ok(receipt(
+                action.id.clone(),
+                ActionStatus::Rejected,
+                ReceiptCode::Unsupported,
+                "当前界面尚未登记支持该协议版本，动作未分发",
+                Some(now),
+            ));
+        }
         if let Some(existing) = self.find_by_idempotency_key(&action.idempotency_key)? {
             if same_idempotent_operation(&existing.0, &action) {
                 return Ok(existing.1);
@@ -398,7 +576,7 @@ impl AppControlStore {
             ),
             Err(rejection) => (ActionRisk::L3, rejection),
         };
-        self.insert(&action, risk, &next_receipt, now)?;
+        self.insert(&action, &raw, risk, &next_receipt, now)?;
         Ok(next_receipt)
     }
 
@@ -465,8 +643,10 @@ impl AppControlStore {
             .optional()
             .map_err(|error| error.to_string())?;
         raw.map(|(request, receipt)| {
+            let value: Value =
+                serde_json::from_str(&request).map_err(|error| error.to_string())?;
             Ok((
-                serde_json::from_str(&request).map_err(|error| error.to_string())?,
+                parse_action_payload(&value)?,
                 serde_json::from_str(&receipt).map_err(|error| error.to_string())?,
             ))
         })
@@ -476,11 +656,13 @@ impl AppControlStore {
     fn insert(
         &self,
         action: &AppAction,
+        raw: &Value,
         risk: ActionRisk,
         next_receipt: &AppActionReceipt,
         now: DateTime<Utc>,
     ) -> Result<(), String> {
-        let request_json = serde_json::to_string(action).map_err(|error| error.to_string())?;
+        // 存原始请求形状（保留 v2 的 target/preconditions），不是投影后的 v1 形状。
+        let request_json = serde_json::to_string(raw).map_err(|error| error.to_string())?;
         let receipt_json =
             serde_json::to_string(next_receipt).map_err(|error| error.to_string())?;
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
@@ -658,12 +840,38 @@ pub async fn app_config_snapshot(
 
 pub async fn submit_action(
     State(host): State<HostState>,
-    Json(action): Json<AppAction>,
+    Json(raw): Json<Value>,
 ) -> Result<(StatusCode, Json<AppActionReceipt>), (StatusCode, String)> {
-    let dispatched = action.clone();
+    let action = match parse_action_payload(&raw) {
+        Ok(action) => action,
+        Err(error) => {
+            // 认得出 actionId 就回结构化拒绝，让调用方知道"没执行"而不是网络出错。
+            let candidate = raw
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| Uuid::parse_str(id).is_ok());
+            return match candidate {
+                Some(id) => Ok((
+                    StatusCode::BAD_REQUEST,
+                    Json(receipt(
+                        id.to_string(),
+                        ActionStatus::Rejected,
+                        ReceiptCode::InvalidArgs,
+                        format!("动作报文不符合已登记的协议版本：{error}"),
+                        Some(Utc::now()),
+                    )),
+                )),
+                None => Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("invalid action payload: {error}"),
+                )),
+            };
+        }
+    };
+    let dispatched = raw.clone();
     let receipt = host
         .app_control
-        .submit(action, Utc::now())
+        .submit_with_payload(action, raw, Utc::now())
         .map_err(internal_error)?;
     if receipt.status == ActionStatus::Accepted {
         let _ = host.app.emit("tlb:app-action", dispatched);
@@ -685,6 +893,30 @@ pub async fn get_action(
         .map_err(internal_error)?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "action not found".to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtocolCapabilities {
+    pub schema_version: u8,
+    pub supported_schema_versions: Vec<u8>,
+    pub actions: Vec<&'static str>,
+    pub ui: UiCapabilities,
+}
+
+/// 独立的协议能力入口：旧界面不必把新字段塞进自己会严格拒绝的状态快照。
+pub async fn protocol_capabilities(
+    State(host): State<HostState>,
+) -> Result<Json<ProtocolCapabilities>, (StatusCode, String)> {
+    Ok(Json(ProtocolCapabilities {
+        schema_version: PROTOCOL_SCHEMA_VERSION,
+        supported_schema_versions: vec![1, 2],
+        actions: action_names(),
+        ui: host
+            .app_control
+            .ui_capabilities()
+            .map_err(internal_error)?,
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -715,9 +947,19 @@ pub fn ack_app_action(
         .ok_or_else(|| "action not found".to_string())
 }
 
+/// 返回原始请求 JSON，由前端按 `schemaVersion` 自行解析（v1/v2 双严格结构）。
 #[tauri::command]
-pub fn list_pending_app_actions(state: TauriState<'_, AppState>) -> Result<Vec<AppAction>, String> {
+pub fn list_pending_app_actions(state: TauriState<'_, AppState>) -> Result<Vec<Value>, String> {
     state.app_control.list_pending()
+}
+
+/// UI 启动时登记协议能力；未登记时 Host 只向它分发 v1。
+#[tauri::command]
+pub fn register_app_ui_capabilities(
+    state: TauriState<'_, AppState>,
+    capabilities: UiCapabilities,
+) -> Result<UiCapabilities, String> {
+    state.app_control.register_ui(capabilities)
 }
 
 #[tauri::command]
@@ -743,7 +985,7 @@ fn validate_action(
             Some(now),
         )
     };
-    if action.schema_version != SCHEMA_VERSION || Uuid::parse_str(&action.id).is_err() {
+    if !matches!(action.schema_version, 1 | 2) || Uuid::parse_str(&action.id).is_err() {
         return Err(reject(
             ReceiptCode::InvalidArgs,
             "invalid schema version or action id",
@@ -806,27 +1048,27 @@ fn validate_action(
     Ok(descriptor)
 }
 
+/// 动作描述的唯一真源：`descriptor` 与 `supported_actions` 都从这里投影，
+/// 不再维护第二份手写动作表（设计 12 节）。
+const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>)] = &[
+    ("navigation.open_view", validate_open_view),
+    ("workspace.open_file", validate_open_file),
+    ("settings.open_tab", validate_settings_tab),
+    ("voice.speak_text", validate_speech),
+];
+
 fn descriptor(name: &str) -> Option<ActionDescriptor> {
-    let validate_args = match name {
-        "navigation.open_view" => validate_open_view as fn(&Map<String, Value>) -> _,
-        "workspace.open_file" => validate_open_file,
-        "settings.open_tab" => validate_settings_tab,
-        "voice.speak_text" => validate_speech,
-        _ => return None,
-    };
-    Some(ActionDescriptor {
-        risk: ActionRisk::L0,
-        validate_args,
-    })
+    ACTION_TABLE
+        .iter()
+        .find(|(registered, _)| *registered == name)
+        .map(|(_, validate_args)| ActionDescriptor {
+            risk: ActionRisk::L0,
+            validate_args: *validate_args,
+        })
 }
 
 fn action_names() -> Vec<&'static str> {
-    vec![
-        "navigation.open_view",
-        "workspace.open_file",
-        "settings.open_tab",
-        "voice.speak_text",
-    ]
+    ACTION_TABLE.iter().map(|(name, _)| *name).collect()
 }
 
 fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
@@ -1162,6 +1404,94 @@ mod tests {
         }
     }
 
+    fn v2_payload(now: DateTime<Utc>) -> Value {
+        serde_json::json!({
+            "schemaVersion": 2,
+            "id": Uuid::new_v4().to_string(),
+            "actionType": "settings.open_tab",
+            "args": {"tab": "tools"},
+            "origin": "user_delegated",
+            "reason": "user asked to open settings",
+            "idempotencyKey": Uuid::new_v4().to_string(),
+            "visibility": "foreground",
+            "createdAt": iso(now),
+            "expiresAt": iso(now + Duration::minutes(2)),
+            "target": {"uiInstanceId": "ui-1"},
+        })
+    }
+
+    #[test]
+    fn v1_and_v2_are_parsed_as_separate_strict_shapes() {
+        let now = Utc::now();
+        let mut v1 = serde_json::to_value(action(
+            "settings.open_tab",
+            serde_json::json!({"tab": "tools"}),
+            now,
+        ))
+        .unwrap();
+        assert!(parse_action_payload(&v1).is_ok());
+        v1["target"] = serde_json::json!({"uiInstanceId": "ui-1"});
+        assert!(
+            parse_action_payload(&v1).is_err(),
+            "v1 must reject v2-only fields"
+        );
+
+        let mut v2 = v2_payload(now);
+        assert!(parse_action_payload(&v2).is_ok());
+        v2["projectId"] = serde_json::json!("legacy-vault");
+        assert!(
+            parse_action_payload(&v2).is_err(),
+            "v2 must not accept a duplicate top-level projectId"
+        );
+    }
+
+    #[test]
+    fn v2_action_is_blocked_until_the_ui_registers_the_version() {
+        let now = Utc::now();
+        let raw = v2_payload(now);
+        let store = store();
+        let receipt = store
+            .submit_with_payload(parse_action_payload(&raw).unwrap(), raw.clone(), now)
+            .unwrap();
+        assert_eq!(receipt.status, ActionStatus::Rejected);
+        assert_eq!(receipt.code, ReceiptCode::Unsupported);
+
+        store
+            .register_ui(UiCapabilities {
+                supported_schema_versions: vec![2],
+                supported_actions: vec!["settings.open_tab".to_string()],
+                ui_instance_id: Some("ui-1".to_string()),
+            })
+            .unwrap();
+        let receipt = store
+            .submit_with_payload(parse_action_payload(&raw).unwrap(), raw, now)
+            .unwrap();
+        assert_eq!(receipt.status, ActionStatus::Accepted);
+    }
+
+    #[test]
+    fn pending_v2_action_keeps_its_target_for_the_bridge() {
+        let now = Utc::now();
+        let raw = v2_payload(now);
+        let id = raw["id"].as_str().unwrap().to_string();
+        let store = store();
+        store
+            .register_ui(UiCapabilities {
+                supported_schema_versions: vec![1, 2],
+                supported_actions: Vec::new(),
+                ui_instance_id: Some("ui-1".to_string()),
+            })
+            .unwrap();
+        store
+            .submit_with_payload(parse_action_payload(&raw).unwrap(), raw, now)
+            .unwrap();
+        let pending = store.list_pending().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0]["id"].as_str(), Some(id.as_str()));
+        assert_eq!(pending[0]["target"]["uiInstanceId"], "ui-1");
+        assert_eq!(pending[0]["schemaVersion"], 2);
+    }
+
     #[test]
     fn pending_actions_are_listed_until_acked() {
         let now = Utc::now();
@@ -1171,7 +1501,7 @@ mod tests {
         store.submit(candidate, now).unwrap();
         let pending = store.list_pending().unwrap();
         assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].id, id);
+        assert_eq!(pending[0]["id"].as_str(), Some(id.as_str()));
         store
             .acknowledge(
                 &id,

@@ -1477,6 +1477,7 @@ pub fn run() {
             commands::app_logs::read_logs,
             crate::app_control::ack_app_action,
             crate::app_control::list_pending_app_actions,
+            crate::app_control::register_app_ui_capabilities,
             crate::app_control::report_app_ui_state,
             commands::notes::save_asset,
             commands::notes::save_paste_image,

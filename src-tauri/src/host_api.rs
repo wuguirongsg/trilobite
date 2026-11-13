@@ -490,6 +490,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/workspace/write", post(workspace_write))
         .route("/workspace/write-scoped", post(workspace_write_scoped))
         .route("/app/state", get(crate::app_control::state_snapshot))
+        .route(
+            "/app/protocol",
+            get(crate::app_control::protocol_capabilities),
+        )
         .route("/app/config", get(crate::app_control::app_config_snapshot))
         .route("/app/window/visibility", post(set_window_visibility))
         .route("/app/actions", post(crate::app_control::submit_action))

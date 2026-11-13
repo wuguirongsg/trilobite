@@ -24,6 +24,14 @@ const VIEWS = new Set<AppView>([
   "settings",
 ]);
 
+/** 本 UI 实际能执行的 actionType。登记给 Host；未登记的动作不会被按 v2 分发过来。 */
+const SUPPORTED_ACTIONS = [
+  "navigation.open_view",
+  "workspace.open_file",
+  "settings.open_tab",
+  "voice.speak_text",
+];
+
 function outcome(
   status: ActionOutcome["status"],
   code: ReceiptCode,
@@ -182,20 +190,40 @@ export function startAppActionBridge(): () => void {
     }),
   ];
 
+  // 每次加载都是新实例身份：旧实例的动作不会被新实例接管执行。
+  const uiInstanceId =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `ui-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
   void api.reportAppUiState(currentUiSnapshot()).catch(() => undefined);
+  // 登记"本 UI 能解析什么"。未登记时 Host 只分发 v1，v2 动作在入队前被拒。
+  void Promise.resolve(
+    api.registerAppUiCapabilities?.({
+      supportedSchemaVersions: [1, 2],
+      supportedActions: SUPPORTED_ACTIONS,
+      uiInstanceId,
+    }),
+  ).catch(() => undefined);
+
   void api
     .listPendingAppActions()
     .then(async (pending) => {
       for (const action of pending) {
         if (stopped) return;
-        const parsed = parseAppAction(action);
-        if (seen.has(parsed.id)) continue;
-        if (parsed.actionType === "voice.speak_text") {
-          seen.add(parsed.id);
-          await acknowledge(parsed.id, outcome("expired", "stale_context", "speech is not replayed after UI reload", { playback_completed: false }));
-          continue;
+        // 单条坏记录只跳过并上报，不能截断整批恢复（设计 6.1）。
+        try {
+          const parsed = parseAppAction(action);
+          if (seen.has(parsed.id)) continue;
+          if (parsed.actionType === "voice.speak_text") {
+            seen.add(parsed.id);
+            await acknowledge(parsed.id, outcome("expired", "stale_context", "speech is not replayed after UI reload", { playback_completed: false }));
+            continue;
+          }
+          await handleAction(action, seen);
+        } catch (error) {
+          console.warn("[app-action] restore item skipped", error);
         }
-        await handleAction(action, seen);
       }
     })
     .catch(() => undefined);
