@@ -117,6 +117,13 @@
     "about": "About Trilobite"
   },
   "topbar": {
+    "apps": "Apps",
+    "browser": "Browser",
+    "back": "Back",
+    "forward": "Forward",
+    "sidebar_collapse": "Collapse sidebar",
+    "sidebar_expand": "Expand sidebar",
+    "tbrowser_fallback": "Tbrowser isn't ready; fell back to the WebKit browser. Re-run scripts/tbrowser-build.sh to rebuild and retry.",
     "breadcrumb_root": "Workspace",
     "view_gallery": "Gallery view",
     "view_workspace": "Workspace view",

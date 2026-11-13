@@ -117,6 +117,13 @@
     "about": "关于 Trilobite"
   },
   "topbar": {
+    "apps": "应用",
+    "browser": "浏览器",
+    "back": "后退",
+    "forward": "前进",
+    "sidebar_collapse": "收起侧栏面板",
+    "sidebar_expand": "展开侧栏面板",
+    "tbrowser_fallback": "Tbrowser 未就绪，已回退到 WebKit 浏览器。运行 scripts/tbrowser-build.sh 重新打包后再试。",
     "breadcrumb_root": "Workspace",
     "view_gallery": "Gallery 视图",
     "view_workspace": "工作区视图",
