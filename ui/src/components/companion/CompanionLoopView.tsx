@@ -8,6 +8,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Activity, Brain, Pause, Play, Square, Wrench } from "lucide-react";
+import { useT, type TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 import {
   pauseCompanionLoop,
   resumeCompanionLoop,
@@ -56,12 +58,24 @@ export interface CompanionLoopViewProps {
   contextScope?: Record<string, unknown>;
 }
 
+const STATUS_KEYS: Record<string, I18nKey> = {
+  idle: "companion.loop.status_idle",
+  starting: "companion.loop.status_starting",
+  running: "companion.loop.status_running",
+  pausing: "companion.loop.status_pausing",
+  paused: "companion.loop.status_paused",
+  satisfied: "companion.loop.status_satisfied",
+  stopped: "companion.loop.status_stopped",
+  failed: "companion.loop.status_failed",
+};
+
 export default function CompanionLoopView({
   sessionId,
   projectId,
   historyMessages = [],
   contextScope = {},
 }: CompanionLoopViewProps) {
+  const t = useT();
   const [desire, setDesire] = useState<DesireState | null>(null);
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [status, setStatus] = useState<string>("idle");
@@ -188,7 +202,7 @@ export default function CompanionLoopView({
         setStatus("stopped");
         break;
       case "companion_loop_error":
-        setError(String(evt.reason ?? "循环失败"));
+        setError(String(evt.reason ?? t("companion.loop.error_fallback")));
         setStatus("failed");
         break;
       default:
@@ -263,7 +277,7 @@ export default function CompanionLoopView({
       {/* 顶栏状态与控制 */}
       <div className="flex shrink-0 items-center gap-2 border-b border-outline-variant/30 px-4 py-2">
         <span className="text-xs text-on-surface-variant">
-          状态：{statusLabel(status)}
+          {t("companion.loop.status_prefix", { status: statusLabel(t, status) })}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {status === "idle" || status === "stopped" || status === "satisfied" || status === "failed" ? (
@@ -272,7 +286,7 @@ export default function CompanionLoopView({
               onClick={() => void start()}
               className="flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs text-on-primary hover:bg-primary/90"
             >
-              <Play size={13} /> 启动自循环
+              <Play size={13} /> {t("companion.loop.start")}
             </button>
           ) : null}
           {status === "running" ? (
@@ -281,7 +295,7 @@ export default function CompanionLoopView({
               onClick={() => void pause()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Pause size={13} /> 暂停
+              <Pause size={13} /> {t("companion.loop.pause")}
             </button>
           ) : null}
           {status === "paused" || status === "pausing" ? (
@@ -290,7 +304,7 @@ export default function CompanionLoopView({
               onClick={() => void resume()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Play size={13} /> 继续
+              <Play size={13} /> {t("companion.loop.resume")}
             </button>
           ) : null}
           {runId && status !== "stopped" && status !== "satisfied" ? (
@@ -299,7 +313,7 @@ export default function CompanionLoopView({
               onClick={() => void stop()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Square size={13} /> 停止
+              <Square size={13} /> {t("companion.loop.stop")}
             </button>
           ) : null}
         </div>
@@ -317,7 +331,7 @@ export default function CompanionLoopView({
           <div className="mb-4 rounded-lg border border-primary/25 bg-primary/5 p-3">
             <div className="mb-1 flex items-center gap-2">
               <Brain size={14} className="text-primary" />
-              <span className="text-xs font-semibold text-primary">当前欲望</span>
+              <span className="text-xs font-semibold text-primary">{t("companion.loop.desire_title")}</span>
               <span className="ml-auto rounded-full border border-outline-variant/40 px-2 py-0.5 text-2xs text-on-surface-variant">
                 {desire.status}
               </span>
@@ -325,11 +339,11 @@ export default function CompanionLoopView({
             <p className="text-sm text-on-surface">{desire.statement}</p>
             {desire.success_signal ? (
               <p className="mt-1 text-xs text-on-surface-variant">
-                满足信号：{desire.success_signal}
+                {t("companion.loop.success_signal", { text: desire.success_signal })}
               </p>
             ) : null}
             <div className="mt-2 flex items-center gap-2">
-              <span className="text-2xs text-on-surface-variant">张力</span>
+              <span className="text-2xs text-on-surface-variant">{t("companion.loop.tension")}</span>
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-container">
                 <div
                   className="h-full rounded-full bg-primary transition-all"
@@ -343,7 +357,7 @@ export default function CompanionLoopView({
           </div>
         ) : (
           <div className="mb-4 rounded-lg border border-dashed border-outline-variant/40 p-4 text-center text-xs text-on-surface-variant">
-            尚未形成欲望。点击「启动自循环」开始实验。
+            {t("companion.loop.empty_desire")}
           </div>
         )}
 
@@ -368,7 +382,7 @@ export default function CompanionLoopView({
                 className="flex w-full items-center gap-2 px-3 py-2 text-left"
               >
                 <Activity size={13} className="text-primary" />
-                <span className="text-xs font-semibold">循环 #{cycle.cycleNo}</span>
+                <span className="text-xs font-semibold">{t("companion.loop.cycle_title", { no: cycle.cycleNo })}</span>
                 {cycle.evaluation ? (
                   <span className="ml-auto rounded-full border border-outline-variant/40 px-2 py-0.5 text-2xs text-on-surface-variant">
                     {cycle.evaluation.decision}
@@ -381,14 +395,14 @@ export default function CompanionLoopView({
                   {/* 1. 在想什么 */}
                   <section>
                     <h4 className="mb-1 text-2xs font-semibold text-on-surface-variant">
-                      在想什么
+                      {t("companion.loop.thinking")}
                     </h4>
                     <p className="text-xs text-on-surface">
-                      {cycle.reflection?.summary ?? "（等待思考摘要）"}
+                      {cycle.reflection?.summary ?? t("companion.loop.thinking_wait")}
                     </p>
                     {cycle.reflection?.hypothesis ? (
                       <p className="mt-1 text-2xs text-on-surface-variant">
-                        假设：{cycle.reflection.hypothesis}
+                        {t("companion.loop.hypothesis", { text: cycle.reflection.hypothesis })}
                       </p>
                     ) : null}
                   </section>
@@ -396,7 +410,7 @@ export default function CompanionLoopView({
                   {/* 2. 欲望驱动的行动 */}
                   <section>
                     <h4 className="mb-1 flex items-center gap-1 text-2xs font-semibold text-on-surface-variant">
-                      <Wrench size={11} /> 欲望驱动的行动
+                      <Wrench size={11} /> {t("companion.loop.actions")}
                     </h4>
                     {cycle.tools.length ? (
                       <ul className="space-y-1">
@@ -411,14 +425,14 @@ export default function CompanionLoopView({
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-2xs text-on-surface-variant">（本轮暂无工具行动）</p>
+                      <p className="text-2xs text-on-surface-variant">{t("companion.loop.actions_empty")}</p>
                     )}
                   </section>
 
                   {/* 3. 产生的结果 */}
                   <section>
                     <h4 className="mb-1 text-2xs font-semibold text-on-surface-variant">
-                      产生的结果
+                      {t("companion.loop.result")}
                     </h4>
                     {cycle.evaluation ? (
                       <>
@@ -426,13 +440,15 @@ export default function CompanionLoopView({
                           {cycle.evaluation.result_summary}
                         </p>
                         <p className="mt-1 text-2xs text-on-surface-variant">
-                          张力 {cycle.evaluation.tension_before.toFixed(2)} →{" "}
-                          {cycle.evaluation.tension_after.toFixed(2)}
+                          {t("companion.loop.result_tension", {
+                            before: cycle.evaluation.tension_before.toFixed(2),
+                            after: cycle.evaluation.tension_after.toFixed(2),
+                          })}
                           {cycle.evaluation.reason ? ` · ${cycle.evaluation.reason}` : ""}
                         </p>
                       </>
                     ) : (
-                      <p className="text-2xs text-on-surface-variant">（等待结果评价）</p>
+                      <p className="text-2xs text-on-surface-variant">{t("companion.loop.result_wait")}</p>
                     )}
                   </section>
                 </div>
@@ -445,25 +461,7 @@ export default function CompanionLoopView({
   );
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case "idle":
-      return "未启动";
-    case "starting":
-      return "启动中";
-    case "running":
-      return "运行中";
-    case "pausing":
-      return "暂停中";
-    case "paused":
-      return "已暂停";
-    case "satisfied":
-      return "已满足";
-    case "stopped":
-      return "已停止";
-    case "failed":
-      return "失败";
-    default:
-      return status;
-  }
+function statusLabel(t: TFunction, status: string): string {
+  const key = STATUS_KEYS[status];
+  return key ? t(key) : status;
 }

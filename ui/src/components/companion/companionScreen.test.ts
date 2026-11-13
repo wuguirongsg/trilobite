@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { useI18n } from "../../i18n";
 import {
   DRAG_MIN_THRESHOLD,
   SCREEN_LABEL_MAX,
@@ -17,6 +18,10 @@ import {
   swipeThreshold,
   toggleScreenMedia,
 } from "./companionScreen";
+
+// 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+useI18n.setState({ locale: "zh-CN" });
+const t = useI18n.getState().t;
 
 describe("screen media", () => {
   it("starts a clip on the first tap", () => {
@@ -59,24 +64,24 @@ describe("screen media", () => {
 
 describe("screen pages", () => {
   it("hides the pending page when nothing awaits a decision", () => {
-    expect(buildScreenPages(0).map((page) => page.id)).toEqual(["talk", "video", "workspace"]);
+    expect(buildScreenPages(0, t).map((page) => page.id)).toEqual(["talk", "video", "workspace"]);
   });
 
   it("inserts the pending page with a clamped count", () => {
-    const pages = buildScreenPages(12);
+    const pages = buildScreenPages(12, t);
     expect(pages.map((page) => page.id)).toEqual(["talk", "decide", "video", "workspace"]);
     expect(pages[1].label).toBe("待定9");
   });
 
   it("keeps the video page right before the workspace exit", () => {
-    const pages = buildScreenPages(3);
+    const pages = buildScreenPages(3, t);
     expect(pages[pages.length - 2]?.id).toBe("video");
     expect(pages[pages.length - 1]?.id).toBe("workspace");
   });
 
   it("keeps every label within the four-character budget the screen can draw", () => {
     for (const pending of [0, 1, 9, 40]) {
-      for (const page of buildScreenPages(pending)) {
+      for (const page of buildScreenPages(pending, t)) {
         expect(page.label.length).toBeLessThanOrEqual(SCREEN_LABEL_MAX);
       }
     }

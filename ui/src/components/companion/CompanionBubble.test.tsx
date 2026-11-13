@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionBubble from "./CompanionBubble";
 import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
+import { useI18n } from "../../i18n";
 
 type BubbleProps = Parameters<typeof CompanionBubble>[0];
 
@@ -57,6 +58,8 @@ afterEach(() => {
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // 文案断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就会随环境漂移。
+  useI18n.setState({ locale: "zh-CN" });
 });
 
 describe("语音气泡", () => {

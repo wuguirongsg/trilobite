@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useI18n } from "../../i18n";
 import { PlanChecklist } from "./PlanCard";
 import type { PlanRun } from "../../lib/agentPlans";
+
+beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 
 const plan: PlanRun = {
   id: "p1",

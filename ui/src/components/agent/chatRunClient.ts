@@ -357,7 +357,7 @@ async function applyRunEvent(
       ...last,
       projectBindingSuggestion: {
         projectId,
-        title: String(project.title ?? "未命名项目"),
+        title: String(project.title ?? t("agent.project_untitled")),
         kind: String(project.kind ?? "general"),
         goal: String(project.goal ?? ""),
         status: String(project.status ?? ""),
@@ -370,7 +370,7 @@ async function applyRunEvent(
       ? (evt.projects as Array<Record<string, unknown>>)
         .map((project) => ({
           projectId: String(project.id ?? ""),
-          title: String(project.title ?? "未命名项目"),
+          title: String(project.title ?? t("agent.project_untitled")),
           kind: String(project.kind ?? "general"),
           goal: String(project.goal ?? ""),
           status: String(project.status ?? ""),
@@ -382,7 +382,7 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) => ({
       ...last,
       projectBindingSelection: {
-        reason: String(evt.reason ?? "请先选择项目。"),
+        reason: String(evt.reason ?? t("agent.project_pick_first")),
         projects,
       },
     }));

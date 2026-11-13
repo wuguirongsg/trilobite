@@ -6,6 +6,7 @@ import {
   dragThreshold,
   type SwipeDirection,
 } from "./companionScreen";
+import { useT } from "../../i18n";
 
 /**
  * 屏幕手势层（REQ-157 / REQ-199）。
@@ -62,6 +63,7 @@ export default function CompanionRobotHandle({
   onOpenMenu: () => void;
   onPressedChange: (pressed: boolean) => void;
 }) {
+  const t = useT();
   const origin = useRef<{ id: number; x: number; y: number } | null>(null);
   /** 这一次按下已经被拖动/长按/取消占用：尾随的 click 不再算轻点。 */
   const gestureUsed = useRef(false);
@@ -100,9 +102,11 @@ export default function CompanionRobotHandle({
     };
   }, [keyboardMenuOpen]);
 
-  const label = menuOpen ? `菜单第 ${pageIndex + 1}/${pageCount} 页 ${pageLabel}` : state;
-  const action = menuOpen ? "执行当前项" : "开始实时语音对话";
-  const gesture = menuOpen ? "滚轮翻页" : "滚轮打开菜单";
+  const label = menuOpen
+    ? t("companion.handle.menu_page_title", { page: pageIndex + 1, count: pageCount, label: pageLabel })
+    : state;
+  const action = menuOpen ? t("companion.handle.action_execute") : t("companion.handle.action_start_voice");
+  const gesture = menuOpen ? t("companion.handle.gesture_flip") : t("companion.handle.gesture_open_menu");
 
   return (
     <div ref={wrapRef} className="companion-robot__screen-wrap">
@@ -111,8 +115,8 @@ export default function CompanionRobotHandle({
         className="companion-robot__screen"
         data-menu-open={menuOpen ? "true" : "false"}
         data-page-index={pageIndex}
-        title={`${label} · 轻点${action}，拖动移动挂件，${gesture}，长按打开工作台，右键更多`}
-        aria-label={`${label}；轻点${action}；拖动移动挂件；${gesture}；长按打开伙伴工作台；右键打开菜单`}
+        title={t("companion.handle.title", { label, action, gesture })}
+        aria-label={t("companion.handle.aria", { label, action, gesture })}
         aria-haspopup="menu"
         aria-expanded={keyboardMenuOpen || menuOpen}
         onPointerDown={(event) => {
@@ -189,13 +193,17 @@ export default function CompanionRobotHandle({
         }}
       >
         <span className="sr-only">
-          {menuOpen ? `菜单第 ${pageIndex + 1} 页：${pageLabel}` : "轻点开始实时语音对话"}；
-          拖动移动挂件；{gesture}；长按打开工作台；右键打开菜单
+          {t("companion.handle.screen_hint", {
+            state: menuOpen
+              ? t("companion.handle.menu_page_screen", { page: pageIndex + 1, label: pageLabel })
+              : t("companion.handle.action_start_voice"),
+            gesture,
+          })}
         </span>
       </button>
 
       {keyboardMenuOpen && (
-        <div role="menu" aria-label="伙伴智能体" className="companion-robot__menu">
+        <div role="menu" aria-label={t("companion.handle.menu_label")} className="companion-robot__menu">
           <button
             type="button"
             role="menuitem"
@@ -204,7 +212,7 @@ export default function CompanionRobotHandle({
               onOpenMenu();
             }}
           >
-            屏幕菜单
+            {t("companion.handle.menu_screen")}
           </button>
           <button
             type="button"
@@ -214,7 +222,7 @@ export default function CompanionRobotHandle({
               onExpand();
             }}
           >
-            打开伙伴智能体
+            {t("companion.handle.menu_open")}
           </button>
         </div>
       )}

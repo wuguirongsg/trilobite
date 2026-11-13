@@ -2,6 +2,7 @@
 import { act } from "react-dom/test-utils";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useI18n } from "../../i18n";
 import { SessionAppsBar, type SessionBrowserApp } from "./SessionAppsBar";
 import type { VisibleBrowserStatus } from "../../lib/visibleBrowser";
 
@@ -11,6 +12,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

@@ -1,8 +1,12 @@
-"""任务结束前复盘：对照用户目标判断本轮是否真的完成。
+"""任务结束前的确定性兜底检查（Reflexion 的执行事实层）。
 
-不调用第二个大模型；用确定性启发式。不达标时返回 continue_prompt
-供 ReAct 再跑有限轮次。
+复盘判断权在模型：由模型对照「用户目标 / 实际执行 / 待发出的回答」做反思
+（见 task_review_agent.review_task_completion_with_model）。这里不做意图判断，
+只校验能从本轮记录直接读出的事实——已调工具却回答为空、分析开了大纲却没交
+检查点、检查点仍标记为未完成。早先用关键词匹配用户原话猜意图的做法已废弃
+（它把「检查一下」里的「查一下」判成了要求搜索）。
 
+纯函数、不调用大模型；模型自评不可用时由调用方回退到这里。
 visible=False 时前端不展示复盘气泡（关闭功能或纯寒暄时静默）。
 """
 
@@ -14,19 +18,6 @@ from typing import Any
 from tlb_agent.memory.tool_execution import ToolExecutionRecord
 
 
-_NOTE_SAVE_GOAL = re.compile(
-    r"(保存|写入|创建|整理成|写成|记一?篇|做一?篇).{0,12}(笔记|文档|md)|"
-    r"(笔记|文档).{0,8}(保存|写入|创建)|create[_\s-]?note|save.*(note|markdown)",
-    re.I,
-)
-_SEARCH_GOAL = re.compile(
-    r"(搜索|检索|查一下|查找|调研|搜一下|search|google|找资料)",
-    re.I,
-)
-_EDIT_GOAL = re.compile(
-    r"(修改|编辑|改写|翻译|更新).{0,12}(笔记|文章|文档)|edit[_\s-]?note",
-    re.I,
-)
 _GREETING_GOAL = re.compile(
     r"^(你好|您好|hi|hello|hey|哈喽|嗨)[!！。.\s]*$",
     re.I,
@@ -40,19 +31,10 @@ _ANALYSIS_CHECKPOINT_TOOLS = frozenset({
     "run_deep_analysis",
 })
 
-_NOTE_WRITE_TOOLS = frozenset({
-    "write_file",
-    "edit_file",
-})
-_SEARCH_TOOLS = frozenset({
-    "web_search",
-    "search_workspace_semantic",
-    "search_files",
-    "search_arxiv",
-    "search_github",
-    "search_wikipedia",
-    "fetch_webpage",
-})
+
+def is_smalltalk(user_goal: str) -> bool:
+    """纯寒暄不进入复盘，避免白花一次模型自评调用。"""
+    return bool(_GREETING_GOAL.search((user_goal or "").strip()))
 
 
 def review_task_completion(
@@ -93,8 +75,6 @@ def review_task_completion(
             for name in (tool_names or [])
         ]
         tools = list(tool_names or [])
-    tool_set = set(tools)
-
     # 纯寒暄静默通过；短但有实际内容的问题也应展示复盘状态。
     if _GREETING_GOAL.search(goal):
         return {
@@ -106,20 +86,6 @@ def review_task_completion(
         }
 
     issues: list[str] = []
-
-    if _NOTE_SAVE_GOAL.search(goal) and not (tool_set & _NOTE_WRITE_TOOLS):
-        issues.append("用户要求保存/创建笔记，但尚未调用 write_file / edit_file 等写入工具")
-
-    if _EDIT_GOAL.search(goal) and "edit_file" not in tool_set:
-        if not (tool_set & _NOTE_WRITE_TOOLS):
-            issues.append("用户要求修改笔记，但尚未调用 edit_file")
-
-    if (
-        _SEARCH_GOAL.search(goal)
-        and (execution_records or tools)
-        and not (tool_set & _SEARCH_TOOLS)
-    ):
-        issues.append("用户要求搜索/调研，但本轮未成功使用搜索类工具")
 
     if tools and not draft:
         issues.append("已调用工具但最终回答为空，尚未向用户交代结果")
@@ -175,9 +141,6 @@ def review_task_completion(
         + "。请立刻补做缺失步骤（必要时调用工具），完成后用简洁中文向用户说明结果。"
         "不要声称已完成尚未执行的写入或搜索。"
     )
-    if _NOTE_SAVE_GOAL.search(goal) and not (tool_set & _NOTE_WRITE_TOOLS):
-        continue_prompt += " 若内容已就绪，请调用 write_file 保存。"
-
     return {
         "ok": False,
         "issues": issues,

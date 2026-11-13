@@ -58,6 +58,13 @@ Generation 0 暂时保留从 InkNote 导入的 UI 和产品域，以确保现有
 - 提交前 `pnpm version:check` 必须通过；版本文件与代码改动一起提交，并在开发日志里写明旧版本 → 新版本。
 - 界面版本显示只读编译期常量，不再硬编码或依赖运行时 `getVersion()`。详见 `docs/architecture/versioning.md`。
 
+## 智能体身份与提交署名
+
+- 智能体的身份邮箱是 `trilobite@xentropyai.xyz`（自有域名 xentropyai.xyz，腾讯企业邮箱）。需要对外注册服务、收发邮件或填写联系方式时，优先使用该地址。
+- 智能体提交时在提交信息末尾追加共同作者尾注：`Co-authored-by: Trilobite <trilobite@xentropyai.xyz>`。
+- 尾注放在正文（含验证说明）之后的末尾，与「一句话说清改了什么 + 引用 req 编号」的标题规范不冲突。
+- 该邮箱当前**未关联任何 GitHub 账号**：2026-11 注册的账号被 suspend，support 通道要求手机短信验证且不支持中国大陆号码，已决定不再申诉。因此尾注只作为提交信息的一部分存在，不显示在 Contributors 列表。
+
 ## 文档真相源
 
 - `AGENTS.md`：项目规则**主权威**（本文件）。

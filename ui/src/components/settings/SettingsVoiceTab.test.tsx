@@ -21,6 +21,7 @@ vi.mock("../../lib/voice/controller", () => ({ stopVoice: mocks.stop, resumeVoic
 }));
 vi.mock("../agent/VoiceControls", () => ({ VoiceControls: ({ disabled }: { disabled: boolean }) => <button disabled={disabled}>录音测试</button> }));
 import { SettingsVoiceTab } from "./SettingsVoiceTab";
+import { useI18n } from "../../i18n";
 const config = { enabled: true, narration_enabled: true, credential_revision: 1, asr_provider: "doubao", tts_provider: "doubao",
   doubao: { asr_resource_id: "volc.seedasr.sauc.duration", tts_resource_id: "seed-tts-2.0", speaker: "zh_female_vv_uranus_bigtts" } };
 let root: Root, container: HTMLDivElement;
@@ -33,6 +34,8 @@ function tab(label: string) {
 async function openTest() { await act(async () => { button("语音测试").click(); }); }
 beforeEach(() => {
   vi.clearAllMocks();
+  // 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+  useI18n.setState({ locale: "zh-CN" });
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   mocks.context.mockResolvedValue({ allowed: true, key_saved: true, config });

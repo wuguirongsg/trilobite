@@ -1,9 +1,11 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { COLLAPSE_UNMOUNT_MS } from "./motion";
 import { thoughtPreview } from "./streamBlocks";
 
 export function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boolean }) {
+  const t = useT();
   const [open, setOpen] = useState(Boolean(streaming));
   // 收起态不保留正文：0fr 折叠仍然参与布局，历史里几十个思考块叠起来会明显拖慢
   // 滚动与搜索（原来的 hidden 是完全不参与布局的）。但过渡期间要留着内容撑高度，
@@ -39,7 +41,7 @@ export function ThoughtBlock({ thought, streaming }: { thought: string; streamin
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[10px] text-on-surface-variant/60">思考过程</span>
+          <span className="text-[10px] text-on-surface-variant/60">{t("agent.proc.thinking")}</span>
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </div>
       </button>

@@ -533,7 +533,7 @@ export function HistoryPanel() {
               stopConversationRun(conv.id);
             }}
             className="p-0.5 rounded hover:bg-surface-container-high hover:text-error text-on-surface-variant transition-all flex-shrink-0"
-            title="停止"
+            title={t("agent.stop")}
           >
             <Square size={10} fill="currentColor" strokeWidth={0} />
           </button>

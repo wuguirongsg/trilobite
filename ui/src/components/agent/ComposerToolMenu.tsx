@@ -1,5 +1,6 @@
 import { AtSign, Globe, Paperclip, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
 
 export interface ComposerBrowserTool {
   /** 当前对话的可见浏览器是否已打开。 */
@@ -25,6 +26,7 @@ export function ComposerToolMenu({
   onAttach: () => void;
   browser: ComposerBrowserTool;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -55,8 +57,8 @@ export function ComposerToolMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="添加工具"
-        aria-label="添加工具"
+        title={t("agent.composer.add_tool")}
+        aria-label={t("agent.composer.add_tool")}
         className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
       >
         <Plus size={14} />
@@ -78,7 +80,7 @@ export function ComposerToolMenu({
             }}
           >
             <AtSign size={13} className="text-on-surface-variant" />
-            <span>引用文件 (@)</span>
+            <span>{t("agent.composer.mention_file")}</span>
           </button>
           <button
             type="button"
@@ -91,7 +93,7 @@ export function ComposerToolMenu({
             }}
           >
             <Paperclip size={13} className="text-on-surface-variant" />
-            <span>添加附件</span>
+            <span>{t("agent.composer.add_attachment")}</span>
           </button>
 
           {!browser.open && (
@@ -108,7 +110,7 @@ export function ComposerToolMenu({
                 }}
               >
                 <Globe size={13} className="text-on-surface-variant" />
-                <span>打开可见浏览器</span>
+                <span>{t("agent.composer.open_browser")}</span>
               </button>
             </>
           )}

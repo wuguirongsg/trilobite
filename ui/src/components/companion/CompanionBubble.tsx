@@ -4,6 +4,7 @@ import { bubbleIdleExpired, type BubbleSide } from "./companionBubbleLayout";
 import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
 import type { VoiceAuthRequest } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
+import { useT } from "../../i18n";
 import "./companionBubble.css";
 import { openVoiceResult } from "../../lib/voice/results";
 
@@ -64,6 +65,7 @@ export default function CompanionBubble({
   authRequest,
   onAuthDecide,
 }: CompanionBubbleProps) {
+  const t = useT();
   const [draft, setDraft] = useState("");
   const focusedRef = useRef(false);
   const draftRef = useRef("");
@@ -103,17 +105,29 @@ export default function CompanionBubble({
     onSend(text);
   };
 
-  const status = voiceStateMeta(voiceState);
+  const status = voiceStateMeta(voiceState, t);
 
   return (
-    <section className="companion-bubble" data-side={side} style={style} role="dialog" aria-label="语音对话">
+    <section
+      className="companion-bubble"
+      data-side={side}
+      style={style}
+      role="dialog"
+      aria-label={t("companion.bubble.dialog_label")}
+    >
       <span className="companion-bubble__tail" data-side={side} aria-hidden="true" />
       <div className="companion-bubble__inner">
         <header className="companion-bubble__header">
           <span className={`companion-bubble__dot companion-bubble__dot--${voiceActive ? voiceState : "idle"}`} aria-hidden="true" />
-          <span className="companion-bubble__title">对话</span>
+          <span className="companion-bubble__title">{t("companion.bubble.title")}</span>
           <span className="companion-bubble__status">{status.label}</span>
-          <button type="button" className="companion-bubble__close" onClick={onClose} aria-label="关闭对话气泡" title="关闭">
+          <button
+            type="button"
+            className="companion-bubble__close"
+            onClick={onClose}
+            aria-label={t("companion.bubble.close")}
+            title={t("companion.bubble.close_title")}
+          >
             <X size={13} />
           </button>
         </header>
@@ -123,7 +137,7 @@ export default function CompanionBubble({
           // 它不是机器人说的话，而是一个必须由人做的决定。
           <div
             role="alertdialog"
-            aria-label="需要你确认的操作"
+            aria-label={t("companion.bubble.auth_label")}
             style={{
               margin: "0 8px 8px",
               padding: "8px 10px",
@@ -134,7 +148,7 @@ export default function CompanionBubble({
               lineHeight: 1.5,
             }}
           >
-            <div style={{ fontWeight: 600 }}>{authRequest.tool || "需要确认的操作"}</div>
+            <div style={{ fontWeight: 600 }}>{authRequest.tool || t("companion.bubble.auth_fallback_tool")}</div>
             {authRequest.summary ? (
               <pre
                 style={{
@@ -152,17 +166,17 @@ export default function CompanionBubble({
                 {authRequest.summary}
               </pre>
             ) : null}
-            <div style={{ opacity: 0.75 }}>{authRequest.reason || "这个操作会执行命令或获取画面"}</div>
+            <div style={{ opacity: 0.75 }}>{authRequest.reason || t("companion.bubble.auth_fallback_reason")}</div>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <button type="button" onClick={() => onAuthDecide?.(false)} style={authButtonStyle}>
-                不允许
+                {t("companion.bubble.deny")}
               </button>
               <button
                 type="button"
                 onClick={() => onAuthDecide?.(true)}
                 style={{ ...authButtonStyle, fontWeight: 600 }}
               >
-                允许一次
+                {t("companion.bubble.allow_once")}
               </button>
             </div>
           </div>
@@ -172,7 +186,7 @@ export default function CompanionBubble({
           {messages.length === 0 ? (
             <>
               <p className="companion-bubble__empty">
-                {voiceActive ? "我在听，说完一句就会回你；也可以在这里打字。" : status.hint}
+                {voiceActive ? t("companion.bubble.listening_hint") : status.hint}
               </p>
               {hasPrevious ? (
                 // 「接着上一段说」（REQ-196）：隔了一段时间再开口，默认是新的一段，
@@ -194,7 +208,7 @@ export default function CompanionBubble({
                     cursor: "pointer",
                   }}
                 >
-                  接着上一段说
+                  {t("companion.bubble.resume_previous")}
                 </button>
               ) : null}
             </>
@@ -205,15 +219,22 @@ export default function CompanionBubble({
                 key={`${message.role}-${index}`}
                 className={`companion-bubble__row companion-bubble__row--${message.role}`}
               >
-                {message.text.trim() || "……"}
+                {message.text.trim() || t("companion.bubble.empty_text")}
                 {message.results?.map((result) => <button key={result.result_id} type="button"
                   onClick={() => void openVoiceResult({ result_id: result.result_id, revision: result.revision }).catch(console.error)}
-                  className="companion-bubble__result">查看：{result.title}</button>)}
+                  className="companion-bubble__result">{t("companion.bubble.view_result", { title: result.title })}</button>)}
                 {message.judgment ? (
                   // 接话判定的可见标记（REQ-195）：判错时用户能直接指认到哪句、哪条规则。
                   // 用内联样式而不是新加样式表：气泡主题随表情变化，多一处配色更容易打架。
                   <span
-                    title={`${message.judgment.backend === "jev" ? "判定模型" : "本地规则"}：${message.judgment.reason}`}
+                    title={t("companion.bubble.judgment_tooltip", {
+                      backend: t(
+                        message.judgment.backend === "jev"
+                          ? "companion.bubble.judgment_backend_jev"
+                          : "companion.bubble.judgment_backend_local",
+                      ),
+                      reason: message.judgment.reason,
+                    })}
                     style={{
                       marginLeft: 6,
                       fontSize: 10,
@@ -221,7 +242,9 @@ export default function CompanionBubble({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {message.judgment.addressed ? "· 对你说" : "· 旁听"}
+                    {message.judgment.addressed
+                      ? t("companion.bubble.judgment_addressed")
+                      : t("companion.bubble.judgment_bystander")}
                     {`（${message.judgment.reason}）`}
                   </span>
                 ) : null}
@@ -244,16 +267,18 @@ export default function CompanionBubble({
             }}
             onBlur={() => { focusedRef.current = false; }}
             disabled={!voiceActive}
-            placeholder={voiceActive ? "打字也可以，回车发送" : "轻点机器人开始语音对话"}
-            aria-label="输入消息"
+            placeholder={
+              voiceActive ? t("companion.bubble.placeholder_active") : t("companion.bubble.placeholder_idle")
+            }
+            aria-label={t("companion.bubble.input_label")}
             maxLength={2000}
           />
           <button
             type="submit"
             className="companion-bubble__send"
             disabled={!voiceActive || draft.trim().length === 0}
-            aria-label="发送"
-            title="发送"
+            aria-label={t("companion.bubble.send")}
+            title={t("companion.bubble.send")}
           >
             <Send size={14} />
           </button>

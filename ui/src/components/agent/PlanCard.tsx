@@ -1,8 +1,10 @@
 import { CheckCircle2, Circle } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { loadAgentPlan, type PlanRun } from "../../lib/agentPlans";
 
 export function PlanChecklist({ plan }: { plan: PlanRun }) {
+  const t = useT();
   const completedCount = plan.steps.filter((s) => s.status === "completed").length;
   const waiting = plan.status === "ready" || plan.status === "draft";
   const isCancelled = plan.status === "cancelled";
@@ -10,9 +12,9 @@ export function PlanChecklist({ plan }: { plan: PlanRun }) {
     <div className={`rounded-xl border overflow-hidden w-full ${isCancelled ? "border-outline-variant/20 bg-surface-container-lowest" : "border-primary/20 bg-primary/5"}`}>
       <div className="px-3 py-2.5">
         <div className="flex items-center gap-1.5">
-          <span className="text-2xs font-bold uppercase tracking-widest text-primary/70">计划</span>
-          <span className="text-2xs text-on-surface-variant/45">{completedCount}/{plan.steps.length} 完成</span>
-          {isCancelled && <span className="text-2xs px-1.5 py-0.5 rounded-full bg-on-surface-variant/10">已取消</span>}
+          <span className="text-2xs font-bold uppercase tracking-widest text-primary/70">{t("agent.plan_card.title")}</span>
+          <span className="text-2xs text-on-surface-variant/45">{t("agent.plan_card.done", { done: completedCount, total: plan.steps.length })}</span>
+          {isCancelled && <span className="text-2xs px-1.5 py-0.5 rounded-full bg-on-surface-variant/10">{t("agent.plan_card.cancelled")}</span>}
         </div>
         <div className="mt-0.5 text-sm font-medium">{plan.title}</div>
       </div>
@@ -38,7 +40,7 @@ export function PlanChecklist({ plan }: { plan: PlanRun }) {
       </div>
       {waiting && !isCancelled && (
         <div className="border-t border-outline-variant/15 px-3 py-2 text-2xs text-on-surface-variant/55">
-          回复确认后开始，也可以直接说要改哪一步
+          {t("agent.plan_card.reply_hint")}
         </div>
       )}
     </div>
@@ -46,6 +48,7 @@ export function PlanChecklist({ plan }: { plan: PlanRun }) {
 }
 
 export function PlanCard({ planId }: { planId: string }) {
+  const t = useT();
   const [plan, setPlan] = useState<PlanRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function PlanCard({ planId }: { planId: string }) {
   if (loading) {
     return (
       <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-3 flex items-center gap-2">
-        <span className="text-xs text-on-surface-variant/50">生成计划中...</span>
+        <span className="text-xs text-on-surface-variant/50">{t("agent.plan_card.generating")}</span>
       </div>
     );
   }
@@ -84,7 +87,7 @@ export function PlanCard({ planId }: { planId: string }) {
   if (error || !plan) {
     return (
       <div className="rounded-xl border border-error/20 bg-error/5 px-3 py-2 text-xs text-error">
-        {error ?? "计划加载失败"}
+        {error ?? t("agent.plan_card.load_failed")}
       </div>
     );
   }

@@ -1,6 +1,6 @@
 import { ChevronDown, ListChecks } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useT, type TFunction } from "../../i18n";
+import { useT, useI18n, type TFunction } from "../../i18n";
 import { shouldRenderToolBlock, summarizeToolCalls } from "./streamBlocks";
 import type { StreamBlock, ToolCall } from "./types";
 
@@ -107,12 +107,14 @@ export function summarizeProcess(
   blocks: StreamBlock[],
   content = "",
   hasDeepAnalysis = false,
+  t: TFunction = useI18n.getState().t,
 ): ProcessSummary {
   const folded = foldedProcessBlocks(blocks, hasDeepAnalysis);
   const tools = folded
     .filter((block): block is Extract<StreamBlock, { type: "tool" }> => block.type === "tool")
     .map((block) => block.tool);
   const text = content.trim();
+  // 与 chatRunClient / ProcessFold 写入的标记文本耦合，必须保持中文原样。
   const stopped = text.includes("已停止执行") || text.includes("运行已中断");
   const failedToolCount = tools.filter((tool) => tool.status === "error").length;
   const errored = failedToolCount > 0 || text.startsWith("⚠️");
@@ -120,7 +122,7 @@ export function summarizeProcess(
     blockCount: folded.length,
     toolCount: tools.length,
     failedToolCount,
-    tools: summarizeToolCalls(tools),
+    tools: summarizeToolCalls(tools, t),
     targets: processTargets(tools),
     outcome: stopped ? "stopped" : errored ? "error" : "ok",
   };

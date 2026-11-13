@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { useI18n } from "../i18n";
 import { buildTurnDiffText } from "./agent/DiffView";
+
+beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 import type { FileDisplay } from "./agent/types";
 
 function file(over: Partial<FileDisplay> = {}): FileDisplay {

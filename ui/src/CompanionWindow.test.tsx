@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useI18n } from "./i18n";
 
 /**
  * 伙伴窗口的气泡形态（REQ-173）。
@@ -54,6 +55,8 @@ describe("CompanionWindow 气泡形态", () => {
 
   beforeEach(() => {
     FRAMES.length = 0;
+    // 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+    useI18n.setState({ locale: "zh-CN" });
     // jsdom 默认没有 rAF 的视觉时钟，用宏任务兜住 nextFrame() 的两帧等待。
     vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) =>
       setTimeout(() => callback(0), 0));

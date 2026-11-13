@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { type D2RenderResult, renderD2 } from "../../lib/diagrams/d2Renderer";
 import { DiagramLightbox } from "../../lib/blocks/DiagramLightbox";
+import { useT } from "../../i18n";
 import { useDiagramStyleStore } from "../../stores/diagramStyleStore";
 import { useThemeStore } from "../../stores/themeStore";
 
@@ -15,6 +16,7 @@ function stableSalt(code: string): string {
 
 /** 聊天与工作区 Markdown 共用的 D2 图块：配置取外观设置，渲染失败回退为源码。 */
 export function ChatD2({ code, pending }: { code: string; pending?: boolean }) {
+  const t = useT();
   const resolvedTheme = useThemeStore((state) => state.resolved);
   const d2Style = useDiagramStyleStore((state) => state.config.d2);
   const [result, setResult] = useState<D2RenderResult | null>(null);
@@ -36,7 +38,7 @@ export function ChatD2({ code, pending }: { code: string; pending?: boolean }) {
         // sanitizeSvg 在根节点不是 svg 时返回空串，按渲染失败处理，避免卡在「渲染中」。
         if (next.kind === "svg" && !next.content) {
           setResult(null);
-          setErr("D2 渲染结果不是合法 SVG");
+          setErr(t("agent.diagram.d2_invalid"));
           return;
         }
         setResult(next);
@@ -50,7 +52,7 @@ export function ChatD2({ code, pending }: { code: string; pending?: boolean }) {
     return () => {
       dead = true;
     };
-  }, [pending, trimmed, salt, d2Style, resolvedTheme]);
+  }, [pending, trimmed, salt, d2Style, resolvedTheme, t]);
 
   const svg = result?.kind === "svg" ? result.content : "";
   const ascii = result?.kind === "ascii" ? result.content : "";
@@ -66,12 +68,12 @@ export function ChatD2({ code, pending }: { code: string; pending?: boolean }) {
               onClick={() => setLightboxOpen(true)}
               className="ml-auto rounded border border-outline-variant/40 px-2 py-0.5 text-[11px] text-on-surface-variant hover:bg-surface-container"
             >
-              放大查看
+              {t("agent.diagram.zoom")}
             </button>
           )}
         </div>
         {pending ? (
-          <div className="px-3 py-2 text-[11px] text-on-surface-variant/60 font-mono">图表绘制中…</div>
+          <div className="px-3 py-2 text-[11px] text-on-surface-variant/60 font-mono">{t("agent.diagram.drawing")}</div>
         ) : err ? (
           <pre className="px-3 py-2 text-[11px] font-mono text-error/80 whitespace-pre-wrap overflow-x-auto">
             {err}
@@ -87,7 +89,7 @@ export function ChatD2({ code, pending }: { code: string; pending?: boolean }) {
             <div dangerouslySetInnerHTML={{ __html: svg }} />
           </div>
         ) : (
-          <div className="p-3 text-[11px] text-on-surface-variant/40 text-center select-none">渲染中…</div>
+          <div className="p-3 text-[11px] text-on-surface-variant/40 text-center select-none">{t("agent.diagram.rendering")}</div>
         )}
       </div>
       {lightboxOpen && (

@@ -4,6 +4,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { activeConvs, bindConversationProject, deleteConv, getConvIndexSync, refreshConvIndex, unbindConversationProject, updateConvTitle } from "../agent/convStorage";
 import type { ConvMeta } from "../agent/types";
+import { useLocale, useT, type TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 import { api } from "../../lib/tauri";
 import type { ActiveLlm, ConversationLlmOverride, ReasoningEffort } from "../../lib/tauri";
 import { getLlmCapabilities, resolveSidecarPort, type LlmCapabilities } from "../../lib/sidecar";
@@ -59,15 +61,35 @@ const EDGE_REVEAL_COOLDOWN_MS = 300;
 const TIMELINE_WINDOW = 80;
 /** 空事件列表的稳定引用：每次渲染现造 `[]` 会让 memo 化的执行轨迹失去命中。 */
 const NO_RUN_EVENTS: CompanionRunEvent[] = [];
-const TASK_STATUS: Record<string, string> = {
-  queued: "等待 A 执行", running: "A 正在执行", waiting_for_b: "等待 B 决策",
-  waiting_for_user: "等待你的指示", pausing: "停止中 · 当前轮次结束后生效",
-  paused: "已停止", completed: "已完成", blocked: "已阻塞",
-  interrupted: "执行中断 · 请核对后继续", awaiting_auth: "等待授权",
+/**
+ * 任务状态 / A 抄送类型 → i18n key。
+ *
+ * 文案本身在语言包里，这里只留「状态码 → key」的映射：状态码来自后端，不能拿它当文案，
+ * 也不该在每个渲染点各写一条三元链。
+ */
+const TASK_STATUS_KEYS: Record<string, I18nKey> = {
+  queued: "companion.workspace.task_status.queued", running: "companion.workspace.task_status.running",
+  waiting_for_b: "companion.workspace.task_status.waiting_for_b",
+  waiting_for_user: "companion.workspace.task_status.waiting_for_user",
+  pausing: "companion.workspace.task_status.pausing", paused: "companion.workspace.task_status.paused",
+  completed: "companion.workspace.task_status.completed", blocked: "companion.workspace.task_status.blocked",
+  interrupted: "companion.workspace.task_status.interrupted", awaiting_auth: "companion.workspace.task_status.awaiting_auth",
 };
-const A_MESSAGE_KIND: Record<string, string> = {
-  progress: "阶段进展", question: "需要 B 答复", result: "执行结果", blocked: "执行受阻",
+const A_MESSAGE_KIND_KEYS: Record<string, I18nKey> = {
+  progress: "companion.workspace.a_kind.progress", question: "companion.workspace.a_kind.question",
+  result: "companion.workspace.a_kind.result", blocked: "companion.workspace.a_kind.blocked",
 };
+
+/** 未知状态码原样显示：后端新增状态时宁可露出状态码，也不要显示空白。 */
+function taskStatusLabel(t: TFunction, status: string): string {
+  const key = TASK_STATUS_KEYS[status];
+  return key ? t(key) : status;
+}
+
+function aKindLabel(t: TFunction, kind: string | undefined): string | undefined {
+  const key = kind ? A_MESSAGE_KIND_KEYS[kind] : undefined;
+  return key ? t(key) : undefined;
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -76,8 +98,6 @@ function errorText(error: unknown): string {
 function isMissingHostCommand(error: unknown): boolean {
   return /Command (ensure_companion_b_home|get_companion_desire) not found/i.test(errorText(error));
 }
-
-const OUTDATED_HOST_MESSAGE = "当前桌面宿主尚未包含 B 自主状态功能。请完全退出并重新启动最新构建的 Trilobite；只刷新界面无法更新宿主。";
 
 /**
  * 折叠一栏时用的样式（REQ-140）。
@@ -112,8 +132,8 @@ function readStoredFloatState(): CompanionFloatState {
 }
 
 
-function timeLabel(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+function timeLabel(seconds: number, locale: string): string {
+  return new Date(seconds * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
 /**
@@ -172,6 +192,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   /** 把「待你决定 / 待确认」徽标上抛给标题栏页签。 */
   onGoalBadge?: (badge: { pending: number; proposed: boolean }) => void;
 } = {}) {
+  const t = useT();
+  const locale = useLocale();
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -316,15 +338,17 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
    * 顶部自驱目标条的文案（REQ-139）：状态压成一个词、目标一句话，
    * 整条只有一行高；依据、完成信号与"查看自主轨迹"放进展开区。
    */
-  const desireState = !desireScoped ? "正在读取"
-    : currentGoal?.status === "paused" ? "已停止"
-    : currentGoal?.status === "completed" ? "目标已验收"
-      : currentGoal?.status === "ended" ? "目标已结束"
-    : outdatedHost || desireLoadError ? "状态未连接"
-    : describeDesireState(desire);
-  const desireLine = outdatedHost ? OUTDATED_HOST_MESSAGE
-    : desireLoadError || ((currentGoal?.statement || desire?.statement) ? `当前目标：${currentGoal?.statement ?? desire?.statement}`
-      : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…");
+  const desireState = !desireScoped ? t("companion.desire_state.reading")
+    : currentGoal?.status === "paused" ? t("companion.desire_state.stopped")
+    : currentGoal?.status === "completed" ? t("companion.desire_state.goal_completed")
+      : currentGoal?.status === "ended" ? t("companion.desire_state.goal_ended")
+    : outdatedHost || desireLoadError ? t("companion.desire_state.disconnected")
+    : describeDesireState(desire, t);
+  /** 目标的一句话：语句本身来自后端数据，只有「当前目标：」是界面文案。 */
+  const desireStatement = currentGoal?.statement ?? desire?.statement;
+  const desireLine = outdatedHost ? t("companion.workspace.outdated_host")
+    : desireLoadError || (desireStatement ? t("companion.workspace.desire.line_goal", { statement: desireStatement })
+      : desire ? t("companion.workspace.desire.line_observing") : t("companion.workspace.desire.line_connecting"));
   const hasDesireDetail = Boolean(desire?.why_now || desire?.success_signal || desire?.desire_id
     || (desire?.pause_reason && desire.pause_reason !== "用户停止") || conversationId !== COMPANION_HOME_ID);
   const effectiveModel = current?.llmOverride
@@ -337,7 +361,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       return unresolvedAuthEvents(events).filter((event) => !resolvedAuth.includes(String(event.request_id)))
         .map((event) => ({
           runId: run.run_id, conversationId: run.conversation_id,
-          conversationLabel: `${run.lane_kind === "companion_a" ? "A" : "B"} · ${current?.title ?? "伙伴对话"}`,
+          conversationLabel: `${run.lane_kind === "companion_a" ? "A" : "B"} · ${current?.title ?? t("companion.window.tab_chat")}`,
           port: sidecarPort,
           auth: { requestId: String(event.request_id), name: String(event.name ?? ""), detail: String(event.detail ?? "") },
         }));
@@ -441,7 +465,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       await refreshConvIndex();
     } catch (cause) {
       setReasoningEffort(current?.llmOverride?.reasoningEffort ?? activeLlm?.reasoning_effort ?? "provider_default");
-      setError(`设置思考深度失败：${errorText(cause)}`);
+      setError(t("companion.workspace.error.reasoning", { error: errorText(cause) }));
     }
   }
 
@@ -460,9 +484,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     window.addEventListener("tlb:conv-index-changed", onChanged);
     void ensureCompanionBHome().catch((cause) => {
       if (alive && isMissingHostCommand(cause)) setOutdatedHost(true);
-      else if (alive) setError(`初始化 B 自主会话失败：${errorText(cause)}`);
+      else if (alive) setError(t("companion.workspace.error.init_home", { error: errorText(cause) }));
     }).then(() => refreshConvIndex()).then(apply)
-      .catch((cause) => { if (alive) setError(`读取 B 会话列表失败：${errorText(cause)}`); });
+      .catch((cause) => { if (alive) setError(t("companion.workspace.error.index", { error: errorText(cause) })); });
     void api.listProjects().then((items) => {
       if (alive) { setProjects(items); setProjectListState("ready"); }
     }).catch(() => {
@@ -505,7 +529,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       } catch (cause) {
         if (!active) return;
         if (isMissingHostCommand(cause)) setOutdatedHost(true);
-        else setDesireLoadError(`读取 B 自主状态失败：${errorText(cause)}`);
+        else setDesireLoadError(t("companion.workspace.error.desire", { error: errorText(cause) }));
       } finally { reading = false; }
     };
     void refresh();
@@ -674,7 +698,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         goal_id: currentGoal.goal_id, version: currentGoal.version });
       const next = await getCompanionDesire(targetConversation);
       if (selectedConversation.current === targetConversation) setDesire(next);
-    } catch (cause) { setError(`调整目标失败：${errorText(cause)}`); }
+    } catch (cause) { setError(t("companion.workspace.error.control_goal", { error: errorText(cause) })); }
     finally { setControllingDesire(false); }
   }
 
@@ -731,7 +755,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           ? selected : nextTasks[0]?.task_id ?? null);
         setMessageLoadError("");
       } catch (cause) {
-        if (active) setMessageLoadError(`读取会话失败：${errorText(cause)}`);
+        if (active) setMessageLoadError(t("companion.workspace.error.messages", { error: errorText(cause) }));
       } finally {
         reading = false;
       }
@@ -767,7 +791,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         setTaskMessageId(selectedTaskId);
         setTaskLoadError("");
       } catch (cause) {
-        if (active) setTaskLoadError(`读取 A 任务失败：${errorText(cause)}`);
+        if (active) setTaskLoadError(t("companion.workspace.error.tasks", { error: errorText(cause) }));
       } finally {
         reading = false;
       }
@@ -786,7 +810,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       await refreshConvIndex();
       setConversationId(created.id);
     } catch (cause) {
-      setError(`新建会话失败：${errorText(cause)}`);
+      setError(t("companion.workspace.error.create", { error: errorText(cause) }));
     } finally {
       setCreating(false);
     }
@@ -815,7 +839,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     setError("");
     try {
       const saved = await updateConvTitle(renameTarget.id, title);
-      if (!saved) setError(`重命名失败：「${previousTitle}」的标题没有保存，请重试`);
+      if (!saved) setError(t("companion.workspace.error.rename", { title: previousTitle }));
     } finally {
       setDialogBusy(false);
       setRenameTarget(null);
@@ -830,7 +854,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     try {
       const deleted = await deleteConv(target.id);
       if (!deleted) {
-        setError(`删除「${target.title}」失败，请稍后重试`);
+        setError(t("companion.workspace.error.delete", { title: target.title }));
         return;
       }
       // 索引变更事件会把当前会话切到可用会话；这里兜底，保证消息区不停留在已删会话。
@@ -860,7 +884,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       if (projectId) await bindConversationProject(conversationId, projectId);
       else await unbindConversationProject(conversationId);
     } catch (cause) {
-      setError(`切换项目失败：${errorText(cause)}`);
+      setError(t("companion.workspace.error.project", { error: errorText(cause) }));
     } finally {
       setBinding(false);
     }
@@ -888,7 +912,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       invalidateCompanionTitle(conversationId);
       void refreshConvIndex();
     } catch (cause) {
-      setError(`发送失败，可重试：${errorText(cause)}`);
+      setError(t("companion.workspace.error.send", { error: errorText(cause) }));
     } finally {
       setSending(false);
     }
@@ -905,7 +929,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         setTasks((previous) => previous.map((task) => task.task_id === taskId ? updated : task));
       }
     } catch (cause) {
-      setError(`${action === "pause" ? "停止" : "继续"}任务失败：${errorText(cause)}`);
+      setError(t(action === "pause" ? "companion.workspace.error.task_pause" : "companion.workspace.error.task_resume",
+        { error: errorText(cause) }));
     } finally {
       setControllingTaskId(null);
     }
@@ -916,24 +941,28 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     const active = conv.id === conversationId;
     const goal = desire?.goal_agenda?.goals.find((g) => g.conversation_id === conv.id);
     const goalStatus = goal?.status !== "active"
-      ? ({ paused: "已停止", completed: "已验收", ended: "已结束" } as Record<string, string>)[goal?.status ?? ""]
-      : desire?.scheduler_enabled === false ? "已停止"
-        : goal.stage === "running" ? "执行中"
-          : goal.stage === "awaiting_decision" ? "待你决定"
-            : goal.nodes.some((n) => n.status === "running" && n.task_id) ? "等待 A"
-              : ["observe", "wait", "resource_wait", "policy_blocked"].includes(goal.stage) ? "等待条件" : "待推进";
+      ? ({ paused: t("companion.workspace.sidebar.goal_paused"), completed: t("companion.workspace.sidebar.goal_completed"),
+        ended: t("companion.workspace.sidebar.goal_ended") } as Record<string, string>)[goal?.status ?? ""]
+      : desire?.scheduler_enabled === false ? t("companion.workspace.sidebar.goal_paused")
+        : goal.stage === "running" ? t("companion.workspace.sidebar.goal_running")
+          : goal.stage === "awaiting_decision" ? t("companion.workspace.sidebar.goal_waiting_decision")
+            : goal.nodes.some((n) => n.status === "running" && n.task_id) ? t("companion.workspace.sidebar.goal_waiting_a")
+              : ["observe", "wait", "resource_wait", "policy_blocked"].includes(goal.stage) ? t("companion.workspace.sidebar.goal_waiting_condition")
+                : t("companion.workspace.sidebar.goal_pending");
     return (
       <div key={conv.id} className={`companion-workspace__conversation-row ${active ? "is-active" : ""}`}>
         <button type="button" title={conv.title}
           className={`companion-workspace__conversation ${home ? "is-home" : ""} ${active ? "is-active" : ""}`}
           onClick={() => setConversationId(conv.id)}>
           <span>{conv.title}</span>
-          {home && conv.id !== COMPANION_HOME_ID && <small className="companion-workspace__goal-state">{goalStatus ?? "等待状态"}</small>}
+          {home && conv.id !== COMPANION_HOME_ID && <small className="companion-workspace__goal-state">{goalStatus ?? t("companion.workspace.sidebar.goal_unknown")}</small>}
         </button>
         <div className="companion-workspace__conversation-actions">
-          {!home && <button type="button" title="重命名会话" aria-label={`重命名「${conv.title}」`}
+          {!home && <button type="button" title={t("companion.workspace.sidebar.rename")}
+            aria-label={t("companion.workspace.sidebar.rename_aria", { title: conv.title })}
             onClick={(event) => startRename(event, conv)}><Pencil size={11} /></button>}
-          {!home && <button type="button" title="删除会话" aria-label={`删除「${conv.title}」`}
+          {!home && <button type="button" title={t("companion.workspace.sidebar.delete")}
+            aria-label={t("companion.workspace.sidebar.delete_aria", { title: conv.title })}
             className="is-danger" onClick={(event) => startDelete(event, conv)}><Trash2 size={11} /></button>}
         </div>
       </div>
@@ -955,16 +984,16 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
 
   return (
     <div className="companion-shell">
-      {controlledGoalsOpen === undefined && <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
-        <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}><MessageCircle size={15} />协作对话</button>
-        <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}><Target size={15} />目标管理
-          {goalPendingCount > 0 && <span className="companion-shell__pending">待你决定 {goalPendingCount}</span>}
-          {goalHasProposed && <span className="companion-shell__pending">待确认</span>}
+      {controlledGoalsOpen === undefined && <nav className="companion-shell__navigation" aria-label={t("companion.window.nav_label")}>
+        <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}><MessageCircle size={15} />{t("companion.window.tab_chat")}</button>
+        <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}><Target size={15} />{t("companion.window.tab_goals")}
+          {goalPendingCount > 0 && <span className="companion-shell__pending">{t("companion.window.pending_decisions", { count: goalPendingCount })}</span>}
+          {goalHasProposed && <span className="companion-shell__pending">{t("companion.window.pending_confirm")}</span>}
         </button>
-        <button type="button" aria-current={voiceOpen ? "page" : undefined} onClick={() => setVoiceOpen(true)}><Bot size={15} />机器人对话</button>
+        <button type="button" aria-current={voiceOpen ? "page" : undefined} onClick={() => setVoiceOpen(true)}><Bot size={15} />{t("companion.window.tab_voice")}</button>
       </nav>}
       <div className="companion-shell__page" hidden={!goalsOpen}>
-        {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{desireLoadError}。当前显示最近一次读取的目标，系统会自动重试。</p>}
+        {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{t("companion.workspace.goals.stale", { error: desireLoadError })}</p>}
         {desire?.goal_agenda ? <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
           onChange={(next) => { setDesire(next); void refreshConvIndex(); }} onClose={() => setGoalsOpen(false)}
           onOpenGoal={(id) => { setConversationId(id); setGoalsOpen(false); }} onOpenTask={(taskId) => {
@@ -972,9 +1001,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             const goal = desire.goal_agenda?.goals.find((g) => g.nodes.some((n) => n.task_id === taskId)
               || g.phase_history?.some((p) => p.snapshot?.nodes?.some((n) => n.task_id === taskId)));
             setConversationId(goal?.conversation_id ?? COMPANION_HOME_ID); setSelectedTaskId(taskId); setAFloatMinimized(false); setGoalsOpen(false);
-          }} /> : <section className="companion-shell__loading" aria-label="目标管理状态">
-            <h2>目标管理</h2><p role={desireLoadError ? "alert" : "status"}>{desireLoadError || (outdatedHost ? "当前宿主版本暂不支持目标管理，请更新并重启应用。" : "正在读取目标账本…")}</p>
-            <button type="button" onClick={() => setGoalsOpen(false)}>返回协作对话</button>
+          }} /> : <section className="companion-shell__loading" aria-label={t("companion.workspace.goals.status_aria")}>
+            <h2>{t("companion.workspace.goals.title")}</h2><p role={desireLoadError ? "alert" : "status"}>{desireLoadError || (outdatedHost ? t("companion.workspace.goals.host_unsupported") : t("companion.workspace.goals.reading"))}</p>
+            <button type="button" onClick={() => setGoalsOpen(false)}>{t("companion.workspace.goals.back_to_chat")}</button>
           </section>}
       </div>
       {/* 机器人对话放在目标页之后：既有布局与测试都按「第一个 page 是目标管理」定位。
@@ -989,169 +1018,174 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
     } as CSSProperties}>
       <aside className={`companion-workspace__sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}
-        aria-label="与 B 的会话列表" aria-hidden={sidebarCollapsed || undefined}
+        aria-label={t("companion.workspace.sidebar.list_aria")} aria-hidden={sidebarCollapsed || undefined}
         style={sidebarCollapsed ? COLLAPSED_PANE_STYLE : undefined}
         onMouseEnter={() => clearPeekTimer("sidebar")}
         onMouseLeave={() => schedulePeekHide("sidebar")}>
         <div className="companion-workspace__sidebar-head">
-          <div><strong>和 B 的对话</strong></div>
+          <div><strong>{t("companion.workspace.sidebar.head")}</strong></div>
           {hiddenPanes.sidebar
-            ? <button type="button" className="companion-workspace__collapse-pane" title="固定显示会话列表"
-              aria-label="固定显示会话列表" onClick={() => pinPane("sidebar")}><Pin size={13} /></button>
-            : <button type="button" className="companion-workspace__collapse-pane" title="隐藏会话列表"
-              aria-label="隐藏会话列表" onClick={() => hidePane("sidebar")}><ChevronLeft size={14} /></button>}
+            ? <button type="button" className="companion-workspace__collapse-pane" title={t("companion.workspace.sidebar.pin")}
+              aria-label={t("companion.workspace.sidebar.pin")} onClick={() => pinPane("sidebar")}><Pin size={13} /></button>
+            : <button type="button" className="companion-workspace__collapse-pane" title={t("companion.workspace.sidebar.hide")}
+              aria-label={t("companion.workspace.sidebar.hide")} onClick={() => hidePane("sidebar")}><ChevronLeft size={14} /></button>}
         </div>
         <div className="companion-workspace__conversation-list">
           <button type="button" className="companion-workspace__new-conversation" onClick={() => void createConversation()}
-            disabled={creating} aria-label="新建 B 对话"><Plus size={13} /><span>新建对话</span></button>
-          {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">还没有 B 对话。新建后可以直接向 B 提问或委托任务。</p>}
-          {goalConversations.length > 0 && <div className="companion-workspace__sidebar-section">自主推进 · 按目标</div>}
+            disabled={creating} aria-label={t("companion.workspace.sidebar.new_aria")}><Plus size={13} /><span>{t("companion.workspace.sidebar.new")}</span></button>
+          {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">{t("companion.workspace.sidebar.empty")}</p>}
+          {goalConversations.length > 0 && <div className="companion-workspace__sidebar-section">{t("companion.workspace.sidebar.section_goals")}</div>}
           {goalConversations.filter((c) => !goalIsArchived(c.id)).map((conversation) => renderConversationRow(conversation, true))}
-          {goalConversations.some((c) => goalIsArchived(c.id)) && <div className="companion-workspace__sidebar-section">目标历史</div>}
+          {goalConversations.some((c) => goalIsArchived(c.id)) && <div className="companion-workspace__sidebar-section">{t("companion.workspace.sidebar.section_goal_history")}</div>}
           {goalConversations.filter((c) => goalIsArchived(c.id)).map((conversation) => renderConversationRow(conversation, true))}
           {conversations.filter((c) => c.id === COMPANION_HOME_ID).map((c) => renderConversationRow(
-            goalConversations.length ? { ...c, title: "历史自主记录" } : c, true))}
-          {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID && !conversation.id.startsWith("companion:b:goal:")) && <div className="companion-workspace__sidebar-section">对话记录</div>}
+            goalConversations.length ? { ...c, title: t("companion.workspace.sidebar.legacy_title") } : c, true))}
+          {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID && !conversation.id.startsWith("companion:b:goal:")) && <div className="companion-workspace__sidebar-section">{t("companion.workspace.sidebar.section_conversations")}</div>}
           {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID && !conversation.id.startsWith("companion:b:goal:"))
             .map((conversation) => renderConversationRow(conversation, false))}
         </div>
       </aside>
 
       {!sidebarCollapsed && <div className="companion-workspace__pane-resizer is-left" role="separator"
-        aria-orientation="vertical" aria-label="拖动调整会话列表宽度" title="拖动调整会话列表宽度"
+        aria-orientation="vertical" aria-label={t("companion.workspace.resize_sidebar")} title={t("companion.workspace.resize_sidebar")}
         onPointerDown={(event) => startPaneResize(event)} />}
 
-      <section className="companion-workspace__chat" aria-label="与 B 的对话">
+      <section className="companion-workspace__chat" aria-label={t("companion.workspace.chat.aria")}>
         <div className="companion-workspace__pane-head">
           <div className="companion-workspace__pane-heading"><span className="companion-workspace__avatar"><Bot size={17} /></span>
-            <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
+            <div><strong>{t("companion.workspace.chat.agent_name")}</strong><span>{current ? current.title : t("companion.workspace.chat.select_conversation")}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
             {/* B 头部 A 任务切换（REQ-143）：任务一多，一排按钮会互相挤压、把头部标题也顶掉，
                 改成下拉选择——选中哪个就在浮层里看哪个任务。最小化后下拉仍在，
                 旁边补一个展开按钮，所以「收起」不会丢入口。 */}
             {tasks.length > 0 && <label className="companion-workspace__task-select" data-status={selectedTask?.status}
-              title={selectedTask ? `A 任务 ${tasks.length} 个 · 当前：${TASK_STATUS[selectedTask.status] ?? selectedTask.status}` : `A 任务 ${tasks.length} 个`}>
+              title={selectedTask
+                ? t("companion.workspace.chat.task_count_current", { count: tasks.length, status: taskStatusLabel(t, selectedTask.status) })
+                : t("companion.workspace.chat.task_count", { count: tasks.length })}>
               <span className="companion-workspace__task-select-dot" aria-hidden="true" />
-              <select aria-label="选择 A 任务" value={selectedTaskId ?? ""}
+              <select aria-label={t("companion.workspace.chat.task_select_aria")} value={selectedTaskId ?? ""}
                 onChange={(event) => openFloatTask(event.target.value || undefined)}>
-                {!tasks.some((task) => task.task_id === selectedTaskId) && <option value="">选择 A 任务（{tasks.length}）</option>}
-                {tasks.map((task) => <option key={task.task_id} value={task.task_id}>{task.title || task.objective}{(task.attempt ?? 1) > 1 ? ` · 第${task.attempt}次尝试` : ""}</option>)}
+                {!tasks.some((task) => task.task_id === selectedTaskId) && <option value="">{t("companion.workspace.chat.task_select_placeholder", { count: tasks.length })}</option>}
+                {tasks.map((task) => <option key={task.task_id} value={task.task_id}>{task.title || task.objective}{(task.attempt ?? 1) > 1 ? t("companion.workspace.chat.task_attempt", { attempt: task.attempt ?? 1 }) : ""}</option>)}
               </select>
               <ChevronDown size={13} aria-hidden="true" />
             </label>}
             {aFloatMinimized && tasks.length > 0 && <button type="button" className="companion-workspace__task-select-open"
-              aria-label="展开 A 执行台" title="展开 A 执行台" onClick={() => openFloatTask()}><Maximize2 size={13} /></button>}
-            {current && (isGlobalConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
-              <span>项目</span>
+              aria-label={t("companion.workspace.chat.expand_task_pane")} title={t("companion.workspace.chat.expand_task_pane")} onClick={() => openFloatTask()}><Maximize2 size={13} /></button>}
+            {current && (isGlobalConversation ? <span className="companion-workspace__global-scope">{t("companion.workspace.chat.global_scope")}</span> : <label className="companion-workspace__project">
+              <span>{t("companion.workspace.chat.project_label")}</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
-                onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
-                <option value="">无需项目 · 日常对话</option>
+                onChange={(event) => void changeProject(event.target.value)} aria-label={t("companion.workspace.chat.project_select_aria")}>
+                <option value="">{t("companion.workspace.chat.no_project")}</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
               </select><ChevronDown size={13} aria-hidden="true" />
             </label>)}
           </div>
         </div>
-        {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
+        {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label={t("companion.workspace.chat.dismiss_error")}><X size={14} /></button></div>}
         {isHomeConversation && current?.projectBinding && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
-          <div><strong>旧版自主会话仍有项目绑定</strong><span>当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。B 可查看已登记项目；新 A 任务会使用 B 为该任务选择的项目。</span></div>
+          <div><strong>{t("companion.workspace.notice.legacy_binding_title")}</strong><span>{t("companion.workspace.notice.legacy_binding_body", { project: projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId })}</span></div>
         </div>}
         {(messageLoadError || taskLoadError || bTrace.error || aTrace.error || desireLoadError) && <div className="companion-workspace__connection" role="status">
-          <strong>部分状态暂时无法更新，正在自动重连</strong>
-          <span>已显示的记录会保留，恢复连接后继续更新。</span>
-          <details><summary>查看连接详情</summary>{[messageLoadError, taskLoadError, desireLoadError,
-            bTrace.error && `读取 B 执行过程失败：${bTrace.error}`, aTrace.error && `读取 A 执行过程失败：${aTrace.error}`]
+          <strong>{t("companion.workspace.notice.reconnect_title")}</strong>
+          <span>{t("companion.workspace.notice.reconnect_body")}</span>
+          <details><summary>{t("companion.workspace.notice.reconnect_details")}</summary>{[messageLoadError, taskLoadError, desireLoadError,
+            bTrace.error && t("companion.workspace.notice.b_trace_error", { error: bTrace.error }),
+            aTrace.error && t("companion.workspace.notice.a_trace_error", { error: aTrace.error })]
             .filter(Boolean).map((text, i) => <p key={i}>{text}</p>)}</details>
         </div>}
         {current && !legacyOnly && <div className={`companion-workspace__desire ${desireOpen ? "is-open" : ""}`} role="status">
           {/* 单行状态条：设计稿只保留"目标一句话 + 状态"，细节收进展开区（REQ-139）。 */}
           <div className="companion-workspace__desire-bar">
             <span className="companion-workspace__desire-icon" aria-hidden="true"><Compass size={13} /></span>
-            <strong className="companion-workspace__desire-label">自驱目标</strong>
+            <strong className="companion-workspace__desire-label">{t("companion.workspace.desire.label")}</strong>
             <span className="companion-workspace__desire-state">{desireState}</span>
             <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
             {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand"
-              onClick={() => setGoalsOpen(true)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
+              onClick={() => setGoalsOpen(true)}>{desire.goal_agenda.goals.some((g) => g.status === "proposed")
+                ? t("companion.workspace.desire.manage_pending") : t("companion.workspace.desire.manage")}</button>}
             {desire?.desire_id && !desire.goal_agenda && !outdatedHost && !desireLoadError
-              && <span className="companion-workspace__desire-tension">未满足 {Math.round(desire.tension * 100)}%</span>}
+              && <span className="companion-workspace__desire-tension">{t("companion.workspace.desire.tension", { percent: Math.round(desire.tension * 100) })}</span>}
             {hasDesireDetail && <button type="button" className="companion-workspace__desire-expand"
               aria-expanded={desireOpen} aria-controls="companion-desire-detail"
               onClick={() => setDesireOpen((open) => !open)}>
               <ChevronDown size={13} aria-hidden="true" className={desireOpen ? "is-open" : ""} />
-              {desireOpen ? "收起" : "详情"}
+              {desireOpen ? t("companion.workspace.desire.collapse") : t("companion.workspace.desire.details")}
             </button>}
-            {currentGoal && ["active", "paused"].includes(currentGoal.status) && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label="当前目标自主推进" aria-checked={currentGoal.status === "active" && desire?.enabled}
-              title="仅控制当前目标；停止会取消该目标正在运行的 B/A 任务，保留进度。"
+            {currentGoal && ["active", "paused"].includes(currentGoal.status) && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label={t("companion.workspace.desire.switch_aria")} aria-checked={currentGoal.status === "active" && desire?.enabled}
+              title={t("companion.workspace.desire.switch_title")}
               className="companion-workspace__drive-switch" disabled={controllingDesire || !desireScoped}
               onClick={() => void controlGoal()}>
               <span className="companion-workspace__drive-track" aria-hidden="true" />
-              {controllingDesire ? "处理中…" : currentGoal.status === "active" && desire?.enabled ? "启用" : "停止"}
+              {controllingDesire ? t("companion.workspace.desire.processing")
+                : currentGoal.status === "active" && desire?.enabled ? t("companion.workspace.desire.enable") : t("companion.workspace.desire.stop")}
             </button>}
           </div>
           {desire?.enabled && desire.status !== "running" && desire.pause_reason && <p className="companion-workspace__desire-wait">
             {desire.pause_reason}{desire.execution_state === "scheduled" && desire.next_wake_at != null
-              ? `（下次检查：${new Date(desire.next_wake_at * 1000).toLocaleString()}）` : ""}
+              ? t("companion.workspace.desire.next_check", { time: new Date(desire.next_wake_at * 1000).toLocaleString(locale) }) : ""}
           </p>}
           {desireOpen && hasDesireDetail && desireScoped && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
-            <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
-            {desire?.why_now && <small>依据：{desire.why_now}</small>}
-            {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
-            {desire?.goal_agenda && <small>已接收主智能体运行观察 {desire.goal_agenda.observation_count} 条 · 当前目标已运行 {desire.cycle_no} 轮</small>}
-            {currentGoal && <small>开关仅控制当前目标。停止后保留对话、子任务和检查点，仍可与 B 对话。</small>}
-            {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
-            {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status === "running" && <small>当前等待：{desire.pause_reason}</small>}
-            {!isGlobalConversation && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
+            <p><strong>{t("companion.workspace.desire.detail_title")}</strong><span>{desireState}</span></p>
+            {desire?.why_now && <small>{t("companion.workspace.desire.why_now", { text: desire.why_now })}</small>}
+            {desire?.success_signal && <small>{t("companion.workspace.desire.success_signal", { text: desire.success_signal })}</small>}
+            {desire?.goal_agenda && <small>{t("companion.workspace.desire.observations", { observed: desire.goal_agenda.observation_count, cycles: desire.cycle_no })}</small>}
+            {currentGoal && <small>{t("companion.workspace.desire.switch_hint")}</small>}
+            {desire?.desire_id && !desire.goal_agenda && <small>{t("companion.workspace.desire.tension_detail", { percent: Math.round(desire.tension * 100) })}</small>}
+            {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status === "running" && <small>{t("companion.workspace.desire.waiting", { reason: desire.pause_reason })}</small>}
+            {!isGlobalConversation && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>{t("companion.workspace.desire.view_trace")}</button>}
           </div>}
         </div>}
         {current && !isGlobalConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
-          <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
+          <div><strong>{t("companion.workspace.notice.need_project_title")}</strong><span>{t("companion.workspace.notice.need_project_body")}</span></div>
           {projects.length > 0 ? <select value="" disabled={binding || sending}
-            onChange={(event) => void changeProject(event.target.value)} aria-label="为 B 对话选择项目">
-            <option value="">选择项目…</option>
+            onChange={(event) => void changeProject(event.target.value)} aria-label={t("companion.workspace.notice.choose_project_aria")}>
+            <option value="">{t("companion.workspace.notice.choose_project")}</option>
             {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
-          </select> : <span className="companion-workspace__project-unavailable">{projectListState === "loading" ? "正在读取项目…" : projectListState === "error" ? "项目列表读取失败，请重开伙伴窗口后重试" : "暂无可选项目"}</span>}
+          </select> : <span className="companion-workspace__project-unavailable">{projectListState === "loading" ? t("companion.workspace.notice.reading_projects") : projectListState === "error" ? t("companion.workspace.notice.projects_failed") : t("companion.workspace.notice.no_projects")}</span>}
         </div>}
         {oldUnboundTask && <div className="companion-workspace__project-notice is-followup" role="status">
           <FolderKanban size={17} aria-hidden="true" />
-          <div><strong>项目已绑定</strong><span>之前无项目作用域的任务仍保持阻塞。请向 B 重新发送任务要求，新的执行才会使用当前项目。</span></div>
+          <div><strong>{t("companion.workspace.notice.bound_title")}</strong><span>{t("companion.workspace.notice.bound_body")}</span></div>
         </div>}
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
-          {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复在中栏，交给 A 的任务显示在浮层执行台里。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isGoalConversation ? "这里记录当前目标的分析和执行。你可以询问进度、补充要求，B 会在条件满足时持续推进。" : isHomeConversation ? "这里保留旧版自主运行记录。新目标的执行与沟通请进入各自的目标会话。" : "写下问题或任务。B 发给 A 的任务会显示在浮层执行台里。"}</p></div>
+          {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>{t("companion.workspace.messages.empty_title")}</h2><p>{t("companion.workspace.messages.empty_body")}</p><button type="button" onClick={() => void createConversation()}>{t("companion.workspace.messages.empty_cta")}</button></div>
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>{t("companion.workspace.messages.none_title")}</h2><p>{isGoalConversation ? t("companion.workspace.messages.none_goal") : isHomeConversation ? t("companion.workspace.messages.none_home") : t("companion.workspace.messages.none_other")}</p></div>
               : <>
                 {bTimeline.length > bShownTimeline.length && <button type="button" className="companion-workspace__earlier"
                   onClick={() => {
                     messageAtBottom.current = false;
                     expandTimeline(messagePane.current, () => setBWindow((count) => count + TIMELINE_WINDOW));
-                  }}>显示更早的 {bTimeline.length - bShownTimeline.length} 条</button>}
+                  }}>{t("companion.workspace.messages.earlier", { count: bTimeline.length - bShownTimeline.length })}</button>}
                 {bShownTimeline.map((item) => item.type === "run"
                   ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} reviews={bTrace.reviews[item.run.run_id]} loading={!bTrace.events[item.run.run_id]} role="B" />
                   : <article key={item.message.message_id}
                     className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
-                    <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
+                    <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? t("companion.workspace.messages.sender_me") : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at, locale)}</time>{item.message.sender === "agent_a" && <span>{aKindLabel(t, item.message.kind) ?? t("companion.workspace.a_kind.fallback")}{" "}{t("companion.workspace.messages.cc_you")}</span>}</div>
                     <MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} />
                     {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
-                      onClick={() => { setSelectedTaskId(item.message.task_id); setAFloatMinimized(false); }}>查看 B ↔ A 完整对话</button>}
-                    {item.message.phase_id && currentGoal?.phase_id && item.message.phase_id !== currentGoal.phase_id && <small>历史阶段记录</small>}
-                    {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
+                      onClick={() => { setSelectedTaskId(item.message.task_id); setAFloatMinimized(false); }}>{t("companion.workspace.messages.view_full_dialog")}</button>}
+                    {item.message.phase_id && currentGoal?.phase_id && item.message.phase_id !== currentGoal.phase_id && <small>{t("companion.workspace.messages.historical_phase")}</small>}
+                    {item.message.kind === "scope_changed" && <small>{t("companion.workspace.messages.scope_changed")}</small>}
                   </article>)}
               </>}
         </div>
         <div className="companion-workspace__composer">
-          <textarea value={draft} disabled={!current || sending || legacyOnly} rows={3} placeholder={legacyOnly ? "历史记录只读，请进入对应目标会话" : current ? "给 B 发消息…" : "先新建一段 B 对话"}
+          <textarea value={draft} disabled={!current || sending || legacyOnly} rows={3} placeholder={legacyOnly ? t("companion.workspace.composer.placeholder_legacy") : current ? t("companion.workspace.composer.placeholder") : t("companion.workspace.composer.placeholder_no_conv")}
             onChange={(event) => conversationId && setDrafts((previous) => ({ ...previous, [conversationId]: event.target.value }))}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }}
-            aria-label="给 B 发消息" />
-          <div className="companion-workspace__composer-foot"><span>Enter 发送 · Shift+Enter 换行</span>
+            aria-label={t("companion.workspace.composer.input_aria")} />
+          <div className="companion-workspace__composer-foot"><span>{t("companion.workspace.composer.hint")}</span>
             <button type="button" onClick={() => void sendMessage()} disabled={!current || !draft.trim() || sending || legacyOnly}>
-              <Send size={15} />{sending ? "发送中" : "发送"}
+              <Send size={15} />{sending ? t("companion.workspace.composer.sending") : t("companion.workspace.composer.send")}
             </button>
           </div>
-          <div className="companion-workspace__composer-settings" aria-label="伙伴智能体模型设置">
-            <span className="companion-workspace__settings-label">B / A 共用</span>
+          <div className="companion-workspace__composer-settings" aria-label={t("companion.workspace.composer.settings_aria")}>
+            <span className="companion-workspace__settings-label">{t("companion.workspace.composer.settings_label")}</span>
             <ReasoningSelector capabilities={llmCapabilities} value={reasoningEffort}
               onChange={(value) => void changeReasoningEffort(value)} disabled={!current || sending} />
             <ConversationLlmSelector placement="up" conversationId={conversationId} owner="companion" />
@@ -1168,53 +1202,54 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           缩略态把整块面板等比缩小，点一下才放大成可交互的原尺寸。 */}
       {!aFloatMinimized && <aside id="companion-task-pane"
         className={`companion-workspace__tasks companion-workspace__a-float ${aFloat.thumbnail ? "is-thumbnail" : ""} ${aFloatResizing ? "is-resizing" : ""}`}
-        aria-label="B 与 A 的任务对话"
+        aria-label={t("companion.workspace.task_pane.aria")}
         style={{ right: aFloat.right, bottom: aFloat.bottom, width: aFloat.width, height: aFloat.height }}>
         <div className="companion-workspace__a-float-head" onPointerDown={startFloatDrag}>
           <span className="companion-workspace__task-icon"><Wrench size={15} /></span>
-          <strong>A 执行台</strong>
-          <span className="companion-workspace__a-float-state">{selectedTask ? TASK_STATUS[selectedTask.status] ?? selectedTask.status : "暂无 A 任务"}</span>
+          <strong>{t("companion.workspace.task_pane.title")}</strong>
+          <span className="companion-workspace__a-float-state">{selectedTask ? taskStatusLabel(t, selectedTask.status) : t("companion.workspace.task_pane.no_task")}</span>
           <div className="companion-workspace__a-float-actions">
             <button type="button" className="companion-workspace__a-float-thumb"
-              aria-pressed={aFloat.thumbnail} title={aFloat.thumbnail ? "放大到原尺寸" : "收成缩略图"}
-              aria-label={aFloat.thumbnail ? "放大 A 执行台" : "收成缩略图"}
+              aria-pressed={aFloat.thumbnail}
+              title={aFloat.thumbnail ? t("companion.workspace.task_pane.thumb_to_full") : t("companion.workspace.task_pane.thumb_to_thumb")}
+              aria-label={aFloat.thumbnail ? t("companion.workspace.task_pane.thumb_aria_full") : t("companion.workspace.task_pane.thumb_aria_thumb")}
               onClick={() => setFloatThumbnail(!aFloat.thumbnail)}>
               {aFloat.thumbnail ? <Maximize2 size={13} /> : <Minimize2 size={13} />}
             </button>
-            <button type="button" title="最小化到 B 头部任务栏" aria-label="最小化 A 执行台"
+            <button type="button" title={t("companion.workspace.task_pane.minimize_title")} aria-label={t("companion.workspace.task_pane.minimize_aria")}
               onClick={() => setAFloatMinimized(true)}><Minus size={14} /></button>
           </div>
         </div>
         <div className="companion-workspace__a-float-body" ref={floatBody}
           onClick={aFloat.thumbnail ? () => setFloatThumbnail(false) : undefined}>
           <div className="companion-workspace__a-float-canvas" style={floatCanvasStyle}>
-        {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
-          {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.title || task.objective}</button>)}</div>}
+        {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>{t("companion.workspace.task_pane.no_task")}</strong><p>{t("companion.workspace.task_pane.empty_body")}</p></div> : <>
+          {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label={t("companion.workspace.task_pane.list_aria")}>{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.title || task.objective}</button>)}</div>}
           <div className={`companion-workspace__task-summary ${taskBriefOpen ? "is-open" : ""}`}>
             {/* 单行任务条：状态 + 目标摘要一行高，完整目标与字段收进展开区（REQ-142）。 */}
             <div className="companion-workspace__task-bar">
-              <span className="companion-workspace__task-status" role="status">{TASK_STATUS[selectedTask.status] ?? selectedTask.status}</span>
+              <span className="companion-workspace__task-status" role="status">{taskStatusLabel(t, selectedTask.status)}</span>
               <span className="companion-workspace__task-bar-line" title={selectedTask.objective}>{selectedTask.title || selectedTask.objective}</span>
               {["queued", "running", "waiting_for_b", "waiting_for_user"].includes(selectedTask.status) &&
-                <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label="停止 A/B 任务"><Pause size={13} />停止</button>}
+                <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label={t("companion.workspace.task_pane.pause_aria")}><Pause size={13} />{t("companion.workspace.task_pane.pause")}</button>}
               {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
-                <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
+                <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label={t("companion.workspace.task_pane.resume_aria")}><Play size={13} />{selectedTask.status === "interrupted" ? t("companion.workspace.task_pane.resume_verify") : t("companion.workspace.task_pane.resume")}</button>}
               <button type="button" className="companion-workspace__task-expand"
                 aria-expanded={taskBriefOpen} aria-controls="companion-task-brief"
                 onClick={() => setTaskBriefOpen((open) => !open)}>
                 <ChevronDown size={13} aria-hidden="true" className={taskBriefOpen ? "is-open" : ""} />
-                {taskBriefOpen ? "收起" : "详情"}
+                {taskBriefOpen ? t("companion.workspace.desire.collapse") : t("companion.workspace.desire.details")}
               </button>
             </div>
             {taskBriefOpen && <div className="companion-workspace__task-brief" id="companion-task-brief">
               <h2>{selectedTask.title || selectedTask.objective}</h2>
-              <p><strong>任务目标</strong>{selectedTask.objective}</p>
-              {(selectedTask.attempt ?? 1) > 1 && <p><strong>执行尝试</strong>第 {selectedTask.attempt} 次 · {selectedTask.retry_reason || "核对后重试"}</p>}
-              <p><strong>来源</strong>{selectedTask.goal_source === "user" ? "用户长期目标" : selectedTask.goal_source === "default" ? "系统默认目标" : selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
-              <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
-              <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
-              {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
-              {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}
+              <p><strong>{t("companion.workspace.task_pane.brief_task_goal")}</strong>{selectedTask.objective}</p>
+              {(selectedTask.attempt ?? 1) > 1 && <p><strong>{t("companion.workspace.task_pane.brief_attempt")}</strong>{t("companion.workspace.task_pane.brief_attempt_value", { attempt: selectedTask.attempt ?? 1, reason: selectedTask.retry_reason || t("companion.workspace.task_pane.brief_retry_fallback") })}</p>}
+              <p><strong>{t("companion.workspace.task_pane.brief_source")}</strong>{selectedTask.goal_source === "user" ? t("companion.workspace.task_pane.source_user_goal") : selectedTask.goal_source === "default" ? t("companion.workspace.task_pane.source_default_goal") : selectedTask.origin === "desire" ? t("companion.workspace.task_pane.source_desire") : t("companion.workspace.task_pane.source_delegated")}</p>
+              <p><strong>{t("companion.workspace.task_pane.brief_project")}</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? t("companion.workspace.task_pane.brief_unspecified")}</p>
+              <p><strong>{t("companion.workspace.task_pane.brief_success")}</strong>{selectedTask.success_signal}</p>
+              {selectedTask.status === "pausing" && <small>{t("companion.workspace.task_pane.pausing_note")}</small>}
+              {selectedTask.status === "interrupted" && <small>{t("companion.workspace.task_pane.interrupted_note")}</small>}
             </div>}
           </div>
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
@@ -1223,41 +1258,41 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
               onClick={() => {
                 taskAtBottom.current = false;
                 expandTimeline(taskMessagePane.current, () => setAWindow((count) => count + TIMELINE_WINDOW));
-              }}>显示更早的 {aTimeline.length - aShownTimeline.length} 条</button>}
+              }}>{t("companion.workspace.messages.earlier", { count: aTimeline.length - aShownTimeline.length })}</button>}
             {aShownTimeline.map((item) => item.type === "run"
               ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} reviews={aTrace.reviews[item.run.run_id]} loading={!aTrace.events[item.run.run_id]} role="A" />
-              : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && A_MESSAGE_KIND[item.message.kind] && <span>{A_MESSAGE_KIND[item.message.kind]}</span>}</div><MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} /></article>)}
-            {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
+              : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at, locale)}</time>{item.message.sender === "agent_a" && <span>{aKindLabel(t, item.message.kind)}</span>}</div><MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} /></article>)}
+            {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">{t("companion.workspace.task_pane.reading_messages")}</p>}
           </div>
-          <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>
+          <div className="companion-workspace__task-foot">{t("companion.workspace.task_pane.foot")}</div>
         </>}
           </div>
         </div>
         <div className="companion-workspace__a-float-grip" role="separator" aria-orientation="horizontal"
-          aria-label="拖动调整 A 执行台大小" title="拖动调整 A 执行台大小"
+          aria-label={t("companion.workspace.task_pane.resize_aria")} title={t("companion.workspace.task_pane.resize_aria")}
           onPointerDown={startFloatResize} />
       </aside>}
       {/* 左栏折叠后只在窗口边界留一条热区：鼠标滑到边界先临时滑出，移开 2 秒再收起（REQ-140）。
           键盘聚焦热区直接固定展开——键盘没有「滑过」这种临时状态。 */}
       {hiddenPanes.sidebar && sidebarCollapsed && <div className="companion-workspace__edge-reveal is-left" role="button" tabIndex={0}
-        aria-label="滑出会话列表" title="滑出会话列表"
+        aria-label={t("companion.workspace.edge_reveal")} title={t("companion.workspace.edge_reveal")}
         onMouseEnter={() => peekPane("sidebar")} onFocus={() => pinPane("sidebar")} />}
       {renameTarget && <TextInputDialog
-        title="重命名对话"
+        title={t("companion.workspace.dialog.rename_title")}
         value={renameValue}
-        placeholder="给这段对话起个名字"
-        confirmLabel="保存"
-        cancelLabel="取消"
+        placeholder={t("companion.workspace.dialog.rename_placeholder")}
+        confirmLabel={t("companion.workspace.dialog.save")}
+        cancelLabel={t("companion.workspace.dialog.cancel")}
         busy={dialogBusy}
         onChange={setRenameValue}
         onConfirm={() => void submitRename()}
         onCancel={() => setRenameTarget(null)}
       />}
       {deleteTarget && <ConfirmDialog
-        title="删除这段对话？"
-        message={`「${deleteTarget.title}」会从对话记录中移除，无法恢复。`}
-        confirmLabel="删除"
-        cancelLabel="取消"
+        title={t("companion.workspace.dialog.delete_title")}
+        message={t("companion.workspace.dialog.delete_message", { title: deleteTarget.title })}
+        confirmLabel={t("companion.workspace.dialog.delete_confirm")}
+        cancelLabel={t("companion.workspace.dialog.cancel")}
         busy={dialogBusy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}

@@ -27,6 +27,8 @@ import {
   Square,
   Wrench,
 } from "lucide-react";
+import { useT, type TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 import { api } from "../../lib/tauri";
 import type { ProjectSummary } from "../../types";
 import {
@@ -91,6 +93,7 @@ export default function InnerAbView({
   projectId,
   contextScope = {},
 }: InnerAbViewProps) {
+  const t = useT();
   const [goal, setGoal] = useState("");
   const [desire, setDesire] = useState<string>("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -250,8 +253,8 @@ export default function InnerAbView({
         setStatus("paused");
         setNotice(
           String(evt.reason ?? "") === "auth_required"
-            ? "循环已暂停：A 需要你的授权才能继续。"
-            : "循环已暂停。",
+            ? t("companion.inner_ab.notice_auth")
+            : t("companion.inner_ab.notice_paused"),
         );
         break;
       case "inner_ab_loop_stopped":
@@ -260,10 +263,10 @@ export default function InnerAbView({
         void loadHistory();
         break;
       case "inner_ab_loop_error": {
-        const reason = String(evt.reason ?? "循环失败");
+        const reason = String(evt.reason ?? t("companion.loop.error_fallback"));
         if (reason === "project_selection_required") {
           setNotice(
-            String(evt.hint ?? "该自循环未指定项目。请在顶部选择项目后重新启动。"),
+            String(evt.hint ?? t("companion.inner_ab.notice_project_required")),
           );
           setStatus("stopped");
           setRunId(null);
@@ -327,7 +330,7 @@ export default function InnerAbView({
   const continueFromHistory = async (parentRunId: string) => {
     if (running) return;
     if (!selectedProjectId) {
-      setError("请先选择项目：自循环的 A/B 两条会话需要继承同一个项目作用域。");
+      setError(t("companion.inner_ab.error_need_project"));
       return;
     }
     setError(null);
@@ -350,17 +353,17 @@ export default function InnerAbView({
       void loadHistory();
     } catch (err) {
       setStatus("idle");
-      setError(err instanceof Error ? err.message : "续跑失败");
+      setError(err instanceof Error ? err.message : t("companion.inner_ab.error_continue"));
     }
   };
 
   const start = async () => {
     if (!goal.trim()) {
-      setError("请先填写初始目标（可以是一个大概的方向）");
+      setError(t("companion.inner_ab.error_need_goal"));
       return;
     }
     if (!selectedProjectId) {
-      setError("请先选择项目：自循环的 A/B 两条会话需要继承同一个项目作用域。");
+      setError(t("companion.inner_ab.error_need_project"));
       return;
     }
     setError(null);
@@ -420,12 +423,12 @@ export default function InnerAbView({
       <aside className="flex w-56 shrink-0 flex-col border-r border-outline-variant/30">
         <div className="flex shrink-0 items-center gap-1 px-3 py-2 text-2xs font-semibold text-on-surface-variant">
           <History size={12} />
-          <span>自驱轨迹</span>
+          <span>{t("companion.inner_ab.sidebar_title")}</span>
           <button
             type="button"
             onClick={() => void loadHistory()}
             className="ml-auto rounded p-0.5 hover:bg-surface-container"
-            title="刷新历史"
+            title={t("companion.inner_ab.refresh_title")}
           >
             <RefreshCw size={11} className={historyLoading ? "animate-spin" : ""} />
           </button>
@@ -433,7 +436,7 @@ export default function InnerAbView({
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {history.length === 0 ? (
             <p className="px-1 py-2 text-2xs text-on-surface-variant/70">
-              {historyLoading ? "加载中…" : "暂无历史自驱循环。"}
+              {historyLoading ? t("companion.inner_ab.loading") : t("companion.inner_ab.history_empty")}
             </p>
           ) : (
             history.map((run) => {
@@ -453,13 +456,13 @@ export default function InnerAbView({
                 >
                   <div className="flex items-center gap-1">
                     <span className="truncate font-medium text-on-surface">
-                      {run.goal || "（未记录目标）"}
+                      {run.goal || t("companion.inner_ab.goal_unrecorded")}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-1 text-on-surface-variant/70">
                     <span>{formatRunTime(run.created_at)}</span>
                     <span className="ml-auto rounded-full border border-outline-variant/40 px-1">
-                      {runStatusLabel(run.status)}
+                      {runStatusLabel(t, run.status)}
                     </span>
                   </div>
                 </button>
@@ -473,16 +476,16 @@ export default function InnerAbView({
       <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* 顶栏：状态 + 控制 */}
       <div className="flex shrink-0 items-center gap-2 border-b border-outline-variant/30 px-4 py-2">
-        <span className="text-xs text-on-surface-variant">状态：{statusLabel(status)}</span>
+        <span className="text-xs text-on-surface-variant">{t("companion.inner_ab.status_prefix", { status: statusLabel(t, status) })}</span>
         <div className="ml-auto flex items-center gap-1.5">
           {!running && viewingRunId && viewingRunId !== runId ? (
             <button
               type="button"
               onClick={() => void continueFromHistory(viewingRunId)}
-              title="新建一次自循环：B 会先读取该次运行的进度摘要，再从那里接着探索"
+              title={t("companion.inner_ab.continue_title")}
               className="flex items-center gap-1 rounded-md border border-primary/40 px-2.5 py-1.5 text-xs text-primary hover:bg-primary/10"
             >
-              <Play size={13} /> 从此继续
+              <Play size={13} /> {t("companion.inner_ab.continue_from")}
             </button>
           ) : null}
           {!running && status !== "paused" ? (
@@ -491,7 +494,7 @@ export default function InnerAbView({
               onClick={() => void start()}
               className="flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs text-on-primary hover:bg-primary/90"
             >
-              <Play size={13} /> 启动自循环
+              <Play size={13} /> {t("companion.inner_ab.start")}
             </button>
           ) : null}
           {running ? (
@@ -500,7 +503,7 @@ export default function InnerAbView({
               onClick={() => void pause()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Pause size={13} /> 暂停
+              <Pause size={13} /> {t("companion.inner_ab.pause")}
             </button>
           ) : null}
           {status === "paused" ? (
@@ -509,7 +512,7 @@ export default function InnerAbView({
               onClick={() => void resume()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Play size={13} /> 继续
+              <Play size={13} /> {t("companion.inner_ab.resume")}
             </button>
           ) : null}
           {runId && running ? (
@@ -518,7 +521,7 @@ export default function InnerAbView({
               onClick={() => void stop()}
               className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs hover:bg-surface-container"
             >
-              <Square size={13} /> 停止
+              <Square size={13} /> {t("companion.inner_ab.stop")}
             </button>
           ) : null}
         </div>
@@ -528,13 +531,13 @@ export default function InnerAbView({
       <div className="shrink-0 space-y-2 border-b border-outline-variant/20 px-4 py-2.5">
         <div>
           <label className="mb-1 block text-2xs font-semibold text-on-surface-variant">
-            初始目标（给内在智能体 B；可以是模糊方向，B 会自行细化）
+            {t("companion.inner_ab.goal_label")}
           </label>
           <input
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             readOnly={controlsLocked}
-            placeholder="例如：研究一下我的代码库里有没有重复实现"
+            placeholder={t("companion.inner_ab.goal_placeholder")}
             className="w-full rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs read-only:opacity-70"
           />
         </div>
@@ -544,10 +547,10 @@ export default function InnerAbView({
             value={selectedProjectId}
             disabled={controlsLocked}
             onChange={(e) => setSelectedProjectId(e.target.value)}
-            aria-label="选择项目"
+            aria-label={t("companion.inner_ab.project_aria")}
             className="min-w-0 flex-1 rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs disabled:opacity-70"
           >
-            <option value="">未附加项目（自循环需要选择项目）</option>
+            <option value="">{t("companion.inner_ab.project_none")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.title}
@@ -560,14 +563,14 @@ export default function InnerAbView({
               onClick={() => void start()}
               className="flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs text-primary"
             >
-              <Send size={13} /> 启动
+              <Send size={13} /> {t("companion.inner_ab.start_short")}
             </button>
           ) : null}
         </div>
         {desire ? (
           <p className="text-2xs text-on-surface-variant">
             <Brain size={11} className="mr-1 inline text-primary" />
-            B 当前欲望：{desire}
+            {t("companion.inner_ab.desire_line", { text: desire })}
           </p>
         ) : null}
       </div>
@@ -588,16 +591,16 @@ export default function InnerAbView({
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <div className="mb-2 grid grid-cols-2 gap-3 text-2xs font-semibold text-on-surface-variant">
           <div className="flex items-center gap-1">
-            <Brain size={12} className="text-primary" /> B 内在智能体（思考 / 指令）
+            <Brain size={12} className="text-primary" /> {t("companion.inner_ab.column_b")}
           </div>
           <div className="flex items-center gap-1">
-            <Wrench size={12} className="text-primary" /> A 伙伴智能体（执行 / 结果）
+            <Wrench size={12} className="text-primary" /> {t("companion.inner_ab.column_a")}
           </div>
         </div>
 
         {activeTurns.length === 0 ? (
           <div className="rounded-lg border border-dashed border-outline-variant/40 p-4 text-center text-xs text-on-surface-variant">
-            尚未开始。填写初始目标、选择项目后点击「启动」。
+            {t("companion.inner_ab.empty")}
           </div>
         ) : null}
 
@@ -606,7 +609,7 @@ export default function InnerAbView({
             {/* B 列 */}
             <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5">
               <div className="mb-1 flex items-center gap-1 text-2xs text-primary">
-                <span className="font-semibold">第 {turn.cycleNo} 轮 · B</span>
+                <span className="font-semibold">{t("companion.inner_ab.turn_b", { no: turn.cycleNo })}</span>
                 {turn.bTerminate ? (
                   <span className="ml-auto rounded-full border border-error/40 px-1.5 py-0.5 text-2xs text-error">
                     {turn.bTerminate}
@@ -617,27 +620,27 @@ export default function InnerAbView({
                 <BlockStream blocks={turn.bBlocks} />
               ) : null}
               <p className="mt-1 text-xs text-on-surface">
-                {turn.bReflection || (turn.bBlocks.length ? "" : "（B 思考中…）")}
+                {turn.bReflection || (turn.bBlocks.length ? "" : t("companion.inner_ab.thinking"))}
               </p>
               {turn.bInstruction ? (
                 <div className="mt-2 rounded border border-primary/20 bg-surface px-2 py-1.5">
-                  <span className="text-2xs text-on-surface-variant">指令 → A：</span>
+                  <span className="text-2xs text-on-surface-variant">{t("companion.inner_ab.instruction_to_a")}</span>
                   <p className="text-xs text-on-surface">{turn.bInstruction}</p>
                 </div>
               ) : null}
               {turn.bTerminateReason ? (
-                <p className="mt-1 text-2xs text-error">终止：{turn.bTerminateReason}</p>
+                <p className="mt-1 text-2xs text-error">{t("companion.inner_ab.terminated", { reason: turn.bTerminateReason })}</p>
               ) : null}
             </div>
 
             {/* A 列 */}
             <div className="rounded-lg border border-outline-variant/30 bg-surface-container-low/50 p-2.5">
               <div className="mb-1 flex items-center gap-1 text-2xs text-on-surface-variant">
-                <span className="font-semibold">第 {turn.cycleNo} 轮 · A</span>
+                <span className="font-semibold">{t("companion.inner_ab.turn_a", { no: turn.cycleNo })}</span>
               </div>
               {turn.aInstruction ? (
                 <div className="mb-1.5 rounded border border-outline-variant/25 bg-surface px-2 py-1">
-                  <span className="text-2xs text-on-surface-variant">收到指令：</span>
+                  <span className="text-2xs text-on-surface-variant">{t("companion.inner_ab.instruction_received")}</span>
                   <p className="text-xs text-on-surface">{turn.aInstruction}</p>
                 </div>
               ) : null}
@@ -645,7 +648,7 @@ export default function InnerAbView({
                 <BlockStream blocks={turn.aBlocks} />
               ) : (
                 <p className="text-xs text-on-surface-variant">
-                  {turn.aInstruction ? "（A 执行中…）" : "（等待 B 下发指令）"}
+                  {turn.aInstruction ? t("companion.inner_ab.a_running") : t("companion.inner_ab.a_waiting")}
                 </p>
               )}
             </div>
@@ -659,6 +662,7 @@ export default function InnerAbView({
 
 /** 用与 Agent 对话一致的组件渲染原始事件流：工具卡片 + 折叠思考 + 文本。 */
 function BlockStream({ blocks }: { blocks: StreamBlock[] }) {
+  const t = useT();
   const [openThoughts, setOpenThoughts] = useState<Record<number, boolean>>({});
   return (
     <div className="space-y-1.5">
@@ -679,8 +683,8 @@ function BlockStream({ blocks }: { blocks: StreamBlock[] }) {
                 className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-2xs text-on-surface-variant hover:bg-surface-container"
               >
                 <Brain size={11} className="text-primary" />
-                <span>思考过程</span>
-                <span className="ml-auto text-on-surface-variant/40">{open ? "收起" : "展开"}</span>
+                <span>{t("companion.inner_ab.thought_process")}</span>
+                <span className="ml-auto text-on-surface-variant/40">{open ? t("companion.inner_ab.collapse") : t("companion.inner_ab.expand")}</span>
               </button>
               {open ? (
                 <div className="border-t border-outline-variant/20 px-2 py-1.5 text-[11px] leading-relaxed whitespace-pre-wrap text-on-surface/80">
@@ -713,40 +717,30 @@ function formatRunTime(ts: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function runStatusLabel(status: string): string {
-  switch (status) {
-    case "completed":
-      return "已完成";
-    case "cancelled":
-      return "已停止";
-    case "interrupted":
-      return "已中断";
-    case "failed":
-      return "失败";
-    case "running":
-      return "运行中";
-    default:
-      return status;
-  }
+const RUN_STATUS_KEYS: Record<string, I18nKey> = {
+  completed: "companion.inner_ab.run_status_completed",
+  cancelled: "companion.inner_ab.run_status_cancelled",
+  interrupted: "companion.inner_ab.run_status_interrupted",
+  failed: "companion.inner_ab.run_status_failed",
+  running: "companion.inner_ab.run_status_running",
+};
+
+function runStatusLabel(t: TFunction, status: string): string {
+  const key = RUN_STATUS_KEYS[status];
+  return key ? t(key) : status;
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case "idle":
-      return "未启动";
-    case "starting":
-      return "启动中";
-    case "running":
-      return "运行中";
-    case "paused":
-      return "已暂停";
-    case "terminated":
-      return "已终止（目标达成/放弃）";
-    case "stopped":
-      return "已停止";
-    case "failed":
-      return "失败";
-    default:
-      return status;
-  }
+const STATUS_KEYS: Record<string, I18nKey> = {
+  idle: "companion.inner_ab.status_idle",
+  starting: "companion.inner_ab.status_starting",
+  running: "companion.inner_ab.status_running",
+  paused: "companion.inner_ab.status_paused",
+  terminated: "companion.inner_ab.status_terminated",
+  stopped: "companion.inner_ab.status_stopped",
+  failed: "companion.inner_ab.status_failed",
+};
+
+function statusLabel(t: TFunction, status: string): string {
+  const key = STATUS_KEYS[status];
+  return key ? t(key) : status;
 }

@@ -66,7 +66,7 @@ export function GitDiffView() {
   // 这时用面板带过来的本轮 hunk 兜底，别给用户两栏一样的文件。
   const unchanged =
     diff !== null && !diff.binary && (diff.old_content ?? "") === (diff.new_content ?? "");
-  const turnDiff = unchanged ? buildTurnDiffText(turnFile) : null;
+  const turnDiff = unchanged ? buildTurnDiffText(turnFile, t) : null;
   const turnMode = turnDiff !== null;
 
   return (

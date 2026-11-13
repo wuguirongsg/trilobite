@@ -17,6 +17,7 @@ import { selectEyeExpression, type EyeExpression } from "./companionEyeExpressio
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
 import { paintVoiceStatus } from "./companionVoiceScreen";
 import type { VoiceSessionState } from "./voiceSession";
+import { useT } from "../../i18n";
 import "./companionRobot.css";
 // 屏内影片的播放器实体样式（REQ-158）单独放：它不属于 3D 机身，只是纹理的帧源。
 import "./companionMedia.css";
@@ -1193,6 +1194,7 @@ function RobotShell({
 
 /** 挂件自己取数：收起态不渲染工作台，状态必须自给。3 秒一轮，挂件不该太吵。 */
 function useCompanionMood(): { mood: RobotMood; pending: number } {
+  const t = useT();
   const [desire, setDesire] = useState<CompanionDesire | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -1218,7 +1220,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
     };
   }, []);
 
-  const mood = useMemo(() => describeRobotMood({ desire, connected }), [desire, connected]);
+  const mood = useMemo(() => describeRobotMood({ desire, connected, t }), [desire, connected, t]);
   // 待定数量的唯一来源就是 desire；取不到时按 0 处理，那一页会整页消失。
   const pending = desire?.goal_agenda?.pending_decision_count ?? 0;
   return useMemo(() => ({ mood, pending }), [mood, pending]);
@@ -1233,6 +1235,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   voiceState?: VoiceSessionState;
 }) {
   const { mood, pending } = useCompanionMood();
+  const t = useT();
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
   const wake = useCallback(() => { activityRef.current = performance.now(); }, []);
@@ -1240,7 +1243,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   // 真实状态变化会唤醒；相同状态的三秒轮询不会重置休息计时。
   useEffect(wake, [wake, mood.state, mood.emotion, mood.attention]);
   /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
-  const pages = useMemo(() => buildScreenPages(pending), [pending]);
+  const pages = useMemo(() => buildScreenPages(pending, t), [pending, t]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rawPageIndex, setPageIndex] = useState(0);
   const pageIndex = clampPage(rawPageIndex, pages.length);

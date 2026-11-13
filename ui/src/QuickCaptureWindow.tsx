@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PenLine, X } from "lucide-react";
 import { api } from "./lib/tauri";
+import { useT } from "./i18n";
 
 async function closeWindow() {
   await invoke("hide_quick_capture_window");
@@ -24,6 +25,7 @@ function timeSuffix(): string {
 }
 
 export default function QuickCaptureWindow() {
+  const t = useT();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [saving, setSaving] = useState(false);
@@ -86,7 +88,7 @@ export default function QuickCaptureWindow() {
         data-tauri-drag-region
       >
         <PenLine size={15} className="text-primary shrink-0 pointer-events-none" />
-        <span className="text-sm font-medium pointer-events-none">快速录入</span>
+        <span className="text-sm font-medium pointer-events-none">{t("companion.capture.title")}</span>
         <span className="text-xs text-on-surface-variant ml-1 pointer-events-none">→ inbox/</span>
         <button
           onClick={closeWindow}
@@ -103,7 +105,7 @@ export default function QuickCaptureWindow() {
           ref={titleRef}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="标题（可选，留空自动用时间）"
+          placeholder={t("companion.capture.title_placeholder")}
           className="w-full bg-transparent text-on-surface placeholder:text-on-surface-variant outline-none text-sm border-b border-outline pb-2"
         />
       </div>
@@ -114,7 +116,7 @@ export default function QuickCaptureWindow() {
           id="qc-body"
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="记录想法、链接、随手笔记…"
+          placeholder={t("companion.capture.body_placeholder")}
           className="w-full h-full bg-transparent text-on-surface placeholder:text-on-surface-variant outline-none text-sm resize-none"
         />
       </div>
@@ -125,13 +127,13 @@ export default function QuickCaptureWindow() {
 
       {/* 底部操作栏 */}
       <div className="flex items-center justify-between px-4 py-2 border-t border-outline bg-surface-container shrink-0">
-        <span className="text-xs text-on-surface-variant">⌘Enter 保存 · Esc 关闭 · Tab 切换</span>
+        <span className="text-xs text-on-surface-variant">{t("companion.capture.shortcuts")}</span>
         <button
           onClick={handleSave}
           disabled={saving}
           className="px-3 py-1.5 bg-primary text-on-primary text-xs font-medium rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
-          {saving ? "保存中…" : "保存"}
+          {saving ? t("companion.capture.saving") : t("companion.capture.save")}
         </button>
       </div>
     </div>

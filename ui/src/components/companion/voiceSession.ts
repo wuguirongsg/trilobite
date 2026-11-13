@@ -8,6 +8,8 @@
  * 不把生成语音回答显示成后台任务正在执行。
  */
 
+import type { TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 export type VoiceSessionState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "task";
 
 export type VoiceSessionEvent =
@@ -20,17 +22,26 @@ export type VoiceSessionEvent =
   | { type: "task_started" }
   | { type: "task_finished" };
 
-const META: Record<VoiceSessionState, { label: string; hint: string }> = {
-  idle: { label: "轻点开始语音对话", hint: "语音会话未开始" },
-  connecting: { label: "正在连接", hint: "正在连接麦克风和语音识别服务" },
-  listening: { label: "我在听", hint: "正在采集你的语音" },
-  thinking: { label: "我想一下", hint: "正在生成回复" },
-  speaking: { label: "我在说", hint: "正在播报" },
-  task: { label: "我在干活", hint: "智能体任务执行中，语音对话仍可继续" },
+const META: Record<VoiceSessionState, { label: I18nKey; hint: I18nKey }> = {
+  idle: { label: "companion.voice_state.idle.label", hint: "companion.voice_state.idle.hint" },
+  connecting: { label: "companion.voice_state.connecting.label", hint: "companion.voice_state.connecting.hint" },
+  listening: { label: "companion.voice_state.listening.label", hint: "companion.voice_state.listening.hint" },
+  thinking: { label: "companion.voice_state.thinking.label", hint: "companion.voice_state.thinking.hint" },
+  speaking: { label: "companion.voice_state.speaking.label", hint: "companion.voice_state.speaking.hint" },
+  task: { label: "companion.voice_state.task.label", hint: "companion.voice_state.task.hint" },
 };
 
-export function voiceStateMeta(state: VoiceSessionState): { label: string; hint: string } {
+/**
+ * 状态文案由 i18n 持有：本模块是纯状态机，只说「哪个状态对应哪组 key」，
+ * 不保存中文字面量，否则语言切换后屏幕上的状态会残留一种语言。
+ */
+export function voiceStateKey(state: VoiceSessionState): { label: I18nKey; hint: I18nKey } {
   return META[state];
+}
+
+export function voiceStateMeta(state: VoiceSessionState, t: TFunction): { label: string; hint: string } {
+  const keys = META[state];
+  return { label: t(keys.label), hint: t(keys.hint) };
 }
 
 export function isVoiceSessionActive(state: VoiceSessionState): boolean {

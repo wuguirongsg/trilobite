@@ -10,6 +10,8 @@
  * 当前状态在表情态跑马灯里已经能看到，不再单独占页。
  */
 
+import type { TFunction } from "../../i18n";
+
 export type ScreenPageId = "talk" | "decide" | "video" | "workspace";
 
 export interface ScreenPage {
@@ -113,13 +115,13 @@ export function dragThreshold(screenHeight: number): number {
  * 菜单页列表。待定决策数大于 0 时才插入一页，避免常驻一个恒为 0 的入口；
  * 数量封顶 9，不然「待定12」四个字就把标签挤爆了。
  */
-export function buildScreenPages(pendingDecisions: number): ScreenPage[] {
-  const pages: ScreenPage[] = [{ id: "talk", label: "对话" }];
+export function buildScreenPages(pendingDecisions: number, t: TFunction): ScreenPage[] {
+  const pages: ScreenPage[] = [{ id: "talk", label: t("companion.screen.talk") }];
   const pending = Number.isFinite(pendingDecisions) ? Math.trunc(pendingDecisions) : 0;
-  if (pending > 0) pages.push({ id: "decide", label: `待定${Math.min(9, pending)}` });
+  if (pending > 0) pages.push({ id: "decide", label: t("companion.screen.decide", { count: Math.min(9, pending) }) });
   // 「影片」常驻：项目里内置片段，随机放一段是最轻量的「它在做点自己的事」。
-  pages.push({ id: "video", label: "影片" });
-  pages.push({ id: "workspace", label: "工作台" });
+  pages.push({ id: "video", label: t("companion.screen.video") });
+  pages.push({ id: "workspace", label: t("companion.screen.workspace") });
   return pages;
 }
 

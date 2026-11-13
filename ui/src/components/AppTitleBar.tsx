@@ -135,9 +135,7 @@ export default function AppTitleBar() {
         if (outcome.backend === "webkit-fallback") {
           // Keep the menu open: the fallback window looks like the old
           // prototype, so the visible reason must stay on screen.
-          setAppError(
-            "Tbrowser 未就绪，已回退到 WebKit 浏览器。运行 scripts/tbrowser-build.sh 重新打包后再试。",
-          );
+          setAppError(t("topbar.tbrowser_fallback"));
           return;
         }
         setAppsOpen(false);
@@ -192,8 +190,8 @@ export default function AppTitleBar() {
       <div className="app-titlebar-left">
         <button
           className="app-titlebar-icon-btn app-titlebar-sidebar-toggle"
-          title={sidebarPinned ? "收起侧栏面板" : "展开侧栏面板"}
-          aria-label={sidebarPinned ? "收起侧栏面板" : "展开侧栏面板"}
+          title={sidebarPinned ? t("topbar.sidebar_collapse") : t("topbar.sidebar_expand")}
+          aria-label={sidebarPinned ? t("topbar.sidebar_collapse") : t("topbar.sidebar_expand")}
           onClick={toggleSidebarPinned}
         >
           {sidebarPinned ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
@@ -248,8 +246,8 @@ export default function AppTitleBar() {
             className="app-titlebar-icon-btn nav-back"
             disabled={!canGoBack()}
             onClick={goBack}
-            title="后退"
-            aria-label="后退"
+            title={t("topbar.back")}
+            aria-label={t("topbar.back")}
           >
             <ArrowLeft size={14} />
           </button>
@@ -258,8 +256,8 @@ export default function AppTitleBar() {
             className="app-titlebar-icon-btn nav-forward"
             disabled={!canGoForward()}
             onClick={goForward}
-            title="前进"
-            aria-label="前进"
+            title={t("topbar.forward")}
+            aria-label={t("topbar.forward")}
           >
             <ArrowRight size={14} />
           </button>
@@ -331,8 +329,8 @@ export default function AppTitleBar() {
           <div ref={appsRef} className="relative">
             <button
               className="app-titlebar-icon-btn"
-              title="应用"
-              aria-label="应用"
+              title={t("topbar.apps")}
+              aria-label={t("topbar.apps")}
               aria-haspopup="menu"
               aria-expanded={appsOpen}
               onClick={() => {
@@ -347,7 +345,7 @@ export default function AppTitleBar() {
                 role="menu"
                 className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-outline-variant/30 bg-surface-container-lowest p-1.5 text-left shadow-lg"
               >
-                <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">应用</div>
+                <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">{t("topbar.apps")}</div>
                 <button
                   type="button"
                   role="menuitem"
@@ -355,7 +353,7 @@ export default function AppTitleBar() {
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-on-surface hover:bg-surface-container"
                 >
                   <Globe size={13} className="text-on-surface-variant" />
-                  <span>浏览器</span>
+                  <span>{t("topbar.browser")}</span>
                 </button>
                 {appError && (
                   <p role="alert" className="px-2.5 pt-1 text-2xs text-error">{appError}</p>
@@ -394,7 +392,7 @@ export default function AppTitleBar() {
                 className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-outline-variant/30 bg-surface-container-lowest p-1.5 text-left shadow-lg"
               >
                 <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">
-                  伙伴智能体
+                  {t("menu.companion")}
                 </div>
                 <button
                   type="button"

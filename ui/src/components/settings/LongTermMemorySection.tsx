@@ -9,16 +9,17 @@ import {
   saveLongTermMemoryCore,
   type LongTermMemoryCore,
 } from "../../lib/memory";
+import { useT, type I18nKey } from "../../i18n";
 
-const BLOCK_META: Record<string, { label: string; hint: string; Icon: typeof Brain }> = {
+const BLOCK_META: Record<string, { labelKey: I18nKey; hintKey: I18nKey; Icon: typeof Brain }> = {
   memory: {
-    label: "记忆 · memory.md",
-    hint: "重大决策、经验、采购的坑、客观事实。每条一句话，带具体事实。",
+    labelKey: "settings.memory.long_term.block_memory_label",
+    hintKey: "settings.memory.long_term.block_memory_hint",
     Icon: FileText,
   },
   user: {
-    label: "用户画像 · user.md",
-    hint: "喜好、沟通风格、雷区、明确否决过的方案。",
+    labelKey: "settings.memory.long_term.block_user_label",
+    hintKey: "settings.memory.long_term.block_user_hint",
     Icon: User,
   },
 };
@@ -30,6 +31,7 @@ const BLOCK_META: Record<string, { label: string; hint: string; Icon: typeof Bra
  * 按天归档只在需要时检索，不占上下文。
  */
 export function LongTermMemorySection() {
+  const t = useT();
   const [core, setCore] = useState<LongTermMemoryCore | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [days, setDays] = useState<string[]>([]);
@@ -48,7 +50,7 @@ export function LongTermMemorySection() {
       setDays(daily.days ?? []);
       setError("");
     } catch (e) {
-      setError(`加载失败：${memoryErrorReason(e)}`);
+      setError(t("settings.memory.long_term.load_failed", { error: memoryErrorReason(e) }));
     }
   };
 
@@ -62,10 +64,10 @@ export function LongTermMemorySection() {
     setNotice("");
     try {
       await saveLongTermMemoryCore(kind, drafts[kind] ?? "");
-      setNotice("已保存，下一轮对话生效");
+      setNotice(t("settings.memory.long_term.saved"));
       await load();
     } catch (e) {
-      setError(`保存失败：${memoryErrorReason(e)}；超出预算时请先整合或删除旧条目（不会自动截断）`);
+      setError(t("settings.memory.long_term.save_failed", { error: memoryErrorReason(e) }));
     } finally {
       setBusy("");
     }
@@ -77,9 +79,9 @@ export function LongTermMemorySection() {
     setNotice("");
     try {
       await runLongTermMemoryDigest();
-      setNotice("已在后台补跑归纳，稍后刷新查看结果");
+      setNotice(t("settings.memory.long_term.digest_started"));
     } catch (e) {
-      setError(`触发失败：${memoryErrorReason(e)}`);
+      setError(t("settings.memory.long_term.digest_failed", { error: memoryErrorReason(e) }));
     } finally {
       setBusy("");
     }
@@ -96,7 +98,7 @@ export function LongTermMemorySection() {
       const data = await fetchLongTermMemoryDay(day);
       setDayText(data.text);
     } catch (e) {
-      setDayText(`读取失败：${memoryErrorReason(e)}`);
+      setDayText(t("settings.memory.long_term.day_failed", { error: memoryErrorReason(e) }));
     }
   };
 
@@ -106,10 +108,10 @@ export function LongTermMemorySection() {
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-lg font-semibold text-on-surface">
             <Brain size={18} />
-            长期记忆
+            {t("settings.memory.long_term.title")}
           </div>
           <div className="mt-1 text-sm text-on-surface-variant">
-            常驻两块 Markdown 随每轮对话注入上下文；按天归档只在需要时检索，不占上下文。
+            {t("settings.memory.long_term.subtitle")}
           </div>
         </div>
         <button
@@ -119,7 +121,7 @@ export function LongTermMemorySection() {
           disabled={busy !== ""}
         >
           <RefreshCw size={14} className={busy === "digest" ? "animate-spin" : ""} />
-          补跑归纳
+          {t("settings.memory.long_term.digest")}
         </button>
       </div>
 
@@ -143,13 +145,13 @@ export function LongTermMemorySection() {
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2 text-sm font-medium text-on-surface">
                 <Icon size={14} />
-                {meta.label}
+                {t(meta.labelKey)}
               </div>
               <div className={`shrink-0 text-[11px] ${over ? "text-red-600" : "text-on-surface-variant"}`}>
-                {draft.length}/{block.budget} 字符 · 约 {block.tokens} tokens
+                {t("settings.memory.long_term.counter", { chars: draft.length, budget: block.budget, tokens: block.tokens })}
               </div>
             </div>
-            <div className="mt-0.5 text-xs text-on-surface-variant/70">{meta.hint}</div>
+            <div className="mt-0.5 text-xs text-on-surface-variant/70">{t(meta.hintKey)}</div>
             <textarea
               className="mt-2 h-36 w-full resize-y rounded-md border border-outline-variant/40 bg-surface-container-low p-2 font-mono text-xs leading-relaxed text-on-surface"
               value={draft}
@@ -164,18 +166,18 @@ export function LongTermMemorySection() {
                 disabled={busy !== "" || over}
               >
                 <Save size={14} />
-                保存
+                {t("settings.memory.long_term.save")}
               </button>
               <button
                 type="button"
                 className="flex items-center gap-1 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high"
                 onClick={() => setDrafts({ ...drafts, [block.kind]: block.text })}
               >
-                还原
+                {t("settings.memory.long_term.restore")}
               </button>
-              {over && <span className="text-[11px] text-red-600">超出预算，请先整合旧条目</span>}
+              {over && <span className="text-[11px] text-red-600">{t("settings.memory.long_term.over_budget")}</span>}
               {!over && block.remaining <= 200 && (
-                <span className="text-[11px] text-on-surface-variant">剩余 {block.remaining} 字符，接近上限</span>
+                <span className="text-[11px] text-on-surface-variant">{t("settings.memory.long_term.near_limit", { count: block.remaining })}</span>
               )}
             </div>
           </div>
@@ -185,9 +187,9 @@ export function LongTermMemorySection() {
       <div className="rounded-lg border border-outline-variant/40 p-3">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-on-surface">
           <FileText size={14} />
-          按天归档
+          {t("settings.memory.long_term.archive_title")}
           <span className="text-xs font-normal text-on-surface-variant">
-            {days.length ? `共 ${days.length} 天` : "还没有归档"}
+            {days.length ? t("settings.memory.long_term.archive_days", { count: days.length }) : t("settings.memory.long_term.archive_empty")}
           </span>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">

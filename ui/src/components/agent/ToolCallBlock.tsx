@@ -116,7 +116,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
             <span className="text-on-surface-variant/60" title={primaryFile.path}>
               {" · "}
               {primaryFile.path}
-              {files.length > 1 && ` 等 ${files.length} 个文件`}
+              {files.length > 1 && t("agent.proc.more_files", { count: files.length })}
             </span>
           )}
         </span>
@@ -185,6 +185,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
 }
 
 export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streaming?: boolean }) {
+  const t = useT();
   const anyRunning = tools.some((tool) => tool.status === "running");
   const anyError = tools.some((tool) => tool.status === "error");
   const [open, setOpen] = useState(anyRunning || anyError || Boolean(streaming));
@@ -200,7 +201,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
     }
   }, [anyRunning, anyError, streaming]);
 
-  const summary = summarizeToolCalls(tools);
+  const summary = summarizeToolCalls(tools, t);
 
   return (
     <div className="tlb-block-in w-full rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm">
@@ -216,7 +217,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
         {anyRunning ? (
           <AnimatedEllipsis />
         ) : (
-          <span className="text-[10px] text-on-surface-variant/55 shrink-0">{tools.length} 次</span>
+          <span className="text-[10px] text-on-surface-variant/55 shrink-0">{t("agent.proc.times", { count: tools.length })}</span>
         )}
         <ChevronDown
           size={11}

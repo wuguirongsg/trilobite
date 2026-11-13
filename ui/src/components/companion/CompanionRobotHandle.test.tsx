@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionRobotHandle from "./CompanionRobotHandle";
+import { useI18n } from "../../i18n";
 
 const { startDragging } = vi.hoisted(() => ({ startDragging: vi.fn(async () => {}) }));
 
@@ -36,6 +37,8 @@ describe("robot screen gestures", () => {
 
   beforeEach(async () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    // 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+    useI18n.setState({ locale: "zh-CN" });
     startDragging.mockClear();
     host = document.createElement("div");
     document.body.append(host);

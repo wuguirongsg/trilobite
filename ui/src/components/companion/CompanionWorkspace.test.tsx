@@ -81,6 +81,7 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
   };
 });
 
+import { useI18n } from "../../i18n";
 import CompanionWorkspace from "./CompanionWorkspace";
 
 const conversation = (id: string, title: string, owner: "companion" | "main_agent" = "companion") => ({
@@ -164,6 +165,8 @@ describe("CompanionWorkspace", () => {
   });
 
   beforeEach(() => {
+    // 断言按中文写：jsdom 的 navigator.language 是 en-US，不固定就随环境漂移。
+    useI18n.setState({ locale: "zh-CN" });
     vi.clearAllMocks();
     mocks.mutateGoal.mockReset();
     // 浮层几何会写进 localStorage：不清掉的话，前一个用例拖过的位置会漏到下一个用例。

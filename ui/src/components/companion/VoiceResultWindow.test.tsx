@@ -17,6 +17,7 @@ vi.mock("@tauri-apps/plugin-shell", () => ({ open }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText }));
 
 import VoiceResultWindow from "./VoiceResultWindow";
+import { useI18n } from "../../i18n";
 
 const first: VoiceResult = {
   result_id: "a".repeat(32), revision: 1, kind: "markdown", thread_id: "thread", turn_id: "turn:assistant",
@@ -32,6 +33,7 @@ async function click(element: Element) { await act(async () => { element.dispatc
 function send(selection: ResultSelection) { act(() => listeners.get("voice-result-selected")!({ payload: selection })); }
 
 beforeEach(() => {
+  useI18n.setState({ locale: "zh-CN" });
   invoke.mockReset(); hide.mockReset(); listeners.clear(); open.mockReset(); writeText.mockReset();
   invoke.mockImplementation(async (name: string, args?: { operation: string; payload: ResultSelection }) => {
     if (name === "voice_result_selection") return { result_id: first.result_id, revision: 1, automatic: false };

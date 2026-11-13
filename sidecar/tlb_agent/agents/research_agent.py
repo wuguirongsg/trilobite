@@ -3250,14 +3250,34 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 )
                 if do_task_review:
                     from tlb_agent.memory.task_completion_reflect import review_task_completion
+                    from tlb_agent.memory.task_review_agent import (
+                        review_task_completion_with_model,
+                        should_call_model,
+                    )
 
-                    review = review_task_completion(
+                    tool_snapshot = tool_execution_ledger.snapshot()
+                    # Reflexion：先让模型对照「用户目标 / 实际执行 / 待发出的回答」自评。
+                    review = None
+                    if should_call_model(
                         user_goal=user_text,
                         draft_answer=final_preview,
-                        tool_names=tool_execution_ledger.successful_tool_names(),
-                        tool_executions=tool_execution_ledger.snapshot(),
-                        enabled=True,
-                    )
+                        has_tool_activity=bool(tool_snapshot),
+                    ):
+                        review = await review_task_completion_with_model(
+                            llm=background_llm,
+                            user_goal=user_text,
+                            draft_answer=final_preview,
+                            tool_records=tool_snapshot,
+                        )
+                    if review is None:
+                        # 模型不可用 / 超时 / 输出不可解析 → 只看行为事实的确定性兜底。
+                        review = review_task_completion(
+                            user_goal=user_text,
+                            draft_answer=final_preview,
+                            tool_names=tool_execution_ledger.successful_tool_names(),
+                            tool_executions=tool_snapshot,
+                            enabled=True,
+                        )
                     # 寒暄静默；实质任务展示通过状态或待补做缺口。
                     if review.get("visible"):
                         yield _sse({
