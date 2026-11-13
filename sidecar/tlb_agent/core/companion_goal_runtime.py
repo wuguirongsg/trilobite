@@ -163,12 +163,15 @@ class CompanionGoalRuntime:
                                          phase_id=goal['phase_id'], delay=0, stage='execute')
                     continue
                 if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user", "paused", "waiting_for_b"}:
-                    failed = task["status"] in {"blocked", "interrupted"}
+                    # interrupted 是环境性停止（用户取消 / 进程重启），已由 A 侧按
+                    # 非失败上报；只有 blocked 才是真正的执行失败，才消耗重试预算。
+                    failed = task["status"] == "blocked"
                     # 连续失败不再转人工等待：降频后继续诊断，只有 B 显式放弃才停。
                     reason = f"A 状态 {task['status']}，等待 B 核验与诊断"
                     self.store.finish_node(node["node_id"], "evaluating", reason,
                                            [f"task-state:{task['task_id']}:{task['status']}"], failure=failed)
-                    delay = min(120 * 2 ** min(node["attempts"], 4), 1800) if failed else 0
+                    delay = (min(120 * 2 ** min(node["attempts"], 4), 1800) if failed
+                             else 15 if task["status"] == "interrupted" else 0)
                     self.store.defer(goal['goal_id'], reason, phase_id=goal['phase_id'], delay=delay,
                                      stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
 

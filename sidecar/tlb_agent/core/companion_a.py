@@ -19,6 +19,15 @@ from tlb_agent.core.companion_procedures import VERIFICATION_GUIDE
 
 logger = logging.getLogger("tlb_agent.companion_a")
 
+# 环境性停止：run 没跑完，但原因不在 A 的判断力上。
+# cancelled = 用户主动取消；interrupted = 进程重启打断。
+# 两者都没有 A 的失败结论，因此不能像 failed 那样消耗目标的重试预算。
+_ENVIRONMENTAL_STOPS = frozenset({"cancelled", "interrupted"})
+
+
+def _is_environmental_stop(status: str | None) -> bool:
+    return status in _ENVIRONMENTAL_STOPS
+
 _A_GUIDE = (
     "你是伙伴智能体 A，正在与 B 进行一段独立的任务对话。"
     "只执行 B 当前消息指定的工作，必要时使用已授权的工具；不要把未执行的动作说成结果。"
@@ -168,8 +177,20 @@ class CompanionAProcessor:
                     self.store.finish_a_dispatch(dispatch_id, finished.status if finished else 'interrupted',
                         run_id=result.run.run_id, tool_calls=sum(e.get('type') == 'tool_end' and not e.get('pending_decision') for e in supervisor.events_after(result.run.run_id)))
                     if finished is None or finished.status not in {"completed", "awaiting_auth"}:
-                        self._report_failure(trigger, (finished.error or f'{finished.status}，执行记录 {finished.run_id}') if finished else "missing run", task['revision'])
-                        logger.error("A run interrupted for %s: %s", task_id, finished.error if finished else "missing run")
+                        outcome = finished.status if finished else "interrupted"
+                        if _is_environmental_stop(outcome):
+                            # 用户取消与进程重启都不是 A 的失败结论。若照旧报 blocked，
+                            # 目标侧 reconcile 会把它计成 failed 并扣一次重试预算：取消三次
+                            # 就能把一个节点判死，对外还会写成「A 执行失败」，与事实不符。
+                            self._report_environmental_stop(trigger, outcome, task['revision'])
+                            logger.info("A run for %s ended without a result: %s", task_id, outcome)
+                        else:
+                            self._report_failure(
+                                trigger,
+                                (finished.error or f'{outcome}，执行记录 {finished.run_id}'),
+                                task['revision'])
+                            logger.error("A run interrupted for %s: %s",
+                                         task_id, (finished.error if finished else None) or outcome)
                         retry_allowed = False
                         return
                     self._finalize(trigger, finished.run_id, task['revision'])
@@ -276,6 +297,31 @@ class CompanionAProcessor:
                     raise
                 yield {'type': 'error', 'message': '目标工作流程已修订；保留本轮结果，由 B 核对后决定下一步，不按旧流程继续。'}
                 yield {'type': 'done'}
+
+    def _report_environmental_stop(self, trigger: dict, outcome: str, revision=None) -> None:
+        """上报「非失败」的停止：用户取消或进程重启。
+
+        与 _report_failure 分开的理由是可核对的事实差异：
+        - 用户取消（cancelled）：用户主动终止，系统不得把它记账成 A 的失败。
+        - 进程重启（interrupted）：环境事件，A 没有机会给结论。
+        两者都没有 A 的失败结论，所以不能沿用 kind='blocked'——目标侧会据此
+        扣掉一次重试预算，并把「A 执行失败」写进对话，与事实相反。
+        """
+        user_cancelled = outcome == "cancelled"
+        detail = ("用户取消了本轮执行" if user_cancelled
+                  else "进程重启中断了本轮执行")
+        self.store.append_agent(
+            conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],
+            channel="a_b", sender="agent_a", kind="interrupted",
+            content=(f"{detail}，不是 A 的失败结论，未消耗重试预算。"
+                     "已有工具副作用可能已生效，B 应先核对执行记录和实际环境再决定下一步。"),
+            idempotency_key=f"a-result:{trigger['message_id']}", produced_revision=revision)
+        current = self.store.task_for_conversation(trigger["conversation_id"], trigger["task_id"])
+        status = "paused" if current["status"] == "pausing" else "waiting_for_b"
+        self.store.finish_agent_turn(trigger, recipient="agent_a", task_status=status,
+                                     allowed=("running", "pausing"))
+        from tlb_agent.core.companion_b import get_companion_b_processor
+        get_companion_b_processor().kick(trigger["conversation_id"])
 
     def _report_failure(self, trigger: dict, reason: str, revision=None) -> None:
         self.store.append_agent(conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],

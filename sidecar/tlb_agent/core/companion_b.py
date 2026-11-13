@@ -356,8 +356,12 @@ class CompanionBProcessor:
                 return
             # Delivery completion is distinct from goal acceptance. The autonomous
             # B lane will investigate this result against the node's criteria.
+            # kind='interrupted' 是环境性停止（用户取消 / 进程重启），不是 A 的失败
+            # 结论：落成 blocked 会让目标侧扣掉一次重试预算，并对外谎称 A 失败。
             self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="completed" if trigger["kind"] == "result"
-                                         else "blocked" if trigger["kind"] == "blocked" else "waiting_for_user",
+                                         else "blocked" if trigger["kind"] == "blocked"
+                                         else "interrupted" if trigger["kind"] == "interrupted"
+                                         else "waiting_for_user",
                                          allowed=("waiting_for_b",))
             yield {"type": "goal_evaluation_queued", "task_id": trigger["task_id"]}
             yield {"type": "done"}
@@ -664,6 +668,9 @@ class CompanionBProcessor:
                 next_status = "waiting_for_user"
             elif trigger["kind"] == "blocked":
                 next_status = "blocked"
+            elif trigger["kind"] == "interrupted":
+                # 环境性停止不是执行完成，不能落成 completed，否则这条任务再也不会被核对。
+                next_status = "interrupted"
             elif trigger["kind"] in {"progress", "question"}:
                 next_status = "waiting_for_user"
             else:
