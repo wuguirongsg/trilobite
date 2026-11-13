@@ -47,7 +47,36 @@ pub fn trusted_navigation_allowed(raw: &str, trusted: &str) -> bool {
 }
 
 pub fn toolbar_url() -> String {
-    format!("data:text/html;charset=utf-8;base64,{}", STANDARD.encode(include_str!("../assets/toolbar.html")))
+    format!("data:text/html;charset=utf-8;base64,{}", STANDARD.encode(toolbar_html()))
+}
+
+/// The toolbar document as served to the host window.
+///
+/// The page runs with `script-src 'none'`, so it cannot branch on the platform
+/// itself; the adjustment has to happen here, before it is encoded into a data
+/// URL.
+///
+/// macOS runs a frameless window whose native traffic lights sit at the left of
+/// the tab strip, so the top row reserves 100px for them. Other platforms also
+/// run frameless, but have no native buttons there: they draw their own cluster
+/// on the right, so the left reservation would be dead whitespace and the tab
+/// strip reclaims it.
+fn toolbar_html() -> String {
+    let html = include_str!("../assets/toolbar.html");
+    #[cfg(target_os = "macos")]
+    {
+        html.to_string()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // This platform keeps the frameless window but has no native caption
+        // buttons, so the strip draws its own cluster: reclaim the
+        // traffic-light gutter on the left, and make room on the right for
+        // three 46px buttons plus a little breathing space.
+        html.replace("padding:6px 36px 0 100px", "padding:6px 146px 0 12px")
+            .replace(".winctl{display:none", ".winctl{display:flex")
+            .replace("position:absolute;right:36px;top:6px", "position:absolute;right:146px;top:6px")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +97,12 @@ pub enum ToolbarCommand {
     BookmarkOpen(u32),
     /// Reach the settings page (where bookmarks are managed) from the toolbar.
     Settings,
+    /// Self-drawn caption buttons: a frameless window has no native ones on
+    /// this platform, so the toolbar paints them and the host runs the
+    /// matching window operation.
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -777,6 +812,11 @@ pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redir
         (["bookmark", "panel"], []) => Some(ToolbarCommand::BookmarkPanel),
         (["bookmark", "open", id], []) => bookmark_id(id).map(ToolbarCommand::BookmarkOpen),
         (["settings"], []) => Some(ToolbarCommand::Settings),
+        // Window buttons are chrome, not navigation: path-only, no query, and
+        // only reachable from the fixed toolbar document itself.
+        (["window", "minimize"], []) => Some(ToolbarCommand::WindowMinimize),
+        (["window", "maximize"], []) => Some(ToolbarCommand::WindowMaximize),
+        (["window", "close"], []) => Some(ToolbarCommand::WindowClose),
         _ => None,
     }
 }
@@ -1050,6 +1090,50 @@ mod tests {
     }
 
     #[test]
+    fn window_button_intents_stay_bound_to_the_fixed_toolbar() {
+        let local = toolbar_url();
+        let command = |raw: &str| toolbar_command(raw, &local, true, true, false, "GET");
+        assert_eq!(command("https://trilobite-chrome.invalid/window/minimize"), Some(ToolbarCommand::WindowMinimize));
+        assert_eq!(command("https://trilobite-chrome.invalid/window/maximize"), Some(ToolbarCommand::WindowMaximize));
+        assert_eq!(command("https://trilobite-chrome.invalid/window/close"), Some(ToolbarCommand::WindowClose));
+        // Path-only: no query, no extra segments, no bare host.
+        for raw in [
+            "https://trilobite-chrome.invalid/window/close?x=1",
+            "https://trilobite-chrome.invalid/window/other",
+            "https://trilobite-chrome.invalid/window/close/",
+            "https://trilobite-chrome.invalid/window",
+        ] {
+            assert!(command(raw).is_none(), "{raw}");
+        }
+        // Chrome only: never from a page, never without a gesture or via redirect.
+        assert!(toolbar_command("https://trilobite-chrome.invalid/window/close", "https://example.com/", true, true, false, "GET").is_none());
+        assert!(toolbar_command("https://trilobite-chrome.invalid/window/close", &local, true, false, false, "GET").is_none());
+        assert!(toolbar_command("https://trilobite-chrome.invalid/window/close", &local, true, true, true, "GET").is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_toolbar_keeps_the_traffic_light_gutter() {
+        // The frameless window relies on this space for its native buttons.
+        assert!(toolbar_html().contains("padding:6px 36px 0 100px"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_toolbar_draws_its_own_window_buttons() {
+        // Frameless without native buttons: the tab strip takes the left
+        // gutter back and the self-drawn cluster on the right is revealed.
+        let html = toolbar_html();
+        assert!(!html.contains("padding:6px 36px 0 100px"));
+        assert!(html.contains("padding:6px 146px 0 12px"));
+        assert!(html.contains(".winctl{display:flex"));
+        assert!(!html.contains(".winctl{display:none"));
+        for path in ["minimize", "maximize", "close"] {
+            assert!(html.contains(&format!("https://trilobite-chrome.invalid/window/{path}")));
+        }
+    }
+
+    #[test]
     fn toolbar_has_no_page_scripts_or_remote_assets_and_sync_escapes_urls() {
         let html = include_str!("../assets/toolbar.html");
         for forbidden in ["<script", "<iframe", "onclick=", "Zero-Leakage", "TLS 1.3"] { assert!(!html.contains(forbidden)); }
@@ -1255,10 +1339,13 @@ mod tests {
     fn profile_is_absolute_and_separate() {
         assert!(profile_path(Path::new("relative")).is_err());
         assert!(profile_path(Path::new("/")).is_err());
-        assert!(profile_path(Path::new("/tmp/x/../y")).is_err());
+        // Platform-neutral fixture: `/tmp` is not absolute on Windows, so the
+        // base has to come from the host instead of a Unix literal.
+        let base = std::env::temp_dir();
+        assert!(profile_path(&base.join("x").join("..").join("y")).is_err());
         assert_eq!(
-            profile_path(Path::new("/tmp/c0")).unwrap(),
-            PathBuf::from("/tmp/c0/cef-c0-profile")
+            profile_path(&base.join("c0")).unwrap(),
+            base.join("c0").join("cef-c0-profile")
         );
     }
     #[test]

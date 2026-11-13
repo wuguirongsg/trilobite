@@ -902,10 +902,20 @@ const TITLEBAR_HEIGHT: f32 = 40.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
+#[cfg(target_os = "macos")]
 const TITLEBAR_GUTTER_LEFT: i32 = 100;
+#[cfg(target_os = "macos")]
 const TITLEBAR_GUTTER_RIGHT: i32 = 36;
+// Width the self-drawn caption cluster occupies at the top right: three 46px
+// buttons. Whatever sits under it must stay non-draggable.
+const WINDOW_BUTTONS_WIDTH: i32 = 138;
 
 fn update_titlebar_drag_regions(window: &Window) {
+    // Fallback only: the toolbar document reports its own drag regions, and
+    // those win whenever they arrive. macOS keeps both gutters clear for the
+    // traffic lights; elsewhere the right edge belongs to the drawn buttons,
+    // so only the strip left of them stays draggable.
+    #[cfg(target_os = "macos")]
     let regions = [
         DraggableRegion {
             bounds: Rect { x: 0, y: 0, width: TITLEBAR_GUTTER_LEFT, height: TITLEBAR_HEIGHT as i32 },
@@ -921,6 +931,16 @@ fn update_titlebar_drag_regions(window: &Window) {
             draggable: 1,
         },
     ];
+    #[cfg(not(target_os = "macos"))]
+    let regions = [DraggableRegion {
+        bounds: Rect {
+            x: 0,
+            y: 0,
+            width: (window.bounds().width - WINDOW_BUTTONS_WIDTH).max(0),
+            height: TITLEBAR_HEIGHT as i32,
+        },
+        draggable: 1,
+    }];
     let dynamic = TOOLBAR_DRAG.with(|cell| cell.borrow().clone());
     if dynamic.is_empty() { window.set_draggable_regions(Some(&regions)); }
     else { window.set_draggable_regions(Some(&dynamic)); eprintln!("C0 titlebar drag regions applied: {}", dynamic.len()); }
@@ -982,9 +1002,14 @@ wrap_window_delegate! {
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
-        // Chrome-style unified title bar: a frameless window that keeps the
-        // native macOS traffic lights, with the top strip reserved for our own
-        // toolbar so the address bar sits *inside* the title bar.
+        // Chrome-style unified title bar: a frameless window on every platform,
+        // with the top strip reserved for our own toolbar so the address bar
+        // sits *inside* the title bar.
+        //
+        // `with_standard_window_buttons` and `titlebar_height` are CEF's macOS
+        // hooks, so away from macOS the window gets no native caption buttons
+        // at all. The toolbar paints its own cluster and routes each click back
+        // as a bounded `/window/*` intent; the host executes it below.
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn titlebar_height(
             &self,
@@ -1386,6 +1411,21 @@ wrap_task! {
                 ToolbarCommand::Settings => {
                     BOOKMARK_PANEL.with(|cell| cell.set(false));
                     open_settings();
+                }
+                // Self-drawn caption buttons. The host owns the window, so the
+                // toolbar's click arrives here as a bounded intent instead of
+                // reaching any page.
+                ToolbarCommand::WindowMinimize => {
+                    if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) { window.minimize(); }
+                }
+                ToolbarCommand::WindowMaximize => {
+                    if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) {
+                        // One button toggles: maximize when floating, restore when filled.
+                        if window.is_maximized() == 1 { window.restore(); } else { window.maximize(); }
+                    }
+                }
+                ToolbarCommand::WindowClose => {
+                    if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) { window.close(); }
                 }
                 other => {
                     let Some(browser) = active_browser() else { return };

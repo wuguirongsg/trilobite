@@ -60,6 +60,15 @@ form{margin:0}.nav form{display:flex}
 .newtab.full,.newtab.full:hover{background:transparent;color:var(--muted);opacity:.45;cursor:default}
 .notice{-webkit-app-region:no-drag;position:absolute;right:36px;top:6px;max-width:60%;padding:4px 10px;border-radius:6px;background:#fdecea;color:#a12622;font-size:12px;line-height:16px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .notice[hidden]{display:none}
+/* Self-drawn caption buttons. Hidden on macOS, where the frameless window
+   keeps its native traffic lights; elsewhere the host reveals them and the
+   strip stretches this cluster over the top-right corner. */
+.winctl{display:none;position:fixed;top:0;right:0;height:40px;z-index:9;-webkit-app-region:no-drag;align-items:stretch}
+.winbtn{width:46px;height:40px;padding:0;border-radius:0;background:transparent;color:var(--muted)}
+.winbtn svg{width:11px;height:11px;stroke-width:1.5}
+.winbtn:hover{background:#e1e5f1;color:var(--ink)}
+.winbtn:active{background:#d2d9e8}
+.winbtn.close:hover{background:#e81123;color:#fff}
 .icon-btn{width:30px;height:30px;padding:5px;border-radius:6px;background:transparent;color:var(--muted);flex:none;font-size:17px;line-height:1}
 .icon-btn:hover{background:#e1e5f1;color:var(--ink)}
 .icon-btn:active{background:#d2d9e8}
@@ -117,5 +126,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 <div class="panel-list" id="bookmark-items"></div>
 <p class="panel-empty" id="bookmark-empty" hidden>还没有收藏。浏览网页时点地址栏右侧的 ☆ 即可加入。</p>
 <div class="panel-foot"><form action="https://trilobite-chrome.invalid/settings" method="get"><button type="submit" class="panel-manage">管理收藏夹</button></form></div>
+</div>
+<div class="winctl" aria-label="窗口控制">
+<form action="https://trilobite-chrome.invalid/window/minimize" method="get"><button class="winbtn" type="submit" title="最小化" aria-label="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/window/maximize" method="get"><button class="winbtn" type="submit" title="最大化" aria-label="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/window/close" method="get"><button class="winbtn close" type="submit" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></form>
 </div>
 </body></html>
