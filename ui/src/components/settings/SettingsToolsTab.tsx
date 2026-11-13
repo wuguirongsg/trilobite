@@ -74,7 +74,9 @@ export function SettingsToolsTab() {
     setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const toolCount = groups.reduce((n, g) => n + g.tools.length, 0);
+  // MCP 服务工具由「设置 → MCP 服务」独立管理，不在工具目录里重复出现。
+  const visibleGroups = groups.filter((g) => g.source !== "mcp");
+  const toolCount = visibleGroups.reduce((n, g) => n + g.tools.length, 0);
 
   return (
     <div className="space-y-6">
@@ -111,7 +113,7 @@ export function SettingsToolsTab() {
         </div>
       )}
 
-      {!loading && !error && groups.length === 0 && (
+      {!loading && !error && visibleGroups.length === 0 && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface px-4 py-8 text-center text-sm text-on-surface-variant">
           {t("settings.tools.empty")}
         </div>
@@ -120,7 +122,7 @@ export function SettingsToolsTab() {
       <TrustedRootsSection />
 
       {!loading &&
-        groups.map((group) => {
+        visibleGroups.map((group) => {
           const isCollapsed = collapsed[group.id] ?? false;
           return (
             <section key={group.id} className="space-y-2">
@@ -139,11 +141,6 @@ export function SettingsToolsTab() {
                   <span className="ml-2 font-normal text-on-surface-variant/50">
                     ({group.tools.length})
                   </span>
-                  {group.source === "mcp" && (
-                    <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-2xs font-normal text-teal-700">
-                      {t("mcp.source_badge")}
-                    </span>
-                  )}
                 </h3>
               </button>
               {!isCollapsed && (
@@ -188,7 +185,7 @@ export function SettingsToolsTab() {
           );
         })}
 
-      {!loading && !error && groups.length > 0 && (
+      {!loading && !error && visibleGroups.length > 0 && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 px-4 py-3">
           <div className="text-sm font-medium text-on-surface">
             {t("settings.tools.footer_title")} · {toolCount}
