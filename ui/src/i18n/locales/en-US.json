@@ -2664,6 +2664,92 @@
     "status_terminated": "Terminated (goal met or abandoned)",
     "status_stopped": "Stopped",
     "status_failed": "Failed"
+  },
+  "screen": {
+    "talk": "Chat",
+    "decide": "{{count}} do",
+    "video": "Clip",
+    "workspace": "Desk"
+  },
+  "voice_session": {
+    "continue_stop_note": "(Interrupted three times in a row — I'll pause here. Call me when you want to continue.)",
+    "error_open_result": "Document saved, but the panel failed to open: {{error}}. Reopen it from the voice history.",
+    "error_mic_denied": "Microphone access was denied. Allow it in System Settings and retry.",
+    "error_start": "Couldn't start the voice conversation",
+    "error_auth_expired": "This approval request has expired"
+  },
+  "review_cards": {
+    "purpose": {
+      "next_task": "Review the next step",
+      "task_status": "Check A's progress",
+      "task_review": "Sign off A's result",
+      "dispatch": "Review task dispatch",
+      "procedure": "Check the working method",
+      "procedure_plan": "Review the plan",
+      "plan": "Review the plan",
+      "decision": "Evaluate this turn",
+      "decision_correction": "Review this turn's decision",
+      "cycle": "Evaluate this turn",
+      "fallback": "Independent research"
+    },
+    "action": {
+      "inspect": "Keep reading sources",
+      "execute": "Move to execution",
+      "complete": "Sign off as complete",
+      "wait": "Wait for new evidence",
+      "dispatch": "Dispatch a task",
+      "delegate_a": "Hand to A",
+      "defer": "Review later",
+      "revise": "Revise the plan",
+      "replan": "Re-plan",
+      "plan": "Form a plan",
+      "stop": "End this turn",
+      "pause": "Pause the task",
+      "resume": "Resume the task"
+    },
+    "source": {
+      "a_run": "A's tool results",
+      "goal_run": "B's tool results",
+      "a_message": "Message from A",
+      "message": "Conversation message",
+      "node": "Task node",
+      "work": "Work ledger",
+      "review": "Earlier research",
+      "history": "Earlier messages",
+      "task_state": "A's task state",
+      "user_goal": "User goal",
+      "main_run": "Main agent record"
+    },
+    "error": {
+      "review_dispatch_contract_mismatch": "Dispatch conditions or acceptance criteria don't match — nothing was dispatched this turn; re-check against the current node.",
+      "review_snapshot_changed": "The task state changed, so this turn's judgement didn't run; re-check against the latest state.",
+      "structured_output_timeout": "Timed out waiting for the model; no valid decision was formed this turn.",
+      "review_source_not_found": "That source wasn't found — re-check the reference."
+    },
+    "seconds": " · {{seconds}}s",
+    "card_model": "Model request",
+    "card_read": "Source read",
+    "card_result": "Conclusion",
+    "model_done": "Model request finished{{elapsed}}",
+    "model_cancelled": "Model request interrupted",
+    "model_failed": "Model request failed",
+    "fallback_retry": "Retrying with a different request mode",
+    "stage_requesting": "Requesting the model",
+    "stage_receiving": "Receiving model output",
+    "read_purpose": "Read {{source}}",
+    "read_purpose_fallback": "Read research material",
+    "read_running": "Reading source…",
+    "read_chars": "Read {{chars}} characters",
+    "read_next": "More content follows; continue from character {{offset}}.",
+    "result_decision": "Decision: {{action}}",
+    "result_wake": "Wake condition: {{text}}",
+    "result_fallback": "The model returned a judgement.",
+    "defer_title": "Save research progress",
+    "reuse_title": "Continue research material",
+    "defer_output": "Reusing sources that are still valid.",
+    "elapsed_note": "\n{{seconds}}s since the last record",
+    "unfinished": "This turn ended without a completion receipt for this item.",
+    "validation_card": "Verify execution conditions"
   }
   }
 }

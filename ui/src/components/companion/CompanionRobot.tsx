@@ -1235,6 +1235,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   voiceState?: VoiceSessionState;
 }) {
   const { mood, pending } = useCompanionMood();
+  const t = useT();
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
   const wake = useCallback(() => { activityRef.current = performance.now(); }, []);
@@ -1242,7 +1243,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   // 真实状态变化会唤醒；相同状态的三秒轮询不会重置休息计时。
   useEffect(wake, [wake, mood.state, mood.emotion, mood.attention]);
   /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
-  const pages = useMemo(() => buildScreenPages(pending), [pending]);
+  const pages = useMemo(() => buildScreenPages(pending, t), [pending, t]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rawPageIndex, setPageIndex] = useState(0);
   const pageIndex = clampPage(rawPageIndex, pages.length);

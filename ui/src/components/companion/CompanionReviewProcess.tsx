@@ -22,7 +22,7 @@ export function CompanionReviewProcess({ reviews, active }: { reviews: Companion
     return () => window.clearInterval(timer);
   }, [active, reviews.length]);
   return <>{reviews.map((review) => <section key={review.review_id} aria-label={t("companion.review.section_aria")} className="flex min-w-0 flex-col gap-2">
-    {cardsFromReview(review, active, now).map((card) => <ToolCallBlock key={card.id} tc={card.call} />)}
+    {cardsFromReview(review, active, now, t).map((card) => <ToolCallBlock key={card.id} tc={card.call} />)}
     {review.earlier_entries_omitted && <p className="text-xs text-on-surface-variant">{t("companion.review.omitted")}</p>}
   </section>)}</>;
 }

@@ -10,6 +10,7 @@ import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { INCOMPLETE_DEFER_MS, INCOMPLETE_TAIL_WAIT_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 import { mergeResultRefs, openVoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import { useT } from "../../i18n";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
 export interface VoiceJudgment {
@@ -79,11 +80,11 @@ async function fetchVoiceThread(connection: VoiceConnection, path: string): Prom
  */
 const MAX_CONTINUE = 2;
 
-/** 第 3 次被打断后的静默说明：留在气泡里可回溯，但不朗读。 */
-const CONTINUE_STOP_NOTE = "（连续被打断 3 次，我先停一下。想继续就叫我。）";
+/** 第 3 次被打断后的静默说明：留在气泡里可回溯，但不朗读。文案见 companion.voice_session.continue_stop_note。 */
 
 /** Window-owned media session. Compact/expanded workspace mounts cannot stop it. */
 export function useCompanionVoiceSession(): CompanionVoiceSession {
+  const t = useT();
   const [state, setState] = useState<VoiceSessionState>("idle");
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<CompanionVoiceMessage[]>([]);
@@ -311,7 +312,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                     if (attempt > MAX_CONTINUE) {
                       // 连续第 3 次：不再续说，留一行可回溯的说明，不占用播报。
                       continueCount.current = attempt;
-                      appendMessage({ role: "assistant", text: CONTINUE_STOP_NOTE });
+                      appendMessage({ role: "assistant", text: t("companion.voice_session.continue_stop_note") });
                       setState("listening");
                       return;
                     }
@@ -377,7 +378,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
               if (!currentTurn()) return false;
               return await openVoiceResult({ result_id: result.result_id, revision: result.revision, automatic: true, ...identity });
             } catch (cause) {
-              if (valid() && currentTurn()) setError(`文档已保存，打开面板失败：${String(cause)}。可从语音历史重开。`);
+              if (valid() && currentTurn()) setError(t("companion.voice_session.error_open_result", { error: String(cause) }));
               return false;
             }
           },
@@ -419,11 +420,11 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         if (!valid()) return;
         stop();
         setError(cause instanceof DOMException && cause.name === "NotAllowedError"
-          ? "麦克风权限被拒绝，请在系统设置中允许后重试"
-          : cause instanceof Error ? cause.message : "无法开始语音对话");
+          ? t("companion.voice_session.error_mic_denied")
+          : cause instanceof Error ? cause.message : t("companion.voice_session.error_start"));
       }
     })();
-  }, [appendMessage, mergeUserTail, stop]);
+  }, [appendMessage, mergeUserTail, stop, t]);
 
   const sendText = useCallback((text: string) => {
     const trimmed = text.trim();
@@ -451,7 +452,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     try {
       await dialogue.decideAuth(request.authId, approved);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "这条授权请求已失效");
+      setError(cause instanceof Error ? cause.message : t("companion.voice_session.error_auth_expired"));
     }
   }, []);
 

@@ -1,39 +1,60 @@
+import type { TFunction } from "../../i18n";
+import type { I18nKey } from "../../i18n/types";
 import type { ToolCall } from "../agent/types";
 import type { CompanionReviewEntry, CompanionReviewTrace } from "./companionMessagesClient";
 
-const PURPOSE: Record<string, string> = {
-  next_task: "核对下一步工作", task_status: "检查 A 的进展", task_review: "验收 A 的结果",
-  dispatch: "核对派发任务", procedure: "检查工作方法", procedure_plan: "检查执行计划",
-  plan: "检查执行计划", decision: "评估本轮结果", decision_correction: "核对本轮决定", cycle: "评估本轮结果",
+/** 映射表只放「值 → key」，文案在语言包里；未知值原样显示。 */
+const PURPOSE_KEYS: Record<string, I18nKey> = {
+  next_task: "companion.review_cards.purpose.next_task", task_status: "companion.review_cards.purpose.task_status",
+  task_review: "companion.review_cards.purpose.task_review",
+  dispatch: "companion.review_cards.purpose.dispatch", procedure: "companion.review_cards.purpose.procedure",
+  procedure_plan: "companion.review_cards.purpose.procedure_plan", plan: "companion.review_cards.purpose.plan",
+  decision: "companion.review_cards.purpose.decision",
+  decision_correction: "companion.review_cards.purpose.decision_correction",
+  cycle: "companion.review_cards.purpose.cycle",
 };
-const ACTION: Record<string, string> = {
-  inspect: "继续读取资料", execute: "进入执行", complete: "验收完成", wait: "等待新证据",
-  dispatch: "派发任务", delegate_a: "交给 A 执行", defer: "稍后核对", revise: "调整计划",
-  replan: "重新规划", plan: "形成计划", stop: "结束本轮", pause: "暂停任务", resume: "继续任务",
+const ACTION_KEYS: Record<string, I18nKey> = {
+  inspect: "companion.review_cards.action.inspect", execute: "companion.review_cards.action.execute",
+  complete: "companion.review_cards.action.complete", wait: "companion.review_cards.action.wait",
+  dispatch: "companion.review_cards.action.dispatch", delegate_a: "companion.review_cards.action.delegate_a",
+  defer: "companion.review_cards.action.defer", revise: "companion.review_cards.action.revise",
+  replan: "companion.review_cards.action.replan", plan: "companion.review_cards.action.plan",
+  stop: "companion.review_cards.action.stop", pause: "companion.review_cards.action.pause",
+  resume: "companion.review_cards.action.resume",
 };
-const SOURCE: Record<string, string> = {
-  "a-run": "A 的工具结果", "goal-run": "B 的工具结果", "a-message": "A 的消息",
-  message: "会话消息", node: "任务节点", work: "工作账本", review: "此前调研资料",
-  history: "历史消息", "task-state": "A 的任务状态", "user-goal": "用户目标", "main-run": "主智能体记录",
+const SOURCE_KEYS: Record<string, I18nKey> = {
+  "a-run": "companion.review_cards.source.a_run", "goal-run": "companion.review_cards.source.goal_run",
+  "a-message": "companion.review_cards.source.a_message", message: "companion.review_cards.source.message",
+  node: "companion.review_cards.source.node", work: "companion.review_cards.source.work",
+  review: "companion.review_cards.source.review", history: "companion.review_cards.source.history",
+  "task-state": "companion.review_cards.source.task_state", "user-goal": "companion.review_cards.source.user_goal",
+  "main-run": "companion.review_cards.source.main_run",
+};
+const ERROR_KEYS: Record<string, I18nKey> = {
+  review_dispatch_contract_mismatch: "companion.review_cards.error.review_dispatch_contract_mismatch",
+  review_snapshot_changed: "companion.review_cards.error.review_snapshot_changed",
+  "structured output timeout": "companion.review_cards.error.structured_output_timeout",
+  review_source_not_found: "companion.review_cards.error.review_source_not_found",
 };
 
-export function reviewError(error: string): string {
-  if (error.includes("review_dispatch_contract_mismatch")) return "派发条件或验收标准不一致，本轮未派发，需按当前节点重新核对。";
-  if (error.includes("review_snapshot_changed")) return "任务状态已变化，本轮判断未执行，需按最新状态重新核对。";
-  if (error.includes("structured output timeout")) return "等待模型结果超时，本轮未形成有效决定。";
-  if (error.includes("review_source_not_found")) return "未找到这条来源，需重新核对引用。";
+export function reviewError(error: string, t: TFunction): string {
+  for (const [needle, key] of Object.entries(ERROR_KEYS)) {
+    if (error.includes(needle)) return t(key);
+  }
   return error;
 }
 
 export interface ReviewCard { id: string; kind: "model" | "read" | "result"; call: ToolCall }
 
-function resultText(entry: CompanionReviewEntry): string {
-  return [entry.action && `本轮决定：${ACTION[entry.action] ?? entry.action}`, entry.reason, entry.task,
-    entry.wake_condition && `继续条件：${entry.wake_condition}`].filter(Boolean).join("\n");
+function resultText(entry: CompanionReviewEntry, t: TFunction): string {
+  const actionKey = entry.action ? ACTION_KEYS[entry.action] : undefined;
+  const actionLabel = actionKey ? t(actionKey) : entry.action;
+  return [actionLabel && t("companion.review_cards.result_decision", { action: actionLabel }), entry.reason, entry.task,
+    entry.wake_condition && t("companion.review_cards.result_wake", { text: entry.wake_condition })].filter(Boolean).join("\n");
 }
 
 /** Audit presentation only. These cards never enter business tool history or create tool receipts. */
-export function cardsFromReview(review: CompanionReviewTrace, active: boolean, now: number): ReviewCard[] {
+export function cardsFromReview(review: CompanionReviewTrace, active: boolean, now: number, t: TFunction): ReviewCard[] {
   const cards: ReviewCard[] = [];
   const pendingReads = new Map<string, ReviewCard[]>();
   let model: ReviewCard | undefined;
@@ -42,23 +63,29 @@ export function cardsFromReview(review: CompanionReviewTrace, active: boolean, n
     cards.push(card);
     return card;
   };
+  const purposeKey = review.purpose ? PURPOSE_KEYS[review.purpose] : undefined;
   for (const entry of review.entries) {
     if (entry.kind === "model_progress") {
       if (entry.event === "llm.attempt.start" || !model) {
-        model = add(entry, "model", "模型请求", { purpose: PURPOSE[review.purpose] ?? "独立调研与核对" });
+        model = add(entry, "model", t("companion.review_cards.card_model"),
+          { purpose: purposeKey ? t(purposeKey) : t("companion.review_cards.purpose.fallback") });
       }
-      const elapsed = entry.duration_ms != null ? ` · ${(entry.duration_ms / 1000).toFixed(1)} 秒` : "";
+      const elapsed = entry.duration_ms != null
+        ? t("companion.review_cards.seconds", { seconds: (entry.duration_ms / 1000).toFixed(1) }) : "";
       const error = entry.error_summary || entry.error;
       if (entry.event === "llm.attempt.done") {
         model.call.status = "done";
-        model.call.output = `模型请求完成${elapsed}`;
+        model.call.output = t("companion.review_cards.model_done", { elapsed });
       } else if (entry.event === "llm.attempt.error" || entry.event === "llm.attempt.cancelled") {
         model.call.status = "error";
-        model.call.output = error ? reviewError(error) : entry.event === "llm.attempt.cancelled" ? "模型请求已中断" : "模型请求失败";
+        model.call.output = error ? reviewError(error, t)
+          : entry.event === "llm.attempt.cancelled" ? t("companion.review_cards.model_cancelled")
+            : t("companion.review_cards.model_failed");
       } else if (entry.event === "fallback.triggered") {
-        model.call.output = [model.call.output, "切换请求方式重试"].filter(Boolean).join("\n");
+        model.call.output = [model.call.output, t("companion.review_cards.fallback_retry")].filter(Boolean).join("\n");
       } else {
-        const stage = entry.event === "llm.attempt.start" ? "正在请求模型" : "正在接收模型输出";
+        const stage = entry.event === "llm.attempt.start"
+          ? t("companion.review_cards.stage_requesting") : t("companion.review_cards.stage_receiving");
         model.call.output = stage + elapsed;
       }
       continue;
@@ -67,28 +94,33 @@ export function cardsFromReview(review: CompanionReviewTrace, active: boolean, n
       const key = JSON.stringify([entry.reference, entry.offset ?? 0]);
       let card = entry.kind === "read_result" ? pendingReads.get(key)?.shift() : undefined;
       if (!card) {
-        const source = SOURCE[entry.reference?.split(":")[0] ?? ""];
-        card = add(entry, "read", "来源读取", { purpose: source ? `读取${source}` : "读取调研资料",
+        const sourceKey = entry.reference ? SOURCE_KEYS[entry.reference.split(":")[0] ?? ""] : undefined;
+        card = add(entry, "read", t("companion.review_cards.card_read"), {
+          purpose: sourceKey ? t("companion.review_cards.read_purpose", { source: t(sourceKey) })
+            : t("companion.review_cards.read_purpose_fallback"),
           reference: entry.reference, offset: entry.offset ?? 0 });
       }
       if (entry.kind === "read_request") {
         pendingReads.set(key, [...(pendingReads.get(key) ?? []), card]);
-        card.call.output = "正在读取来源…";
+        card.call.output = t("companion.review_cards.read_running");
       } else {
         card.call.status = entry.error ? "error" : "done";
-        card.call.output = [entry.error ? reviewError(entry.error) : `已读取 ${entry.chars ?? 0} 字符`,
-          entry.preview, entry.next_offset != null && `还有后续内容，从第 ${entry.next_offset} 字符继续读取。`].filter(Boolean).join("\n\n");
+        card.call.output = [entry.error ? reviewError(entry.error, t)
+          : t("companion.review_cards.read_chars", { chars: entry.chars ?? 0 }),
+          entry.preview, entry.next_offset != null
+            && t("companion.review_cards.read_next", { offset: entry.next_offset })].filter(Boolean).join("\n\n");
       }
       continue;
     }
     if (entry.kind === "model_result") {
-      const card = model ?? add(entry, "result", "分析结论", {});
+      const card = model ?? add(entry, "result", t("companion.review_cards.card_result"), {});
       card.call.status = "done";
-      card.call.output = resultText(entry) || "模型已返回判断结果。";
+      card.call.output = resultText(entry, t) || t("companion.review_cards.result_fallback");
     } else if (entry.kind === "inspection_deferred" || entry.kind === "inspection_reused") {
-      const card = add(entry, "result", entry.kind === "inspection_deferred" ? "保存调研进度" : "接续调研资料", {});
+      const card = add(entry, "result", entry.kind === "inspection_deferred"
+        ? t("companion.review_cards.defer_title") : t("companion.review_cards.reuse_title"), {});
       card.call.status = "done";
-      card.call.output = resultText(entry) || "沿用仍有效的已读资料。";
+      card.call.output = resultText(entry, t) || t("companion.review_cards.defer_output");
     }
   }
   for (const card of cards) {
@@ -97,18 +129,19 @@ export function cardsFromReview(review: CompanionReviewTrace, active: boolean, n
       if (card.kind === "model") {
         const progress = review.entries.filter((e) => e.kind === "model_progress");
         const latest = progress[progress.length - 1];
-        if (latest) card.call.output += `\n距最近记录 ${Math.max(0, Math.floor(now / 1000 - latest.created_at))} 秒`;
+        if (latest) card.call.output += t("companion.review_cards.elapsed_note",
+          { seconds: Math.max(0, Math.floor(now / 1000 - latest.created_at)) });
       }
     } else {
       card.call.status = "error";
-      card.call.output = review.error ? reviewError(review.error) : "本轮已结束，此项未收到完成回执。";
+      card.call.output = review.error ? reviewError(review.error, t) : t("companion.review_cards.unfinished");
     }
   }
-  const error = review.error ? reviewError(review.error) : "";
+  const error = review.error ? reviewError(review.error, t) : "";
   if (error && !cards.some((card) => card.call.status === "error" && card.call.output?.includes(error))) {
     // A successful response can still fail validation; keep that distinct from a transport failure.
     cards.push({ id: `${review.review_id}:validation`, kind: "result", call: {
-      name: "核对执行条件", input: {}, output: error, status: "error",
+      name: t("companion.review_cards.validation_card"), input: {}, output: error, status: "error",
     } });
   }
   return cards;

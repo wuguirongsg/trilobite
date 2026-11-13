@@ -2664,6 +2664,92 @@
     "status_terminated": "已终止（目标达成/放弃）",
     "status_stopped": "已停止",
     "status_failed": "失败"
+  },
+  "screen": {
+    "talk": "对话",
+    "decide": "待定{{count}}",
+    "video": "影片",
+    "workspace": "工作台"
+  },
+  "voice_session": {
+    "continue_stop_note": "（连续被打断 3 次，我先停一下。想继续就叫我。）",
+    "error_open_result": "文档已保存，打开面板失败：{{error}}。可从语音历史重开。",
+    "error_mic_denied": "麦克风权限被拒绝，请在系统设置中允许后重试",
+    "error_start": "无法开始语音对话",
+    "error_auth_expired": "这条授权请求已失效"
+  },
+  "review_cards": {
+    "purpose": {
+      "next_task": "核对下一步工作",
+      "task_status": "检查 A 的进展",
+      "task_review": "验收 A 的结果",
+      "dispatch": "核对派发任务",
+      "procedure": "检查工作方法",
+      "procedure_plan": "检查执行计划",
+      "plan": "检查执行计划",
+      "decision": "评估本轮结果",
+      "decision_correction": "核对本轮决定",
+      "cycle": "评估本轮结果",
+      "fallback": "独立调研与核对"
+    },
+    "action": {
+      "inspect": "继续读取资料",
+      "execute": "进入执行",
+      "complete": "验收完成",
+      "wait": "等待新证据",
+      "dispatch": "派发任务",
+      "delegate_a": "交给 A 执行",
+      "defer": "稍后核对",
+      "revise": "调整计划",
+      "replan": "重新规划",
+      "plan": "形成计划",
+      "stop": "结束本轮",
+      "pause": "暂停任务",
+      "resume": "继续任务"
+    },
+    "source": {
+      "a_run": "A 的工具结果",
+      "goal_run": "B 的工具结果",
+      "a_message": "A 的消息",
+      "message": "会话消息",
+      "node": "任务节点",
+      "work": "工作账本",
+      "review": "此前调研资料",
+      "history": "历史消息",
+      "task_state": "A 的任务状态",
+      "user_goal": "用户目标",
+      "main_run": "主智能体记录"
+    },
+    "error": {
+      "review_dispatch_contract_mismatch": "派发条件或验收标准不一致，本轮未派发，需按当前节点重新核对。",
+      "review_snapshot_changed": "任务状态已变化，本轮判断未执行，需按最新状态重新核对。",
+      "structured_output_timeout": "等待模型结果超时，本轮未形成有效决定。",
+      "review_source_not_found": "未找到这条来源，需重新核对引用。"
+    },
+    "seconds": " · {{seconds}} 秒",
+    "card_model": "模型请求",
+    "card_read": "来源读取",
+    "card_result": "分析结论",
+    "model_done": "模型请求完成{{elapsed}}",
+    "model_cancelled": "模型请求已中断",
+    "model_failed": "模型请求失败",
+    "fallback_retry": "切换请求方式重试",
+    "stage_requesting": "正在请求模型",
+    "stage_receiving": "正在接收模型输出",
+    "read_purpose": "读取{{source}}",
+    "read_purpose_fallback": "读取调研资料",
+    "read_running": "正在读取来源…",
+    "read_chars": "已读取 {{chars}} 字符",
+    "read_next": "还有后续内容，从第 {{offset}} 字符继续读取。",
+    "result_decision": "本轮决定：{{action}}",
+    "result_wake": "继续条件：{{text}}",
+    "result_fallback": "模型已返回判断结果。",
+    "defer_title": "保存调研进度",
+    "reuse_title": "接续调研资料",
+    "defer_output": "沿用仍有效的已读资料。",
+    "elapsed_note": "\n距最近记录 {{seconds}} 秒",
+    "unfinished": "本轮已结束，此项未收到完成回执。",
+    "validation_card": "核对执行条件"
   }
   }
 }
