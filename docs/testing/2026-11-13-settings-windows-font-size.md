@@ -49,6 +49,27 @@ Windows 上「系统设置」界面字体偏小，macOS 上合适；要求把 Wi
 
    结论：Windows 下设置页逐档 +1，作用域外元素完全不变；显式 `leading-*` 的行高按比例自然放大、未被覆盖。
 
+## macOS 回归实测（改动前后对比）
+
+方法：从 `ui/dist` 构建产物里按正则删掉全部 `:root[data-platform="windows"] .settings-page …` 规则
+（17 个规则块，删后残留 0 条）作为「改动前」基线，与当前产物在同一 Chromium 里分别以
+`data-platform=macos` / `windows` 渲染同样的设置页 DOM，读 `getComputedStyle`：
+
+- **macos：10 项逐字相同，`diff_count = 0`** —— 10 / 10.5 / 12.25 / 14 / 15.75 / 17.5px，技能正文 13px·21.45px，与改动前一致。
+- **windows：10 项全部变化，`diff_count = 10`** —— 证明被删掉的正是这批规则，测试不是假阴性。
+
+结论：macOS 渲染结果与改动前完全一致。改动严格限定在 `data-platform="windows"` 之下；
+`ui/index.html` 的平台判定只产出 `windows` / `macos` / `linux` 三者，macOS 写入 `macos`。
+源码层面也一致：`git diff --numstat HEAD~1 HEAD -- ui/src/App.css` = `72 0`（只新增、未删除或修改任何既有行），
+新增的 20 条选择器全部以 `:root[data-platform="windows"] .settings-page` 开头。
+
+## 补充修正：技能正文行高
+
+首轮实现里 `.text-sm:not([class*="leading-"])` 会给 `.agent-md`（技能正文预览）补 19px 行高，
+把它自身的 1.65 倍行高压紧（15px 字号配 19px 行高偏挤）。已改为
+`.text-sm:not(.agent-md):not([class*="leading-"])`：Windows 下技能正文实测回到 **15px / 24.75px**（保留 1.65），
+macOS 仍为 13px / 21.45px 不变。
+
 ## 未验证
 
 - **真实 Tauri 原生窗口观感**：纯浏览器打开 `ui/dist` 会因为缺少 Host 停在「Trilobite 准备失败」（`Cannot read properties of undefined (reading 'invoke')`），无法截取真机设置页。需用户重载新包后目视确认：字号是否合适、左侧导航 176px 宽度是否出现换行、各 Tab 卡片是否被挤压。

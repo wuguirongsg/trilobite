@@ -754,14 +754,16 @@ select.border:focus {
   font-size: 14px;
 }
 
-/* 行高兜底：规则同上（具名 token 的 rem 行高会随字号放大而塌，已写 leading-* 的不碰）。 */
+/* 行高兜底：规则同上（具名 token 的 rem 行高会随字号放大而塌，已写 leading-* 的不碰）。
+   例外 `.agent-md`（技能正文预览）：它的行高来自 .agent-md 自身的 1.65，并非 token 的 rem 值，
+   补 token 行高反而会把正文压紧（实测 15px 字号配 19px 行高），所以排除在外、让它继承 1.65。 */
 :root[data-platform="windows"] .settings-page .text-2xs:not([class*="leading-"]) {
   line-height: 15px;
 }
 :root[data-platform="windows"] .settings-page .text-xs:not([class*="leading-"]) {
   line-height: 16px;
 }
-:root[data-platform="windows"] .settings-page .text-sm:not([class*="leading-"]) {
+:root[data-platform="windows"] .settings-page .text-sm:not(.agent-md):not([class*="leading-"]) {
   line-height: 19px;
 }
 :root[data-platform="windows"] .settings-page .text-base:not([class*="leading-"]) {
