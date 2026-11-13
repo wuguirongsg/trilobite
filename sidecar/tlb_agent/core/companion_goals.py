@@ -578,6 +578,16 @@ class CompanionGoalStore:
                 args.append(run_id)
             return conn.execute(sql, args).rowcount == 1
 
+    def goal_rows(self) -> list[dict]:
+        """只取目标行，不装配 nodes。
+
+        ``snapshot()`` 会为每个目标装配节点，任一目标的节点表异常就让整份快照失败。
+        收尾循环必须能逐个目标容错，所以这里只取行，节点由各目标自己去查。
+        """
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT * FROM companion_goals ORDER BY source='default',priority DESC,created_at")]
+
     def goals_with_pending_run(self) -> list[dict]:
         """Active goals still pointing at a run; used to settle runs the tick did not await."""
         with self.connect() as conn:

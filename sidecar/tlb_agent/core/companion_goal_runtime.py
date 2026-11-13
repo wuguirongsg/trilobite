@@ -140,40 +140,52 @@ class CompanionGoalRuntime:
         return bool(node['project_id'] or goal['project_id']) or not _a_task_requires_project(node['title'], node['success_signal'])
 
     def reconcile(self) -> None:
-        for goal in self.store.snapshot()["goals"]:
-            # The B owner may be reviewing a completed A task. Rewriting its
-            # node to evaluating during the await invalidates its own snapshot.
-            # Real A/task/control changes still invalidate through their ledgers.
-            if goal.get('inflight_run_id') and self._run_in_flight(goal['inflight_run_id']):
+        for goal in self.store.goal_rows():
+            # 一个目标的毒数据（任务行已被删、回执缺行、节点已被清理）不能中断
+            # 整轮收尾：否则它后面的每个目标都拿不到 reconcile，异常还会一路冒到
+            # _loop，把 B 的全局退避推到 600s——那正是「一个目标拖全体」的成因。
+            #
+            # 这里刻意不用 snapshot()：它会为所有目标一次性装配节点，任一目标损坏
+            # 就让整份快照失败，保护还没轮到就已经在构造成本里阵亡。
+            try:
+                self._reconcile_goal(goal)
+            except Exception:
+                logger.exception("goal reconcile failed; 其他目标照常收尾: %s", goal.get("goal_id"))
+
+    def _reconcile_goal(self, goal: dict) -> None:
+        # The B owner may be reviewing a completed A task. Rewriting its
+        # node to evaluating during the await invalidates its own snapshot.
+        # Real A/task/control changes still invalidate through their ledgers.
+        if goal.get('inflight_run_id') and self._run_in_flight(goal['inflight_run_id']):
+            return
+        for node in self.store.nodes(goal["goal_id"]):
+            if not node['task_id'] or node['status'] in {'completed', 'cancelled', 'awaiting_decision'}:
                 continue
-            for node in goal["nodes"]:
-                if not node['task_id'] or node['status'] in {'completed', 'cancelled', 'awaiting_decision'}:
-                    continue
-                task = self.task(node["task_id"])
-                if node['status'] != 'running' and (task['status'] != 'paused' or not self.reviews.unseen_control(goal, self.reviews.task_state(task['task_id']))):
-                    continue
-                if task['status'] == 'pausing':
-                    self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后由B核对',
-                                     phase_id=goal['phase_id'], delay=5, stage='reconcile')
-                    continue
-                if task['status'] in {'queued', 'running', 'awaiting_auth'} and goal['status'] == 'active':
-                    state = self.reviews.task_state(task['task_id'])
-                    if self.reviews.due(goal, state):
-                        self.store.defer(goal['goal_id'], 'A状态或进展变化，B复审当前计划',
-                                         phase_id=goal['phase_id'], delay=0, stage='execute')
-                    continue
-                if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user", "paused", "waiting_for_b"}:
-                    # interrupted 是环境性停止（用户取消 / 进程重启），已由 A 侧按
-                    # 非失败上报；只有 blocked 才是真正的执行失败，才消耗重试预算。
-                    failed = task["status"] == "blocked"
-                    # 连续失败不再转人工等待：降频后继续诊断，只有 B 显式放弃才停。
-                    reason = f"A 状态 {task['status']}，等待 B 核验与诊断"
-                    self.store.finish_node(node["node_id"], "evaluating", reason,
-                                           [f"task-state:{task['task_id']}:{task['status']}"], failure=failed)
-                    delay = (min(120 * 2 ** min(node["attempts"], 4), 1800) if failed
-                             else 15 if task["status"] == "interrupted" else 0)
-                    self.store.defer(goal['goal_id'], reason, phase_id=goal['phase_id'], delay=delay,
-                                     stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
+            task = self.task(node["task_id"])
+            if node['status'] != 'running' and (task['status'] != 'paused' or not self.reviews.unseen_control(goal, self.reviews.task_state(task['task_id']))):
+                continue
+            if task['status'] == 'pausing':
+                self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后由B核对',
+                                 phase_id=goal['phase_id'], delay=5, stage='reconcile')
+                continue
+            if task['status'] in {'queued', 'running', 'awaiting_auth'} and goal['status'] == 'active':
+                state = self.reviews.task_state(task['task_id'])
+                if self.reviews.due(goal, state):
+                    self.store.defer(goal['goal_id'], 'A状态或进展变化，B复审当前计划',
+                                     phase_id=goal['phase_id'], delay=0, stage='execute')
+                continue
+            if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user", "paused", "waiting_for_b"}:
+                # interrupted 是环境性停止（用户取消 / 进程重启），已由 A 侧按
+                # 非失败上报；只有 blocked 才是真正的执行失败，才消耗重试预算。
+                failed = task["status"] == "blocked"
+                # 连续失败不再转人工等待：降频后继续诊断，只有 B 显式放弃才停。
+                reason = f"A 状态 {task['status']}，等待 B 核验与诊断"
+                self.store.finish_node(node["node_id"], "evaluating", reason,
+                                       [f"task-state:{task['task_id']}:{task['status']}"], failure=failed)
+                delay = (min(120 * 2 ** min(node["attempts"], 4), 1800) if failed
+                         else 15 if task["status"] == "interrupted" else 0)
+                self.store.defer(goal['goal_id'], reason, phase_id=goal['phase_id'], delay=delay,
+                                 stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
 
     async def tick(self) -> None:
         from tlb_agent.core.companion_action_receipts import reconcile_receipts
@@ -204,66 +216,99 @@ class CompanionGoalRuntime:
                 if 'companion_goal_write_leases' in tables else set()
             active_tasks = [dict(r) for r in conn.execute("SELECT project_id,access_mode FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')")]
         for goal in self.store.due_goals():
-            if goal["stage"] == 'awaiting_decision':
+            # 单个目标的读表/配额异常不能中断本轮准入，否则它后面的每个目标都
+            # 拿不到本轮调度，异常还会上冒到 _loop 把全局退避推到 600s——这就是
+            # 「一个目标出问题、全体一起等」的真实成因。
+            try:
+                admitted = self._admit_goal(goal, locked, active_tasks)
+            except Exception:
+                logger.exception("goal admission failed; 其他目标照常准入: %s", goal.get("goal_id"))
                 continue
-            if goal.get("inflight_run_id") and self._run_in_flight(goal["inflight_run_id"]):
-                continue
-            nodes = self.store.nodes(goal["goal_id"])
-            node = self.store.ready_node(goal["goal_id"])
-            running = next((n for n in nodes if n['status'] == 'running' and n['task_id']
-                            and self.reviews.due(goal, self.reviews.task_state(n['task_id']))), None)
-            monitoring = False
-            if node is None and running:
-                task = self.reviews.task_state(running['task_id'])
-                if task['status'] not in {'queued', 'running', 'awaiting_auth'} or not self.reviews.due(goal, task):
-                    continue
-                node, monitoring = running, True
-            if goal['stage'] == 'user_paused' and node is None:
-                continue
-            from tlb_agent.core.companion_goal_policy import GoalPolicyStore
-            policy = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])
-            with self.store.connect() as conn:
-                used = conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage WHERE goal_id=? AND phase_id=?', (goal["goal_id"], goal["phase_id"])).fetchone()[0]
-            if (policy["expires_at"] and policy["expires_at"] <= time.time()) or used >= policy["max_tool_calls"]:
-                # 预算/规则到期不冻结目标：降频推进并提示可续期，避免目标从此卡死。
-                self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，已降频推进；可在目标管理续期",
-                                 phase_id=goal["phase_id"], delay=900, stage="execute")
-                continue
-            observations = self.store.observations(goal["observation_seq"]) if "main_runs" in policy["sources"] else []
-            if node is None and not self.procedures.needs_plan_review(goal) and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
-                if observations:
-                    # A new real observation permits a fresh diagnostic budget.
-                    for waiting in nodes:
-                        if waiting["status"] == "waiting":
-                            self.store.finish_node(waiting["node_id"], "evaluating", "收到新的主 Agent 运行证据", waiting["evidence"])
-                            with self.store.connect() as conn:
-                                conn.execute("UPDATE companion_goal_nodes SET attempts=0 WHERE node_id=?", (waiting["node_id"],))
-                    node = self.store.ready_node(goal["goal_id"])
-                if node is None:
-                    continue
-            if node is None and goal["stage"] in {"wait", "observe"} and not observations and goal['next_wake_at'] is None:
-                continue
-            if goal["source"] == "default" and node is None and not observations:
-                continue
-            project = (node or {}).get('project_id') or goal['project_id']
-            from tlb_agent.core.companion_capacity import resource_conflict
-            conflict = project and (project in locked or any(resource_conflict(
-                {'project_id': project, 'access_mode': (node or {}).get('access_mode', 'exclusive')}, t) for t in active_tasks))
-            if not monitoring and not (node or {}).get('task_id') and conflict:
-                if goal['stage'] != 'resource_wait':
-                    self.store.defer(goal['goal_id'], '等待当前项目的其他任务或写入完成，随后自动继续',
-                                     phase_id=goal['phase_id'], stage='resource_wait')
+            if admitted is None:
                 continue
             candidates.append(goal)
-            work[goal['goal_id']] = (node, observations)
+            work[goal['goal_id']] = admitted
         ranked = self.store.rank_ready(candidates)
         # Human messages take the next B slot, including a paused/waiting goal.
         if self.controller.messages.has_pending_user_turn():
             return
         for goal in ranked[:1]:
             node, observations = work[goal['goal_id']]
-            await self.submit_cycle(goal, node, observations)
+            try:
+                await self.submit_cycle(goal, node, observations)
+            except Exception:
+                # 提交阶段的异常（绑定缺失、run 创建失败）只属于这个目标。
+                # 让它把整轮 tick 顶崩，其他目标的到期检查会一起被推到 600s 后。
+                logger.exception("goal cycle submit failed; 稍后重试该目标: %s", goal.get("goal_id"))
+                self.store.defer(goal["goal_id"], "本轮提交失败，稍后重新诊断",
+                                 phase_id=goal["phase_id"], delay=60, stage="evaluate")
             return  # One B cognitive cycle per timer tick. User chat has its own inbox.
+
+    def _admit_goal(self, goal: dict, locked: set[str], active_tasks: list[dict]
+                    ) -> tuple[dict | None, list[dict]] | None:
+        """判断一个目标本轮能否进入 B 的认知槽；返回 (node, observations) 或 None。
+
+        早先这段逻辑内联在 tick 的循环里，任何一步抛异常（任务行已被删、配额表
+        缺列、节点已被清理）都会打断整轮准入，异常再上冒到 _loop 把全局退避推到
+        600 秒。拆成独立方法后由调用方逐个兜住，坏目标只坏它自己。
+        """
+        if goal["stage"] == 'awaiting_decision':
+            return None
+        if goal.get("inflight_run_id") and self._run_in_flight(goal["inflight_run_id"]):
+            return None
+        nodes = self.store.nodes(goal["goal_id"])
+        node = self.store.ready_node(goal["goal_id"])
+        running = next((n for n in nodes if n['status'] == 'running' and n['task_id']
+                        and self.reviews.due(goal, self.reviews.task_state(n['task_id']))), None)
+        monitoring = False
+        if node is None and running:
+            task = self.reviews.task_state(running['task_id'])
+            if task['status'] not in {'queued', 'running', 'awaiting_auth'} or not self.reviews.due(goal, task):
+                return None
+            node, monitoring = running, True
+        if goal['stage'] == 'user_paused' and node is None:
+            return None
+        from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+        policy = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])
+        with self.store.connect() as conn:
+            used = conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage WHERE goal_id=? AND phase_id=?',
+                                (goal["goal_id"], goal["phase_id"])).fetchone()[0]
+        if (policy["expires_at"] and policy["expires_at"] <= time.time()) or used >= policy["max_tool_calls"]:
+            # 预算/规则到期不冻结目标：降频推进并提示可续期，避免目标从此卡死。
+            self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，已降频推进；可在目标管理续期",
+                             phase_id=goal["phase_id"], delay=900, stage="execute")
+            return None
+        observations = self.store.observations(goal["observation_seq"]) if "main_runs" in policy["sources"] else []
+        if node is None and not self.procedures.needs_plan_review(goal) \
+                and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
+            if observations:
+                # A new real observation permits a fresh diagnostic budget.
+                for waiting in nodes:
+                    if waiting["status"] == "waiting":
+                        self.store.finish_node(waiting["node_id"], "evaluating",
+                                               "收到新的主 Agent 运行证据", waiting["evidence"])
+                        with self.store.connect() as conn:
+                            conn.execute("UPDATE companion_goal_nodes SET attempts=0 WHERE node_id=?",
+                                         (waiting["node_id"],))
+                node = self.store.ready_node(goal["goal_id"])
+            if node is None:
+                return None
+        if node is None and goal["stage"] in {"wait", "observe"} and not observations \
+                and goal['next_wake_at'] is None:
+            return None
+        if goal["source"] == "default" and node is None and not observations:
+            return None
+        project = (node or {}).get('project_id') or goal['project_id']
+        from tlb_agent.core.companion_capacity import resource_conflict
+        conflict = project and (project in locked or any(resource_conflict(
+            {'project_id': project, 'access_mode': (node or {}).get('access_mode', 'exclusive')}, t)
+            for t in active_tasks))
+        if not monitoring and not (node or {}).get('task_id') and conflict:
+            if goal['stage'] != 'resource_wait':
+                self.store.defer(goal['goal_id'], '等待当前项目的其他任务或写入完成，随后自动继续',
+                                 phase_id=goal['phase_id'], stage='resource_wait')
+            return None
+        return node, observations
 
     def evidence(self, goal: dict, node: dict | None, observations: list[dict]) -> list[dict]:
         from tlb_agent.core.companion_goal_policy import GoalPolicyStore
