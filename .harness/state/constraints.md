@@ -1,5 +1,8 @@
 # 工作中新增约束
 
+- [2026-11-13] 当前file-viewer 3.1.2通用handle存在getViewState/applyViewState/subscribe，但无具名放映/工作表公开控制契约；不得把extra或渲染选项视为已支持命令。应用动作兼容须版本协商，按需包须硬排除自动预加载并与档位装配一致，不能只靠文档声明。— 自操作方案源码复审，未运行时验证，见`docs/testing/2026-11-13-app-self-operation-design-review.md`。
+
+
 - [2026-11-12] video输入、视频音轨理解、工具调用与原生Realtime是不同provider能力，stream输出不等于连续输入；按具体端点验证，不由同模型另一托管/自部署能力推导当前接入支持。— 视频Agent选型文档核对，未实测。
 
 - [2026-11-12] 语音展示结果须绑定可持久的语音段/稳定轮次与固定内容版本；当前ThreadTurn无结果引用且_scan过滤空text，不能依赖完整播完后才归档，也不能以临时URL或当前项目路径替代内容。历史重开仅查看，不恢复旧执行或授权。— 用户需求与当前源码核查，proposed，未实施；见docs/design/2026-11-12-voice-result-presentations.md。

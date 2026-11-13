@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-13] [用户评审·VERIFY/DESIGN] 应用内自操作方案逐项源码复审：确认预览器具名控制缺口、主Agent句柄恢复及协议/加载兼容约束；S1/S2标planned/依赖接口扩展阻塞。补原ChatRun意图持久化、按版本协商、full-only准入/预加载硬过滤、目录迁移和状态合并；纠正handle无subscribe与bridge全局串行两处判断。未实测/改运行代码，版本/Sprint/features不变 → `docs/testing/2026-11-13-app-self-operation-design-review.md`。
+
 - [2026-11-13] [用户追补·DESIGN/proposed] 应用控制不应堆常驻工具：设计已改为4个领域接口并全部按需，复用search_tools/load_tool_pack；主Agent默认无应用schema，原5个应用工具迁入领域包，按请求释放、不恢复历史加载标记。语音保留现有兼容，动态装配后再接新操作；仅文档，未改运行代码/版本/Sprint/features → `docs/design/2026-11-13-app-self-operation.md` 第5节。
 
 - [2026-11-13] [用户·DESIGN/proposed] 已编写应用内自操作实现设计：复用Host动作/回执，细化PPT逐页放映、Excel工作表、Agent草稿/附件/会话模型与提交、设置分组暂存保存；含v2目标/版本、幂等恢复、提交与回复流分离、全局激活重启和S0–S6验收切片。仅文档，未实施/实机验收，版本/Sprint/features不变 → `docs/design/2026-11-13-app-self-operation.md`。
@@ -779,6 +781,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-13] 当前file-viewer 3.1.2通用handle存在getViewState/applyViewState/subscribe，但无具名放映/工作表公开控制契约；不得把extra或渲染选项视为已支持命令。应用动作兼容须版本协商，按需包须硬排除自动预加载并与档位装配一致，不能只靠文档声明。— 自操作方案源码复审，未运行时验证，见`docs/testing/2026-11-13-app-self-operation-design-review.md`。
+
 
 - [2026-11-12] 不能由模型支持video或stream=true推导原生连续媒体输入、音轨理解与工具组合可用；相同GLM模型的托管端点与自部署文档所列模态不同。模型适配须按实际端点验证video/audio/tools/Realtime及限制。— 连续视频Agent选型官方资料核对，未实测。
 

@@ -1,3 +1,5 @@
+[2026-11-13 21:38] DECISION VERIFY/DESIGN 应用自操作方案复审：采纳动作身份/兼容/加载等约束，S1/S2依赖接口扩展阻塞；纠正当前handle无subscribe与bridge全局串行判断。仅源码与声明核查，更新设计/约束，未改代码/版本/Sprint/features → ../../docs/testing/2026-11-13-app-self-operation-design-review.md
+
 [2026-11-13 15:59] DECISION DESIGN/proposed 应用控制改为整体按需：4个领域接口复用既有search/load包，主Agent默认应用schema为0，原5常驻工具迁包，请求内复用/结束释放；语音另行按需适配、保留当前兼容。仅修订文档，版本/Sprint/features不变 → decisions/2026-11-13-app-self-operation.md
 
 [2026-11-13 15:35] FIX 解决 origin/main 合并冲突并提交：`registry/_index.md` 双方都在文件头部新增条目导致冲突，按时间倒序合并保留两端内容（Windows 设置页字号 15:20/15:14 + 应用内自操作设计 13:54），backlog 与两份新文档按 incoming 原样带入。`pnpm version:check` 一致（0.4.79），纯文档改动不递增版本；合并提交 978b82d5，工作区已干净，未 push。

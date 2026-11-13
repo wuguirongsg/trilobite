@@ -7,6 +7,7 @@
 - 前置讨论：[能力缺口评估](../../.harness/registry/decisions/2026-11-10-app-control-coverage.md)。
 - 既有设计：[自操作控制平面](2026-09-07-agent-self-operation-control-plane-design.md)。本文细化当前增量；旧文档中的自主消息 Outbox、后台抢占策略不作为本次实现依赖，也不在本次重建。
 - 功能验收状态仍只以 `.harness/state/features.json` 为准；本次不新增功能承诺、不调整 Sprint、不修改 `passes`。
+- 源码复审：[逐项审查结果](../testing/2026-11-13-app-self-operation-design-review.md)。S1 放映与 S2 工作表控制现标为 **planned/依赖接口扩展阻塞**，不能仅凭当前公开 API 开始承诺实现。
 
 ## 1. 目标与实施原则
 
@@ -56,7 +57,7 @@
 | `src-tauri/src/app_control.rs` | AppAction、幂等键、TTL、动作账本、ack 和脱敏快照 | 当前动作描述均为 L0；新增动作策略、目标/版本条件、执行领取与恢复 |
 | `ui/src/lib/appActions.ts` | 导航、打开文件、设置栏目、语音动作及当前 UI 状态上报 | 文档/编辑器/设置处理器；异步事件之间的资源顺序；细粒度状态 |
 | `DocumentPreview.tsx` | `@file-viewer/react` 内嵌预览、加载失败回退、复制选区 | 没有绑定控制 ref；没有发布当前页、工作表和放映状态 |
-| 本地预览器声明 | `getController`、`getViewState`、`applyViewState`、`subscribe` | 只能证明接口存在；具体渲染器对页码、sheet 和放映的行为待验证 |
+| 本地预览器 3.1.2 声明 | React forwardRef 返回 `FileViewerHandle extends ViewerControllerHandle`；handle 声明 `getController/getViewState/applyViewState/subscribe`，`ViewerState` 有 `ready/viewState` | 通用 handle 订阅不代表 renderer 提供 sheet/放映控制；未见具名公开 sheet/放映命令 |
 | `agentStore.ts` / `AgentPanel.tsx` | 按会话草稿、附件、待发队列、模型绑定与思考档位 UI | 发送/推理参数仍部分依赖 React 闭包；缺独立可调用的编辑器服务 |
 | `components/agent/chatRunClient.ts` | `startChatRun` 生成 runId、提交 `/chat`、消费事件流 | 返回 Promise 要等事件流结束；不适合作为“发送动作”的完成边界 |
 | `SettingsLlmTab.tsx` | 保存 profile、激活模型、重启 sidecar、连接检查 | 保存与激活需拆开；跨多个步骤可能部分成功，不能一概报告失败/成功 |
@@ -130,7 +131,7 @@
 | `app_agent` | `app_inspect`、`agent_control`、原 `open_view` | Agent 页草稿、模型、附件与提交 |
 | `app_settings` | `app_inspect`、`settings_control`、原 `open_settings_tab` | 设置字段编辑与保存 |
 
-重复工具按名称与一致 schema 合并。未加载时，主 Agent 的应用控制 schema 数为 **0**；只加载文档包时增加 3 个，读取全部领域后工具集合取并集，不重复增加共享查询工具。包 ID 以实际登记目录为准，模型不得凭猜测调用。
+`app_inspect` 在包注册层使用同一单例 BaseTool，不在四个包里分别构造不同说明/不同参数的同名实例；请求身份通过调用上下文获取，不写入共享可变闭包。装配时校验同名工具的 schema 与描述指纹，冲突即报错，不能依赖 `tools_for_packs` 当前“按名取首个”的行为掩盖差异。重复工具按名称与一致 schema 合并。未加载时，主 Agent 的应用控制 schema 数为 **0**；只加载文档包时增加 3 个，读取全部领域后工具集合取并集，不重复增加共享查询工具。包 ID 以实际登记目录为准，模型不得凭猜测调用。
 
 例如用户说“打开工作区的演示文稿并讲解前三页”：
 
@@ -142,7 +143,7 @@ load_tool_pack("app_document")
 打开文件 → 查询就绪与页数 → 指定页展示 → 语音讲解 → 下一页
 ```
 
-“帮我生成 PPT”或讨论如何做演示不等于要求操作当前应用。应用包首期不参加宽泛关键词自动预加载，尤其不能因出现“Agent”“设置”“PPT”就把整包加入首个请求；发现摘要需清楚区分内容生成、外部软件控制与本应用操作。
+“帮我生成 PPT”或讨论如何做演示不等于要求操作当前应用。应用包首期不参加关键词自动预加载。具体在包元数据登记 `auto_preload=false`，在 `_preloaded_pack_ids_for_tier` 选取前两个/前三个包之前统一过滤，所有自动挂载入口都复用该条件；只将包加入 `PACK_CATALOG` 并不足以实现这个承诺。关键词仍用于 `search_tools` 发现，不能因出现“Agent”“设置”“PPT”自动挂载。发现摘要需区分内容生成、外部软件控制与本应用操作。
 
 ### 5.4 加载生命周期与上下文预算
 
@@ -153,7 +154,11 @@ load_tool_pack("app_document")
 5. 新请求要查旧动作时可重新加载对应包或导航包，通过稳定 actionId 查询；不因等待结果而永久钉住整套工具。
 6. 详细能力说明在包内按需提供；不每轮重复追加全文，也不重写原始历史工具调用/结果配对。记录实际工具 schema token 估算量和说明增量，而非仅以工具数宣称节省。
 
-这项按需加载是上下文组织方式，不是新的权限来源。包存在、加载成功、当前可用与获准执行分别检查；`registered/available/authorized` 的区分继续有效。tiny/light 等档位沿用原能力策略，不能因包可搜到而越过档位或权限限制。
+这项按需加载是上下文组织方式，不是新的权限来源。包存在、加载成功、当前可用与获准执行分别检查；`registered/available/authorized` 的区分继续有效。
+
+**首批应用包仅支持 full 档。** 以包元数据 `supported_tiers` 表达，并在 `load_tool_pack` 改变 loaded_ids 之前校验 tier、可装配工具及绑定能力；light/tiny 请求应用包要明确返回 unsupported，不能先说“已加载”再被 `_build_light_tools` 的 logic 白名单或 `_build_tiny_tools` 的固定集合过滤掉。未来开放低档位须同时改 loader/装配器/工具名白名单并验收。
+
+“默认 schema 为 0”只指应用工具的 schema，不是目录/历史/状态文本为 0。当前 `build_pack_catalog` 会注入每包描述和工具摘要；应用包新增 `catalog_detail=summary`（或等价投影），默认每包仅一行 ID+用途，不展开工具名清单。完整工具说明通过 search/load 按需返回。分别记录默认目录增量、已加载 schema、包说明与历史开销的实际估算，不承诺未实测 token 数。
 
 ### 5.5 语音通道的分阶段接入
 
@@ -182,7 +187,11 @@ settings.discard_draft
 
 ### 6.1 兼容演进
 
-保留 v1 导航接口；新目标/并发校验使用 AppAction v2。Host 发布支持版本，Sidecar/前端共同升级后才启用 v2 工具。旧 Host 不认识的新动作返回不可用，不能回退为通用点击或跳过检查。
+保留 v1 导航接口；新目标/并发校验使用 AppAction v2。不能只更新版本常量或放宽为一个全字段并集：三端使用按 `schemaVersion` 判别的 v1/v2 严格结构，各自校验必填字段、允许键和值；v1 不接受 v2 专属 target/preconditions，不丢弃未知字段。
+
+Host 提供独立的协议能力查询入口，避免向旧版严格解析的 v1 状态快照强塞字段；新版 UI 启动时登记支持版本、动作集合和 UI epoch。登记缺失/旧 UI 一律按 v1 处理；旧 Host 无能力入口则只启用 v1，UI 未就绪不向其分发 v2。新 Host 对三端无共同版本的请求在入可执行队列前返回明确拒绝，不能让模型猜客户端版本。
+
+新 Host+旧 UI、新 UI+旧 Host、旧 Sidecar+新 Host 及全部新版构成必测矩阵；未知版本、未知动作、畸形请求单条隔离，不让一个坏 pending 行阻止后续动作。UI parse/execute/ack 分别捕获并记录错误；可识别 actionId 的解析失败走兼容的 rejected/invalid_args 回执，无法识别的上报协议诊断，不吞异常。真正的旧 UI 无法被事后补 parser，防线是 Host 协商和分发前阻断。
 
 v2 保留现有身份、TTL、幂等键与 receipt 结构，增加明确目标及前置条件：
 
@@ -210,7 +219,7 @@ interface AppActionV2 {
 }
 ```
 
-`sessionId/runId` 表示来源，`target.conversationId` 表示被操作会话，不能混用。应用内文件始终绑定 **UI 工作区项目**；语音独立选择的代码项目不自动替换它。二者不一致时说明目标，要求通过已有明确工作区切换流程处理，不静默换根。
+`sessionId/runId` 表示来源，`target.conversationId` 表示被操作会话，不能混用。v1 顶层 `projectId` 保持；v2 项目真源只用 `target.projectId`，不再接受重复的顶层 projectId（两处同时出现也拒绝）。解码后规范化成同一个内部 projectId，既有打开文件的 stale 校验改为读取该规范值，不以覆盖优先级解决冲突。应用内文件始终绑定 **UI 工作区项目**；语音独立选择的代码项目不自动替换它。二者不一致时说明目标，要求通过已有明确工作区切换流程处理，不静默换根。
 
 ### 6.2 状态所有权
 
@@ -225,6 +234,8 @@ interface AppActionV2 {
 | 业务运行 | 既有 Chat Run | `runId` 和事件序列；继续原恢复语义 |
 
 目标状态带 `observedAt`、实例 ID 与 revision。全局快照只给有界摘要；长草稿、完整字段描述通过明确领域读取获取，不自动读取其他项目/会话正文。上报是缓存，执行时的领域校验才是最终事实。
+
+新增统一上报合并器：store 订阅只标记脏域，按有界间隔合并相同摘要，每次最多一个请求在途；后续状态覆盖待发摘要，携带 uiInstanceId+单调序号防旧响应覆盖新状态。切项目/文件/bridge epoch 等结构变化优先 flush，明确状态读取可等待最新采样。键入只在本地立即递增 draftRevision，不逐字发送全文或无界 HTTP；动作回执直接携带执行后 revision，不依赖延迟上报完成确认。
 
 ### 6.3 回执与业务状态分开
 
@@ -250,16 +261,19 @@ interface AppActionV2 {
 }
 ```
 
-补充统一错误码：`unsupported`、`not_ready`、`revision_conflict`、`busy`、`user_interrupted`、`partial_failure`；Rust/Python/TypeScript 同步更新。未知业务执行结果用显式字段表达，不把它伪装为可重试失败。
+补充统一错误码：`unsupported`、`not_ready`、`revision_conflict`、`busy`、`user_interrupted`、`partial_failure`；Rust/Python/TypeScript 按版本同步更新。`executionKnown` 位于新工具的 JSON 返回 envelope，**不是**往 v1 AppActionReceipt 顶层加字段；v1 receipt 序列化保留原键和错误码，不能让新错误枚举破坏旧客户端。未知业务执行结果用显式字段表达，不把它伪装为可重试失败。
 
 ### 6.4 执行领取、顺序与重复请求
 
-1. 调用适配器为一次工具调用生成稳定 ID/幂等键，先记录再 POST；重连查询沿用同一身份。内容相同的两次明确用户操作仍是两次操作。
+1. 主 Agent 以运行框架提供的 runId+toolCallId+动作子序号生成确定 actionId/幂等键，不再在每次调用里重新 uuid4。在**原 Chat Run 事件账本**追加并确认持久化 `app_action_intent`（来源、原请求版本/时间、actionId、幂等键、目标、payload 指纹及参数事件引用），之后才 POST Host；写意图失败不提交。无需新建数据库/账本。重启后的恢复仅按原记录查询同一 ID，不从摘要重造动作、自动恢复或换 ID 发送；内容相同但独立的两次用户调用有不同 toolCallId，不能误去重。
+   主 Agent 工具返回 JSON envelope，无论 accepted/终态/POST 异常都包含 actionId、receipt 或其缺失原因、executionKnown 和禁止盲重发提示。POST/轮询异常先查同 ID；Host 查无记录也不据此证明网络请求从未到达，不自动重发。旧纯文本 `_format_receipt` 仅保留兼容展示，不再作为新工具唯一结果。语音沿用其原身份/回执范式并分别验收。
 2. Host 在既有动作表中增加领取 owner、UI epoch 与执行阶段字段，以原子领取防止事件重复、轮询与重载消费者竞态。公开 receipt 在执行期间仍为 `accepted`。
-3. Bridge 在副作用前检查 TTL、目标实例、revision 和取消标记；对应资源内串行。不同领域只读查询可并行，不新增全局串行调度器。
+3. Bridge 在副作用前检查 TTL、目标实例、revision 和取消标记。当前恢复 pending 循环逐项 await，而实时事件以 void handleAction 并发启动：既没有统一全局串行，也没有可靠资源锁。统一两种入口进入同一资源调度器：页面切换/文档展示按前台展示资源排序，草稿按 conversationId，设置按 section，语音按播放通道；多资源按固定顺序领取。加载、重启等可冲突动作声明占用范围；明确依赖额外绑定来源运行的前一步 actionId，不把来源运行全部工具一概串行。独立只读查询可并行，长语音不占用无关草稿/设置资源；用户导航/接管可取消相关语音和旧后续动作。
 4. 同一运行有依赖的动作按序等待，例如翻页完成→播报完成→下一页。旧流程中异步事件监听不能单凭“收到事件的顺序”保证执行顺序。
 5. 文档操作优先使用“去第 N 页”“选 sheet X”等绝对目标。用户说“下一页”时根据已读页码计算目标，并附 revision；冲突后重新读取，不盲目再加一页。
 6. 发送使用确定的 `submissionId/messageId/turnId/runId`；保存使用确定的提交 ID/配置版本。重复 ack 丢失时从业务系统核对，不能新建第二个运行或重复保存。
+
+新增领取/恢复列的数据库迁移见第 12 节，不能仅改 CREATE TABLE IF NOT EXISTS；旧 accepted 行不能因加列而被默认为可重放。
 
 **不承诺跨进程通用 exactly-once。** UI 执行后未 ack 的窗口必须按业务恢复：可读状态可核对，发送查固定 run/提交引用，设置查提交版本；无法确认则保留 unknown 并停止依赖动作。执行租约超时本身不是重新执行的许可。
 
@@ -293,17 +307,21 @@ interface DocumentState {
 }
 ```
 
-外部工具不接触底层 `extra` 字段。适配器把渲染器字段归一化；sheet ID 仅在当前 `documentId` 有效，不仅靠可能重名的标签文字定位。卸载立即撤销控制器并使在途动作失效。
+这是一份**目标领域状态**，并非当前预览库已经能提供的字段。sheets/activeSheetId/presentation 在已安装 3.1.2 的公开控制声明中没有相应具名命令/字段；接口扩展前为 unknown/unsupported，不能构造假值或仅凭 DOM 显示推定可控。
 
-### 7.2 预览库验证与降级
+外部工具不接触底层 `extra` 字段。首期也不把未声明语义的 extra 当稳定私有控制协议；适配器只归一化已明确验证的字段。sheet ID 仅在当前 documentId 有效。
 
-先对本地锁定的预览器验证：PPTX 页码可读可写、页数与就绪事件、XLSX 工作表列表/切换、放映进入退出、人工操作事件。类型声明中的 `page`/`extra` 不视为对应渲染器已支持。
+S0 要补的生命周期不止 ref：以 projectId+relativePath+加载代数标识实例，从读字节开始区分 generation；迟到的整文件 buffer、挂载、加载失败和卸载都校验所属 generation。现有 key={relativePath} 改为能隔离跨项目同路径/重载的实例键；整个 buffer 读取方式暂不改为流式，但必须清理旧资源并拒绝旧回调。接入 ViewerState.ready/loading/error 与 viewState；ready 仅是查看器级信号，指定页/虚拟化工作表是否可见仍需 renderer 的就绪/确认契约。卸载撤销控制器。
 
-验证结果决定适配路线：
+### 7.2 依赖接口决策与进入条件
 
-1. 有稳定 API：直接封装，保留 lockfile 版本和契约验证。
-2. 可扩展但缺公开控制：在最小格式适配层补接口，实施前记录维护成本，不依赖私有 DOM/CSS 选择器。
-3. 无可靠控制：该能力标为 `unsupported`，提出可审阅的依赖补丁/替代方案后再实施；不自动打开外部应用掩盖失败。
+源码与导出声明已经表明：当前没有具名公开的开始/退出放映、枚举/激活工作表控制面。不能把这仅写成“运行时再看看”的普通风险，也不能从存在任意 extra 推出上述操作可用。
+
+**当前决策：S1 放映与 S2 工作表为 planned/依赖接口扩展阻塞。** S0 先独立验证公开 page 控制和 ready/lifecycle，再形成依赖扩展方案，优先上游公开 API 补丁或可维护的受控依赖补丁，明确读状态/发命令/确认完成/卸载的类型契约。补丁、依赖版本及契约验证通过后才能解除对应切片阻塞；不默认升级、不自动引入 fork。
+
+允许现有公开页码 API 已验证的部分单独推进，但不能将“翻页可用”当“放映/选 sheet 可用”。当前不采纳未声明 extra 私有语义，也不采用私有 DOM/CSS 点击。若未来决定接受私有契约，须另记明确决策、锁定实现路径/版本并加契约验证，不在这里默认批准。
+
+React handle 的准确入口是 FileViewerHandle，其继承的 ViewerControllerHandle 声明 getController/getViewState/applyViewState/subscribe。subscribe 回调接收 ViewerState（含可选 viewState），不是 FileViewerViewStateProvider.subscribe 的独立 viewState change 事件签名。两层订阅不可混用，也不能以 handle.subscribe 存在证明 renderer 的命令已支持。
 
 ### 7.3 放映与就绪
 
@@ -397,7 +415,7 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 
 ### 9.4 保存、激活与 sidecar 重启
 
-当前 `saveProfile(true)` 会串行保存、激活、重启、ping。抽取为独立步骤，分别返回 `saved`、`activated`、`restartRequired`、`runtimeReady`。持久化成功但重启失败是部分成功，不能让智能体重新保存/激活整串流程。
+当前 `saveProfile(activate)` **已经用参数区分保存和激活**，不是缺少这个分支。实际缺口是返回 void、捕获错误后只更新界面反馈，激活分支仍串行保存→激活→重启→ping，领域调用方拿不到哪一步已成功。S5 先抽取可调用的返回契约：包含提交/配置版本、saved、activated、restartRequired、runtimeReady、failedStep 和可回查引用；错误也返回已提交事实。UI 继续把该结果翻译为原反馈，工具使用结构化结果。S6 再接安全激活/重启，不在 S5 偷提前开放。持久化成功但后续失败是部分成功，不能重新跑整串流程。
 
 首批只支持 profile 保存；全局激活在后续切片接入：
 
@@ -431,9 +449,9 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 
 | 切片 | 内容 | 退出条件 |
 |---|---|---|
-| S0 | 锁定预览器能力验证；应用工具迁入按需包；协议 v2/查询/执行领取的最小契约 | 默认无应用控制 schema，搜索/加载/重绑及原导航可用；PPT/XLSX 能力矩阵与版本兼容有证据 |
-| S1 | PPT 指定页、应用内放映、真实状态、语音按页接续 | 真文件三页连续讲解；播完才翻页，人工切页/插话后旧流程停止 |
-| S2 | Excel 工作表列表与选择 | 多 sheet 真文件可切换；重复/隐藏标签、切文件竞态与复制回归通过 |
+| S0 | 动作句柄持久化/JSON回执、v1/v2协商与迁移、按需包硬排除/full档准入、预览器生命周期与接口缺口决策 | 主Agent可在失败/重启后查同ID；新旧三端无静默accepted；默认不预加载且低档不假报加载；旧目录测试迁移通过；文档缺失控制面有明确补丁方案 |
+| S1（planned/blocked） | PPT 指定页、应用内放映、真实状态、语音接续；先通过对应依赖公开控制契约 | 真文件三页连续讲解；实际ready/播完才翻页，人工切页/插话后旧流程停止；缺接口不得以模拟成功退出 |
+| S2（planned/blocked） | Excel 工作表列表与选择；先通过对应依赖公开控制契约 | 多 sheet 真文件可切换；重复/隐藏标签、切文件竞态与复制回归通过；缺接口不能转DOM点击验收 |
 | S3 | 主 Agent 会话选择、草稿与附件、会话模型/档位 | 所填即所见，用户草稿不丢，模型合法档位/会话隔离通过 |
 | S4 | 提交受理与事件流分离、忙时队列、幂等与恢复 | 一次消息一次受理；切页后可推进，重载恢复不自动发送，无自等待 |
 | S5 | 设置首批 A/B，领域草稿和版本保存 | 主题/语言与 profile 保存可见可核对；即时/保存语义、并发冲突明确 |
@@ -447,7 +465,8 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 
 | 文件/模块 | 改动目的 |
 |---|---|
-| `src-tauri/src/app_control.rs` | v2 目标/前置条件、动作描述、领取、回执/恢复与读取路由；复用原表迁移 |
+| `src-tauri/src/app_control.rs` | 按版本严格结构、协商/登记、v2目标、领取/恢复；descriptor作为动作描述单一真源，supportedActions由其投影，不再手写第二份动作表 |
+| 原 app_actions 数据库初始化/迁移入口 | 事务内检查 schema 元数据/PRAGMA，拟增 claim_owner TEXT NULL、ui_epoch TEXT NULL、execution_phase TEXT NOT NULL DEFAULT 'legacy'、business_ref_json TEXT NULL；幂等升级，旧行按legacy处理，未知状态不重放/单独隔离，失败回滚，不重建/清空账本 |
 | `src-tauri/src/host_api.rs` 及现有领域命令 | 接查询路由、会话/附件/设置权限检查；全局激活的 Host 协调后置 |
 | `sidecar/tlb_agent/core/app_control.py`、`ui/src/lib/appControl.ts` | 三端协议与错误码对齐、兼容测试 |
 | `sidecar/tlb_agent/core/host_client.py` | 结构化动作查询、状态和能力读取 |
@@ -458,7 +477,7 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | `ui/src/components/workspace/DocumentPreview.tsx` | ref、就绪事件、实例注册、页码/sheet/放映回读 |
 | `ui/src/stores/agentStore.ts`、`AgentPanel.tsx` | 草稿版本、模型选择同步；按钮复用服务 |
 | `ui/src/components/agent/chatRunClient.ts`、`pendingSends.ts` | 受理与消费分离、稳定业务 ID、推理快照、单消费者与恢复 |
-| 原 Chat Run 准入/账本模块 | 仅在现有契约不足时补同 runId/payload 去重核对，不新建账本 |
+| 原 Chat Run 准入/账本模块 | 工具POST前持久化app_action_intent及参数引用；按固定runId/payload核对受理，不新建账本 |
 | `SettingsLlmTab.tsx`、`SettingsAppearanceTab.tsx` 及原 store | 只抽取当前接入组的共享草稿/保存逻辑；其余栏目保持原实现 |
 | `sidecar/tlb_agent/voice/app_tools.py`、`voice/read_tools.py`、`voice/react.py` | 后续按 turn 接应用领域包并重绑；现有导航兼容，不复制领域逻辑 |
 
@@ -470,7 +489,9 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 
 | 场景 | 必须验证的结果 |
 |---|---|
-| 新旧协议混用 | v1 导航继续工作；旧端不理解 v2 时清楚报不可用 |
+| 新旧协议混用 | 新Host+旧UI、新UI+旧Host、旧Sidecar+新Host、全新版均验；不兼容分发前拒绝，解析错不留静默accepted，坏行不阻塞后续 |
+| 迁移与身份恢复 | 旧库/重复迁移/旧accepted/执行中崩溃不丢历史不重放；POST前意图持久化，断线/重启能取原actionId |
+| 串行/并发与上报 | 恢复与实时同一领取/资源调度；长语音不阻塞无关查询和草稿；高频输入合并上报，执行仍立即校验最新版本 |
 | 默认请求无应用任务 | 实际 bind_tools 无五个旧应用工具和四个新接口；仅发现目录短摘要 |
 | 搜索与加载文档包 | 能通过任务用语发现；下一次请求只新增该包 3 个工具，重复加载幂等；设置/Agent 写工具不混入 |
 | 多领域/新请求/历史恢复 | 共享 schema 去重；同请求可接续，后续无关请求不继承应用包；历史加载标记不触发挂载 |
@@ -491,13 +512,15 @@ API Key、Host Token、Keychain 边界、审批策略、监督/评测/晋升与�
 | 活动运行中全局切换 | 不误杀调用方、不先改有效配置；按支持能力 busy/明确延后 |
 | 路径逃逸/跨 owner/凭据字段/任意动作 | Host 拒绝，审计脱敏，拒绝也有可查询结果 |
 
+必须迁移而非跳过 `test_tools_catalog.py` 对 app_control kind=always_on、五个旧工具及badge的旧断言；替换为按需目录、默认工具集合、显式加载和兼容导出断言。共享 app_inspect 同实例/同schema、应用包不预加载、full/light/tiny真实装配与返回一致、原应用导航/授权和其他包不退化均是S0验收。
+
 测试层次：领域单元与跨端契约 → Sidecar/Host/Bridge 集成 → 真实 Tauri 文件/界面 → 真实模型和语音多步执行。涉及 Rust 路由或 sidecar 改动的验收必须完整加载新 Host/sidecar/UI，不能只刷新前端。
 
 记录打开至 ready、动作执行、语音生成/播放、提交受理等阶段耗时与结果；验收中不得把“收件”“业务受理”“实际展示/播放完成”合并成一个成功指标。基础页面导航、草稿、原设置保存、附件与文件复制都需回归。
 
 ## 14. 实施前仍需验证的事项
 
-1. 预览器对 PPTX/XLSX 的实际控制字段、就绪通知与原生全屏限制（S0）。
+1. 预览器具名控制面缺失已确认；S0 要验证可用的页码/就绪能力并产出接口扩展，S1/S2 解除阻塞前必须有依赖契约与实现证据。
 2. 现有 Chat Run 对同 runId 重复提交及 payload 冲突的准入行为（S4）。
 3. 设置有效配置的版本/提交引用能否复用，哪些保存单元具备原子性（S5）。
 4. 全局模型激活能否由 Host 在来源运行结束后安全执行并查询健康状态（S6）。
