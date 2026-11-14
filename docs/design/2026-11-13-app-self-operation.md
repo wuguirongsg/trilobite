@@ -265,7 +265,7 @@ interface AppActionV2 {
 
 ### 6.4 执行领取、顺序与重复请求
 
-1. 主 Agent 以**运行循环注入的** runId+toolCallId（加动作参数指纹）生成确定 actionId/幂等键，不再在每次调用里重新 uuid4。注意工具签名里既没有 runId 也没有 toolCallId，必须由执行器在调用前把它们写入请求级上下文，工具再从中读取；没有注入时（语音通道、直接调用）退化为随机 ID 并显式标注来源，不假装具备幂等性。在**原 Chat Run 事件账本**追加并确认持久化 `app_action_intent`（来源、原请求版本/时间、actionId、幂等键、目标、payload 指纹及参数事件引用），之后才 POST Host；写意图失败不提交。无需新建数据库/账本。重启后的恢复仅按原记录查询同一 ID，不从摘要重造动作、自动恢复或换 ID 发送；内容相同但独立的两次用户调用有不同 toolCallId，不能误去重。
+1. 主 Agent 以**运行循环注入的** runId+toolCallId（加动作参数指纹）生成确定 actionId/幂等键，不再在每次调用里重新 uuid4。注意工具签名里既没有 runId 也没有 toolCallId，必须由执行器在调用前把它们写入请求级上下文，工具再从中读取；没有注入时（语音通道、直接调用）退化为随机 ID 并显式标注来源，不假装具备幂等性。在**原 Chat Run 事件账本**追加并确认持久化 `app_action_intent`（来源、原请求版本/时间、actionId、幂等键、目标、payload 指纹及参数事件引用），之后才 POST Host；写意图失败不提交、也不假装已经记账。**实测普通 `/chat` 没有可追加的运行账本**（`RunTraceRecorder` 只在结束时写一份摘要），只有 companion 通道有 sqlite 事件账本，因此落点按通道分派：companion 追加 `ChatRunStore` 事件，普通对话写 scratch 下按 `run_id` 分文件的 append-only JSONL 并 fsync，两条通道都不新建数据库或表。重启后的恢复仅按原记录查询同一 ID，不从摘要重造动作、自动恢复或换 ID 发送；内容相同但独立的两次用户调用有不同 toolCallId，不能误去重。
    主 Agent 工具返回 JSON envelope，无论 accepted/终态/POST 异常都包含 actionId、receipt 或其缺失原因、executionKnown 和禁止盲重发提示。POST/轮询异常先查同 ID；Host 查无记录也不据此证明网络请求从未到达，不自动重发。旧纯文本 `_format_receipt` 仅保留兼容展示，不再作为新工具唯一结果。语音沿用其原身份/回执范式并分别验收。
 2. Host 在既有动作表中增加领取 owner、UI epoch 与执行阶段字段，以原子领取防止事件重复、轮询与重载消费者竞态。公开 receipt 在执行期间仍为 `accepted`。
 3. Bridge 在副作用前检查 TTL、目标实例、revision 和取消标记。当前恢复 pending 循环逐项 await，而实时事件以 void handleAction 并发启动：既没有统一全局串行，也没有可靠资源锁。统一两种入口进入同一资源调度器：页面切换/文档展示按前台展示资源排序，草稿按 conversationId，设置按 section，语音按播放通道；多资源按固定顺序领取。加载、重启等可冲突动作声明占用范围；明确依赖额外绑定来源运行的前一步 actionId，不把来源运行全部工具一概串行。独立只读查询可并行，长语音不占用无关草稿/设置资源；用户导航/接管可取消相关语音和旧后续动作。

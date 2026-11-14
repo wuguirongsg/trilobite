@@ -143,3 +143,57 @@ def test_envelope_reports_unknown_execution_on_transport_error(monkeypatch):
     assert out["actionId"] == action["id"]
     assert out["executionKnown"] is False
     assert "不要直接重发" in out["note"]
+
+
+
+def test_record_intent_persists_one_line_per_action(tmp_path, monkeypatch):
+    from tlb_agent.core import app_action_origin as origin
+    from tlb_agent.core import paths
+
+    monkeypatch.setattr(paths, "scratch_dir", lambda: tmp_path)
+    token = origin.bind("run-9", "call-9")
+    try:
+        status = origin.record_intent(
+            {"id": "a-1", "actionType": "navigation.open_view", "args": {"view": "agent"}}
+        )
+    finally:
+        origin.reset(token)
+
+    assert status == "recorded"
+    written = list((tmp_path / "app-action-intents").glob("*.jsonl"))
+    assert len(written) == 1
+    assert '"actionId": "a-1"' in written[0].read_text(encoding="utf-8")
+
+
+def test_submit_is_abandoned_when_intent_cannot_be_persisted(monkeypatch):
+    from tlb_agent.core import app_action_origin as origin
+
+    def boom(state, record):
+        raise OSError("disk full")
+
+    submitted: list[dict] = []
+    token = origin.bind("run-9", "call-9")
+    try:
+        monkeypatch.setattr(origin, "_persist_intent", boom)
+        monkeypatch.setattr(
+            host_client,
+            "submit_app_action",
+            lambda action: submitted.append(action) or {"status": "completed"},
+        )
+        action, source = tools._build_action(
+            "navigation.open_view", {"view": "agent"}, "user asked"
+        )
+        out = json.loads(tools.submit_and_wait(action, source))
+    finally:
+        origin.reset(token)
+
+    assert out["intentLedger"] == "failed"
+    assert out["status"] == "rejected"
+    assert out["executionKnown"] is True
+    assert submitted == [], "意图没落盘时不得提交动作"
+
+
+def test_record_intent_without_run_identity_is_reported_as_unavailable():
+    from tlb_agent.core import app_action_origin as origin
+
+    assert origin.record_intent({"id": "a-2", "actionType": "navigation.open_view"}) == "unavailable"

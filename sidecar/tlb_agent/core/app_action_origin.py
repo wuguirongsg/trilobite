@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import time
 import uuid
 from contextvars import ContextVar
 from typing import Any
@@ -78,3 +80,75 @@ def action_identity(
         str(uuid.uuid5(_NAMESPACE, "idem|" + seed)),
         "run",
     )
+
+
+_INTENTS_DIRNAME = "app-action-intents"
+
+
+def _persist_intent(state: dict[str, Any], record: dict[str, Any]) -> bool:
+    """把意图写到可持久化的载体，返回是否确认写入。
+
+    两条通道，都不新建数据库或表：
+
+    - companion 运行有 sqlite 事件账本（`ChatRunStore`），直接追加事件；
+    - 普通 `/chat` **没有**可追加的运行账本（`RunTraceRecorder` 只在结束时写一份摘要），
+      因此落到 scratch 下按 run_id 分文件的 append-only JSONL，写完 flush + fsync。
+
+    这么分的依据是实测：`current_execution()` 只在 companion 通道被 `bind_execution` 设置。
+    """
+    run_id = str(state.get("run_id") or "")
+    scope = None
+    try:
+        from tlb_agent.core.companion_goal_phases import current_execution
+
+        scope = current_execution()
+    except Exception:
+        scope = None
+
+    if scope is not None and str(getattr(scope, "run_id", "") or "") == run_id:
+        from tlb_agent.core.chat_run_supervisor import ChatRunStore
+
+        ChatRunStore(scope.db_path).append_event(run_id, record)
+        return True
+
+    from tlb_agent.core.paths import scratch_dir
+
+    directory = scratch_dir() / _INTENTS_DIRNAME
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{run_id or 'unknown'}.jsonl"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    return True
+
+
+def record_intent(action: dict[str, Any]) -> str:
+    """提交前把动作意图落盘，返回 ``recorded`` / ``unavailable`` / ``failed``。
+
+    ``failed`` 表示没拿到持久化确认，调用方**不得**提交：否则「先记账再发」不成立，
+    重连后无法证明这个动作是自己发过的，只能靠猜。
+    ``unavailable`` 表示当前没有运行身份（语音通道、直接调用），此时不写也不拦，
+    但回执里会如实标注，不假装已经记账。
+    """
+    state = _state.get()
+    if not state or not state.get("call_id"):
+        return "unavailable"
+    record = {
+        "type": "app_action_intent",
+        "runId": state.get("run_id") or "",
+        "callId": state.get("call_id") or "",
+        "actionId": action.get("id"),
+        "idempotencyKey": action.get("idempotencyKey"),
+        "actionType": action.get("actionType"),
+        "projectId": action.get("projectId"),
+        "payloadFingerprint": _args_fingerprint(
+            {"actionType": action.get("actionType"), "args": action.get("args")}
+        ),
+        "schemaVersion": action.get("schemaVersion"),
+        "recordedAt": time.time(),
+    }
+    try:
+        return "recorded" if _persist_intent(state, record) else "failed"
+    except Exception:
+        return "failed"

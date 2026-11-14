@@ -71,6 +71,7 @@ def _envelope(
     *,
     execution_known: bool,
     note: str = "",
+    intent: str = "unavailable",
 ) -> str:
     """统一的机器可读回执。
 
@@ -86,6 +87,7 @@ def _envelope(
         "code": receipt.get("code", ""),
         "summary": receipt.get("summary", ""),
         "executionKnown": execution_known,
+        "intentLedger": intent,
     }
     result = receipt.get("result")
     if result:
@@ -99,18 +101,40 @@ def _envelope(
 
 def submit_and_wait(action: dict[str, Any], id_source: str = "random") -> str:
     action_id = str(action["id"])
-    try:
-        receipt = host_client.submit_app_action(action)
-    except Exception as exc:  # 网络/序列化失败都不能证明动作没发生
+    # 先记账再发：写意图失败就不提交，否则重连后无法证明这个动作是自己发过的（设计 6.4-1）。
+    intent = app_action_origin.record_intent(action)
+
+    def reply(receipt: dict[str, Any], *, execution_known: bool, note: str = "") -> str:
         return _envelope(
             action_id,
             id_source,
+            receipt,
+            execution_known=execution_known,
+            note=note,
+            intent=intent,
+        )
+
+    if intent == "failed":
+        return reply(
+            {
+                "status": "rejected",
+                "code": "internal_error",
+                "summary": "动作意图未能落盘，已放弃提交",
+            },
+            execution_known=True,
+            note="意图未持久化，动作没有发出；修复落盘通道后可用同一 actionId 重试。",
+        )
+
+    try:
+        receipt = host_client.submit_app_action(action)
+    except Exception as exc:  # 网络/序列化失败都不能证明动作没发生
+        return reply(
             {"status": "unknown", "code": "transport_error", "summary": f"提交未确认：{exc}"},
             execution_known=False,
             note="先按同一 actionId 查询再决定，不要直接重发。",
         )
     if receipt.get("status") != "accepted":
-        return _envelope(action_id, id_source, receipt, execution_known=True)
+        return reply(receipt, execution_known=True)
 
     deadline = time.monotonic() + POLL_SECONDS
     while time.monotonic() < deadline:
@@ -120,10 +144,8 @@ def submit_and_wait(action: dict[str, Any], id_source: str = "random") -> str:
         except Exception:
             continue  # 查询失败不等于执行失败，继续等到 deadline
         if receipt.get("status") != "accepted":
-            return _envelope(action_id, id_source, receipt, execution_known=True)
-    return _envelope(
-        action_id,
-        id_source,
+            return reply(receipt, execution_known=True)
+    return reply(
         receipt,
         execution_known=False,
         note="受理超时，界面可能仍在执行；按同一 actionId 查询，不要重发。",
