@@ -323,11 +323,13 @@ S0 要补的生命周期不止 ref：以 projectId+relativePath+加载代数标�
 
 React handle 的准确入口是 FileViewerHandle，其继承的 ViewerControllerHandle 声明 getController/getViewState/applyViewState/subscribe。subscribe 回调接收 ViewerState（含可选 viewState），不是 FileViewerViewStateProvider.subscribe 的独立 viewState change 事件签名。两层订阅不可混用，也不能以 handle.subscribe 存在证明 renderer 的命令已支持。
 
+**S0-3 实测结论（核对本地安装的 3.1.2 包声明，非推测）**：上面的判断成立——`FileViewerViewState` 只有 page/pageCount/scale/zoom/rotation/scroll/navigation/extra，没有 sheet 字段；`@file-viewer/renderer-spreadsheet` 只导出渲染函数与表格辅助函数，没有选表命令；`@file-viewer/renderer-pptx` 只导出渲染函数与 `presentationRendererDefinition`，`presentation.slideshow.start/exit` 仅是渲染器内置按钮的文案 key，模型无法触达。控制面因此固化为 `ui/src/lib/documentControl.ts` 的 `DOCUMENT_CAPABILITIES = { page: true, sheet: false, presentation: false }`；上游补齐接口后只改这一处常量并补测试即可解除阻塞，不在别处散落判断。已落地的能力：handle 绑定与就绪/页号发布、`subscribe` 驱动的 revision（人工翻页也递增）、`applyViewState` 返回值到页确认、未挂载/越界/版本冲突的明确错误码。
+
 ### 7.3 放映与就绪
 
 - 先提供应用窗口内单页放映，退出后恢复原预览入口。放映层仍归当前文档实例，不复制一套文档状态。
 - 原生全屏作为独立能力：若 WebView 需要用户手势或平台不允许，返回 `fullscreen=false` 及原因；不能把铺满容器当作原生全屏。
-- `workspace.open_file` 原有完成语义保持。要讲解须再取得该文档 `ready`，并对指定页等到渲染器就绪事件/确认；定时等待两帧不作为可靠加载证明。
+- `workspace.open_file` 原有完成语义保持。要讲解须再取得该文档 `ready`，到页确认以 `applyViewState` 的返回值为准（它返回应用后的状态）；定时等待两帧不作为可靠加载证明，也不必额外等一个未必存在的「渲染器就绪事件」。
 - 上下边界、无效页码、隐藏/不可选工作表明确返回结果；不循环到第一页，不默认换到相似名称。
 - 文档控制只改变展示；分析正文继续复用 `read_pptx/read_excel` 等内容工具，并绑定相同项目/文件版本。读到正文不等于屏幕已显示。
 

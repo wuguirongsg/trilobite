@@ -1,9 +1,15 @@
 import { Copy, ExternalLink } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
 import { copySpreadsheetSelection, installSpreadsheetClipboard } from "../../lib/spreadsheetClipboard";
+import {
+  registerDocumentHandle,
+  unregisterDocumentHandle,
+  updateDocumentViewState,
+  type DocumentHandle,
+} from "../../lib/documentControl";
 import { ExternalFileCard } from "./ExternalFileCard";
 
 // 懒加载：file-viewer 及其 office 渲染器体积较大，仅在打开文档时按需加载（REQ-83）。
@@ -39,6 +45,29 @@ export function DocumentPreview() {
   const [failed, setFailed] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+
+  // 每次加载（换文件或内容变化）都是新的文档实例：旧实例的动作不转交新实例执行。
+  const documentId = useMemo(
+    () => (relativePath ? `${relativePath}#${crypto.randomUUID()}` : ""),
+    [relativePath, buffer],
+  );
+  const handleRef = useRef<DocumentHandle | null>(null);
+  const attachHandle = useCallback(
+    (instance: unknown) => {
+      handleRef.current = (instance as DocumentHandle | null) ?? null;
+      if (instance && documentId) {
+        registerDocumentHandle({
+          documentId,
+          path: relativePath,
+          handle: instance as DocumentHandle,
+        });
+      } else if (documentId) {
+        unregisterDocumentHandle(documentId);
+      }
+    },
+    [documentId, relativePath],
+  );
+  useEffect(() => () => unregisterDocumentHandle(documentId), [documentId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,6 +199,7 @@ export function DocumentPreview() {
         <Suspense fallback={loading}>
           <FileViewer
             key={relativePath}
+            ref={attachHandle}
             className="h-full w-full"
             buffer={buffer}
             name={current.name}
@@ -177,6 +207,7 @@ export function DocumentPreview() {
             options={{ toolbar: { position: "bottom-right" } }}
             onStateChange={(state) => {
               if (state.error) setFailed(true);
+              if (documentId) updateDocumentViewState(documentId, state);
             }}
           />
         </Suspense>
