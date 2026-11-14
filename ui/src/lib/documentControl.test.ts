@@ -14,6 +14,9 @@ import {
   subscribePresentationRequests,
   unregisterDocumentHandle,
   updateDocumentViewState,
+  isPresentationPath,
+  readPageText,
+  type DocumentHandle,
   type PresentationRequest,
   type ViewerLikeState,
 } from "./documentControl";
@@ -203,5 +206,86 @@ describe("presentation requests", () => {
     subscribePresentationRequests((request) => seen.push(request.type));
     requestPresentation({ type: "step", delta: 1 });
     expect(seen).toEqual(["step"]);
+  });
+});
+
+
+describe("readPageText", () => {
+  beforeEach(() => {
+    resetDocumentControlForTest();
+  });
+
+  it("按 anchor.page 过滤出该页文本", async () => {
+    const handle: DocumentHandle = {
+      getViewState: () => ({ page: 1, pageCount: 3 }),
+      getDocumentTextChunks: () => [
+        { text: "第一页内容", anchor: { page: 1 } },
+        { text: "第二页内容", anchor: { page: 2 } },
+        { text: "第三页内容", anchor: { page: 3 } },
+      ],
+    };
+    registerDocumentHandle({ documentId: "d1", path: "a.pdf", handle });
+    expect(await readPageText(2)).toEqual({ ok: true, text: "第二页内容" });
+  });
+
+  it("超长文本截断并标记", async () => {
+    const handle: DocumentHandle = {
+      getViewState: () => ({ page: 1, pageCount: 1 }),
+      getDocumentTextChunks: () => [{ text: "0123456789", anchor: { page: 1 } }],
+    };
+    registerDocumentHandle({ documentId: "d2", path: "a.pdf", handle });
+    expect(await readPageText(1, 5)).toEqual({
+      ok: true,
+      text: "01234",
+      truncated: true,
+    });
+  });
+
+  it("文本块不带页号时退到页锚点", async () => {
+    const handle: DocumentHandle = {
+      getViewState: () => ({ page: 1, pageCount: 2 }),
+      getDocumentTextChunks: () => [{ text: "整篇文本", anchor: {} }],
+      collectDocumentAnchors: async () => [{ type: "page", page: 2, text: "锚点文本" }],
+    };
+    registerDocumentHandle({ documentId: "d3", path: "a.pptx", handle });
+    expect(await readPageText(2)).toEqual({ ok: true, text: "锚点文本" });
+  });
+
+  it("该页确实没有文本时返回 empty，而不是空字符串", async () => {
+    const handle: DocumentHandle = {
+      getViewState: () => ({ page: 1, pageCount: 3 }),
+      getDocumentTextChunks: () => [
+        { text: "第一页", anchor: { page: 1 } },
+        { text: "第三页", anchor: { page: 3 } },
+      ],
+    };
+    registerDocumentHandle({ documentId: "d4", path: "a.pptx", handle });
+    const result = await readPageText(2);
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe("empty");
+  });
+
+  it("渲染器完全不提供文本时返回 unsupported", async () => {
+    const handle: DocumentHandle = { getViewState: () => ({ page: 1, pageCount: 1 }) };
+    registerDocumentHandle({ documentId: "d5", path: "a.xlsx", handle });
+    const result = await readPageText(1);
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe("unsupported");
+  });
+
+  it("没有挂载文档时返回 not_ready", async () => {
+    const result = await readPageText(1);
+    expect(result.code).toBe("not_ready");
+  });
+});
+
+describe("isPresentationPath", () => {
+  it("只认演示文稿后缀", () => {
+    expect(isPresentationPath("deck.pptx")).toBe(true);
+    expect(isPresentationPath("deck.PPT")).toBe(true);
+    expect(isPresentationPath("deck.odp")).toBe(true);
+    expect(isPresentationPath("doc.pdf")).toBe(false);
+    expect(isPresentationPath("sheet.xlsx")).toBe(false);
+    expect(isPresentationPath(undefined)).toBe(false);
   });
 });

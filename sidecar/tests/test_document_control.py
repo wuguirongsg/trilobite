@@ -61,4 +61,41 @@ def test_show_page_carries_the_page_number(monkeypatch):
 
     monkeypatch.setattr(module, "submit_and_wait", fake_submit)
     json.loads(module.document_control.invoke({"action": "show_page", "page": 7}))
-    assert captured["action"]["args"] == {"action": "show_page", "page": 7}
+    assert captured["action"]["args"] == {
+        "action": "show_page",
+        "page": 7,
+        "include_text": True,
+    }
+
+
+
+def test_include_text_defaults_to_true_and_can_be_disabled(monkeypatch):
+    captured = {}
+
+    def fake_submit(action, id_source):
+        captured["action"] = action
+        return json.dumps({"status": "completed", "code": "ok"})
+
+    monkeypatch.setattr(module, "submit_and_wait", fake_submit)
+
+    json.loads(module.document_control.invoke({"action": "show_page", "page": 2}))
+    assert captured["action"]["args"]["include_text"] is True
+
+    json.loads(
+        module.document_control.invoke(
+            {"action": "show_page", "page": 2, "include_text": False}
+        )
+    )
+    assert captured["action"]["args"]["include_text"] is False
+
+
+def test_present_does_not_send_include_text(monkeypatch):
+    captured = {}
+
+    def fake_submit(action, id_source):
+        captured["action"] = action
+        return json.dumps({"status": "completed", "code": "ok"})
+
+    monkeypatch.setattr(module, "submit_and_wait", fake_submit)
+    json.loads(module.document_control.invoke({"action": "present"}))
+    assert "include_text" not in captured["action"]["args"]

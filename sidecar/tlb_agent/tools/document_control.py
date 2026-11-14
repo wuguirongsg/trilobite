@@ -35,7 +35,11 @@ def _invalid(summary: str) -> str:
 
 
 @tool
-def document_control(action: str = "show_page", page: int | None = None) -> str:
+def document_control(
+    action: str = "show_page",
+    page: int | None = None,
+    include_text: bool = True,
+) -> str:
     """控制当前打开文档的翻页与放映。
 
     action：
@@ -44,9 +48,15 @@ def document_control(action: str = "show_page", page: int | None = None) -> str:
       - exit_present：退出放映
       - next / prev：前进/后退一页（放映中由放映视图执行）
 
+    include_text：show_page / next / prev 默认带上该页文本（result.pageText，
+    过长会截断并置 pageTextTruncated）。这样翻完可以直接讲，不必再读一遍整个文件。
+    回执里出现 pageTextUnavailable 表示该格式不提供页级文本（例如表格、扫描件），
+    **不代表这一页是空的**。
+
     返回 JSON：status=completed 表示界面已确认到页（含 page）；
     status=accepted 表示放映类请求已送达、页号由界面确认，不代表已经到页；
     executionKnown=false 时必须按同一 actionId 查询，不要重发。
+    只对分页文档有效：表格（xlsx/csv）没有页概念，会返回 unsupported。
 
     应用内翻页与放映一律用本工具，不要用屏幕点击、按键模拟或 AX 遍历。
     """
@@ -54,7 +64,7 @@ def document_control(action: str = "show_page", page: int | None = None) -> str:
         return _invalid(
             f"未知 action：{action}；可用 {' / '.join(DOCUMENT_ACTIONS)}"
         )
-    if action in ("show_page", "present") and page is None and action == "show_page":
+    if action == "show_page" and page is None:
         return _invalid("show_page 必须给 page（从 1 开始）")
     if page is not None and page < 1:
         return _invalid("page 必须是从 1 开始的正整数")
@@ -62,6 +72,9 @@ def document_control(action: str = "show_page", page: int | None = None) -> str:
     args: dict[str, Any] = {"action": action}
     if page is not None:
         args["page"] = int(page)
+    # 只有翻页类动作会用到；显式带上让界面知道要不要额外取文本。
+    if action in ("show_page", "next", "prev"):
+        args["include_text"] = bool(include_text)
 
     intent = _ACTION_LABELS.get(action, action)
     reason = f"用户要求{intent}" + (f"（第 {page} 页）" if page is not None else "")

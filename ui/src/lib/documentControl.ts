@@ -59,10 +59,25 @@ export interface ViewerLikeState {
   viewState?: { page?: number; pageCount?: number } | null;
 }
 
+/** 渲染器给出的文本块。`anchor.page` 是唯一带页归属的字段，不一定所有渲染器都填。 */
+export interface ViewerTextChunk {
+  text?: string;
+  anchor?: { page?: number; type?: string; text?: string };
+}
+
+export interface ViewerPageAnchor {
+  type?: string;
+  page?: number;
+  text?: string;
+  label?: string;
+}
+
 export interface DocumentHandle {
   getViewState?: () => { page?: number; pageCount?: number } | null;
   applyViewState?: (state: { page?: number }) => Promise<{ page?: number } | null>;
   subscribe?: (listener: (state: ViewerLikeState) => void) => () => void;
+  getDocumentTextChunks?: (options?: unknown) => ViewerTextChunk[];
+  collectDocumentAnchors?: () => Promise<ViewerPageAnchor[]>;
 }
 
 export interface GoToPageResult {
@@ -296,4 +311,68 @@ export function requestPresentation(request: PresentationRequest): void {
 
 export function resetPresentationRequestsForTest(): void {
   presentationListeners.clear();
+}
+
+
+/** 演示文稿类文档（放映只对这些开放）。 */
+export function isPresentationPath(path: string | undefined): boolean {
+  return /\.(pptx?|odp)$/i.test(path ?? "");
+}
+
+export interface PageTextResult {
+  ok: boolean;
+  code?: "not_ready" | "unsupported" | "empty";
+  text?: string;
+  truncated?: boolean;
+  summary?: string;
+}
+
+/**
+ * 读取某一页的文本，供翻页回执顺带返回。
+ *
+ * 为什么要它：模型翻到第 N 页后如果拿不到该页内容，就得再去读整个文件——
+ * 那既慢又可能把长文档塞满上下文。渲染器已经提供了页级文本通道，直接用。
+ *
+ * 取不到时**返回 unsupported 而不是空字符串**：空字符串会让模型误以为这一页是空白页。
+ */
+export async function readPageText(page: number, maxChars = 1200): Promise<PageTextResult> {
+  if (!current) {
+    return { ok: false, code: "not_ready", summary: "当前没有挂载中的文档" };
+  }
+  const handle = current.handle;
+
+  // 首选：文本块自带页归属，按页过滤即可。
+  const chunks = handle.getDocumentTextChunks?.() ?? [];
+  if (chunks.length > 0) {
+    const matched = chunks
+      .filter((chunk) => chunk?.anchor?.page === page)
+      .map((chunk) => (chunk.text ?? "").trim())
+      .filter(Boolean);
+    if (matched.length > 0) return clipPageText(matched.join("\n"), maxChars);
+    // 有文本块但都不带页号：该渲染器不做页级切分，退到页锚点。
+    if (chunks.some((chunk) => typeof chunk?.anchor?.page === "number")) {
+      return { ok: false, code: "empty", summary: `第 ${page} 页没有可取文本` };
+    }
+  }
+
+  // 退路：页锚点的 text（有的渲染器只在这里给标题/摘要）。
+  try {
+    const anchors = (await handle.collectDocumentAnchors?.()) ?? [];
+    const anchor = anchors.find((item) => item?.type === "page" && item?.page === page);
+    const text = (anchor?.text ?? "").trim();
+    if (text) return clipPageText(text, maxChars);
+  } catch {
+    // 索引构建失败按"读不到"处理，不把异常抛给动作回执。
+  }
+
+  return {
+    ok: false,
+    code: "unsupported",
+    summary: "该渲染器不提供页级文本，需要内容请用文件读取工具",
+  };
+}
+
+function clipPageText(text: string, maxChars: number): PageTextResult {
+  if (text.length <= maxChars) return { ok: true, text };
+  return { ok: true, text: text.slice(0, maxChars), truncated: true };
 }

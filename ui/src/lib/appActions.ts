@@ -12,6 +12,8 @@ import {
   getDocumentState,
   getPresentationState,
   goToPage,
+  isPresentationPath,
+  readPageText,
   requestPresentation,
   resolvePresentationStep,
 } from "./documentControl";
@@ -57,6 +59,28 @@ function pageChangeCode(result: { code?: string }): ReceiptCode {
   return "not_ready";
 }
 
+/**
+ * 把该页文本附进回执。
+ *
+ * 取不到时写 `pageTextUnavailable` 而不是省略字段：模型需要能区分
+ * 「这页没内容」和「这个渲染器不给页级文本」，否则会把读不到当成空白页。
+ */
+async function attachPageText(
+  result: Record<string, unknown>,
+  page: number,
+  includeText: boolean,
+): Promise<Record<string, unknown>> {
+  if (!includeText) return result;
+  const pageText = await readPageText(page);
+  if (pageText.ok && pageText.text) {
+    result.pageText = pageText.text;
+    if (pageText.truncated) result.pageTextTruncated = true;
+  } else {
+    result.pageTextUnavailable = pageText.code ?? "unsupported";
+  }
+  return result;
+}
+
 function wouldLeaveWorkspace(nextView: string | undefined): boolean {
   const ui = useUiStore.getState();
   return ui.view === "workspace" && nextView !== "workspace";
@@ -83,6 +107,8 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
     case "document.control": {
       const kind = String(action.args.action ?? "");
       const page = typeof action.args.page === "number" ? action.args.page : null;
+      // 默认带回该页文本：翻完就能讲，不必再读一遍整个文件。
+      const includeText = action.args.include_text !== false;
 
       if (kind === "present") {
         const state = getDocumentState();
@@ -91,6 +117,11 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         }
         if (!DOCUMENT_CAPABILITIES.presentation) {
           return outcome("rejected", "unsupported", "this build cannot present documents");
+        }
+        if (!isPresentationPath(state.path)) {
+          // 放映对分页文档技术上可行，但产品上只对演示文稿开放，避免给 PDF/Word
+          // 用户一个语义不清的「放映」。要放开时改这一处即可。
+          return outcome("rejected", "unsupported", "presentation is only available for pptx/ppt/odp");
         }
         if (page !== null && state.pageCount !== null && page > state.pageCount) {
           return outcome("rejected", "invalid_args", `document has only ${state.pageCount} pages`);
@@ -129,7 +160,8 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         if (!moved.ok) {
           return outcome("rejected", pageChangeCode(moved), moved.summary ?? "page change was not confirmed");
         }
-        return outcome("completed", "ok", `showing page ${target.page}`);
+        const result = await attachPageText({ page: target.page }, target.page, includeText);
+        return outcome("completed", "ok", `showing page ${target.page}`, result);
       }
 
       if (kind === "show_page") {
@@ -140,11 +172,29 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         if (page === null) {
           return outcome("rejected", "invalid_args", "show_page requires page");
         }
+        // 页面语义由渲染器决定：未就绪时让调用方重试；已就绪却没有页数，
+        // 说明这个格式不分页（表格只有工作表）。盲试 applyViewState 会静默无效，
+        // 而模型会以为翻页成功了。
+        if (!state.ready) {
+          return outcome("rejected", "not_ready", "document is still loading; retry once ready");
+        }
+        if (state.pageCount === null) {
+          return outcome(
+            "rejected",
+            "unsupported",
+            "this format has no pages (spreadsheets use sheets, which have no public API yet)",
+          );
+        }
         const moved = await goToPage(page, state.revision);
         if (!moved.ok) {
           return outcome("rejected", pageChangeCode(moved), moved.summary ?? "page change was not confirmed");
         }
-        return outcome("completed", "ok", `showing page ${page}`);
+        const result = await attachPageText(
+          { page, pageCount: moved.pageCount ?? state.pageCount },
+          page,
+          includeText,
+        );
+        return outcome("completed", "ok", `showing page ${page}`, result);
       }
 
       return outcome("rejected", "invalid_args", "document action is not registered");

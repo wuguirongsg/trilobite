@@ -1094,8 +1094,8 @@ fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
 /// 校验只拦明显非法输入，真正的到页确认由界面回执承担。
 fn validate_document_control(args: &Map<String, Value>) -> Result<(), &'static str> {
     for key in args.keys() {
-        if !matches!(key.as_str(), "action" | "page") {
-            return Err("document.control accepts only action and page");
+        if !matches!(key.as_str(), "action" | "page" | "include_text") {
+            return Err("document.control accepts only action, page and include_text");
         }
     }
     let action = match args.get("action").and_then(Value::as_str) {
@@ -1105,6 +1105,11 @@ fn validate_document_control(args: &Map<String, Value>) -> Result<(), &'static s
     let allowed = ["show_page", "present", "exit_present", "next", "prev"];
     if !allowed.contains(&action) {
         return Err("document action is not registered");
+    }
+    if let Some(value) = args.get("include_text") {
+        if !value.is_boolean() {
+            return Err("include_text must be a boolean");
+        }
     }
     match args.get("page") {
         Some(value) => match value.as_u64() {
@@ -1474,6 +1479,14 @@ mod tests {
         );
 
         args.insert("page".into(), Value::from(3));
+        assert!(validate_document_control(&args).is_ok());
+
+        args.insert("include_text".into(), Value::String("yes".into()));
+        assert!(
+            validate_document_control(&args).is_err(),
+            "include_text must be a boolean"
+        );
+        args.insert("include_text".into(), Value::Bool(false));
         assert!(validate_document_control(&args).is_ok());
 
         args.insert("extra".into(), Value::from(1));
