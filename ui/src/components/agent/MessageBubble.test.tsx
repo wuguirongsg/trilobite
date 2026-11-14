@@ -55,17 +55,17 @@ describe("MessageBubble task review", () => {
       { type: "commentary", text: "先定位完整 ID。", sourceSeq: 2, expressionPending: true },
       { type: "text", text: "结论" },
     ] };
-    const pending = renderToStaticMarkup(<MessageBubble msg={msg} />);
+    const pending = renderToStaticMarkup(<MessageBubble msg={msg} processLazy={false} />);
     expect(pending).not.toContain("先定位完整 ID。");
     expect(pending).not.toContain('aria-label="执行旁白"');
     msg.blocks = [{ type: "commentary", text: "先定位完整 ID。", sourceSeq: 2, expressionPending: true,
       spokenText: "好的，我看看这些任务。", tone: "自然" }, { type: "text", text: "结论" }];
-    const spoken = renderToStaticMarkup(<MessageBubble msg={msg} />);
+    const spoken = renderToStaticMarkup(<MessageBubble msg={msg} processLazy={false} />);
     expect(spoken).toContain("好的，我看看这些任务。");
     expect(spoken).not.toContain("先定位完整 ID。");
   });
   it("renders public commentary as plain timeline text outside reasoning", () => {
-    const html = renderToStaticMarkup(<MessageBubble msg={{ role: "assistant", content: "结论",
+    const html = renderToStaticMarkup(<MessageBubble processLazy={false} msg={{ role: "assistant", content: "结论",
       blocks: [{ type: "commentary", text: "我先核对配置。" }, { type: "text", text: "结论" }] }} />);
     expect(html).toContain('aria-label="执行旁白"');
     expect(html).toContain("我先核对配置。");
@@ -370,6 +370,7 @@ describe("MessageBubble timeline", () => {
   it("folds the process into one panel and keeps plan then text in block order", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
+        processLazy={false}
         msg={{
           role: "assistant",
           content: "最终结论",
@@ -408,9 +409,31 @@ describe("MessageBubble timeline", () => {
     expect(html).not.toContain("create_plan");
   });
 
+  it("keeps collapsed process bodies unmounted by default", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "最终结论",
+          blocks: [
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "list_dir", input: { path: "." }, output: "[]", status: "done" } },
+            { type: "text", text: "请确认后开始" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("执行过程");
+    expect(html).toContain('aria-expanded="false"');
+    // 收起态不挂载正文（REQ-242）：长会话里每轮的工具卡与思考都不该进 DOM。
+    expect(parsePanelBody(html)).not.toContain("先看目录");
+    expect(html).not.toContain("先看目录");
+  });
+
   it("renders analysis checkpoint after thought and hides the checkpoint tool chip", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
+        processLazy={false}
         msg={{
           role: "assistant",
           content: "结论在正文",
@@ -531,6 +554,7 @@ describe("MessageBubble timeline", () => {
   it("shows a first-sentence preview on collapsed thought headers", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
+        processLazy={false}
         msg={{
           role: "assistant",
           content: "",
@@ -548,6 +572,7 @@ describe("MessageBubble timeline", () => {
   it("collapses consecutive tool calls into a counted summary", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
+        processLazy={false}
         msg={{
           role: "assistant",
           content: "",
@@ -840,6 +865,7 @@ describe("MessageBubble process fold", () => {
   it("folds reasoning, narration and tool calls into one collapsed panel", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
+        processLazy={false}
         msg={{
           role: "assistant",
           content: "最终结论",

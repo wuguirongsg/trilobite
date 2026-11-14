@@ -52,7 +52,7 @@ import { AttachmentChip } from "./agent/AttachmentChip";
 import { PendingSendList } from "./agent/PendingSendList";
 import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { SessionAppsBar } from "./agent/SessionAppsBar";
-import { MessageBubble } from "./agent/MessageBubble";
+import { MessageTimeline } from "./agent/MessageTimeline";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { anchorTailPadding, resolveAnchorScrollTop } from "./agent/anchorScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -225,6 +225,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const runsById = useAgentStore((s) => s.runsById);
   const pendingAuthByRun = useAgentStore((s) => s.pendingAuthByRun);
   const setMessages = useAgentStore((s) => s.setMessages);
+  const visibleFromMessageId = useAgentStore(
+    (s) => s.conversationsById[s.selectedConversationId]?.visibleFromMessageId,
+  );
+  const setVisibleFromMessageId = useAgentStore((s) => s.setVisibleFromMessageId);
   const setDraft = useAgentStore((s) => s.setDraft);
   const resolvePendingAuth = useAgentStore((s) => s.resolvePendingAuth);
   const updateRun = useAgentStore((s) => s.updateRun);
@@ -501,6 +505,20 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     shouldAutoScrollRef.current = false;
     setShowJumpToLatest(true);
   }, []);
+
+  /**
+   * 展开更早的消息（REQ-242）。
+   *
+   * 先停跟再记锚点：补偿完 scrollTop 之后，跟随逻辑若还在跑会立刻把视口拉回底部，
+   * 展开就白做了。视口位移由 MessageTimeline 用它自己的距底距离回写。
+   */
+  const expandEarlierMessages = useCallback(
+    (messageId: string) => {
+      stopFollowing();
+      setVisibleFromMessageId(convId, messageId);
+    },
+    [convId, setVisibleFromMessageId, stopFollowing],
+  );
 
   const handleMessageScroll = useCallback(() => {
     const container = messageScrollRef.current;
@@ -1167,9 +1185,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   className="absolute inset-0 overflow-y-auto py-8"
                 >
                   <div ref={messageContentRef} className="max-w-[820px] mx-auto px-6 space-y-4">
-                    {messages.map((msg, i) => (
-                      <MessageBubble key={i} msg={msg} />
-                    ))}
+                    <MessageTimeline
+                      messages={messages}
+                      scrollRef={messageScrollRef}
+                      visibleFromMessageId={visibleFromMessageId}
+                      onExpandEarlier={expandEarlierMessages}
+                    />
                   </div>
                 </div>
                 {showJumpToLatest && (
@@ -1467,9 +1488,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           className="absolute inset-0 overflow-y-auto p-4 cyber-scrollbar"
         >
           <div ref={messageContentRef} className="space-y-3.5">
-            {messages.map((msg, i) => (
-              <MessageBubble key={i} msg={msg} />
-            ))}
+            <MessageTimeline
+              messages={messages}
+              scrollRef={messageScrollRef}
+              visibleFromMessageId={visibleFromMessageId}
+              onExpandEarlier={expandEarlierMessages}
+            />
           </div>
         </div>
 

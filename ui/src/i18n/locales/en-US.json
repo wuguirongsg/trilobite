@@ -788,6 +788,10 @@
       "error": "This turn failed",
       "stopped": "Stopped"
     },
+    "timeline": {
+      "show_earlier": "Show {{turns}} earlier turns",
+      "remaining": "{{count}} messages above"
+    },
     "delete_conv": "Delete",
     "no_history": "No conversation history",
     "history_unbound": "Daily chats",

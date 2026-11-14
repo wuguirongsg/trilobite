@@ -29,6 +29,13 @@ export interface ConversationBucket {
   draft: AgentDraft;
   loadedSkills: AgentResourceRef[];
   loadedPacks: AgentResourceRef[];
+  /**
+   * 时间线渲染窗口的起点消息（REQ-242）。
+   *
+   * 缺省表示「只渲染最近若干轮」。存 messageId 而不是索引：后台回合结束会往尾部
+   * 追加消息，索引锚点会随之前移，把用户正在看的历史挤出窗口。
+   */
+  visibleFromMessageId?: string;
 }
 
 export type AgentRunStatus = "queued" | "running" | "awaiting_auth";
@@ -72,6 +79,8 @@ interface AgentStore {
     id: string,
     updater: Message[] | ((prev: Message[]) => Message[]),
   ) => void;
+  /** 设置时间线渲染窗口起点（REQ-242）；不传表示回到默认的最近若干轮。 */
+  setVisibleFromMessageId: (id: string, messageId?: string) => void;
   setDraft: (id: string, patch: Partial<AgentDraft>) => void;
   resetDraft: (id: string) => void;
   setLoadedSkills: (id: string, skills: AgentResourceRef[]) => void;
@@ -146,6 +155,19 @@ export const useAgentStore = create<AgentStore>((set) => ({
         conversationsById: {
           ...state.conversationsById,
           [id]: { ...bucket, messages },
+        },
+      };
+    }),
+
+  setVisibleFromMessageId: (id, messageId) =>
+    set((state) => {
+      const bucket = state.conversationsById[id];
+      if (!bucket) return state;
+      if (bucket.visibleFromMessageId === messageId) return state;
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, visibleFromMessageId: messageId },
         },
       };
     }),

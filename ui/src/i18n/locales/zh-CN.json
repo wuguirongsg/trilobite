@@ -788,6 +788,10 @@
       "error": "本轮出错",
       "stopped": "执行被停止"
     },
+    "timeline": {
+      "show_earlier": "显示更早的 {{turns}} 轮",
+      "remaining": "上面还有 {{count}} 条"
+    },
     "delete_conv": "删除",
     "no_history": "暂无历史对话",
     "history_unbound": "日常会话",

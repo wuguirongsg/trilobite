@@ -407,7 +407,8 @@ function renderAssistantTimeline(
   streaming: boolean | undefined,
   hasDeepAnalysis: boolean,
   t: TFunction,
-  content?: string,
+  content: string | undefined,
+  processLazy: boolean,
 ) {
   const summary = summarizeProcess(blocks, content ?? "", hasDeepAnalysis, t);
   if (streaming || summary.blockCount === 0) {
@@ -442,6 +443,7 @@ function renderAssistantTimeline(
         key={`process-${index}`}
         summary={summary}
         defaultOpen={false}
+        lazy={processLazy}
       >
         {processSegments.map((processSegment) =>
           renderTimelineRange(blocks, processSegment.from, processSegment.to, false, hasDeepAnalysis, t),
@@ -626,7 +628,19 @@ function ProjectBindingSelectionCard({
   );
 }
 
-export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
+export const MessageBubble = memo(function MessageBubble({
+  msg,
+  processLazy = true,
+}: {
+  msg: Message;
+  /**
+   * 收起的过程面板是否延迟挂载子块（REQ-242）。
+   *
+   * 长会话里每轮的工具卡都是重内容：面板收起后它们仍会留在 DOM 里，滚动与重渲染
+   * 都要为它们付代价。默认惰性；只有需要静态检查折叠正文的用例才显式关掉。
+   */
+  processLazy?: boolean;
+}) {
   const t = useT();
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
@@ -708,7 +722,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
             messageId={msg.messageId}
           />
         )}
-        {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, t, msg.content)}
+        {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, t, msg.content, processLazy)}
         {!msg.streaming && fileChanges.length > 0 && <ArtifactPanel changes={fileChanges} />}
         <MessageMetaBar msg={msg} align="start" />
       </div>
