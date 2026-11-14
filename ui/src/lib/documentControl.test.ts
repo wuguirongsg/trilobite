@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DOCUMENT_CAPABILITIES,
   getDocumentState,
+  getPresentationState,
   goToPage,
   registerDocumentHandle,
   resetDocumentControlForTest,
+  resetPresentationState,
+  resolvePresentationStep,
+  setPresentationState,
   unregisterDocumentHandle,
   updateDocumentViewState,
   type ViewerLikeState,
@@ -134,6 +138,40 @@ describe("documentControl", () => {
   it("能力常量锁定当前结论：只有翻页可用", () => {
     expect(DOCUMENT_CAPABILITIES.page).toBe(true);
     expect(DOCUMENT_CAPABILITIES.sheet).toBe(false);
-    expect(DOCUMENT_CAPABILITIES.presentation).toBe(false);
+    // 放映由应用自建视图实现（公开契约拼装），不是渲染器命令。
+    expect(DOCUMENT_CAPABILITIES.presentation).toBe(true);
+  });
+});
+
+
+describe("presentation", () => {
+  it("能力声明：放映可用（应用自建视图）、工作表仍不可用", () => {
+    expect(DOCUMENT_CAPABILITIES.presentation).toBe(true);
+    expect(DOCUMENT_CAPABILITIES.sheet).toBe(false);
+  });
+
+  it("翻页夹在首尾之间，到头不再前进", () => {
+    expect(resolvePresentationStep(1, 5, -1)).toEqual({ page: 1, changed: false });
+    expect(resolvePresentationStep(1, 5, 1)).toEqual({ page: 2, changed: true });
+    expect(resolvePresentationStep(5, 5, 1)).toEqual({ page: 5, changed: false });
+  });
+
+  it("页数未知时允许前进，但不会退到第 0 页", () => {
+    expect(resolvePresentationStep(3, null, 1)).toEqual({ page: 4, changed: true });
+    expect(resolvePresentationStep(1, null, -1)).toEqual({ page: 1, changed: false });
+  });
+
+  it("放映状态独立于主文档，退出后归零", () => {
+    resetPresentationState();
+    setPresentationState({ active: true, page: 3, pageCount: 9 });
+    expect(getPresentationState()).toEqual({ active: true, page: 3, pageCount: 9 });
+    resetPresentationState();
+    expect(getPresentationState()).toEqual({ active: false, page: 1, pageCount: null });
+  });
+
+  it("重置控制面时连排放映状态，避免测试间串味", () => {
+    setPresentationState({ active: true, page: 2, pageCount: 4 });
+    resetDocumentControlForTest();
+    expect(getPresentationState().active).toBe(false);
   });
 });

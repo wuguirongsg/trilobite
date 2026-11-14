@@ -13,10 +13,19 @@
  *   page/pageCount/scale/zoom/rotation/scroll/navigation/extra，没有 sheet 字段；
  *   `@file-viewer/renderer-spreadsheet` 只导出渲染函数与表格辅助函数，没有选表命令。
  *   `extra` 是渲染器私有通道，实测渲染器并未写入 sheet 信息。因此 S2 保持 blocked。
- * - **放映：无公开控制面**。`@file-viewer/renderer-pptx` 只导出渲染函数与
- *   `presentationRendererDefinition`；`presentation.slideshow.start/exit` 只是渲染器
- *   内置按钮的文案 key，模型无法触达。因此 S1 的"应用内放映"保持 blocked，
- *   同切片的"指定页讲解"不受影响。
+ * - **放映：可用，但走应用自建视图**。渲染器没有 `enterSlideshow()` 命令
+ *   （`@file-viewer/renderer-pptx` 只导出渲染函数与 `presentationRendererDefinition`，
+ *   `presentation.slideshow.start/exit` 只是内置按钮的文案 key）。但放映所需的零件
+ *   全在公开契约里：`fitToView({mode:'contain'})` 让一页填满、`applyViewState({page})`
+ *   精确到页并返回应用后状态、`toolbar:false` 只隐藏工具栏按钮。
+ *   后者已核对实现：`normalizeFileViewerToolbar` 在 `toolbar === false` 时仅把
+ *   download/print/exportHtml/zoom/search/theme 归一化为 false，硬阻断只走
+ *   `toolbar.permissions`，所以关工具栏不影响 controller API。
+ *   因此放映做成应用自己的全屏视图（PresentOverlay），不改渲染器、不碰私有 DOM；
+ *   与渲染器原生放映的差别只在过渡动效。
+ *
+ * 上面的结论若被上游更新推翻，只需改 `DOCUMENT_CAPABILITIES` 并补一条测试，
+ * 不要在别处散落判断。
  *
  * 上面的结论若被上游更新推翻，只需改 `DOCUMENT_CAPABILITIES` 并补一条测试，
  * 不要在别处散落判断。
@@ -31,7 +40,8 @@ export interface DocumentCapabilities {
 export const DOCUMENT_CAPABILITIES: DocumentCapabilities = {
   page: true,
   sheet: false,
-  presentation: false,
+  // 放映由应用自建视图提供（见头注释），不是渲染器命令。
+  presentation: true,
 };
 
 export interface DocumentState {
@@ -149,6 +159,7 @@ export function getDocumentState(): DocumentState | null {
 
 export function resetDocumentControlForTest(): void {
   current = null;
+  resetPresentationState();
 }
 
 /**
@@ -199,4 +210,51 @@ export async function goToPage(page: number, expectedRevision?: number): Promise
     pageCount: state.pageCount ?? undefined,
     revision: state.revision,
   };
+}
+
+
+/**
+ * 放映状态。
+ *
+ * 放映用**独立的 FileViewer 实例**（全屏 overlay），不注册成 current：
+ * 注册会顶掉主文档的 handle，退出后 documentControl 就指向一个已卸载的实例。
+ * 所以放映状态单独维护，主文档状态保持不变。
+ */
+export interface PresentationState {
+  active: boolean;
+  page: number;
+  pageCount: number | null;
+}
+
+let presentation: PresentationState = { active: false, page: 1, pageCount: null };
+
+export function getPresentationState(): PresentationState {
+  return { ...presentation };
+}
+
+export function setPresentationState(next: Partial<PresentationState>): PresentationState {
+  presentation = { ...presentation, ...next };
+  return { ...presentation };
+}
+
+export function resetPresentationState(): void {
+  presentation = { active: false, page: 1, pageCount: null };
+}
+
+/**
+ * 计算翻页目标并夹在有效区间内。
+ *
+ * 抽成纯函数：它决定「到头了要不要停」，边界最容易在组件里写错；而组件本身在
+ * jsdom 里渲染不了（渲染器依赖 worker 与 canvas），只能这样测。
+ */
+export function resolvePresentationStep(
+  page: number,
+  pageCount: number | null,
+  delta: number,
+): { page: number; changed: boolean } {
+  const upper = pageCount !== null && pageCount > 0 ? pageCount : null;
+  let target = page + delta;
+  if (target < 1) target = 1;
+  if (upper !== null && target > upper) target = upper;
+  return { page: target, changed: target !== page };
 }

@@ -1,16 +1,18 @@
-import { Copy, ExternalLink } from "lucide-react";
+import { Copy, ExternalLink, Play } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
 import { copySpreadsheetSelection, installSpreadsheetClipboard } from "../../lib/spreadsheetClipboard";
 import {
+  getDocumentState,
   registerDocumentHandle,
   unregisterDocumentHandle,
   updateDocumentViewState,
   type DocumentHandle,
 } from "../../lib/documentControl";
 import { ExternalFileCard } from "./ExternalFileCard";
+import { PresentationOverlay } from "./PresentationOverlay";
 
 // 懒加载：file-viewer 及其 office 渲染器体积较大，仅在打开文档时按需加载（REQ-83）。
 const FileViewer = lazy(() => import("@file-viewer/react"));
@@ -45,6 +47,10 @@ export function DocumentPreview() {
   const [failed, setFailed] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  const [presenting, setPresenting] = useState(false);
+
+  // 放映只对演示文稿有意义；其它格式不显示入口，避免点了报错。
+  const isPresentation = /\.pptx?$/i.test(current?.name ?? "");
 
   // 每次加载（换文件或内容变化）都是新的文档实例：旧实例的动作不转交新实例执行。
   const documentId = useMemo(
@@ -104,6 +110,7 @@ export function DocumentPreview() {
   useEffect(() => {
     setOpenError(null);
     setCopyNote(null);
+    setPresenting(false);
   }, [relativePath]);
 
   // 提示 4 秒后自动消失，避免顶栏长期占用。
@@ -162,10 +169,22 @@ export function DocumentPreview() {
               (openError ? t("workspace_fs.open_external_failed", { error: openError }) : "")}
           </div>
         )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {isPresentation && (
+            <button
+              type="button"
+              title={t("workspace_fs.present_hint")}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+              onClick={() => setPresenting(true)}
+            >
+              <Play size={14} aria-hidden="true" />
+              {t("workspace_fs.present")}
+            </button>
+          )}
         <button
           type="button"
           title={t("workspace_fs.copy_selection_hint")}
-          className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
           onClick={() => {
             void handleCopySelection();
           }}
@@ -194,6 +213,7 @@ export function DocumentPreview() {
           <ExternalLink size={14} aria-hidden="true" />
           {t("workspace_fs.open_external")}
         </button>
+        </div>
       </div>
       <div className="flex-1 min-h-0">
         <Suspense fallback={loading}>
@@ -212,6 +232,16 @@ export function DocumentPreview() {
           />
         </Suspense>
       </div>
+
+      {presenting && buffer && (
+        <PresentationOverlay
+          buffer={buffer}
+          name={current.name}
+          startPage={getDocumentState()?.page ?? 1}
+          pageCount={getDocumentState()?.pageCount ?? null}
+          onExit={() => setPresenting(false)}
+        />
+      )}
     </div>
   );
 }
