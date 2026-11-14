@@ -415,8 +415,23 @@ class CompanionBProcessor:
         yield {"type": "done"}
 
     def _context_envelope(self, conversation_id: str, trigger: dict) -> dict:
+        from tlb_agent.core.companion_agenda import build_agenda, pick_focus
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
+
+        def _agenda(current_goal_id: str | None = None) -> list[dict]:
+            """未结束目标的宏观议程，按调度顺序（priority DESC）给出。
+
+            ``goal_agenda`` 在单目标会话里必须只有当前目标（会话隔离约束，
+            由 test_companion_goal_conversations 锁定），所以宏观视野单独走
+            ``goal_overview``：只读投影，不改任何写入路径与权限。会话规则里
+            「不能改别的目标」照旧生效——看得见不等于管得着。
+            """
+            return build_agenda(
+                goals,
+                [g for g in goals.snapshot()['goals'] if g['status'] not in {'ended', 'completed'}],
+                current_goal_id=current_goal_id,
+            )
         from tlb_agent.core.companion_goal_conversations import goal_for_conversation
         goal = goal_for_conversation(goals, conversation_id)
         if goal:
@@ -427,7 +442,8 @@ class CompanionBProcessor:
             history = self.store.goal_context(goal['goal_id'], goal['phase_id'], through_rowid=rowid)
             return {'trigger': {'source': trigger['sender'], 'channel': trigger['channel'], 'task_id': trigger['task_id'],
                                 'message_id': trigger['message_id']},
-                    'goal_agenda': [goal], 'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
+                    'goal_agenda': [goal], 'goal_overview': _agenda(goal['goal_id']),
+                    'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
                     'work_ledger': WorkLedger(goals).context(goal['goal_id'], goal['phase_id']),
                     'working_procedure': ProcedureStore(goals).current(goal['goal_id'], goal['phase_id']),
                     'management_context': management_context(goals, goal, through_rowid=rowid),
@@ -447,9 +463,19 @@ class CompanionBProcessor:
         tasks = [t for t in self.store.recent_tasks(conversation_id) if t.get("origin") != "desire"
                  and goals.task_is_current(t["task_id"]) and not goals.task_link(t["task_id"])]
         desire = self.desires.state()
-        goal_agenda = [{k: g[k] for k in ("goal_id", "phase_id", "source", "statement", "success_signal", "status", "reason", "cycle_no")}
-                       for g in goals.snapshot()["goals"] if g["status"] not in {"ended", "completed"}]
-        focus = next((g for g in goal_agenda if g["status"] == "active"), goal_agenda[-1])
+        goal_agenda = _agenda()
+        focus = pick_focus(goal_agenda)
+        if focus is None:  # 没有未结束目标时，B 仍需要一个可用的 desire 形状
+            source_goal = goal or {}
+            focus = {key: source_goal.get(key) for key in ("goal_id", "phase_id", "source", "statement",
+                                                           "success_signal", "status", "reason", "cycle_no",
+                                                           "priority", "stage")}
+            focus["goal_id"] = focus.get("goal_id") or ""
+            focus["statement"] = focus.get("statement") or ""
+            focus["success_signal"] = focus.get("success_signal") or ""
+            focus["status"] = focus.get("status") or "idle"
+            focus["reason"] = focus.get("reason") or ""
+            focus["source"] = focus.get("source") or "default"
         desire = {**desire, "desire_id": focus["goal_id"], "statement": focus["statement"],
                   "why_now": "用户设定" if focus["source"] == "user" else "固定的系统改进目标",
                   "success_signal": focus["success_signal"], "cycle_no": focus["cycle_no"],
@@ -462,6 +488,7 @@ class CompanionBProcessor:
             "trigger": {"source": trigger["sender"], "channel": trigger["channel"],
                         "task_id": trigger["task_id"], "message_id": trigger["message_id"]},
             "goal_agenda": goal_agenda[:12],
+            "goal_overview": goal_agenda[:12],
             "messages": [{"source": message["sender"], "channel": message["channel"],
                           "task_id": message["task_id"], "kind": message["kind"],
                           "content": message["content"][:2000]} for message in context],

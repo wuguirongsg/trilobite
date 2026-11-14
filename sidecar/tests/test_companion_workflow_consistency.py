@@ -135,3 +135,40 @@ def test_dispatch_tool_rejects_a_different_node_identity(env):
                 await tool.ainvoke({'node_id': 'another-step', 'message': '做另一项工作', 'project_id': 'project-1'})
     asyncio.run(send())
     assert controller.messages.recent_tasks(conversation_id(goal['goal_id'])) == []
+
+
+
+def test_context_payload_carries_goal_overview(env):
+    """自主循环的宏观视野必须真的进 payload。
+
+    ``_context_envelope`` 只服务会话式路径；自主循环走 ``context_payload``。
+    只改前者会让「开视野」在真正需要它的地方完全不生效。
+    """
+    controller, runtime, initial, _ = env
+    goal = runtime.store.goal(initial['goal_id'])
+    node = next(iter(runtime.store.nodes(goal['goal_id'])), None)
+    payload = runtime.context_payload(goal, node, [])
+
+    assert 'goal_overview' in payload
+    overview = payload['goal_overview']
+    assert overview, "议程不应为空"
+    current = [g for g in overview if g['is_current']]
+    assert len(current) == 1 and current[0]['goal_id'] == goal['goal_id']
+    for item in overview:
+        assert "priority" in item and "state" in item and "cost" in item
+
+
+def test_review_context_drops_goal_overview(env):
+    """复审只看当前契约：跨目标全景不进复审上下文。
+
+    这不是遗漏——复审要判断的是「这个节点的证据够不够」，别的目标的优先级
+    与成本对它没有信息增益，带进去只会稀释证据窗口。
+    """
+    from tlb_agent.core.companion_review_context import review_context
+    controller, runtime, initial, _ = env
+    goal = runtime.store.goal(initial['goal_id'])
+    node = next(iter(runtime.store.nodes(goal['goal_id'])), None)
+    payload = runtime.context_payload(goal, node, [])
+
+    assert 'goal_overview' in payload
+    assert 'goal_overview' not in review_context(payload)

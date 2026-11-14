@@ -386,7 +386,16 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
         decisions = GoalDecisionStore(self.store.db_path)
         from tlb_agent.core.companion_work_ledger import WorkLedger
+        from tlb_agent.core.companion_agenda import build_agenda
+        # 只读宏观视野：B 判断「排序对不对 / 代价是否过大 / 有没有跑偏」需要
+        # 别的目标在同一张表里可比。这不会放开权限——当前目标仍是唯一的操作对象。
+        overview = build_agenda(
+            self.store,
+            [g for g in self.store.snapshot()['goals'] if g['status'] not in {'ended', 'completed'}],
+            current_goal_id=goal['goal_id'],
+        )
         return {"source": "b_goal_runtime", "goal": goal, "current_node": node, 'runtime_state': summary(state),
+                   "goal_overview": overview,
                    "work_ledger": WorkLedger(self.store).context(goal['goal_id'], goal['phase_id']),
                    "management_context": management_context(self.store, goal),
                    "working_procedure": self.procedures.current(goal['goal_id'], goal['phase_id']),

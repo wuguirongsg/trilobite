@@ -24,6 +24,14 @@ GOAL_GUIDE = (
     '无事保持已登记等待，不制造任务或催问；公开结果、依据、决定与下一步，不输出隐藏思维链。'
 ) + B_DIALOGUE_GUIDE
 
+# 宏观视野的说明只在真的给了 ``goal_overview`` 时追加：通用契约要短，
+# 字段语义属于「用到了才需要」的局部知识，塞进 GOAL_GUIDE 会挤掉更重要的约束。
+OVERVIEW_GUIDE = (
+    'goal_overview是全部未结束目标的只读视图：priority决定先后，state为legal_wait是合法等待'
+    '（等证据/排期/资源/用户决定），不是卡住；stalled才是该动没动。cost的measured_runs为0表示'
+    '这些轮次未结算成本，不能读成没花钱。看得见不等于管得着：仍只处理当前目标，改别的目标只能提修订给用户。'
+)
+
 PURPOSE_GUIDES = {
     'plan': '本轮调查与拆解；形成有完成标准、项目、依据和依赖的计划，不先实现整个目标。'
             '步骤通常交A，适合自己处理时可选executor=b，按需说明理由；depends_on表示执行依赖，parent_id仅分层。'
@@ -102,4 +110,6 @@ def goal_guide(goal, purpose, payload=None):
         guide += DEFAULT_IMPROVEMENT_GUIDE
     if (payload or {}).get('human_decisions'):
         guide += CHANGE_GUIDE
+    if 'goal_overview' in (payload or {}):
+        guide += OVERVIEW_GUIDE
     return guide
