@@ -7,6 +7,14 @@ import {
 } from "./appControl";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
+import {
+  DOCUMENT_CAPABILITIES,
+  getDocumentState,
+  getPresentationState,
+  goToPage,
+  requestPresentation,
+  resolvePresentationStep,
+} from "./documentControl";
 
 export interface ActionOutcome {
   status: Exclude<ActionStatus, "accepted">;
@@ -28,6 +36,7 @@ const VIEWS = new Set<AppView>([
 const SUPPORTED_ACTIONS = [
   "navigation.open_view",
   "workspace.open_file",
+  "document.control",
   "settings.open_tab",
   "voice.speak_text",
 ];
@@ -39,6 +48,13 @@ function outcome(
   result?: Record<string, unknown>,
 ): ActionOutcome {
   return { status, code, summary, result };
+}
+
+/** 把文档控制面的错误码映射成回执码：页面越界属参数问题，不是「未就绪」。 */
+function pageChangeCode(result: { code?: string }): ReceiptCode {
+  if (result.code === "revision_conflict") return "revision_conflict";
+  if (result.code === "page_out_of_range") return "invalid_args";
+  return "not_ready";
 }
 
 function wouldLeaveWorkspace(nextView: string | undefined): boolean {
@@ -64,6 +80,76 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
   }
 
   switch (action.actionType) {
+    case "document.control": {
+      const kind = String(action.args.action ?? "");
+      const page = typeof action.args.page === "number" ? action.args.page : null;
+
+      if (kind === "present") {
+        const state = getDocumentState();
+        if (!state) {
+          return outcome("rejected", "not_found", "no document is open");
+        }
+        if (!DOCUMENT_CAPABILITIES.presentation) {
+          return outcome("rejected", "unsupported", "this build cannot present documents");
+        }
+        if (page !== null && state.pageCount !== null && page > state.pageCount) {
+          return outcome("rejected", "invalid_args", `document has only ${state.pageCount} pages`);
+        }
+        // 放映要渲染新实例再逐页到位，bridge 这一轮等不到结果；
+        // 因此回执只声明「请求已送达」，页号由放映视图自己的到页确认负责。
+        requestPresentation({ type: "present", page });
+        return outcome(
+          "completed",
+          "ok",
+          "presentation requested; the viewer confirms the page",
+          { presentation_requested: true },
+        );
+      }
+
+      if (kind === "exit_present") {
+        requestPresentation({ type: "exit" });
+        return outcome("completed", "ok", "presentation exit requested");
+      }
+
+      if (kind === "next" || kind === "prev") {
+        const delta = kind === "next" ? 1 : -1;
+        if (getPresentationState().active) {
+          requestPresentation({ type: "step", delta });
+          return outcome("completed", "ok", "page step requested while presenting");
+        }
+        const state = getDocumentState();
+        if (!state) {
+          return outcome("rejected", "not_found", "no document is open");
+        }
+        const target = resolvePresentationStep(state.page ?? 1, state.pageCount, delta);
+        if (!target.changed) {
+          return outcome("completed", "ok", "already at the requested boundary");
+        }
+        const moved = await goToPage(target.page, state.revision);
+        if (!moved.ok) {
+          return outcome("rejected", pageChangeCode(moved), moved.summary ?? "page change was not confirmed");
+        }
+        return outcome("completed", "ok", `showing page ${target.page}`);
+      }
+
+      if (kind === "show_page") {
+        const state = getDocumentState();
+        if (!state) {
+          return outcome("rejected", "not_found", "no document is open");
+        }
+        if (page === null) {
+          return outcome("rejected", "invalid_args", "show_page requires page");
+        }
+        const moved = await goToPage(page, state.revision);
+        if (!moved.ok) {
+          return outcome("rejected", pageChangeCode(moved), moved.summary ?? "page change was not confirmed");
+        }
+        return outcome("completed", "ok", `showing page ${page}`);
+      }
+
+      return outcome("rejected", "invalid_args", "document action is not registered");
+    }
+
     case "voice.speak_text": {
       const { speakAgentText } = await import("./voice/controller");
       const controller = new AbortController();

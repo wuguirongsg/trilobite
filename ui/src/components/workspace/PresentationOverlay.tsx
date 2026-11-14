@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import {
   resolvePresentationStep,
   setPresentationState,
+  subscribePresentationRequests,
   type DocumentHandle,
 } from "../../lib/documentControl";
 
@@ -85,6 +86,16 @@ export function PresentationOverlay({ buffer, name, startPage, pageCount, onExit
       void goTo(next.page);
     },
     [goTo, page, total],
+  );
+
+  // 动作请求的翻页（document.control 的 next/prev）交给放映视图执行，
+  // 这样模型与键盘走同一条到页确认路径。
+  useEffect(
+    () =>
+      subscribePresentationRequests((request) => {
+        if (request.type === "step") step(request.delta);
+      }),
+    [step],
   );
 
   useEffect(() => {

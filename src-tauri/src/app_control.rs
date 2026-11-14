@@ -1053,6 +1053,7 @@ fn validate_action(
 const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>)] = &[
     ("navigation.open_view", validate_open_view),
     ("workspace.open_file", validate_open_file),
+    ("document.control", validate_document_control),
     ("settings.open_tab", validate_settings_tab),
     ("voice.speak_text", validate_speech),
 ];
@@ -1086,6 +1087,32 @@ fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
     match args.get("tone").and_then(Value::as_str) {
         Some("自然" | "疑问" | "惊喜" | "轻松" | "认真") => Ok(()),
         _ => Err("speech tone is not registered"),
+    }
+}
+
+/// 文档翻页与放映。这两个能力原先只能靠桌面自动化触达，因此也最容易被绕过；
+/// 校验只拦明显非法输入，真正的到页确认由界面回执承担。
+fn validate_document_control(args: &Map<String, Value>) -> Result<(), &'static str> {
+    for key in args.keys() {
+        if !matches!(key.as_str(), "action" | "page") {
+            return Err("document.control accepts only action and page");
+        }
+    }
+    let action = match args.get("action").and_then(Value::as_str) {
+        Some(action) => action,
+        None => return Err("action is required"),
+    };
+    let allowed = ["show_page", "present", "exit_present", "next", "prev"];
+    if !allowed.contains(&action) {
+        return Err("document action is not registered");
+    }
+    match args.get("page") {
+        Some(value) => match value.as_u64() {
+            Some(page) if page >= 1 => Ok(()),
+            _ => Err("page must be a positive integer"),
+        },
+        None if action == "show_page" => Err("show_page requires page"),
+        None => Ok(()),
     }
 }
 
@@ -1418,6 +1445,42 @@ mod tests {
             "expiresAt": iso(now + Duration::minutes(2)),
             "target": {"uiInstanceId": "ui-1"},
         })
+    }
+
+    #[test]
+    fn document_control_rejects_malformed_arguments() {
+        let mut args = Map::new();
+        assert!(
+            validate_document_control(&args).is_err(),
+            "action is required"
+        );
+
+        args.insert("action".into(), Value::String("slideshow".into()));
+        assert!(
+            validate_document_control(&args).is_err(),
+            "unknown actions must not reach the UI"
+        );
+
+        args.insert("action".into(), Value::String("show_page".into()));
+        assert!(
+            validate_document_control(&args).is_err(),
+            "show_page without page is meaningless"
+        );
+
+        args.insert("page".into(), Value::String("3".into()));
+        assert!(
+            validate_document_control(&args).is_err(),
+            "page must be numeric"
+        );
+
+        args.insert("page".into(), Value::from(3));
+        assert!(validate_document_control(&args).is_ok());
+
+        args.insert("extra".into(), Value::from(1));
+        assert!(
+            validate_document_control(&args).is_err(),
+            "unknown keys are rejected rather than ignored"
+        );
     }
 
     #[test]

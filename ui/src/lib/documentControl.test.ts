@@ -6,11 +6,15 @@ import {
   goToPage,
   registerDocumentHandle,
   resetDocumentControlForTest,
+  resetPresentationRequestsForTest,
   resetPresentationState,
+  requestPresentation,
   resolvePresentationStep,
   setPresentationState,
+  subscribePresentationRequests,
   unregisterDocumentHandle,
   updateDocumentViewState,
+  type PresentationRequest,
   type ViewerLikeState,
 } from "./documentControl";
 
@@ -173,5 +177,31 @@ describe("presentation", () => {
     setPresentationState({ active: true, page: 2, pageCount: 4 });
     resetDocumentControlForTest();
     expect(getPresentationState().active).toBe(false);
+  });
+});
+
+
+describe("presentation requests", () => {
+  beforeEach(() => {
+    resetPresentationRequestsForTest();
+  });
+
+  it("订阅者收到请求，退订后不再收到", () => {
+    const seen: PresentationRequest[] = [];
+    const unsubscribe = subscribePresentationRequests((request) => seen.push(request));
+    requestPresentation({ type: "present", page: 3 });
+    unsubscribe();
+    requestPresentation({ type: "exit" });
+    expect(seen).toEqual([{ type: "present", page: 3 }]);
+  });
+
+  it("单个订阅者抛错不影响其它订阅者", () => {
+    const seen: string[] = [];
+    subscribePresentationRequests(() => {
+      throw new Error("boom");
+    });
+    subscribePresentationRequests((request) => seen.push(request.type));
+    requestPresentation({ type: "step", delta: 1 });
+    expect(seen).toEqual(["step"]);
   });
 });

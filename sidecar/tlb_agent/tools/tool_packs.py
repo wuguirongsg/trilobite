@@ -170,6 +170,7 @@ from tlb_agent.tools.app_control import (  # noqa: E402
     open_workspace_file,
 )
 from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
+from tlb_agent.tools.document_control import document_control  # noqa: E402
 
 APP_PACK_PROMPT = (
     "## 应用内操作（本对话已加载）\n"
@@ -179,6 +180,18 @@ APP_PACK_PROMPT = (
     "必须按同一 actionId 查询，不得重发。intentLedger=unavailable 表示本轮没有运行身份，"
     "该动作不具备幂等保证。\n"
     "不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"
+)
+
+# 文档包要额外写明「翻页/放映有专用通道」。缺了这句，模型会转而用桌面自动化：
+# 先打开应用、取 PID、遍历元素树，再模拟按键——每一步都比应用自身接口慢一个数量级。
+APP_DOCUMENT_PROMPT = (
+    APP_PACK_PROMPT
+    + "\n\n## 文档控制\n"
+    "`document_control(action, page)` 是翻页与放映的唯一通道："
+    "show_page（到指定页）/ present（进入放映）/ exit_present / next / prev。\n"
+    "应用内翻页与放映不要用屏幕点击、按键模拟或 AX 遍历：那条路要拿 PID、遍历元素树，"
+    "一次往返接近一秒，而且只能靠元素变化猜结果。\n"
+    "工作表切换目前没有公开接口；需要时如实说明缺口，不要用点击标签页冒充成功。"
 )
 
 PACK_CATALOG: dict[str, ToolPack] = {
@@ -205,8 +218,8 @@ PACK_CATALOG: dict[str, ToolPack] = {
     "app_document": ToolPack(
         id="app_document",
         name="文档控制",
-        description="打开工作区文档并翻页 / 放映 / 选工作表（首期仅实现打开文件）",
-        tools=(app_inspect, open_workspace_file),
+        description="打开工作区文档，按指定页翻页与全屏放映（工作表切换暂无公开接口）",
+        tools=(app_inspect, open_workspace_file, document_control),
         keywords=(
             "ppt",
             "演示文稿",
@@ -217,7 +230,7 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "放映",
             "讲解文档",
         ),
-        prompt=APP_PACK_PROMPT,
+        prompt=APP_DOCUMENT_PROMPT,
         auto_preload=False,
         supported_tiers=("full",),
         catalog_detail="summary",

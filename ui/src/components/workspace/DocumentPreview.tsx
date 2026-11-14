@@ -7,6 +7,7 @@ import { copySpreadsheetSelection, installSpreadsheetClipboard } from "../../lib
 import {
   getDocumentState,
   registerDocumentHandle,
+  subscribePresentationRequests,
   unregisterDocumentHandle,
   updateDocumentViewState,
   type DocumentHandle,
@@ -48,6 +49,22 @@ export function DocumentPreview() {
   const [openError, setOpenError] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
   const [presenting, setPresenting] = useState(false);
+  const [presentStartPage, setPresentStartPage] = useState(1);
+
+  // 文档动作与放映视图不在同一棵树里：订阅请求通道，把 present/exit 转成界面状态。
+  // request.page 为空时从当前页开始，这样「放映这一页」不需要模型先读一次页号。
+  useEffect(
+    () =>
+      subscribePresentationRequests((request) => {
+        if (request.type === "present") {
+          setPresentStartPage(request.page ?? getDocumentState()?.page ?? 1);
+          setPresenting(true);
+        } else if (request.type === "exit") {
+          setPresenting(false);
+        }
+      }),
+    [],
+  );
 
   // 放映只对演示文稿有意义；其它格式不显示入口，避免点了报错。
   const isPresentation = /\.pptx?$/i.test(current?.name ?? "");
@@ -237,7 +254,7 @@ export function DocumentPreview() {
         <PresentationOverlay
           buffer={buffer}
           name={current.name}
-          startPage={getDocumentState()?.page ?? 1}
+          startPage={presentStartPage}
           pageCount={getDocumentState()?.pageCount ?? null}
           onExit={() => setPresenting(false)}
         />

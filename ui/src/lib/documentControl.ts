@@ -258,3 +258,42 @@ export function resolvePresentationStep(
   if (upper !== null && target > upper) target = upper;
   return { page: target, changed: target !== page };
 }
+
+
+/**
+ * 放映/翻页请求通道。
+ *
+ * 动作处理（appActions）与放映视图（PresentationOverlay）不在同一棵 React 树里：
+ * 前者是全局 bridge，后者挂在 DocumentPreview 下。用极小订阅通道把请求送过去，
+ * 比让 bridge 持有组件引用稳定——组件卸载后引用会悬空，而订阅者有明确的生命周期。
+ */
+export type PresentationRequest =
+  | { type: "present"; page: number | null }
+  | { type: "exit" }
+  | { type: "step"; delta: number };
+
+type PresentationListener = (request: PresentationRequest) => void;
+
+const presentationListeners = new Set<PresentationListener>();
+
+export function subscribePresentationRequests(listener: PresentationListener): () => void {
+  presentationListeners.add(listener);
+  return () => {
+    presentationListeners.delete(listener);
+  };
+}
+
+export function requestPresentation(request: PresentationRequest): void {
+  // 单个订阅者抛错不能打断其它订阅者，更不能影响调用方——动作回执仍要照常返回。
+  for (const listener of [...presentationListeners]) {
+    try {
+      listener(request);
+    } catch {
+      // 订阅者自身的渲染错误由它自己负责，这里不回抛。
+    }
+  }
+}
+
+export function resetPresentationRequestsForTest(): void {
+  presentationListeners.clear();
+}
