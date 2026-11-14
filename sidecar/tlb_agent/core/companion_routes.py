@@ -522,3 +522,51 @@ async def resume_task(body: HostTaskControl, x_tlb_host_token: str | None = Head
     else:
         get_companion_b_processor().kick(parent)
     return {"task": resumed}
+
+
+
+class JudgeRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    apply: bool = False
+    min_interval: int | None = None
+
+
+@router.post("/judge/run")
+async def run_macro_judge(body: JudgeRunRequest | None = None,
+                          x_tlb_host_token: str | None = Header(None)) -> dict:
+    """触发一次宏观判定。
+
+    ``apply`` 默认 False：判决书落库，但不执行任何动作。灰测期就该这样跑，
+    用真实分布定阈值，而不是先放权再回头看误停率。
+    """
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_judge import run_judge
+
+    goals = CompanionGoalStore(get_companion_desire_store().db_path)
+    request = body or JudgeRunRequest()
+    kwargs = {"apply": request.apply}
+    if request.min_interval is not None:
+        kwargs["min_interval"] = request.min_interval
+    outcome = await run_judge(goals, **kwargs)
+    return outcome.model_dump()
+
+
+@router.get("/judge/reports")
+def read_judge_reports(limit: int = Query(20, ge=1, le=100),
+                       x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_judge import JudgeStore
+
+    goals = CompanionGoalStore(get_companion_desire_store().db_path)
+    return {"reports": JudgeStore(goals).recent(limit=limit)}
+
+
+@router.get("/judge/actions")
+def read_judge_actions(limit: int = Query(20, ge=1, le=100),
+                       x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    from tlb_agent.core.companion_judge_actions import recent_actions
+
+    goals = CompanionGoalStore(get_companion_desire_store().db_path)
+    return {"actions": recent_actions(goals, limit=limit)}

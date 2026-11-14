@@ -18,6 +18,9 @@ from tlb_agent.core import companion_goal_phases as phases
 from tlb_agent.core import companion_scheduling as scheduling
 
 DEFAULT_GOAL_ID = "companion:system-improvement"
+# 优先级的合法取值域。产品默认目标长期用 -100（最低），任何更窄的校验都会
+# 让它连「恢复原值」都做不到。
+PRIORITY_MIN, PRIORITY_MAX = -100, 100
 DEFAULT_STATEMENT = "基于主智能体真实对话与执行中暴露的问题，持续改进 Trilobite。"
 DEFAULT_SUCCESS = "每个改进都有运行证据、明确问题、可复现验证和结果评估；无新证据时保持观察。"
 
@@ -214,6 +217,45 @@ class CompanionGoalStore:
                     conn.execute("UPDATE companion_goal_nodes SET goal_version=? WHERE goal_id=?", (version + 1, goal_id))
                     conn.execute("UPDATE companion_goal_task_links SET goal_version=? WHERE goal_id=?", (version + 1, goal_id))
             self.event(conn, goal_id, "proposed" if proposal_message_id else "user_saved", {"version": version})
+        return self.goal(goal_id)
+
+    def set_priority(self, goal_id: str, priority: int, reason: str, *,
+                     expected_version: int | None = None) -> dict:
+        """只改调度优先级，不动声明、不动计划、不归档 phase。
+
+        刻意不复用 ``save_user``：那条路径在内容变化时会归档 phase 并取消全部
+        节点，用来改一个排序权重等于拿重锤砸钉子。这里只更新 priority 与
+        version（version 必须递增，否则在途 run 的版本门会认错目标）。
+
+        取值范围 ``-100..100``：产品默认目标长期使用 -100，任何更窄的校验都会
+        让它连「恢复原值」都做不到（真实踩过）。
+        """
+        try:
+            value = int(priority)
+        except (TypeError, ValueError):
+            raise ValueError("invalid_priority") from None
+        if not PRIORITY_MIN <= value <= PRIORITY_MAX:
+            raise ValueError("priority_out_of_range")
+        now = time.time()
+        with self.connect() as conn:
+            if expected_version is None:
+                changed = conn.execute(
+                    "UPDATE companion_goals SET priority=?,version=version+1,updated_at=? "
+                    "WHERE goal_id=? AND status NOT IN ('ended','completed')",
+                    (value, now, goal_id),
+                ).rowcount
+            else:
+                changed = conn.execute(
+                    "UPDATE companion_goals SET priority=?,version=version+1,updated_at=? "
+                    "WHERE goal_id=? AND version=? AND status NOT IN ('ended','completed')",
+                    (value, now, goal_id, int(expected_version)),
+                ).rowcount
+            if changed != 1:
+                raise ValueError("goal_version_conflict")
+            row = conn.execute("SELECT version FROM companion_goals WHERE goal_id=?",
+                               (goal_id,)).fetchone()
+            self.event(conn, goal_id, "priority_changed",
+                       {"priority": value, "version": row[0], "reason": reason[:400]})
         return self.goal(goal_id)
 
     @staticmethod

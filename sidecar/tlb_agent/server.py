@@ -130,6 +130,40 @@ async def _prune_chat_run_events_forever() -> None:
         await asyncio.sleep(24 * 3600)
 
 
+def _macro_judge_once() -> dict:
+    """每日宏观体检：只出判决书，不执行动作。
+
+    刻意固定 ``apply=False``：定时任务没人看着，一旦自动改优先级或暂停目标，
+    出了错也没人当场发现。放权的前提是先有一段时间的真实分布，而不是反过来。
+    """
+    import asyncio as _asyncio
+
+    from tlb_agent.core.companion_desires import get_companion_desire_store
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+    from tlb_agent.core.companion_judge import run_judge
+
+    goals = CompanionGoalStore(get_companion_desire_store().db_path)
+    outcome = _asyncio.run(run_judge(goals, apply=False))
+    if outcome.ran and outcome.report:
+        logger.info(
+            "macro judge report",
+            extra={"trigger": outcome.trigger, "status": outcome.status,
+                   "verdicts": len(outcome.report.verdicts)},
+        )
+    return outcome.model_dump(mode="json")
+
+
+async def _macro_judge_forever() -> None:
+    """启动后先等 10 分钟（避开启动争抢），之后每 24 小时一次。"""
+    await asyncio.sleep(600)
+    while True:
+        try:
+            await asyncio.to_thread(_macro_judge_once)
+        except Exception:
+            logger.warning("macro judge failed", exc_info=True)
+        await asyncio.sleep(24 * 3600)
+
+
 def _backfill_chat_run_cost() -> dict:
     """补算历史 run 的成本列。
 
@@ -174,6 +208,13 @@ async def _lifespan(_app: FastAPI):
         backfill_task.add_done_callback(_BACKGROUND_TASKS.discard)
     except Exception:
         logger.warning("chat run cost backfill kickoff skipped", exc_info=True)
+    # 宏观体检与裁剪同一节奏：只出判决书，不执行动作。
+    try:
+        judge_task = asyncio.create_task(_macro_judge_forever())
+        _BACKGROUND_TASKS.add(judge_task)
+        judge_task.add_done_callback(_BACKGROUND_TASKS.discard)
+    except Exception:
+        logger.warning("macro judge kickoff skipped", exc_info=True)
     try:
         from tlb_agent.core.companion_b import get_companion_b_processor
         from tlb_agent.core.companion_a import get_companion_a_processor

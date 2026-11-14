@@ -19,7 +19,7 @@ from tlb_agent.core.companion_goal_status import project
 AGENDA_FIELDS = (
     "goal_id", "phase_id", "source", "statement", "success_signal",
     "status", "stage", "reason", "cycle_no", "priority",
-    "next_wake_at", "last_scheduled_at", "inflight_run_id",
+    "next_wake_at", "last_scheduled_at", "inflight_run_id", "version",
 )
 
 _EMPTY_COST = {
