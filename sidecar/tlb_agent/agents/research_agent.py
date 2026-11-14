@@ -367,8 +367,7 @@ _LIGHT_TOOL_NAMES = frozenset({
     "get_current_time", "calculator",
     "list_dir", "read_file", "search_files",
     "write_file", "edit_file", "web_search",
-    "get_app_state", "get_app_config", "open_view", "open_workspace_file",
-    "open_settings_tab",
+    # 应用控制只在 full 档装配，低档位不再列这些名字（REQ-235）。
     "read_image",
     "capture_screen", "inspect_screen",
     "capture_camera", "inspect_camera",
@@ -446,8 +445,13 @@ def _request_tools(req: ChatRequest, tools: list) -> list:
     names = {tool.name for tool in tools}
     tools = tools + [tool for tool in build_speech_tools(req) if tool.name not in names]
     if req.origin == 'inner_b':
+        from tlb_agent.tools.app_inspect import background_app_read_tools
         from tlb_agent.tools.companion_tasks import build_companion_task_tools
         tools = tools + build_companion_task_tools(req.session_id)
+        # 应用控制已迁出常驻集合；B 仍需要只读感知当前位置与配置，
+        # 但只补这两个，不给导航、打开文件或切换设置。
+        names = {tool.name for tool in tools}
+        tools = tools + [t for t in background_app_read_tools() if t.name not in names]
     if req.tool_allowlist is not None:
         allowed = set(req.tool_allowlist)
         return [tool for tool in tools if tool.name in allowed]
@@ -656,17 +660,16 @@ def _build_capability_guidance(tools: list) -> str:
             "普通文字问答、仅写讲稿或仅操作演示不自动发声；用户要求静音/停止时立即遵守。"
         )
 
-    if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
+    if {"app_inspect", "open_workspace_file", "open_settings_tab", "open_view"} & names:
         parts = [
             "- **应用感知与导航**：用户要求打开页面、工作区文件或设置栏目时，"
-            "使用 get_app_state / open_view / open_workspace_file / open_settings_tab，"
-            "不要模拟点击。工具返回 needs_user 时表示有未保存内容，"
-            "不要当作已经打开。"
+            "使用 open_view / open_workspace_file / open_settings_tab，不要模拟点击。"
+            "工具返回 needs_user 时表示有未保存内容，不要当作已经打开。"
         ]
-        if "get_app_config" in names:
+        if "app_inspect" in names:
             parts.append(
-                "当用户询问当前大模型、Git、搜索引擎等配置状态，或需要排查配置问题时，"
-                "优先使用 get_app_config 读取当前已配置的状态与生效参数（脱敏），指出缺失或异常的配置项。"
+                "读取当前页面、打开的文件、设置栏目或配置状态用 app_inspect"
+                "（domain=state / config），它是只读的。"
             )
         lines.append(" ".join(parts))
 
@@ -1336,6 +1339,16 @@ def load_tool_pack(pack_id: str) -> str:
         return f"未知工具包 '{pack_id}'。可用：{', '.join(PACK_CATALOG)}"
     if pack_id in state["loaded_ids"]:
         return f"工具包 '{pack_id}' 已加载，可直接使用其工具。"
+    pack = PACK_CATALOG[pack_id]
+    tier = str(state.get("tier") or "full")
+    if tier not in pack.supported_tiers:
+        # 不能先说「已加载」再由装配器按白名单过滤掉：那会让模型以为工具已就绪，
+        # 实际一次都调不到（设计 5.4）。
+        return (
+            f"工具包 '{pack_id}' 在当前能力档位（{tier}）不可用："
+            f"它只在 {'/'.join(pack.supported_tiers)} 档装配。"
+            "需要这些能力请切换到支持该档位的模型。"
+        )
     state["loaded_ids"].add(pack_id)
     sections = pack_prompt_sections([pack_id])
     meta = get_pack_meta(pack_id) or {"id": pack_id, "name": pack_id}
@@ -1499,9 +1512,25 @@ def _get_model_tier() -> str:
     return "full"
 
 
+def _pack_allows_auto_preload(pack_id: str) -> bool:
+    """应用包默认不随关键词自动挂载（设计 5.3）。
+
+    只把包加进 ``PACK_CATALOG`` 不足以实现这个承诺：``match_pack_ids`` 会命中关键词，
+    预加载顺手就把整套应用工具塞进了上下文。所有自动挂载入口都必须过这一道。
+    """
+    from tlb_agent.tools.tool_packs import PACK_CATALOG
+
+    pack = PACK_CATALOG.get(pack_id)
+    return True if pack is None else pack.auto_preload
+
+
 def _preloaded_pack_ids_for_tier(user_text: str, tier: str) -> set[str]:
     """Return deterministic request-start packs for the model capability tier."""
-    matched = match_pack_ids(user_text)
+    matched = [
+        pack_id
+        for pack_id in match_pack_ids(user_text)
+        if _pack_allows_auto_preload(pack_id)
+    ]
     if tier == "full":
         if "logic" in matched:
             matched = ["logic"] + [pack_id for pack_id in matched if pack_id != "logic"]

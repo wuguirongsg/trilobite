@@ -6,7 +6,10 @@ def test_catalog_has_expected_groups():
     data = build_tools_catalog()
     ids = [g["id"] for g in data["groups"]]
     assert ids[0] == "core"
-    assert ids[1] == "app_control"
+    # 应用控制已迁至按需包，不再有常驻的 app_control 组（REQ-235）。
+    assert "app_control" not in ids
+    for pid in ("app_navigation", "app_document", "app_agent", "app_settings"):
+        assert f"pack:{pid}" in ids
     assert "auth_required" in ids
     for pid in ("academic", "media", "database"):
         assert f"pack:{pid}" in ids
@@ -15,23 +18,25 @@ def test_catalog_has_expected_groups():
     assert "conditional:project" in ids
 
 
-def test_app_control_group_contains_perception_and_navigation_tools():
+def test_app_control_lives_in_on_demand_packs():
     data = build_tools_catalog()
-    group = next(g for g in data["groups"] if g["id"] == "app_control")
-    assert group["name"] == "应用感知与操作"
-    assert group["kind"] == "always_on"
-    names = {t["name"] for t in group["tools"]}
-    expected = {
-        "get_app_state",
-        "get_app_config",
+    nav = next(g for g in data["groups"] if g["id"] == "pack:app_navigation")
+    assert nav["kind"] == "pack"
+    names = {t["name"] for t in nav["tools"]}
+    assert {
+        "app_inspect",
         "open_view",
         "open_workspace_file",
         "open_settings_tab",
-    }
-    assert expected.issubset(names)
-    config_tool = next(t for t in group["tools"] if t["name"] == "get_app_config")
-    assert "always_on" in config_tool["badges"]
-    assert "required" in config_tool["badges"]
+    }.issubset(names)
+    inspect = next(t for t in nav["tools"] if t["name"] == "app_inspect")
+    assert "on_demand" in inspect["badges"]
+
+    # 需要打开文件的任务不必加载整个导航包；设置包同样自带只读检查。
+    document = next(g for g in data["groups"] if g["id"] == "pack:app_document")
+    assert {"app_inspect", "open_workspace_file"} <= {t["name"] for t in document["tools"]}
+    settings = next(g for g in data["groups"] if g["id"] == "pack:app_settings")
+    assert {"app_inspect", "open_settings_tab"} <= {t["name"] for t in settings["tools"]}
 
 
 def test_core_contains_file_tools_and_load_tool_pack():

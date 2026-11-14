@@ -143,6 +143,13 @@ class ToolPack:
     tools: tuple[BaseTool, ...]
     keywords: tuple[str, ...]
     prompt: str
+    # 自动预加载开关。应用包设 False：只说「打开设置」「Agent」「PPT」不应挂载整套
+    # 应用工具，必须由模型显式 load_tool_pack（设计 5.3）。
+    auto_preload: bool = True
+    # 允许装配的额度档位。应用包首期只放行 full（设计 5.4）。
+    supported_tiers: tuple[str, ...] = ("full", "light", "tiny")
+    # 目录投影粒度。summary 表示目录里只留一行 ID+用途，不展开工具名与摘要。
+    catalog_detail: str = "full"
 
 
 def _mcp_registry_tools():
@@ -155,7 +162,88 @@ def _mcp_registry_tools():
     return (search_mcp_registry, draft_mcp_server, add_mcp_server_draft)
 
 
+# 应用控制改为按需包：四个包共享同一个 app_inspect 实例（设计 5.2/5.3），
+# 装配时按名称去重才不会因包顺序产生不同的说明。
+from tlb_agent.tools.app_control import (  # noqa: E402
+    open_settings_tab,
+    open_view,
+    open_workspace_file,
+)
+from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
+
+APP_PACK_PROMPT = (
+    "## 应用内操作（本对话已加载）\n"
+    "`app_inspect` 读取应用状态与配置；同包内的其它工具执行对应的前台操作。\n"
+    "每次调用返回 JSON：status / code / executionKnown / actionId / intentLedger。\n"
+    "status=accepted 表示已收件但界面尚未确认；executionKnown=false 表示可能已执行也可能没有，"
+    "必须按同一 actionId 查询，不得重发。intentLedger=unavailable 表示本轮没有运行身份，"
+    "该动作不具备幂等保证。\n"
+    "不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"
+)
+
 PACK_CATALOG: dict[str, ToolPack] = {
+    # 四个应用包默认不预加载（auto_preload=False），且首期只允许 full 档装配。
+    # 关键词仍用于 search_tools 发现，但「设置」「Agent」「PPT」这些词不应触发挂载。
+    "app_navigation": ToolPack(
+        id="app_navigation",
+        name="应用导航",
+        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目",
+        tools=(app_inspect, open_view, open_workspace_file, open_settings_tab),
+        keywords=(
+            "打开页面",
+            "打开设置",
+            "打开文件",
+            "应用状态",
+            "当前页面",
+            "app inspect",
+        ),
+        prompt=APP_PACK_PROMPT,
+        auto_preload=False,
+        supported_tiers=("full",),
+        catalog_detail="summary",
+    ),
+    "app_document": ToolPack(
+        id="app_document",
+        name="文档控制",
+        description="打开工作区文档并翻页 / 放映 / 选工作表（首期仅实现打开文件）",
+        tools=(app_inspect, open_workspace_file),
+        keywords=(
+            "ppt",
+            "演示文稿",
+            "幻灯片",
+            "excel",
+            "工作表",
+            "翻页",
+            "放映",
+            "讲解文档",
+        ),
+        prompt=APP_PACK_PROMPT,
+        auto_preload=False,
+        supported_tiers=("full",),
+        catalog_detail="summary",
+    ),
+    "app_agent": ToolPack(
+        id="app_agent",
+        name="会话控制",
+        description="Agent 页草稿 / 附件 / 会话模型与提交（首期仅实现打开页面）",
+        tools=(app_inspect, open_view),
+        keywords=("草稿", "附件", "会话模型", "思考档位", "发送消息"),
+        prompt=APP_PACK_PROMPT,
+        auto_preload=False,
+        supported_tiers=("full",),
+        catalog_detail="summary",
+    ),
+    "app_settings": ToolPack(
+        id="app_settings",
+        name="设置控制",
+        description="读取与修改应用设置字段（首期仅实现打开设置栏目）",
+        tools=(app_inspect, open_settings_tab),
+        keywords=("应用设置", "偏好设置", "主题", "界面语言", "模型配置"),
+        prompt=APP_PACK_PROMPT,
+        auto_preload=False,
+        supported_tiers=("full",),
+        catalog_detail="summary",
+    ),
     "mcp_registry": ToolPack(
         id="mcp_registry",
         name="MCP 服务目录",
@@ -416,6 +504,10 @@ def build_pack_catalog(loaded_ids: set[str]) -> str:
     for pack_id, pack in PACK_CATALOG.items():
         loaded = " [已加载]" if pack_id in loaded_ids else ""
         lines.append(f"- {pack_id}{loaded} — {pack.description}")
+        if pack.catalog_detail != "full":
+            # summary 投影：目录里只留一行 ID+用途，完整工具说明靠 search/load 按需取，
+            # 避免应用包把工具名与摘要每轮常驻在上下文里（设计 5.4）。
+            continue
         briefs: list[str] = []
         for tool in pack.tools:
             brief = _tool_brief(tool)
@@ -425,8 +517,12 @@ def build_pack_catalog(loaded_ids: set[str]) -> str:
 
 
 def _tools_for_pack(pack_id: str, tier: str) -> list[BaseTool]:
-    _ = tier
-    return list(PACK_CATALOG[pack_id].tools)
+    pack = PACK_CATALOG[pack_id]
+    if tier not in pack.supported_tiers:
+        # 装配兜底：低档位不放出未验收的工具。真正的「明确拒绝」在 load_tool_pack，
+        # 这里只是防止绕过 loader 的其他装配路径悄悄放行。
+        return []
+    return list(pack.tools)
 
 
 def tools_for_packs(pack_ids: list[str], tier: str = "full") -> list[BaseTool]:

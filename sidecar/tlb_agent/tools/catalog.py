@@ -84,14 +84,6 @@ def _base_meta_tools() -> list[BaseTool]:
     ]
 
 
-APP_CONTROL_TOOL_NAMES: frozenset[str] = frozenset({
-    "get_app_state",
-    "get_app_config",
-    "open_view",
-    "open_workspace_file",
-    "open_settings_tab",
-})
-
 # These session-bound tools cannot be instantiated for a settings request:
 # their factories inspect the trusted B conversation/goal database. Listing
 # metadata here grants no runtime scope and never creates a goal or run.
@@ -115,11 +107,10 @@ def build_tools_catalog() -> dict[str, Any]:
     """构建 full 档视角的只读工具目录（分组）。"""
     groups: list[dict[str, Any]] = []
 
-    app_control_tools = [t for t in ALWAYS_ON_EXTRA if t.name in APP_CONTROL_TOOL_NAMES]
     always_on = [
         t
         for t in ALWAYS_ON_EXTRA
-        if t.name not in AUTH_REQUIRED_TOOLS and t.name not in APP_CONTROL_TOOL_NAMES
+        if t.name not in AUTH_REQUIRED_TOOLS
     ]
     auth_tools = [t for t in ALWAYS_ON_EXTRA if t.name in AUTH_REQUIRED_TOOLS]
     plan_tools = list(PLAN_TOOLS) + build_conversation_plan_tools("__catalog__")
@@ -147,24 +138,6 @@ def build_tools_catalog() -> dict[str, Any]:
             "kind": "always_on",
             "description": "对话开始即挂载，Agent 随时可调用。",
             "tools": core_entries,
-        }
-    )
-
-    seen_app: set[str] = set()
-    app_control_entries: list[dict[str, Any]] = []
-    for tool in app_control_tools:
-        if tool.name in seen_app:
-            continue
-        seen_app.add(tool.name)
-        app_control_entries.append(_tool_entry(tool, _core_badges(tool.name)))
-
-    groups.append(
-        {
-            "id": "app_control",
-            "name": "应用感知与操作",
-            "kind": "always_on",
-            "description": "感知应用状态与配置，执行受监督的应用内导航与操作。",
-            "tools": app_control_entries,
         }
     )
 
