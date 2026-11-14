@@ -1,3 +1,5 @@
+[2026-11-14 22:55] FIX 署名规范从 AGENTS.md 迁回 Agent 自身提示词：删掉 AGENTS.md「智能体身份与提交署名」整节（身份邮箱、Co-authored 尾注属 Agent 自身属性，写进项目规则会被其他读该文件的智能体继承），改写进 `research_agent._CORE_SYSTEM_PROMPT` 第 9 条，full/tiny/light 三档复用故全档生效。验证：`tests/test_research_agent_dsml.py` 30 passed、`_SYSTEM_PROMPT` 3701 字符（断言 <4000）、version:check 0.4.80 一致；未验证真实对话中的自动尾注行为。0.4.79→0.4.80，提交 58d6dbcf。
+
 [2026-11-13 21:38] DECISION VERIFY/DESIGN 应用自操作方案复审：采纳动作身份/兼容/加载等约束，S1/S2依赖接口扩展阻塞；纠正当前handle无subscribe与bridge全局串行判断。仅源码与声明核查，更新设计/约束，未改代码/版本/Sprint/features → ../../docs/testing/2026-11-13-app-self-operation-design-review.md
 
 [2026-11-13 15:59] DECISION DESIGN/proposed 应用控制改为整体按需：4个领域接口复用既有search/load包，主Agent默认应用schema为0，原5常驻工具迁包，请求内复用/结束释放；语音另行按需适配、保留当前兼容。仅修订文档，版本/Sprint/features不变 → decisions/2026-11-13-app-self-operation.md
