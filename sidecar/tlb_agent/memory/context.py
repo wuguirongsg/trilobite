@@ -29,16 +29,32 @@ OVERVIEW_HEADER = MEMORY_HEADER
 OVERVIEW_FOOTER = MEMORY_FOOTER
 
 
+def pending_hint(store: CoreMemoryStore | None = None, *, budget: int = 3400) -> str:
+    """core 满仓时提示还有归纳结果没整合；窄预算档位不放这条，省字数。"""
+    if budget < 900:
+        return ""
+    try:
+        resolved = store or get_store()
+        count = len(resolved.read_pending())
+    except Exception:  # noqa: BLE001 - 提示不可用不影响对话
+        return ""
+    if count <= 0:
+        return ""
+    return f"（另有 {count} 条归纳结果因预算已满未整合，可用 write_memory 处理）"
+
+
 def format_memory_block(*, budget: int = 3400, store: CoreMemoryStore | None = None) -> str:
     """返回可直接拼进 system prompt 的长期记忆块；无内容时返回空串。"""
     try:
         resolved = store or get_store()
         text = resolved.render(budget_chars=budget).strip()
+        hint = pending_hint(resolved, budget=budget)
     except Exception:  # noqa: BLE001 - 记忆不可用不得影响对话
         return ""
     if not text:
         return ""
-    return f"{MEMORY_HEADER}\n{text}\n\n{MEMORY_FOOTER}"
+    body = f"{text}\n\n{hint}" if hint else text
+    return f"{MEMORY_HEADER}\n{body}\n\n{MEMORY_FOOTER}"
 
 
 def format_overview_block(

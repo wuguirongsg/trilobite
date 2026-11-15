@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import threading
@@ -145,7 +146,90 @@ class CoreMemoryStore:
             "core": [self.read(kind) for kind in CORE_KINDS],
             "daily_count": len(days),
             "latest_day": days[0] if days else None,
+            "pending_promote": len(self.read_pending()),
         }
+
+    # ---------------- promote 待整合队列 ----------------
+
+    def pending_path(self) -> Path:
+        return self.dir / "pending_promote.jsonl"
+
+    def read_pending(self) -> list[dict]:
+        """读取因 core 预算已满而暂存的条目；文件不存在即空队列。"""
+        target = self.pending_path()
+        if not target.exists():
+            return []
+        items: list[dict] = []
+        try:
+            lines = target.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        for line in lines:
+            payload_text = line.strip()
+            if not payload_text:
+                continue
+            try:
+                payload = json.loads(payload_text)
+            except json.JSONDecodeError:
+                continue  # 坏行不该拖垮整支队列
+            if not isinstance(payload, dict):
+                continue
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                continue
+            kind = payload.get("kind") if payload.get("kind") in CORE_KINDS else "memory"
+            items.append({"kind": kind, "text": text, "day": payload.get("day")})
+        return items
+
+    def write_pending(self, items: list[dict]) -> int:
+        """整队重写（回灌后移除已落地条目）；空队列删除文件。"""
+        target = self.pending_path()
+        cleaned: list[dict] = []
+        for item in items or []:
+            text = str((item or {}).get("text") or "").strip()
+            if not text:
+                continue
+            kind = item.get("kind") if item.get("kind") in CORE_KINDS else "memory"
+            cleaned.append({"kind": kind, "text": text, "day": item.get("day")})
+        with self._lock:
+            if not cleaned:
+                try:
+                    target.unlink()
+                except FileNotFoundError:
+                    pass
+                return 0
+            self.dir.mkdir(parents=True, exist_ok=True)
+            body = "\n".join(
+                json.dumps(item, ensure_ascii=False) for item in cleaned
+            )
+            tmp = target.with_suffix(".jsonl.tmp")
+            tmp.write_text(body + "\n", encoding="utf-8")
+            tmp.replace(target)
+        return len(cleaned)
+
+    def append_pending(self, items: list[dict]) -> int:
+        """追加待整合条目；相同 (kind, text) 不重复入队，返回新增条数。"""
+        incoming: list[dict] = []
+        for item in items or []:
+            text = str((item or {}).get("text") or "").strip()
+            if not text:
+                continue
+            kind = item.get("kind") if item.get("kind") in CORE_KINDS else "memory"
+            incoming.append({"kind": kind, "text": text, "day": item.get("day")})
+        if not incoming:
+            return 0
+        with self._lock:
+            existing = self.read_pending()
+            seen = {(item["kind"], item["text"]) for item in existing}
+            merged = list(existing)
+            for item in incoming:
+                key = (item["kind"], item["text"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(item)
+            self.write_pending(merged)
+            return len(merged) - len(existing)
 
     # ---------------- daily ----------------
 

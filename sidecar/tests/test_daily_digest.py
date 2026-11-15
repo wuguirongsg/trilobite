@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from datetime import datetime
 
 from tlb_agent.memory.core_store import CORE_BUDGETS, CoreMemoryStore
@@ -98,13 +99,74 @@ def test_promote_writes_core(tmp_path):
     assert "改动先跑回归" in core.read("memory")["text"]
 
 
-def test_promote_skips_when_core_over_budget(tmp_path):
+def test_promote_queues_when_core_over_budget(tmp_path):
     service, core = _service(tmp_path)
     full = "x" * CORE_BUDGETS["memory"]
     core.write("memory", full)
-    applied, skipped = service._promote([{"kind": "memory", "text": "新条目"}])
-    assert applied == 0 and skipped == 1
-    assert core.read("memory")["text"] == full
+    applied, queued = service._promote([{"kind": "memory", "text": "新条目"}], day="2026-11-09")
+    assert applied == 0 and queued == 1
+    assert core.read("memory")["text"] == full  # core 不变
+    assert core.read_pending() == [
+        {"kind": "memory", "text": "新条目", "day": "2026-11-09"}
+    ]  # 但内容进了队列，没有被丢掉
+    assert core.append_pending([{"kind": "memory", "text": "新条目"}]) == 0  # 不重复入队
+
+
+def test_drain_pending_refills_core(tmp_path):
+    service, core = _service(tmp_path)
+    core.write("memory", "- 旧条目")
+    core.append_pending([{"kind": "memory", "text": "待整合条目", "day": "2026-11-09"}])
+    assert service._drain_pending() == 1
+    assert "待整合条目" in core.read("memory")["text"]
+    assert core.read_pending() == []
+
+
+def test_drain_pending_keeps_items_that_still_do_not_fit(tmp_path):
+    service, core = _service(tmp_path)
+    core.write("memory", "x" * (CORE_BUDGETS["memory"] - 2))
+    core.append_pending([{"kind": "memory", "text": "很长很长的待整合条目", "day": "2026-11-09"}])
+    assert service._drain_pending() == 0
+    assert len(core.read_pending()) == 1
+
+
+def test_run_reports_promote_queued(tmp_path):
+    llm = _LLM(
+        "## 经验\n- 一条\n\n"
+        '```json\n{"promote": [{"kind": "memory", "text": "预算爆了也要留下"}]}\n```'
+    )
+    service, core = _service(tmp_path, llm)
+    _seed_conversation(tmp_path, text="随便说点")
+    core.write("memory", "x" * CORE_BUDGETS["memory"])
+    result = asyncio.run(service.run(days=["2026-11-09"]))
+    assert result["days"][0]["written"] is True
+    assert result["days"][0]["promote_queued"] == 1
+    assert [item["text"] for item in core.read_pending()] == ["预算爆了也要留下"]
+
+
+def test_kick_if_due_is_cheap_when_nothing_pending(tmp_path):
+    from tlb_agent.memory.daily_digest import kick_if_due
+
+    service, _ = _service(tmp_path)
+    service._advance(datetime.now().date().isoformat())  # 水位已到今天
+    result = kick_if_due(root=tmp_path)
+    assert result["kicked"] is False and result["reason"] == "nothing_due"
+
+
+def test_kick_if_due_runs_when_pending(tmp_path):
+    from tlb_agent.memory import daily_digest
+
+    service, _core = _service(tmp_path)
+    _seed_conversation(tmp_path, text="随便说点")
+    kicked = daily_digest.kick_if_due(
+        root=tmp_path, llm_factory=lambda: _LLM("## 经验\n- 一条")
+    )
+    assert kicked["kicked"] is True
+    # 后台线程执行；轮询等待水位推进，而不是假设立刻完成
+    for _ in range(200):
+        if service.watermark() is not None:
+            break
+        time.sleep(0.05)
+    assert service.watermark() is not None
 
 
 def test_parse_ignores_broken_json_block(tmp_path):

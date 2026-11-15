@@ -736,6 +736,28 @@ async def replace_chat_run(run_id: str, req: ChatRequest) -> StreamingResponse:
     )
 
 
+def _kick_memory_digest() -> None:
+    """对话入口顺手补跑每日归纳。
+
+    ``kick_if_due`` 在 pending 为空时只做一次日期计算；有落后日期时才起后台线程，
+    因此不增加每轮对话的模型调用，也不阻塞 SSE 流。
+    """
+    try:
+        from tlb_agent.memory.daily_digest import kick_if_due
+    except Exception:  # noqa: BLE001 - 记忆模块不可用不影响对话
+        return
+    try:
+        task = asyncio.create_task(asyncio.to_thread(kick_if_due))
+    except RuntimeError:  # 无事件循环时退化为同步调用（仍是低成本的日期判断）
+        try:
+            kick_if_due()
+        except Exception:  # noqa: BLE001
+            logger.warning("memory digest kick skipped", exc_info=True)
+        return
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+
+
 @app.post("/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
     """Compatibility wrapper: create the run, then subscribe to its events.
@@ -750,6 +772,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
             media_type="text/event-stream",
             headers=_SSE_HEADERS,
         )
+    _kick_memory_digest()
     result = await _start_run(req)
     if result.kind == "busy":
         return StreamingResponse(

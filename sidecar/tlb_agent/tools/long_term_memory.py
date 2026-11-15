@@ -21,10 +21,14 @@ from typing import Optional
 
 from langchain_core.tools import tool
 
-from tlb_agent.memory.core_store import get_store
+from tlb_agent.memory.core_store import CORE_KINDS, CoreMemoryOverBudget, get_store
 from tlb_agent.memory.events import REFERENCE_NOTICE
 
 _VECTOR_CACHE: dict[str, tuple[str, list[float]]] = {}
+# 一天日记常超过单次嵌入窗口：按小节切块，块内不超过这个字符数。
+_CHUNK_MAX = 1200
+_EMBED_MAX = 1200
+_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
 _SEPARATORS = re.compile(r"[\s，。、；：？！（）【】「」《》\"'“”‘’,.!?;:()\[\]{}<>/\\|+=*&^%$#@~`_-]+")
 
 
@@ -69,8 +73,8 @@ def _snippet(body: str, query: str, width: int = 160) -> str:
     return text[:width].replace("\n", " ").strip()
 
 
-def _vectors(docs: list[tuple[str, str]]) -> Optional[list[list[float]]]:
-    """按内容摘要缓存向量；模型不可用时返回 None，由调用方降级。"""
+def _vectors(chunks: list[dict]) -> Optional[list[list[float]]]:
+    """按块内容摘要缓存向量；模型不可用时返回 None，由调用方降级。"""
     try:
         from tlb_agent.memory.event_index import EventMemoryIndex
     except Exception:  # noqa: BLE001 - 缺依赖就走关键词
@@ -78,22 +82,23 @@ def _vectors(docs: list[tuple[str, str]]) -> Optional[list[list[float]]]:
     index = EventMemoryIndex.get()
     resolved: dict[str, list[float]] = {}
     pending: list[tuple[str, str, str]] = []
-    for day, body in docs:
-        digest = hashlib.sha1(body.encode()).hexdigest()
-        cached = _VECTOR_CACHE.get(day)
+    for chunk in chunks:
+        key = chunk["key"]
+        digest = hashlib.sha1(chunk["text"].encode()).hexdigest()
+        cached = _VECTOR_CACHE.get(key)
         if cached is not None and cached[0] == digest:
-            resolved[day] = cached[1]
+            resolved[key] = cached[1]
         else:
-            pending.append((day, body, digest))
+            pending.append((key, chunk["text"], digest))
     if pending:
         try:
-            embedded = index._embed([body[:2000] for _, body, _ in pending])  # noqa: SLF001
+            embedded = index._embed([text[:_EMBED_MAX] for _, text, _ in pending])  # noqa: SLF001
         except Exception:  # noqa: BLE001 - 嵌入失败降级关键词
             return None
-        for (day, _body, digest), vector in zip(pending, embedded):
-            _VECTOR_CACHE[day] = (digest, vector)
-            resolved[day] = vector
-    return [resolved[day] for day, _ in docs]
+        for (key, _body, digest), vector in zip(pending, embedded):
+            _VECTOR_CACHE[key] = (digest, vector)
+            resolved[key] = vector
+    return [resolved[chunk["key"]] for chunk in chunks]
 
 
 def _query_vector(query: str) -> Optional[list[float]]:
@@ -106,14 +111,63 @@ def _query_vector(query: str) -> Optional[list[float]]:
     return vectors[0] if vectors else None
 
 
-def _documents() -> list[tuple[str, str]]:
+def _split_long(piece: str, limit: int = _CHUNK_MAX) -> list[str]:
+    """把超长小节按行切成不超过 limit 的段，尽量不打断条目。"""
+    if len(piece) <= limit:
+        return [piece]
+    parts: list[str] = []
+    buffer: list[str] = []
+    used = 0
+    for line in piece.splitlines():
+        if used and used + len(line) + 1 > limit:
+            parts.append("\n".join(buffer).strip())
+            buffer, used = [], 0
+        buffer.append(line)
+        used += len(line) + 1
+    if buffer:
+        parts.append("\n".join(buffer).strip())
+    return [part for part in parts if part]
+
+
+def _chunks(day: str, body: str) -> list[dict]:
+    """把一天日记切成检索块：优先按二级标题，无标题时整篇/按行切分。
+
+    按天整篇嵌入的问题是：一天 5K 字符但只嵌入前 2000 字符，后半段永远搜不到，
+    而且整篇向量会被多个主题摊薄。切块后命中直接落在小节上。
+    """
+    text = (body or "").strip()
+    if not text:
+        return []
+    marks = list(_HEADING.finditer(text))
+    pieces: list[tuple[str, str]] = []
+    if marks:
+        head = text[:marks[0].start()].strip()
+        if head:
+            pieces.append(("", head))
+        for position, match in enumerate(marks):
+            end = marks[position + 1].start() if position + 1 < len(marks) else len(text)
+            pieces.append((match.group(1).strip(), text[match.start():end].strip()))
+    else:
+        pieces.append(("", text))
+    chunks: list[dict] = []
+    for section, piece in pieces:
+        for part in _split_long(piece):
+            chunks.append({
+                "key": f"{day}#{len(chunks)}",
+                "day": day,
+                "section": section,
+                "text": part,
+            })
+    return chunks
+
+
+def _chunks_all() -> list[dict]:
     store = get_store()
-    docs: list[tuple[str, str]] = []
+    chunks: list[dict] = []
     for day in store.list_days():
         body = store.read_day(day) or ""
-        if body.strip():
-            docs.append((day, body))
-    return docs
+        chunks.extend(_chunks(day, body))
+    return chunks
 
 
 def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
@@ -134,8 +188,8 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
             limit = max(1, min(int(k or 5), 20))
         except (TypeError, ValueError):
             limit = 5
-        docs = _documents()
-        if not docs:
+        chunks = _chunks_all()
+        if not chunks:
             return json.dumps({
                 "ok": True,
                 "mode": "empty",
@@ -144,32 +198,42 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
                 "note": "还没有按天归档；每日归纳尚未运行过。",
             }, ensure_ascii=False)
         mode = "vector"
-        scored: list[tuple[str, float, str]]
-        vectors = _vectors(docs)
+        scored: list[tuple[dict, float, str]]
+        vectors = _vectors(chunks)
         query_vector = _query_vector(text) if vectors is not None else None
         if vectors is not None and query_vector is not None:
             scored = [
-                (day, _cosine(query_vector, vector), _snippet(body, text))
-                for (day, body), vector in zip(docs, vectors)
+                (chunk, _cosine(query_vector, vector), _snippet(chunk["text"], text))
+                for chunk, vector in zip(chunks, vectors)
             ]
         else:
             mode = "keyword"
             scored = [
-                (day, _keyword_score(text, body), _snippet(body, text))
-                for day, body in docs
+                (chunk, _keyword_score(text, chunk["text"]), _snippet(chunk["text"], text))
+                for chunk in chunks
             ]
+        scored = [item for item in scored if item[1] > 0]
         scored.sort(key=lambda item: item[1], reverse=True)
-        results = [
-            {"day": day, "score": round(score, 4), "snippet": snippet}
-            for day, score, snippet in scored[:limit]
-            if score > 0
-        ]
+        results: list[dict] = []
+        seen_days: set[str] = set()
+        for chunk, score, snippet in scored:
+            if chunk["day"] in seen_days:
+                continue  # 同一天只留最高分块，k 仍然是"最多几篇"
+            seen_days.add(chunk["day"])
+            results.append({
+                "day": chunk["day"],
+                "section": chunk["section"],
+                "score": round(score, 4),
+                "snippet": snippet,
+            })
+            if len(results) >= limit:
+                break
         return json.dumps({
             "ok": True,
             "mode": mode,
             "results": results,
             "notice": REFERENCE_NOTICE,
-            "note": "这是按天归档的片段；细节用 read_memory_day 读当天全文。",
+            "note": "命中落在某个小节上；细节用 read_memory_day 读当天全文。",
         }, ensure_ascii=False)
 
     @tool
@@ -193,4 +257,100 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
             ensure_ascii=False,
         )
 
-    return [search_memory, read_memory_day]
+    @tool
+    def write_memory(text: str = "", op: str = "append", kind: str = "memory", old: str = "") -> str:
+        """写入常驻长期记忆（每次对话都会注入的那部分）。
+
+        只记「以后每次对话都该知道的隐性规则」：数据口径、踩过的坑、用户明确否决过的做法。
+        不记过程状态（谁在等谁、执行到第几步）、临时进度，或能直接从代码/文件查到的事实。
+
+        text: 要写入的一句话；op=remove 时可不传。
+        op: append 追加一条 / replace 把 old 换成 text / remove 删除包含 old 的整条。
+        kind: memory（决策/经验/坑/客观事实）或 user（用户偏好/沟通风格/雷区）。
+        old: replace/remove 的目标子串，必须在当前内容里唯一出现。
+        """
+        store = get_store()
+        resolved_kind = kind if kind in CORE_KINDS else "memory"
+        snapshot = store.read(resolved_kind)
+        current = snapshot["text"].rstrip()
+        action = (op or "append").strip().lower()
+        payload_text = (text or "").strip()
+        target = (old or "").strip()
+        pending_count = len(store.read_pending())
+
+        def _error(code: str, message: str) -> str:
+            return json.dumps({
+                "ok": False,
+                "error": code,
+                "message": message,
+                "kind": resolved_kind,
+                "op": action,
+                "chars": snapshot["chars"],
+                "budget": snapshot["budget"],
+                "remaining": snapshot["remaining"],
+                "pending": pending_count,
+                "text": current,
+            }, ensure_ascii=False)
+
+        if action == "append":
+            if not payload_text:
+                return _error("text_required", "append 需要 text")
+            if payload_text in current:
+                return json.dumps({
+                    "ok": True,
+                    "duplicated": True,
+                    "kind": resolved_kind,
+                    "chars": snapshot["chars"],
+                    "budget": snapshot["budget"],
+                    "remaining": snapshot["remaining"],
+                    "pending": pending_count,
+                }, ensure_ascii=False)
+            merged = f"{current}\n- {payload_text}".strip() if current else f"- {payload_text}"
+        elif action in {"replace", "remove"}:
+            if not target:
+                return _error("old_required", f"{action} 需要 old")
+            hits = current.count(target)
+            if hits == 0:
+                return _error("old_not_found", "old 不在当前内容里；先看返回的 text 再决定")
+            if action == "replace":
+                if hits > 1:
+                    return _error("old_not_unique", f"old 出现了 {hits} 次，请给更长的唯一片段")
+                if not payload_text:
+                    return _error("text_required", "replace 需要 text")
+                merged = current.replace(target, payload_text)
+            else:
+                merged = "\n".join(
+                    line for line in current.splitlines() if target not in line
+                ).strip()
+        else:
+            return _error("invalid_op", "op 只支持 append / replace / remove")
+
+        try:
+            written = store.write(resolved_kind, merged)
+        except CoreMemoryOverBudget as exc:
+            return json.dumps({
+                "ok": False,
+                "error": "over_budget",
+                "code": exc.code,
+                "message": str(exc),
+                "kind": resolved_kind,
+                "op": action,
+                "chars": exc.chars,
+                "budget": exc.budget,
+                "pending": pending_count,
+                "text": current,
+                "advice": "先用 op=remove 或 op=replace 合并更旧、更不重要的条目，再重试。",
+            }, ensure_ascii=False)
+        return json.dumps({
+            "ok": True,
+            "kind": resolved_kind,
+            "op": action,
+            "chars": written["chars"],
+            "budget": written["budget"],
+            "remaining": written["remaining"],
+            "pending": pending_count,
+            "text": written["text"],
+        }, ensure_ascii=False)
+
+    return [search_memory, read_memory_day, write_memory]
+

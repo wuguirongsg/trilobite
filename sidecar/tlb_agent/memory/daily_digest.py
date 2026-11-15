@@ -20,11 +20,12 @@ import asyncio
 import json
 import logging
 import sqlite3
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .core_store import CoreMemoryOverBudget, CoreMemoryStore
+from .core_store import CORE_BUDGETS, CORE_KINDS, CoreMemoryOverBudget, CoreMemoryStore
 
 logger = logging.getLogger(__name__)
 
@@ -308,12 +309,16 @@ class DailyDigestService:
             return empty, promote, "empty"
         return f"# {day}\n\n{markdown}\n", promote, "llm"
 
-    def _promote(self, items: list[dict]) -> tuple[int, int]:
-        """把重要项合并进 core；超预算时跳过并记 warning，不静默截断。"""
+    def _promote(self, items: list[dict], *, day: str | None = None) -> tuple[int, int]:
+        """把重要项合并进 core；超预算时转入待整合队列，绝不静默丢弃。
+
+        返回值 ``(applied, queued)``：``queued`` 是进了 ``pending_promote.jsonl``
+        的条数——它们会在 core 腾出余量后由 ``_drain_pending`` 自动回灌。
+        """
         if not items:
             return 0, 0
-        applied = skipped = 0
-        for kind in ("memory", "user"):
+        applied = queued = 0
+        for kind in CORE_KINDS:
             additions = [i["text"] for i in items if i.get("kind") == kind and i.get("text")]
             if not additions:
                 continue
@@ -324,12 +329,50 @@ class DailyDigestService:
                 self.core.write(kind, merged)
                 applied += len(additions)
             except CoreMemoryOverBudget as exc:
-                skipped += len(additions)
-                logger.warning("memory promote skipped, core over budget: %s", exc)
-        return applied, skipped
+                queued += self.core.append_pending(
+                    [{"kind": kind, "text": text, "day": day} for text in additions]
+                )
+                logger.warning("memory promote queued, core over budget: %s", exc)
+        return applied, queued
+
+    def _drain_pending(self) -> int:
+        """把待整合队列里放得下的条目回灌进 core；放不下的留在队列里等下次。"""
+        items = self.core.read_pending()
+        if not items:
+            return 0
+        remaining = list(items)
+        for kind in CORE_KINDS:
+            queue = [item for item in remaining if item["kind"] == kind]
+            if not queue:
+                continue
+            budget = CORE_BUDGETS[kind]
+            current = self.core.read(kind)["text"].rstrip()
+            accepted: list[str] = []
+            for item in queue:
+                candidate = f"{current}\n- {item['text']}".strip() if current else f"- {item['text']}"
+                if len(candidate) > budget:
+                    break  # 队列有序，后面只会更长
+                current = candidate
+                accepted.append(item["text"])
+            if not accepted:
+                continue
+            try:
+                self.core.write(kind, current)
+            except CoreMemoryOverBudget as exc:  # 兜底：表达式与落盘口径不一致时不丢内容
+                logger.warning("memory pending drain skipped: %s", exc)
+                continue
+            remaining = [
+                item for item in remaining
+                if not (item["kind"] == kind and item["text"] in accepted)
+            ]
+        drained = len(items) - len(remaining)
+        if drained:
+            self.core.write_pending(remaining)
+        return drained
 
     async def run(self, *, days: list[str] | None = None, now: datetime | None = None) -> dict:
         targets = list(days) if days else self.pending_days(now)
+        drained = self._drain_pending()  # 先腾出的余量立刻回灌，不留旧账
         results: list[dict] = []
         for day in targets:
             try:
@@ -340,7 +383,7 @@ class DailyDigestService:
                 results.append({"day": day, "written": False, "mode": "failed", "error": str(exc)})
                 continue
             written = self.core.write_day(day, markdown)
-            applied, skipped = self._promote(promote)
+            applied, queued = self._promote(promote, day=day)
             self._advance(day)
             results.append({
                 "day": day,
@@ -348,9 +391,9 @@ class DailyDigestService:
                 "mode": mode,
                 "chars": written["chars"],
                 "promoted": applied,
-                "promote_skipped": skipped,
+                "promote_queued": queued,
             })
-        return {"days": results, "watermark": self.watermark()}
+        return {"days": results, "watermark": self.watermark(), "drained": drained}
 
     def run_if_due(self, *, now: datetime | None = None) -> dict:
         """同步入口：给应用启动/对话开始时调用。无可补日期时立即返回。"""
@@ -358,3 +401,36 @@ class DailyDigestService:
         if not pending:
             return {"days": [], "watermark": self.watermark()}
         return asyncio.run(self.run(days=pending))
+
+
+# 进程级互斥：并发触发时只有一份归纳在跑，其余立即让路。
+_KICK_LOCK = threading.Lock()
+
+
+def kick_if_due(*, now: datetime | None = None, root: Path | None = None, llm_factory=None) -> dict:
+    """对话入口的低成本触发。
+
+    ``pending`` 为空时只做一次日期计算，不发起任何 LLM 调用、不写文件；
+    有落后日期时在后台线程执行，调用方（请求线程）立即返回。
+    """
+    try:
+        service = DailyDigestService(root, llm_factory=llm_factory)
+        pending = service.pending_days(now)
+        if not pending:
+            return {"kicked": False, "reason": "nothing_due", "days": []}
+        if not _KICK_LOCK.acquire(blocking=False):
+            return {"kicked": False, "reason": "already_running", "days": pending}
+    except Exception as exc:  # noqa: BLE001 - 触发出错不得影响对话
+        logger.warning("memory digest kick skipped: %s", exc)
+        return {"kicked": False, "reason": "error"}
+
+    def _run() -> None:
+        try:
+            service.run_if_due(now=now)
+        except Exception:  # noqa: BLE001 - 后台失败只记录
+            logger.exception("memory digest kick failed")
+        finally:
+            _KICK_LOCK.release()
+
+    threading.Thread(target=_run, name="memory-digest-kick", daemon=True).start()
+    return {"kicked": True, "days": pending}
