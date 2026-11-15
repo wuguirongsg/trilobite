@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 import time
 from datetime import datetime
 
@@ -174,3 +175,25 @@ def test_parse_ignores_broken_json_block(tmp_path):
     markdown, promote = service._parse("## 经验\n- 一条\n\n```json\nnot json\n```")
     assert promote == []
     assert markdown.startswith("## 经验")
+
+
+
+def test_kick_if_due_is_mutually_exclusive(tmp_path):
+    """并发触发时只有一份归纳在跑，其余立即让路（REQ-246）。"""
+    from tlb_agent.memory import daily_digest as dd
+
+    _seed_conversation(tmp_path, text="随便说点")
+    gate = threading.Event()
+
+    class Slow:
+        async def ainvoke(self, _messages):
+            gate.wait(10)
+            return _Msg("## 经验\n- 一条")
+
+    try:
+        first = dd.kick_if_due(root=tmp_path, llm_factory=lambda: Slow())
+        assert first["kicked"] is True
+        second = dd.kick_if_due(root=tmp_path, llm_factory=lambda: Slow())
+        assert second["kicked"] is False and second["reason"] == "already_running"
+    finally:
+        gate.set()
