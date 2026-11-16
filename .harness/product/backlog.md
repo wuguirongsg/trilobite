@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-16] [用户确认·PLAN/planned] 第二阶段统一展示架构与生成规范已拆P01–P07：通用契约/模板、原生隔离、动态依赖、持久包/状态、Agent接入、无内置JSXGraph真实验收及外站恢复；库仅运行时获取到数据目录。独立JSXGraph 1.14.3浏览器探针七组通过，非产品Agent/原生验收，features保持false → `docs/design/2026-11-16-presentation-runtime-phase2.md`。
+
 - [2026-11-16] [用户·DESIGN/proposed] 融合Markdown/HTML/白板及数学/3D/CAD等展示：建议统一结果运行时、组合页面、Agent按需扩展库与隔离验证、依赖和状态持久化；模板/样式/交互规范继续保留。仅方案，未实施/安装，Sprint/features不变 → `.harness/registry/decisions/2026-11-16-unified-presentation-runtime.md`。
 
 - [2026-11-13] [用户评审·VERIFY/DESIGN] 应用内自操作方案逐项源码复审：确认预览器具名控制缺口、主Agent句柄恢复及协议/加载兼容约束；S1/S2标planned/依赖接口扩展阻塞。补原ChatRun意图持久化、按版本协商、full-only准入/预加载硬过滤、目录迁移和状态合并；纠正handle无subscribe与bridge全局串行两处判断。未实测/改运行代码，版本/Sprint/features不变 → `docs/testing/2026-11-13-app-self-operation-design-review.md`。
@@ -783,6 +785,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-16] 动态展示库不得通过修改产品package/lock、打包或库名专用Host分支实现；实际库字节属于任务触发后下载的运行时数据。浏览器ready/函数值正确不证明曲线已绘制，需实际画面、交互与恢复证据；Chromium探针不替代原生/真实Agent。— 用户约束与本轮探针，见第二阶段计划。
 
 - [2026-11-13] 当前file-viewer 3.1.2通用handle存在getViewState/applyViewState/subscribe，但无具名放映/工作表公开控制契约；不得把extra或渲染选项视为已支持命令。应用动作兼容须版本协商，按需包须硬排除自动预加载并与档位装配一致，不能只靠文档声明。— 自操作方案源码复审，未运行时验证，见`docs/testing/2026-11-13-app-self-operation-design-review.md`。
 

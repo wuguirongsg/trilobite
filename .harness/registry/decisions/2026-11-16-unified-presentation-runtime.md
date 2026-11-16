@@ -61,3 +61,7 @@
 - MDN iframe：隔离标记、同源组合风险及嵌入约束：https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe
 
 本轮仅文档/源码与官方资料核查，未安装库、未实测新增运行时。
+
+## 后续：第二阶段规划（2026-11-16）
+
+用户已采纳统一展示方向，并明确JSXGraph不得进入产品依赖或安装包，只能由任务触发运行时扩展；其他新领域同理。详细架构、框架/生成规范与P01–P07见 `docs/design/2026-11-16-presentation-runtime-phase2.md`。已登记planned切片，独立浏览器机制探针通过；真实Agent/语音/原生闭环未实施，passes保持false。本节更新前述初次讨论的proposed状态，仅方向采纳，不表示全部细节已验收。

@@ -1,3 +1,5 @@
+[2026-11-16 10:56] PLAN 第二阶段统一展示运行时规划：确认不内置JSXGraph，任务触发依赖获取/包内适配；补manifest/模板/主题/SDK/隔离/资源锁/状态历史与P01–P07 planned条目。JSXGraph 1.14.3独立浏览器七组断言、真实曲线与宽窄截图通过，真实Agent/语音/原生尚未实施；已有passes/版本不变。文档/JSON依赖与链接核验通过；未改项目依赖，保留既有Cargo.lock改动 → ../../docs/design/2026-11-16-presentation-runtime-phase2.md；../../docs/testing/2026-11-16-dynamic-jsxgraph-probe.md
+
 [2026-11-16 10:19] DECISION DESIGN/proposed 结果展示融合与动态库扩展：统一容器/资源/状态/消息协议，保留领域适配，Agent可按需构建隔离扩展；模板规范和固定版本历史继续沿用。仅方案未实施，Sprint/features/版本不变 → decisions/2026-11-16-unified-presentation-runtime.md
 
 [2026-11-14 23:16] FIX 收窄提示词里的身份条款：删掉「对外注册/收发邮件/填联系方式优先用该邮箱」与「该邮箱未关联 GitHub 账号、尾注不进 Contributors」两句。理由是这两句属于当前部署环境事实，本软件将来给其他用户用时他们会用自己的邮箱与账号，写进系统提示词会被当成通用规则。保留身份邮箱与 `Co-authored-by` 尾注格式。验证：`tests/test_research_agent_dsml.py` 30 passed、`_SYSTEM_PROMPT` 3701→3583 字符、关键短语不再出现、version:check 0.4.81 一致。0.4.80→0.4.81，提交 5bd1ab4b。

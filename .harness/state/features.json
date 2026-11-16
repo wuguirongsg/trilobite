@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-12",
+  "_updated": "2026-11-16",
   "features": [
     {
       "id": "feat-voice-project-selection",
@@ -2856,13 +2856,21 @@
       "id": "feat-voice-results-pages",
       "priority": "P1",
       "description": "语音HTML交互页面与外站结果恢复",
-      "acceptance": "基于已批准模板、主题token、组件/交互约定及生成规范创建HTML结果，保存代码数据资源和可恢复state；外站使用浏览器承载与URL卡片，历史可重开；隔离与消息桥、外站降级、网络和外部动作边界通过；自动化与真实原生验收通过。",
+      "acceptance": "基于统一展示运行时与模板/主题/交互规范生成混合页面；库由Agent按需获取和包内适配，不内置JSXGraph；固定版本/资源/探索状态及外站URL历史可恢复，隔离/消息桥/离线/取消及真实模型与原生语音验收通过。",
       "depends_on": [
-        "feat-voice-results-markdown"
+        "feat-voice-results-markdown",
+        "feat-presentation-contract-templates",
+        "feat-presentation-isolated-runtime",
+        "feat-presentation-dynamic-dependencies",
+        "feat-presentation-persistence",
+        "feat-presentation-agent-integration",
+        "feat-presentation-dynamic-math-verify",
+        "feat-presentation-external-pages"
       ],
       "passes": false,
       "implementation_status": "planned",
-      "plan": "docs/design/2026-11-12-voice-result-presentations.md"
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16用户确认方向并要求整体规划，拆为P01–P07；本轮只有架构/生成规范与独立JSXGraph浏览器探针，非真实Agent/原生实现。"
     },
     {
       "id": "feat-voice-results-whiteboard",
@@ -2875,6 +2883,89 @@
       "passes": false,
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-12-voice-result-presentations.md"
+    },
+    {
+      "id": "feat-presentation-contract-templates",
+      "priority": "P1",
+      "description": "统一展示契约与页面模板规范",
+      "acceptance": "版本化manifest/SDK/动作与状态schema、document/explain/explore模板、主题控件及生成规范；不含领域库，纯本地页面生命周期与非法消息回归通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-isolated-runtime",
+      "priority": "P1",
+      "description": "交互展示隔离承载与实例消息桥",
+      "acceptance": "专属资源lease、CSP、无同源权限的子页/必要独立webview、实例消息与销毁；真实WKWebView/WebView2中验证父DOM/Tauri/凭据/网络隔离及关闭后旧消息失效。",
+      "depends_on": [
+        "feat-presentation-contract-templates"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-dynamic-dependencies",
+      "priority": "P1",
+      "description": "展示依赖按需获取缓存与受管构建",
+      "acceptance": "库名不硬编码；公共registry依赖按需锁定/校验/缓存，static-assets与受管esbuild两种模式；不写产品或用户项目依赖，不执行第三方脚本；空缓存/离线/篡改/穿越/并发取消及干净安装工具链通过。",
+      "depends_on": [
+        "feat-presentation-contract-templates"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-persistence",
+      "priority": "P1",
+      "description": "交互展示包固定版本与探索状态恢复",
+      "acceptance": "老Markdown数据无损迁移，结果包原子提交；初始固定版本与用户checkpoint分离，历史不开麦/不执行原任务，资源归档/删除/引用回收及真实重启和离线恢复通过。",
+      "depends_on": [
+        "feat-presentation-isolated-runtime",
+        "feat-presentation-dynamic-dependencies"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-agent-integration",
+      "priority": "P1",
+      "description": "主Agent与语音按需展示及验证回执",
+      "acceptance": "复用主Agent工具包并单独接语音请求级加载；Agent按需读规范与库文档、生成/验证/提交/展示，动作前置状态和独立回执；真实模型及短语音/插话/迟到不抢占通过，无常驻库文档。",
+      "depends_on": [
+        "feat-presentation-persistence"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-dynamic-math-verify",
+      "priority": "P1",
+      "description": "无内置JSXGraph的动态数学展示验收",
+      "acceptance": "项目源码/依赖/安装包无JSXGraph，空扩展缓存下真实Agent自主选库读文档生成adapter并实际绘图；用户/Agent交互、科学断言、历史固定版本/检查点、离线/原生重启/语音插话通过；另以第二个非内置ESM库验证通用性。",
+      "depends_on": [
+        "feat-presentation-agent-integration"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+    },
+    {
+      "id": "feat-presentation-external-pages",
+      "priority": "P1",
+      "description": "外站结果承载与历史链接恢复",
+      "acceptance": "URL结果复用历史入口，外站在受管浏览器打开，嵌入受限明确降级；不复用生成页权限、不绕过站点限制、不承诺离线镜像，原生打开/历史/失败行为通过。",
+      "depends_on": [
+        "feat-voice-results-markdown"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
     }
   ]
 }

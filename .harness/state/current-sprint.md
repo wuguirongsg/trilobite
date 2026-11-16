@@ -1,10 +1,16 @@
 # 当前阶段目标
 
+**当前授权与阶段（2026-11-16 PLAN）**：用户采纳统一展示方向，要求第二阶段整体架构/规范规划，并以不内置JSXGraph的按需加载验证可行性。已形成P01–P07切片与页面编写规范，独立浏览器探针通过；本轮未进入产品代码实施。先做P01契约模板与P02原生隔离门槛，随后通用依赖/持久化/Agent闭环；首阶段原生待验及第三阶段不变。见 `docs/design/2026-11-16-presentation-runtime-phase2.md`，具体状态只见features.json。
+
+**默认 Session 阶段**：PLAN（第二阶段已规划，产品实现仍planned）。
+
+以下为历史交接。
+
 **第一阶段交付（2026-11-12 BUILD/experimental）**：语音结果+Markdown代码已接入并定向验证，396语音全量及最终37定向、45前端、1Host、生产构建与六态Chromium检查通过；独立结果窗口和历史固定版本卡片可用。真实模型/麦克风/原生导出/重启组合待验，feat-voice-results-markdown仍false。第二阶段模板/框架规范、第三阶段白板仍planned；本轮未提前实施，见 `docs/testing/2026-11-12-voice-results-markdown.md`。
 
 **当前授权（2026-11-12 BUILD）**：用户确认语音结果三阶段，当前先实现结果底座+Markdown（feat-voice-results-markdown）；第二阶段HTML/外站须有页面模板、样式框架与交互组件/生成规范指导，第三阶段Excalidraw与语音同步。三项初始false，真实原生语音验收独立；既有待验状态保留。设计见 `docs/design/2026-11-12-voice-result-presentations.md`。
 
-**默认 Session 阶段**：BUILD（当前仅第一阶段；以下为历史交接）。
+**历史默认 Session 阶段**：BUILD（2026-11-12仅第一阶段）。
 
 
 **当前范围（2026-11-11 FIX，0.4.70）**：用户报告已完整演示操作并讲解PPT、基本达到期望。本轮只修主Agent自然语音意图提示和长讲稿：工具接收至2000字并按最多120字顺序播放，TTS独立音频预算60秒，失败/中断/未知即停。资源级并行、截图直投视觉模型和坐标适配作为planned后续增强，暂不自动推进；既有功能完整验收条件及passes不变。默认Session阶段FIX，以下为历史交接。证据见 `docs/testing/2026-11-11-mcp-desktop-repair.md`。
