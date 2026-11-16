@@ -1,3 +1,5 @@
+[2026-11-16 23:01] DONE BUILD/experimental 统一动态展示首版：0.4.84→0.4.85→0.4.86，P01契约验收通过；隔离Blob/动态npm与受控构建/包与checkpoint/主及语音按需工具/URL历史与导出已接入。421后端/39前端/11浏览器、UI/Host构建与隔离Mac探针通过；工程JSXGraph+第二库通过，真实Agent/麦克风/Windows/完整重启待验，P02–P07 false；代码ce5bfd5b → sessions/2026-11-16-2301.md
+
 [2026-11-16 22:06] DECISION DESIGN/proposed 按用户片面背景反馈修订情境方案：真实性/代表性分开，core与检索使用资格、同源血缘、缺口/反证、可选无画像对照及事实不变性评测；核对过度个性化与迎合研究，不承诺消除偏差。仅文档，未实施/排期或改Sprint/features/版本 → decisions/2026-11-16-situational-context-architecture.md
 
 [2026-11-16 21:53] DECISION DESIGN/proposed 持续情境理解技术方案：核对现有capture/SQLite/LanceDB与core/日记注入；设计独立消费情境投影、时间证据/冲突/范围、按任务包和来源刷新、纠正删除失效。仅文档与源码核对，未实施/接入数据/改Sprint/features/版本 → decisions/2026-11-16-situational-context-architecture.md

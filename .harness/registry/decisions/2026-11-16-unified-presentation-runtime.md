@@ -65,3 +65,10 @@
 ## 后续：第二阶段规划（2026-11-16）
 
 用户已采纳统一展示方向，并明确JSXGraph不得进入产品依赖或安装包，只能由任务触发运行时扩展；其他新领域同理。详细架构、框架/生成规范与P01–P07见 `docs/design/2026-11-16-presentation-runtime-phase2.md`。已登记planned切片，独立浏览器机制探针通过；真实Agent/语音/原生闭环未实施，passes保持false。本节更新前述初次讨论的proposed状态，仅方向采纳，不表示全部细节已验收。
+
+
+## 实施调整（2026-11-16，experimental）
+
+用户后续明确授权按P01–P07实现。首版已接入，状态与证据见 `docs/testing/2026-11-16-presentation-runtime.md`。生成页使用可信外壳Blob+父frame-src限制、opaque sandbox与专属资源lease；仅静态包资源，无通用API。构建器独立固定SHA获取Node工具链，而非复用进化artifact，避免开发node_modules/用户npm配置前提；禁第三方脚本和插件，现有进化artifact验证器不改。WASM显式开启，在线服务/SharedArrayBuffer不支持。
+
+P01本地契约验收通过；P02–P07实验代码有工程证据但真实模型/麦克风、Windows、完整应用重启待验。JSXGraph与第二库adapter由工程探针编写，不算Agent自主生成。Excalidraw时间线仍第三阶段。

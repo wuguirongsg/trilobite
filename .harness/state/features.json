@@ -2868,9 +2868,9 @@
         "feat-presentation-external-pages"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
-      "note": "2026-11-16用户确认方向并要求整体规划，拆为P01–P07；本轮只有架构/生成规范与独立JSXGraph浏览器探针，非真实Agent/原生实现。"
+      "note": "2026-11-16 BUILD，0.4.86：第二阶段P01–P07首版已接入；模板/隔离/动态依赖/归档状态/Agent/外站入口为experimental。工程JSXGraph与第二库及隔离Mac探针通过，真实Agent/麦克风/完整重启/Windows待验，子项状态见对应feature。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-voice-results-whiteboard",
@@ -2890,10 +2890,10 @@
       "description": "统一展示契约与页面模板规范",
       "acceptance": "版本化manifest/SDK/动作与状态schema、document/explain/explore模板、主题控件及生成规范；不含领域库，纯本地页面生命周期与非法消息回归通过。",
       "depends_on": [],
-      "passes": false,
-      "implementation_status": "experimental",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
-      "note": "2026-11-16 BUILD：已加入通用manifest/有界状态契约、sandbox runtime SDK与模板CSS，2项契约测试通过；生命周期及原生集成仍待验证，passes保持false。"
+      "note": "2026-11-16 BUILD，0.4.86：通用manifest/三种模板/主题SDK与有界schema已实现；本地真实浏览器生命周期/状态往返、非法状态/路径/消息及语音按需契约回归通过，不含领域库。P01验收完成，其他原生/模型门槛独立。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-isolated-runtime",
@@ -2904,8 +2904,9 @@
         "feat-presentation-contract-templates"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：Blob opaque iframe+父CSP/私有端口/包资源lease及退出清理已实现；Chromium和隔离macOS Tauri父DOM/Tauri/包外导航探针通过。完整产品/Windows WebView2及凭据矩阵待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-dynamic-dependencies",
@@ -2916,8 +2917,9 @@
         "feat-presentation-contract-templates"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：公共npm精确版本/完整性/安全提取缓存、独立固定SHA Node/npm/esbuild及禁脚本构建已实现。真实冷JSXGraph/第二ESM库通过，篡改/穿越/缓存测试通过；Windows干净安装、完整离线/并发取消矩阵待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-persistence",
@@ -2929,8 +2931,9 @@
         "feat-presentation-dynamic-dependencies"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：旧表备份增量迁移、不可变hash包、固定历史版本/checkpoint分离、显式恢复、删除撤销和共享引用回收已实现。数据库/服务重建及组件保存恢复通过，真实完整应用重启/离线/导出待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-agent-integration",
@@ -2941,8 +2944,9 @@
         "feat-presentation-persistence"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：主Agent延迟工具包与语音请求级load_presentation已接入，生成/prepare/validate/commit/show、状态前置/幂等动作及ready回执分离。421后端/39前端与构建通过；真实模型/短语音/插话组合待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-dynamic-math-verify",
@@ -2953,8 +2957,9 @@
         "feat-presentation-agent-integration"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：产品源码/依赖无JSXGraph，通用服务动态下载1.14.3并通过真实曲线/7断言/状态恢复；gl-matrix ESM受管构建3断言通过。均为工程手写adapter探针，非真实Agent自主生成；真实语音/应用重启/Windows仍待验，不标通过。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     },
     {
       "id": "feat-presentation-external-pages",
@@ -2965,8 +2970,9 @@
         "feat-voice-results-markdown"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD，0.4.86：URL结果/历史引用、应用browser workspace打开及显式系统浏览器按钮已接入，HTTP/S无凭据校验通过；真实站点/原生/Windows和CEF组合待验，不承诺离线镜像。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
     }
   ]
 }

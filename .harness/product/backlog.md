@@ -794,6 +794,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-11-16] 动态展示首版使用Blob opaque iframe和包级资源lease；仅macOS隔离探针/Chromium验证，Windows与真实语音/完整重启独立验收。独立Node工具链按固定官方SHA获取；无在线服务/SharedArrayBuffer，WASM需显式声明，ZIP需要宿主。工程adapter探针不能计为真实Agent自主选库验收 — 见 `docs/testing/2026-11-16-presentation-runtime.md`。
+
 - [2026-11-16] 真实记忆也可能来自选择性叙述；单条有来源不保证信息集合代表性，同源摘要和助手复述不能视为独立佐证。通用事实判断须限制无关画像影响，重要建议评估背景依赖，不能以用户满意或同模型多次同意替代事实验收。— 用户实际体验与本轮研究；防偏向机制仍为拟议方案。
 
 - [2026-11-16] 当前`memory/context.py`兼容概览入口实际读全局core，scope不参与决策；日记检索同为全局，core无逐条来源映射。项目/组织情境必须另走可信范围与失效校验，不能把私有断言晋升至全局Markdown后宣称权限或删除可级联保证。— 本轮源码核对；拟议修复设计见`docs/design/2026-11-16-situational-context-architecture.md`，未改运行行为。

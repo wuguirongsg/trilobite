@@ -172,3 +172,5 @@
 - 新领域库不加入产品依赖/安装包，不以库名分支内置适配；运行时库和Agent生成adapter只在展示包/数据目录。
 - 现有项目文件HTML预览、dev esbuild、受限Python exec或Chromium探针均不能直接充当可信展示包服务、生产构建器或原生沙箱证明。
 - 动态展示验收必须核对实际图形、交互和新实例恢复；本轮曾出现函数值正确但SVG路径为空，不能仅凭ready/DOM/函数断言。
+
+- [2026-11-16] 展示运行时v1采用Blob+父CSP和资源lease；CSP/SDK非CPU硬沙箱。无在线服务/SharedArrayBuffer；WASM仅显式启用。受管Node独立固定SHA下载，不依赖UI node_modules/用户npmrc。隔离Mac探针不替代完整App/Windows/模型/麦克风验收，工程JSXGraph adapter不算Agent自主生成。见 `docs/testing/2026-11-16-presentation-runtime.md`。
