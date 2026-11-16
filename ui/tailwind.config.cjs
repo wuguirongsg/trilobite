@@ -1,3 +1,21 @@
+/**
+ * ink 设计令牌 → Tailwind 颜色。
+ *
+ * 变量值是不透明 hex，Tailwind 无法给 `var(--x)` 套 alpha，所以 `bg-primary/10`
+ * 这类带修饰符的类名一直是空操作（不产出任何规则）。
+ * 这里按是否带修饰符分流：不带修饰符仍原样输出 `var(--ink-*)`，行为与改动前完全
+ * 一致；带 `/NN` 时用 color-mix 求混合色。旧 WebView 若不支持 color-mix，受影响的
+ * 也只是这些本来就无效的淡色类，不会把正常颜色弄坏。
+ */
+const ink = (token) => ({ opacityValue }) => {
+  // Tailwind 对未带修饰符的类也会传 `var(--tw-*-opacity, 1)`，只有真的写了 /NN
+  // 才会传具体数值，据此区分两种路径。
+  const explicit = opacityValue !== undefined && !String(opacityValue).startsWith('var(--tw-');
+  return explicit
+    ? `color-mix(in srgb, var(--ink-${token}) calc(${opacityValue} * 100%), transparent)`
+    : `var(--ink-${token})`;
+};
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -12,30 +30,30 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        primary: 'var(--ink-primary)',
-        'on-primary': 'var(--ink-on-primary)',
-        'primary-container': 'var(--ink-primary-container)',
-        'on-primary-container': 'var(--ink-on-primary-container)',
-        'primary-fixed-dim': 'var(--ink-primary-fixed-dim)',
-        secondary: 'var(--ink-secondary)',
-        'on-secondary': 'var(--ink-on-secondary)',
-        'secondary-container': 'var(--ink-secondary-container)',
-        tertiary: 'var(--ink-tertiary)',
-        'on-tertiary': 'var(--ink-on-tertiary)',
-        background: 'var(--ink-background)',
-        'on-background': 'var(--ink-on-background)',
-        surface: 'var(--ink-surface)',
-        'surface-dim': 'var(--ink-surface-dim)',
-        'surface-container-lowest': 'var(--ink-surface-container-lowest)',
-        'surface-container-low': 'var(--ink-surface-container-low)',
-        'surface-container': 'var(--ink-surface-container)',
-        'surface-container-high': 'var(--ink-surface-container-high)',
-        'surface-container-highest': 'var(--ink-surface-container-highest)',
-        'on-surface': 'var(--ink-on-surface)',
-        'on-surface-variant': 'var(--ink-on-surface-variant)',
-        outline: 'var(--ink-outline)',
-        'outline-variant': 'var(--ink-outline-variant)',
-        error: 'var(--ink-error)',
+        primary: ink('primary'),
+        'on-primary': ink('on-primary'),
+        'primary-container': ink('primary-container'),
+        'on-primary-container': ink('on-primary-container'),
+        'primary-fixed-dim': ink('primary-fixed-dim'),
+        secondary: ink('secondary'),
+        'on-secondary': ink('on-secondary'),
+        'secondary-container': ink('secondary-container'),
+        tertiary: ink('tertiary'),
+        'on-tertiary': ink('on-tertiary'),
+        background: ink('background'),
+        'on-background': ink('on-background'),
+        surface: ink('surface'),
+        'surface-dim': ink('surface-dim'),
+        'surface-container-lowest': ink('surface-container-lowest'),
+        'surface-container-low': ink('surface-container-low'),
+        'surface-container': ink('surface-container'),
+        'surface-container-high': ink('surface-container-high'),
+        'surface-container-highest': ink('surface-container-highest'),
+        'on-surface': ink('on-surface'),
+        'on-surface-variant': ink('on-surface-variant'),
+        outline: ink('outline'),
+        'outline-variant': ink('outline-variant'),
+        error: ink('error'),
         cyber: {
           black: '#070A0E',
           darker: '#0B1017',
