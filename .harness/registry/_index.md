@@ -1,3 +1,5 @@
+[2026-11-16 22:06] DECISION DESIGN/proposed 按用户片面背景反馈修订情境方案：真实性/代表性分开，core与检索使用资格、同源血缘、缺口/反证、可选无画像对照及事实不变性评测；核对过度个性化与迎合研究，不承诺消除偏差。仅文档，未实施/排期或改Sprint/features/版本 → decisions/2026-11-16-situational-context-architecture.md
+
 [2026-11-16 21:53] DECISION DESIGN/proposed 持续情境理解技术方案：核对现有capture/SQLite/LanceDB与core/日记注入；设计独立消费情境投影、时间证据/冲突/范围、按任务包和来源刷新、纠正删除失效。仅文档与源码核对，未实施/接入数据/改Sprint/features/版本 → decisions/2026-11-16-situational-context-architecture.md
 
 [2026-11-16 21:44] DISCOVER 用户/组织/当下环境持续理解：整理分层情境、授权来源、时间与证据、任务装配和反馈校正，核对LongMemEval、自述建模与GraphRAG研究边界。仅proposed，未接入私人数据/采集/改运行代码或Sprint/features/版本 → ../../docs/requirements/2026-11-16-agent-situational-understanding.md

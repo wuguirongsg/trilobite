@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-16] [用户反馈·DESIGN/proposed] 曾遇到Agent围绕片面信息回答并形成偏向：补情境方案第10节，区分真实性与代表性；常驻/检索记忆均需使用资格筛选、来源血缘去重复、缺口与反证、可选无画像对照及不变性评测。不能靠更多记忆或“保持客观”提示承诺解决，未实施/排期，Sprint/features/版本不变 → `docs/design/2026-11-16-situational-context-architecture.md`。
+
 - [2026-11-16] [用户追问·DESIGN/proposed] 持续情境理解细化为可信来源旁路任务、同SQLite内时间/来源/范围明确的断言投影、检索与按任务情境包、实时刷新和纠正失效。源码确认当前上下文为core Markdown/日记，不直接回灌事件；明确全局core与项目/组织范围边界。含S1–S4候选切片，未确认排期/实施，Sprint/features/版本不变 → `docs/design/2026-11-16-situational-context-architecture.md`。
 
 - [2026-11-16] [用户·DISCOVER/proposed] 智能体应理解用户经历/能力/家庭与当前约束、组织制度历史/流程关系及社会当下信息。候选为授权信息获取、时间与来源明确的情境模型、任务上下文装配和反馈校正；区分事实/自述/推断及正式规则/实际惯例。仅讨论调研，未接入私人数据或环境采集，未确认实施/排期，Sprint/features/版本不变 → `docs/requirements/2026-11-16-agent-situational-understanding.md`。
@@ -791,6 +793,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-16] 真实记忆也可能来自选择性叙述；单条有来源不保证信息集合代表性，同源摘要和助手复述不能视为独立佐证。通用事实判断须限制无关画像影响，重要建议评估背景依赖，不能以用户满意或同模型多次同意替代事实验收。— 用户实际体验与本轮研究；防偏向机制仍为拟议方案。
 
 - [2026-11-16] 当前`memory/context.py`兼容概览入口实际读全局core，scope不参与决策；日记检索同为全局，core无逐条来源映射。项目/组织情境必须另走可信范围与失效校验，不能把私有断言晋升至全局Markdown后宣称权限或删除可级联保证。— 本轮源码核对；拟议修复设计见`docs/design/2026-11-16-situational-context-architecture.md`，未改运行行为。
 
