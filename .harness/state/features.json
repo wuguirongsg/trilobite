@@ -2891,8 +2891,9 @@
       "acceptance": "版本化manifest/SDK/动作与状态schema、document/explain/explore模板、主题控件及生成规范；不含领域库，纯本地页面生命周期与非法消息回归通过。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
+      "note": "2026-11-16 BUILD：已加入通用manifest/有界状态契约、sandbox runtime SDK与模板CSS，2项契约测试通过；生命周期及原生集成仍待验证，passes保持false。"
     },
     {
       "id": "feat-presentation-isolated-runtime",
