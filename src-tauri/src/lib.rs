@@ -815,7 +815,7 @@ async fn show_companion_control_window(app: tauri::AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
-fn position_macos_traffic_lights(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+pub(crate) fn position_macos_traffic_lights(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.with_webview(|webview| unsafe {
         use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
 

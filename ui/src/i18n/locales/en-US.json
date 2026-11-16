@@ -3235,6 +3235,7 @@
     "exported": "Exported the Markdown file.",
     "export_canceled": "Export canceled.",
     "export_failed": "Export failed: {{error}}",
+    "actions": "More actions",
     "default_title": "Conversation result",
     "loading": "Reading the saved document…",
     "status_deleted": "Deleted",

@@ -3,12 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
-import { ArrowDownToLine, Check, Copy, FileText, History, Maximize2, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, FileText, History, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "../../i18n";
 import { resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import { detectPlatformKind } from "../../utils/platform";
 import "./voiceResults.css";
 
 interface SourceTurn { role: string; content: string; results?: VoiceResultRef[] }
@@ -59,8 +60,27 @@ export default function VoiceResultWindow() {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [platform] = useState(() => detectPlatformKind());
+  const menuAnchor = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const seen = useRef(0);
+
+  // 点空白处或按 Esc 收起菜单：这个菜单承载了全部操作，不能只靠再点一次按钮关闭。
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuAnchor.current?.contains(event.target as Node)) { setMenuOpen(false); setDeleteConfirm(false); }
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") { setMenuOpen(false); setDeleteConfirm(false); } };
+    // 组件里的 document 是当前文档状态，全局对象要显式走 window。
+    window.document.addEventListener("pointerdown", onPointerDown);
+    window.document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.document.removeEventListener("pointerdown", onPointerDown);
+      window.document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -125,25 +145,74 @@ export default function VoiceResultWindow() {
       await resultRequest("delete", { result_id: document.result_id, revision: document.revision });
       setRetry((value) => value + 1);
     } catch (cause) { setNotice(String(cause)); }
-    finally { setBusy(false); setDeleteConfirm(false); }
+    finally { setBusy(false); setDeleteConfirm(false); setMenuOpen(false); }
   };
-  return <div className="voice-results-window">
-    <header className="voice-results-toolbar">
-      <div className="voice-results-heading"><FileText size={20} /><div><h1>{document?.title ?? t("companion.result_window.default_title")}</h1>
-        <p>{loading ? t("companion.result_window.loading") : document?.status === "deleted" ? t("companion.result_window.status_deleted") : document ? t("companion.result_window.status_doc", { revision: document.revision }) : t("companion.result_window.subtitle_fallback")}</p></div></div>
-      <div className="voice-results-actions">
-        {results.length > 1 && <select className="voice-results-picker" aria-label={t("companion.result_window.picker_aria")} value={selection ? resultKey(selection) : ""}
-          onChange={(event) => { const result = results.find((item) => resultKey(item) === event.target.value); if (result) choose(result); }}>
-          {!results.length && <option value="">{t("companion.result_window.picker_empty")}</option>}
-          {results.map((result) => <option key={`${result.turn_id}:${resultKey(result)}`} value={resultKey(result)}>{t("companion.result_window.option", { title: result.title, revision: result.revision })}</option>)}
-        </select>}
-        <button type="button" onClick={() => setSourceOpen((value) => !value)} disabled={!turns.length} aria-pressed={sourceOpen}><History size={16} />{t("companion.result_window.source")}</button>
-        <button type="button" onClick={() => void copy()} disabled={!document || document.status === "deleted"}><Copy size={16} />{t("companion.result_window.copy")}</button>
-        <button type="button" onClick={() => void download()} disabled={!document || document.status === "deleted"}><ArrowDownToLine size={16} />{t("companion.result_window.export")}</button>
-        <button type="button" onClick={() => void getCurrentWindow().toggleMaximize()} aria-label={t("companion.result_window.maximize")}><Maximize2 size={16} /></button>
-        <button type="button" onClick={() => void getCurrentWindow().hide()} aria-label={t("companion.result_window.hide")}><X size={18} /></button>
+  const title = document?.title ?? t("companion.result_window.default_title");
+  const meta = loading ? t("companion.result_window.loading")
+    : document?.status === "deleted" ? t("companion.result_window.status_deleted")
+      : document ? t("companion.result_window.status_doc", { revision: document.revision })
+        : t("companion.result_window.subtitle_fallback");
+  // 与工作台标题栏同一套做法：自己发起拖动，不依赖 data-tauri-drag-region。
+  // Overlay 标题栏下网页盖住了系统标题栏区域，不显式调用 startDragging 就拖不动窗口。
+  const handleMouseDown = (event: React.MouseEvent) => {
+    const target = event.target as Element;
+    if (target.closest("button, input, a, [role='button'], [data-no-drag]")) return;
+    void getCurrentWindow().startDragging().catch((error) => {
+      // 权限缺失时 ACL 会拒绝这次调用：留一条可见的线索，别让"点了没反应"再次无声发生。
+      console.warn("voice-results: startDragging failed", error);
+    });
+  };
+  const handleDoubleClick = (event: React.MouseEvent) => {
+    const target = event.target as Element;
+    if (target.closest("button, input, a, [role='button'], [data-no-drag]")) return;
+    void getCurrentWindow().toggleMaximize();
+  };
+  return <div className={`voice-results-window voice-results-window--${platform}`}>
+    {/* 原来是「标题面板 + 工具条 + 底栏」三块，现在只剩这一行标题栏：文档标题与版本
+        描述回到窗口标题栏，所有操作收进右侧菜单，正文从标题栏下面直接开始。 */}
+    <div className="voice-results-titlebar" onMouseDown={handleMouseDown} onDoubleClick={handleDoubleClick}>
+      <FileText size={14} className="voice-results-titlebar-icon" aria-hidden="true" />
+      <div className="voice-results-titlebar-text">
+        <h1 className="voice-results-titlebar-title">{title}</h1>
+        <p className="voice-results-titlebar-meta">{meta}</p>
       </div>
-    </header>
+      <div className="voice-results-menu-anchor" ref={menuAnchor}>
+        <button type="button" className="voice-results-menu-button" aria-haspopup="menu" aria-expanded={menuOpen}
+          aria-label={t("companion.result_window.actions")} title={t("companion.result_window.actions")}
+          onClick={() => setMenuOpen((value) => !value)}><MoreHorizontal size={16} /></button>
+        {menuOpen && <div className="voice-results-menu" role="menu" aria-label={t("companion.result_window.actions")} data-no-drag>
+          <button type="button" role="menuitem" className="voice-results-menu-item" aria-pressed={sourceOpen}
+            onClick={() => { setSourceOpen((value) => !value); setMenuOpen(false); }} disabled={!turns.length}>
+            <History size={14} />{t("companion.result_window.source")}{sourceOpen && <Check size={13} className="voice-results-menu-check" />}
+          </button>
+          <button type="button" role="menuitem" className="voice-results-menu-item" onClick={() => { setMenuOpen(false); void copy(); }}
+            disabled={!document || document.status === "deleted"}><Copy size={14} />{t("companion.result_window.copy")}</button>
+          <button type="button" role="menuitem" className="voice-results-menu-item" onClick={() => { setMenuOpen(false); void download(); }}
+            disabled={!document || document.status === "deleted"}><ArrowDownToLine size={14} />{t("companion.result_window.export")}</button>
+          {results.length > 1 && <>
+            <div className="voice-results-menu-separator" role="separator" />
+            <p className="voice-results-menu-label">{t("companion.result_window.sidebar_title")}</p>
+            {results.map((result) => <button type="button" key={`${result.turn_id}:${resultKey(result)}`} role="menuitemradio"
+              aria-checked={selection ? resultKey(selection) === resultKey(result) : false} className="voice-results-menu-item"
+              onClick={() => { choose(result); setMenuOpen(false); }}>
+              <span className="voice-results-menu-item-text">{t("companion.result_window.option", { title: result.title, revision: result.revision })}</span>
+              {selection && resultKey(selection) === resultKey(result) && <Check size={13} className="voice-results-menu-check" />}
+            </button>)}
+          </>}
+          <div className="voice-results-menu-separator" role="separator" />
+          {deleteConfirm ? <div className="voice-results-menu-confirm">
+            <p>{t("companion.result_window.delete_confirm")}</p>
+            <div>
+              <button type="button" onClick={() => setDeleteConfirm(false)} disabled={busy}>{t("companion.result_window.cancel")}</button>
+              <button type="button" className="voice-results-delete" disabled={busy} onClick={() => void remove()}>{busy ? t("companion.result_window.deleting") : t("companion.result_window.confirm_delete")}</button>
+            </div>
+          </div> : <button type="button" role="menuitem" className="voice-results-menu-item voice-results-delete"
+            onClick={() => setDeleteConfirm(true)} disabled={!document || document.status === "deleted"}>
+            <Trash2 size={14} />{t("companion.result_window.delete")}
+          </button>}
+        </div>}
+      </div>
+    </div>
     {pending && <div className="voice-results-notice" role="status">{t("companion.result_window.new_ready")}
       <button type="button" onClick={() => { follow.current = true; setSelection(pending); setPending(null); }}>{t("companion.result_window.view_new")}</button></div>}
     {notice && <div className="voice-results-notice" role="status">{notice}</div>}
@@ -164,10 +233,5 @@ export default function VoiceResultWindow() {
           </section> : <article className="voice-results-document history-rendered workspace-markdown"><ResultMarkdown content={withoutDuplicateTitle(document.markdown, document.title)} /></article>)}
       </main>
     </div>
-    <footer className="voice-results-footer"><span><Check size={14} />{t("companion.result_window.footer_note")}</span>
-      {deleteConfirm ? <div><span>{t("companion.result_window.delete_confirm")}</span><button type="button" onClick={() => setDeleteConfirm(false)} disabled={busy}>{t("companion.result_window.cancel")}</button>
-        <button type="button" className="voice-results-delete" disabled={busy} onClick={() => void remove()}>{busy ? t("companion.result_window.deleting") : t("companion.result_window.confirm_delete")}</button></div>
-        : <button type="button" className="voice-results-delete" onClick={() => setDeleteConfirm(true)} disabled={!document || document.status === "deleted"}><Trash2 size={14} />{t("companion.result_window.delete")}</button>}
-    </footer>
   </div>;
 }

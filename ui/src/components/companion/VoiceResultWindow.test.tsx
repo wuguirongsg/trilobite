@@ -4,15 +4,15 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultSelection, VoiceResult } from "../../lib/voice/results";
 
-const { invoke, hide, listeners, open, writeText } = vi.hoisted(() => ({
+const { invoke, hide, listeners, open, writeText, startDragging } = vi.hoisted(() => ({
   invoke: vi.fn(), hide: vi.fn(), listeners: new Map<string, (event: { payload: ResultSelection }) => void>(),
-  open: vi.fn(), writeText: vi.fn(),
+  open: vi.fn(), writeText: vi.fn(), startDragging: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async (name: string, callback: (event: { payload: ResultSelection }) => void) => {
   listeners.set(name, callback); return () => listeners.delete(name);
 } }));
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ hide, toggleMaximize: vi.fn() }) }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ hide, toggleMaximize: vi.fn(), startDragging }) }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText }));
 
@@ -30,11 +30,13 @@ let root: ReturnType<typeof createRoot>;
 async function settle() { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); }
 function button(text: string) { return [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))!; }
 async function click(element: Element) { await act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); }
+/** 顶部面板已取消，操作都在标题栏右上角的菜单里：先展开再点。 */
+async function openMenu() { await click(container.querySelector('[aria-label="更多操作"]')!); }
 function send(selection: ResultSelection) { act(() => listeners.get("voice-result-selected")!({ payload: selection })); }
 
 beforeEach(() => {
   useI18n.setState({ locale: "zh-CN" });
-  invoke.mockReset(); hide.mockReset(); listeners.clear(); open.mockReset(); writeText.mockReset();
+  invoke.mockReset(); hide.mockReset(); listeners.clear(); open.mockReset(); writeText.mockReset(); startDragging.mockReset();
   invoke.mockImplementation(async (name: string, args?: { operation: string; payload: ResultSelection }) => {
     if (name === "voice_result_selection") return { result_id: first.result_id, revision: 1, automatic: false };
     if (args?.operation === "read") return args.payload.result_id === first.result_id ? first : second;
@@ -47,18 +49,17 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 describe("saved voice result viewer", () => {
-  it("renders tables and code without scripts or automatic external image requests; close only hides", async () => {
+  it("renders tables and code without scripts or automatic external image requests; actions live in the menu", async () => {
     act(() => root.render(<VoiceResultWindow />)); await settle();
     expect(container.querySelector("article table")?.textContent).toContain("第二种");
     expect(container.querySelector("article pre code")?.textContent).toContain("const answer = 42");
     expect(container.querySelector("article script")).toBeNull();
     expect(container.querySelector("article img")).toBeNull();
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-    await click(button("复制")); expect(writeText).toHaveBeenCalledWith(first.markdown);
-    await click(button("导出"));
+    await openMenu(); await click(button("复制")); expect(writeText).toHaveBeenCalledWith(first.markdown);
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    await openMenu(); await click(button("导出"));
     expect(invoke).toHaveBeenCalledWith("export_voice_result", { resultId: first.result_id, revision: 1 });
-    await click(container.querySelector('[aria-label="收起结果面板"]')!);
-    expect(hide).toHaveBeenCalledOnce();
     expect(invoke.mock.calls.some(([, args]) => args?.operation === "delete")).toBe(false);
   });
 
@@ -74,9 +75,26 @@ describe("saved voice result viewer", () => {
     // 窗口标题已经写过"完整报告"，正文再出现一级标题就是同一句话占两行大字。
     expect(article.querySelector("h1")).toBeNull();
     expect(article.textContent).toContain("建议采用第二种方案");
-    expect(container.querySelector(".voice-results-heading h1")?.textContent).toBe("完整报告");
+    expect(container.querySelector(".voice-results-titlebar-title")?.textContent).toBe("完整报告");
     // 存储内容不受影响：复制/导出仍拿原始 Markdown。
-    await click(button("复制")); expect(writeText).toHaveBeenCalledWith(same.markdown);
+    await openMenu(); await click(button("复制")); expect(writeText).toHaveBeenCalledWith(same.markdown);
+  });
+
+  it("drags the window from the title bar but never from the menu", async () => {
+    act(() => root.render(<VoiceResultWindow />)); await settle();
+    const press = async (element: Element) => {
+      await act(async () => { element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    };
+    // Overlay 标题栏下网页盖住了系统标题栏，拖动必须由标题栏自己发起。
+    await press(container.querySelector(".voice-results-titlebar")!);
+    expect(startDragging).toHaveBeenCalledOnce();
+    startDragging.mockClear();
+    // 菜单内部（含空白与分隔线）不能顺手把窗口拖走。
+    await openMenu();
+    await press(container.querySelector(".voice-results-menu")!);
+    expect(startDragging).not.toHaveBeenCalled();
+    await press(container.querySelector('[aria-label="更多操作"]')!);
+    expect(startDragging).not.toHaveBeenCalled();
   });
 
   it("retains the historical document while a new automatic result arrives", async () => {
@@ -109,6 +127,7 @@ describe("saved voice result viewer", () => {
       return implementation(name, args);
     });
     act(() => root.render(<VoiceResultWindow />)); await settle();
+    await openMenu();
     await click(button("删除文档"));
     expect(invoke.mock.calls.some(([, args]) => args?.operation === "delete")).toBe(false);
     await click(button("确认删除"));

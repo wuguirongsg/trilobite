@@ -3235,6 +3235,7 @@
     "exported": "已导出 Markdown 文件。",
     "export_canceled": "已取消导出。",
     "export_failed": "导出失败：{{error}}",
+    "actions": "更多操作",
     "default_title": "对话结果",
     "loading": "正在读取已保存文档…",
     "status_deleted": "已删除",

@@ -1,31 +1,46 @@
-/* 语音结果窗口：工具条 / 侧栏 / 文档共用一套 ink 主题令牌。
-   视觉取向是「少边框、少投影，层次靠间距与字重」——原来的每条边都描线、每块都带底，
-   在真实文档上读起来像表单而不是一篇文章。 */
+/* 语音结果窗口：标题栏 / 侧栏 / 文档共用一套 ink 主题令牌。
+   视觉取向是「没有面板、没有投影，层次靠间距、字重和一根分隔线」——上下两条工具条
+   会把文档挤成一块嵌在表单里的正文，所以标题回到窗口标题栏，操作收进右上角菜单。 */
 .voice-results-window { height: 100vh; display: flex; flex-direction: column; background: var(--ink-background); color: var(--ink-on-surface); font-family: var(--font-sans, system-ui, sans-serif); font-size: 14px; }
 .voice-results-window button, .voice-result-card { font: inherit; color: inherit; cursor: pointer; }
 .voice-results-window button:disabled, .voice-result-card:disabled { cursor: default; opacity: .45; }
 .voice-results-window button:focus-visible, .voice-result-card:focus-visible, .voice-results-window a:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
 .voice-results-window ::selection { background: var(--ink-primary); color: var(--ink-background); }
 
-/* ── 工具条 ──────────────────────────────────────────────── */
-.voice-results-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--ink-outline-variant); }
-.voice-results-heading { display: flex; gap: 10px; align-items: center; min-width: min(100%, 240px); flex: 1; }
-.voice-results-heading > svg { flex-shrink: 0; color: var(--ink-on-surface-variant); }
-.voice-results-heading h1 { font-size: 16px; font-weight: 600; line-height: 1.4; margin: 0; overflow-wrap: anywhere; letter-spacing: -0.01em; }
-.voice-results-heading p { color: var(--ink-on-surface-variant); font-size: 11.5px; margin: 3px 0 0; }
-.voice-results-actions, .voice-results-footer > div { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-.voice-results-picker { display: none; max-width: 220px; padding: 6px 8px; border: 1px solid var(--ink-outline-variant); border-radius: 8px; background: var(--ink-background); color: var(--ink-on-surface); font: inherit; font-size: 12.5px; }
-/* 操作按钮一律无边框：五个描边方块并排会把标题压掉。破坏性操作在页脚另行描边。 */
-.voice-results-actions button, .voice-results-notice button, .voice-results-footer button, .voice-results-empty button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-on-surface-variant); padding: 6px 9px; font-size: 12.5px; white-space: nowrap; transition: background-color .16s ease, color .16s ease; }
-.voice-results-actions button[aria-pressed="true"], .voice-results-footer > div > button { border: 1px solid var(--ink-outline-variant); color: var(--ink-on-surface); }
-.voice-results-actions button[aria-pressed="true"] { background: var(--ink-surface-container); border-color: transparent; }
+/* ── 标题栏 ──────────────────────────────────────────────── */
+/* 44px 与工作台标题栏同高：窗口用 Overlay 标题栏，这一行正好落在系统标题栏里，
+   所以左侧要给交通灯留出位置，右侧才能摆菜单按钮。 */
+.voice-results-titlebar { position: relative; z-index: 20; height: 44px; min-height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; user-select: none; cursor: default; }
+.voice-results-window--macos .voice-results-titlebar { padding-left: 84px; }
+.voice-results-titlebar-icon { flex-shrink: 0; color: var(--ink-on-surface-variant); pointer-events: none; }
+/* 文字不接收指针事件：点标题或描述时事件落在标题栏本身，整行都能发起拖动。 */
+.voice-results-titlebar-text { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 8px; pointer-events: none; }
+.voice-results-titlebar-title { font-size: 13px; font-weight: 600; line-height: 1.3; margin: 0; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-results-titlebar-meta { flex-shrink: 0; color: var(--ink-on-surface-variant); font-size: 11.5px; margin: 0; white-space: nowrap; }
+
+/* 右上角菜单：复制、导出、来源对话、切换结果、删除全部收在这里。 */
+.voice-results-menu-anchor { position: relative; flex-shrink: 0; }
+.voice-results-menu-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink-on-surface-variant); transition: background-color .16s ease, color .16s ease; }
+.voice-results-menu-button:hover:not(:disabled), .voice-results-menu-button[aria-expanded="true"] { background: var(--ink-surface-container); color: var(--ink-on-surface); }
+.voice-results-menu { position: absolute; top: 34px; right: 0; width: 224px; max-height: min(70vh, 520px); overflow: auto; padding: 5px; border: 1px solid var(--ink-outline-variant); border-radius: 12px; background: var(--ink-surface); box-shadow: 0 10px 28px color-mix(in srgb, var(--ink-on-surface) 14%, transparent); z-index: 30; }
+.voice-results-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-on-surface); font-size: 12.5px; text-align: left; }
+.voice-results-menu-item > svg { flex-shrink: 0; color: var(--ink-on-surface-variant); }
+.voice-results-menu-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-results-menu-check { margin-left: auto; flex-shrink: 0; color: var(--ink-primary); }
+.voice-results-menu-label { margin: 6px 9px 4px; color: var(--ink-on-surface-variant); font-size: 11px; font-weight: 600; }
+.voice-results-menu-separator { height: 1px; margin: 5px 4px; background: var(--ink-outline-variant); }
+.voice-results-menu-confirm { padding: 7px 9px 8px; }
+.voice-results-menu-confirm p { margin: 0 0 8px; color: var(--ink-on-surface-variant); font-size: 12px; line-height: 1.5; }
+.voice-results-menu-confirm > div { display: flex; justify-content: flex-end; gap: 6px; }
+.voice-results-menu-confirm button { padding: 5px 10px; border: 1px solid var(--ink-outline-variant); border-radius: 7px; background: transparent; font-size: 12px; }
 .voice-results-window button:hover:not(:disabled) { background: var(--ink-surface-container-low); }
-.voice-results-actions button:hover:not(:disabled) { color: var(--ink-on-surface); }
+.voice-results-menu-item:hover:not(:disabled) { color: var(--ink-on-surface); }
+.voice-results-window .voice-results-delete, .voice-results-error { color: var(--ink-error, #b42318); }
 
 /* ── 布局 ───────────────────────────────────────────────── */
 .voice-results-layout { display: flex; min-height: 0; flex: 1; }
-.voice-results-sidebar { width: 212px; flex-shrink: 0; overflow: auto; padding: 16px 10px; border-right: 1px solid var(--ink-outline-variant); }
-.voice-results-sidebar h2 { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink-on-surface-variant); padding: 0 8px; margin: 0 0 10px; }
+.voice-results-sidebar { width: 212px; flex-shrink: 0; overflow: auto; padding: 10px 10px 16px; border-right: 1px solid var(--ink-outline-variant); }
+.voice-results-sidebar h2 { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink-on-surface-variant); padding: 0 8px; margin: 6px 0 10px; }
 .voice-results-sidebar h2 span { font-variant-numeric: tabular-nums; margin-left: 4px; opacity: .55; }
 .voice-results-sidebar > button { display: block; text-align: left; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: transparent; margin: 2px 0; overflow-wrap: anywhere; }
 .voice-results-sidebar > button > span { display: block; font-size: 12.5px; font-weight: 500; line-height: 1.5; }
@@ -34,7 +49,7 @@
 .voice-results-content { flex: 1; min-width: 0; overflow: auto; scroll-behavior: smooth; scrollbar-color: var(--ink-outline-variant) transparent; }
 
 /* ── 文档 ───────────────────────────────────────────────── */
-.voice-results-window .voice-results-document { max-width: 70ch; margin: 0 auto; padding: 28px 32px 64px; font-size: 14.5px; line-height: 1.75; overflow-wrap: anywhere; }
+.voice-results-window .voice-results-document { max-width: 70ch; margin: 0 auto; padding: 24px 32px 64px; font-size: 14.5px; line-height: 1.75; overflow-wrap: anywhere; }
 .voice-results-document > :first-child { margin-top: 0; }
 .voice-results-window .voice-results-document h1 { font-size: 24px; line-height: 1.35; letter-spacing: -0.015em; font-weight: 650; margin: 0 0 14px; }
 .voice-results-window .voice-results-document h2 { font-size: 17px; font-weight: 650; margin: 28px 0 10px; }
@@ -55,19 +70,15 @@
 .voice-results-window .voice-results-document blockquote { margin: 14px 0 20px; padding: 2px 0 2px 14px; border-left: 2px solid var(--ink-outline-variant); background: transparent; color: var(--ink-on-surface-variant); font-size: 13px; }
 .voice-results-window .voice-results-document blockquote p { margin: 3px 0; }
 .voice-results-document hr { border: 0; border-top: 1px solid var(--ink-outline-variant); margin: 26px 0; }
-.voice-results-source { max-width: 70ch; margin: 0 auto; padding: 26px 32px 48px; }
+.voice-results-source { max-width: 70ch; margin: 0 auto; padding: 24px 32px 48px; }
 .voice-results-source > h2 { font-size: 15px; margin: 0 0 4px; }
 .voice-results-source > p { color: var(--ink-on-surface-variant); font-size: 12.5px; margin: 0 0 4px; }
 .voice-results-source > div { padding: 16px 0; border-bottom: 1px solid var(--ink-outline-variant); white-space: pre-wrap; line-height: 1.7; font-size: 13px; }
 .voice-results-source > div:last-child { border-bottom: 0; }
 .voice-results-empty { padding: 72px 32px; text-align: center; color: var(--ink-on-surface-variant); font-size: 13px; }
 .voice-results-empty > svg { margin: 0 auto 12px; opacity: .55; }
-.voice-results-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 20px; border-bottom: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); color: var(--ink-on-surface-variant); font-size: 12.5px; }
-.voice-results-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--ink-outline-variant); color: var(--ink-on-surface-variant); font-size: 11.5px; }
-.voice-results-footer > span { display: flex; align-items: center; gap: 6px; }
-.voice-results-footer > span > svg { color: var(--ink-primary); opacity: .75; }
-.voice-results-footer > button { border: 1px solid var(--ink-outline-variant); }
-.voice-results-footer .voice-results-delete, .voice-results-error { color: var(--ink-error, #b42318); }
+.voice-results-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 20px; border-bottom: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); color: var(--ink-on-surface-variant); font-size: 12.5px; }
+.voice-results-notice button { padding: 4px 9px; border: 1px solid var(--ink-outline-variant); border-radius: 7px; background: transparent; color: var(--ink-on-surface); font-size: 12px; }
 
 /* ── 结果卡片（内嵌在对话轮次里） ───────────────────────── */
 .voice-result-cards { display: flex; flex-direction: column; gap: 6px; }
@@ -79,12 +90,19 @@
 .voice-result-card-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.55; margin-top: 6px; color: var(--ink-on-surface-variant); }
 .voice-result-card:hover:not(:disabled) { background: var(--ink-surface-container-low); border-color: var(--ink-outline); }
 .voice-result-image-missing { color: var(--ink-on-surface-variant); }
-@media (max-width: 800px) { .voice-results-toolbar { padding: 12px 16px; } .voice-results-sidebar { width: 168px; padding: 12px 8px; } .voice-results-window .voice-results-document, .voice-results-source { padding: 20px 18px 40px; } .voice-results-actions button { padding: 6px 7px; } }
-@media (max-width: 660px) { .voice-results-heading { flex-basis: 100%; } .voice-results-actions { width: 100%; } .voice-results-sidebar { display: none; } .voice-results-picker { display: block; flex: 1; min-width: 100px; max-width: none; } .voice-results-footer { padding: 10px 16px; } }
+
+@media (max-width: 800px) {
+  .voice-results-sidebar { width: 168px; padding: 6px 8px 12px; }
+  .voice-results-window .voice-results-document, .voice-results-source { padding: 18px 18px 40px; }
+}
+@media (max-width: 660px) {
+  .voice-results-sidebar { display: none; }
+  .voice-results-titlebar-meta { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .voice-results-content { scroll-behavior: auto; } }
 
 /* 应用层的文档样式不得压过结果窗口自己的排版（workspace-markdown 的同名规则特异性更低）。 */
-.voice-results-window .voice-results-heading h1,
+.voice-results-window .voice-results-titlebar-title,
 .voice-results-window .voice-results-document :is(h1, h2, h3, h4, td) { color: var(--ink-on-surface); }
 .voice-results-window .voice-results-document pre,
 .voice-results-window .voice-results-document pre code { color: var(--ink-on-surface); background: var(--ink-surface-container-low); }

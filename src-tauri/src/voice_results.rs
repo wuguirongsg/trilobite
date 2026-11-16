@@ -3,6 +3,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{webview::NewWindowResponse, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(target_os = "macos")]
+use tauri::TitleBarStyle;
 use crate::state::AppState;
 use tauri_plugin_dialog::DialogExt;
 
@@ -164,6 +166,19 @@ pub async fn open_voice_result_window(app: tauri::AppHandle, window: WebviewWind
         .on_navigation(move |url| same_document(url, &permitted))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build().map_err(|e| e.to_string())?;
+    // 与工作台一致：标题栏叠加到内容之上、系统标题留空。文档标题、版本描述和右上角
+    // 操作菜单全部由前端绘制——原生标题栏放不下两行文字，也放不了菜单按钮。
+    #[cfg(target_os = "macos")]
+    {
+        let _ = result.set_title_bar_style(TitleBarStyle::Overlay);
+        let _ = result.set_title("");
+        let window = result.clone();
+        tauri::async_runtime::spawn(async move {
+            // macOS 会在首次显示/聚焦后再次布局原生标题栏，延迟到布局完成再摆交通灯。
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = crate::position_macos_traffic_lights(&window);
+        });
+    }
     let handle = app.clone();
     result.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
