@@ -25,7 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .core_store import CORE_BUDGETS, CORE_KINDS, CoreMemoryOverBudget, CoreMemoryStore
+from .core_store import CORE_KINDS, CoreMemoryOverBudget, CoreMemoryStore
 
 logger = logging.getLogger(__name__)
 
@@ -322,7 +322,10 @@ class DailyDigestService:
         return f"# {day}\n\n{markdown}\n", promote, "llm"
 
     def _promote(self, items: list[dict], *, day: str | None = None) -> tuple[int, int]:
-        """把重要项合并进 core；超预算时转入待整合队列，绝不静默丢弃。
+        """把重要项写进 core 对应分区；超预算时转入待整合队列，绝不静默丢弃。
+
+        逐条 ``append_item`` 而不是整块拼接：条目带「用户要/已完成/经验/坑/事实」前缀，
+        写入时自动归到对应分区，常驻层才不会又变回一坨扁平列表。
 
         返回值 ``(applied, queued)``：``queued`` 是进了 ``pending_promote.jsonl``
         的条数——它们会在 core 腾出余量后由 ``_drain_pending`` 自动回灌。
@@ -330,20 +333,16 @@ class DailyDigestService:
         if not items:
             return 0, 0
         applied = queued = 0
-        for kind in CORE_KINDS:
-            additions = [i["text"] for i in items if i.get("kind") == kind and i.get("text")]
-            if not additions:
+        for item in items:
+            kind = item.get("kind") if item.get("kind") in CORE_KINDS else "memory"
+            text = str(item.get("text") or "").strip()
+            if not text:
                 continue
-            current = self.core.read(kind)["text"].rstrip()
-            block = "\n".join(f"- {text.strip()}" for text in additions)
-            merged = f"{current}\n\n{block}".strip() if current else block
             try:
-                self.core.write(kind, merged)
-                applied += len(additions)
+                self.core.append_item(kind, text)
+                applied += 1
             except CoreMemoryOverBudget as exc:
-                queued += self.core.append_pending(
-                    [{"kind": kind, "text": text, "day": day} for text in additions]
-                )
+                queued += self.core.append_pending([{"kind": kind, "text": text, "day": day}])
                 logger.warning("memory promote queued, core over budget: %s", exc)
         return applied, queued
 
@@ -352,35 +351,18 @@ class DailyDigestService:
         items = self.core.read_pending()
         if not items:
             return 0
-        remaining = list(items)
-        for kind in CORE_KINDS:
-            queue = [item for item in remaining if item["kind"] == kind]
-            if not queue:
-                continue
-            budget = CORE_BUDGETS[kind]
-            current = self.core.read(kind)["text"].rstrip()
-            accepted: list[str] = []
-            for item in queue:
-                candidate = f"{current}\n- {item['text']}".strip() if current else f"- {item['text']}"
-                if len(candidate) > budget:
-                    break  # 队列有序，后面只会更长
-                current = candidate
-                accepted.append(item["text"])
-            if not accepted:
-                continue
+        landed: list[dict] = []
+        for item in items:
             try:
-                self.core.write(kind, current)
-            except CoreMemoryOverBudget as exc:  # 兜底：表达式与落盘口径不一致时不丢内容
-                logger.warning("memory pending drain skipped: %s", exc)
-                continue
-            remaining = [
-                item for item in remaining
-                if not (item["kind"] == kind and item["text"] in accepted)
-            ]
-        drained = len(items) - len(remaining)
-        if drained:
-            self.core.write_pending(remaining)
-        return drained
+                self.core.append_item(item["kind"], item["text"])
+                landed.append(item)
+            except CoreMemoryOverBudget:
+                continue  # 这条放不下；后面的也许挤得进去，所以逐条试而不是整队放弃
+            except (ValueError, KeyError):
+                landed.append(item)  # 坏条目（空文本等）不占着队列
+        if landed:
+            self.core.write_pending([item for item in items if item not in landed])
+        return len(landed)
 
     async def run(self, *, days: list[str] | None = None, now: datetime | None = None) -> dict:
         targets = list(days) if days else self.pending_days(now)

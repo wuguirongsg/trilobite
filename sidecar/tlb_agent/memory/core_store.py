@@ -27,6 +27,30 @@ CORE_KINDS: tuple[str, ...] = ("memory", "user")
 CORE_FILES: dict[str, str] = {"memory": "memory.md", "user": "user.md"}
 CORE_BUDGETS: dict[str, int] = {"memory": 2200, "user": 1100}
 
+# 常驻记忆的分区（REQ-250）：按「用户要什么 / 做成了什么 / 踩过什么 / 世界是什么样」组织。
+# 第四个区是必要的：条目里多数是可核对的口径与环境约束，硬塞进「经验」会让它变成杂物间。
+SECTION_ORDER: tuple[str, ...] = ("需求与意图", "完成与结论", "经验与教训", "客观事实")
+SECTION_ALIASES: dict[str, str] = {
+    "需求": "需求与意图",
+    "需求与意图": "需求与意图",
+    "完成": "完成与结论",
+    "完成与结论": "完成与结论",
+    "经验": "经验与教训",
+    "经验与教训": "经验与教训",
+    "坑": "经验与教训",
+    "事实": "客观事实",
+    "客观事实": "客观事实",
+}
+# promote 条目的前缀 → 分区：模型写条目时带前缀，写入时自动归位。
+PREFIX_TO_SECTION: dict[str, str] = {
+    "用户要": "需求与意图",
+    "已完成": "完成与结论",
+    "经验": "经验与教训",
+    "坑": "经验与教训",
+    "事实": "客观事实",
+}
+_SECTION_HEAD = re.compile(r"^##\s+(?P<title>.+?)\s*$")
+
 _CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 
 
@@ -42,6 +66,70 @@ def estimate_tokens(text: str) -> int:
 def normalize_day(day: str) -> str:
     """校验并归一化 ``YYYY-MM-DD``；非法格式直接抛错，不做猜测。"""
     return datetime.strptime((day or "").strip(), "%Y-%m-%d").strftime("%Y-%m-%d")
+
+
+def resolve_section(text: str, section: str | None = None) -> str:
+    """决定一条记忆该进哪个区：显式 section > 文本前缀 > 客观事实。"""
+    if section:
+        return SECTION_ALIASES.get(section.strip(), "客观事实")
+    body = (text or "").strip()
+    for prefix, title in PREFIX_TO_SECTION.items():
+        if body.startswith(prefix):
+            return title
+    return "客观事实"
+
+
+def strip_prefix(text: str) -> str:
+    """去掉「用户要：/已完成：…」这类路由前缀。
+
+    前缀只用于判断该进哪个区；落到文件里时分区标题已经说明了类别，
+    条目前缀重复一遍只会占预算。
+    """
+    body = (text or "").strip()
+    for prefix in PREFIX_TO_SECTION:
+        marker = f"{prefix}："
+        if body.startswith(marker):
+            return body[len(marker):].strip()
+    return body
+
+
+def parse_sections(text: str) -> dict[str, list[str]]:
+    """把 core 文本解析成 ``{区标题: [条目]}``。
+
+    无标题的散行归到空标题键下，保证未分区的旧文件也能读进来。
+    """
+    sections: dict[str, list[str]] = {}
+    current = ""
+    for raw in (text or "").replace("\r\n", "\n").splitlines():
+        line = raw.rstrip()
+        match = _SECTION_HEAD.match(line)
+        if match:
+            current = SECTION_ALIASES.get(match.group("title"), match.group("title"))
+            sections.setdefault(current, [])
+            continue
+        item = line.strip()
+        if item.startswith("- "):
+            item = item[2:].strip()
+        if not item:
+            continue
+        sections.setdefault(current, []).append(item)
+    return sections
+
+
+def render_sections(sections: dict[str, list[str]]) -> str:
+    """把分区结构渲染回 Markdown；空区不输出标题，未知区排在标准区之后。"""
+    titles = [title for title in SECTION_ORDER if sections.get(title)]
+    titles += [
+        title
+        for title, items in sections.items()
+        if items and title not in SECTION_ORDER
+    ]
+    parts: list[str] = []
+    for title in titles:
+        items = sections.get(title) or []
+        block = "\n".join(f"- {item}" for item in items)
+        parts.append(f"## {title}\n{block}" if title else block)
+    return "\n\n".join(parts)
 
 
 class CoreMemoryOverBudget(ValueError):
@@ -113,6 +201,64 @@ class CoreMemoryStore:
             tmp.write_text(normalized, encoding="utf-8")
             tmp.replace(target)
         return self.read(kind)
+
+    def sections(self, kind: str) -> dict[str, list[str]]:
+        """读取并解析某个 core 文件的分区结构。"""
+        return parse_sections(self.read(kind)["text"])
+
+    def append_item(self, kind: str, text: str, *, section: str | None = None) -> dict:
+        """把一条记忆写进对应分区；超预算抛 ``CoreMemoryOverBudget``。
+
+        分区不只是好看：各归其位后，「删掉过期的那一类」和「今天有没有新需求」
+        都能一眼看出来，不必在扁平列表里逐行找。
+        """
+        item = strip_prefix((text or "").strip())
+        if not item:
+            raise ValueError("memory_item_empty")
+        with self._lock:
+            grouped = self.sections(kind)
+            bucket = grouped.setdefault(resolve_section(text or "", section), [])
+            if item not in bucket:
+                bucket.append(item)
+            return self.write(kind, render_sections(grouped))
+
+    def replace_in_item(self, kind: str, needle: str, text: str) -> dict:
+        """在唯一命中的那一条上做子串替换；命中 0 条抛 KeyError，多条抛 ValueError。"""
+        target = (needle or "").strip()
+        replacement = (text or "").strip()
+        if not target or not replacement:
+            raise ValueError("memory_item_replace_empty")
+        with self._lock:
+            grouped = self.sections(kind)
+            hits = [
+                (title, index)
+                for title, items in grouped.items()
+                for index, item in enumerate(items)
+                if target in item
+            ]
+            if not hits:
+                raise KeyError(target)
+            if len(hits) > 1:
+                raise ValueError("memory_item_not_unique")
+            title, index = hits[0]
+            grouped[title][index] = grouped[title][index].replace(target, replacement)
+            return self.write(kind, render_sections(grouped))
+
+    def remove_item(self, kind: str, needle: str) -> dict:
+        """删除所有包含 needle 的条目；一条都没删到抛 KeyError。"""
+        target = (needle or "").strip()
+        if not target:
+            raise ValueError("memory_item_needle_empty")
+        with self._lock:
+            grouped = self.sections(kind)
+            removed = 0
+            for title, items in grouped.items():
+                kept = [item for item in items if target not in item]
+                removed += len(items) - len(kept)
+                grouped[title] = kept
+            if not removed:
+                raise KeyError(target)
+            return self.write(kind, render_sections(grouped))
 
     def render(self, *, budget_chars: int | None = None) -> str:
         """渲染注入用常驻文本；两块都为空时返回空串（宁可没有背景）。

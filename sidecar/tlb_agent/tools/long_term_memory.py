@@ -21,7 +21,12 @@ from typing import Optional
 
 from langchain_core.tools import tool
 
-from tlb_agent.memory.core_store import CORE_KINDS, CoreMemoryOverBudget, get_store
+from tlb_agent.memory.core_store import (
+    CORE_KINDS,
+    CoreMemoryOverBudget,
+    get_store,
+    resolve_section,
+)
 from tlb_agent.memory.events import REFERENCE_NOTICE
 
 _VECTOR_CACHE: dict[str, tuple[str, list[float]]] = {}
@@ -258,16 +263,23 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
         )
 
     @tool
-    def write_memory(text: str = "", op: str = "append", kind: str = "memory", old: str = "") -> str:
+    def write_memory(
+        text: str = "",
+        op: str = "append",
+        kind: str = "memory",
+        old: str = "",
+        section: str = "",
+    ) -> str:
         """写入常驻长期记忆（每次对话都会注入的那部分）。
 
         只记「以后每次对话都该知道的隐性规则」：数据口径、踩过的坑、用户明确否决过的做法。
         不记过程状态（谁在等谁、执行到第几步）、临时进度，或能直接从代码/文件查到的事实。
 
-        text: 要写入的一句话；op=remove 时可不传。
-        op: append 追加一条 / replace 把 old 换成 text / remove 删除包含 old 的整条。
-        kind: memory（决策/经验/坑/客观事实）或 user（用户偏好/沟通风格/雷区）。
+        text: 要写入的一句话。
+        op: append 追加一条 / replace 把包含 old 的那条改成 text / remove 删除包含 old 的整条。
+        kind: memory（需求/完成/经验/坑/事实）或 user（用户偏好/沟通风格/雷区）。
         old: replace/remove 的目标子串，必须在当前内容里唯一出现。
+        section: 归哪个分区（需求/完成/经验/事实）；留空按 text 前缀判断，再缺省进「客观事实」。
         """
         store = get_store()
         resolved_kind = kind if kind in CORE_KINDS else "memory"
@@ -292,41 +304,39 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
                 "text": current,
             }, ensure_ascii=False)
 
-        if action == "append":
-            if not payload_text:
-                return _error("text_required", "append 需要 text")
-            if payload_text in current:
-                return json.dumps({
-                    "ok": True,
-                    "duplicated": True,
-                    "kind": resolved_kind,
-                    "chars": snapshot["chars"],
-                    "budget": snapshot["budget"],
-                    "remaining": snapshot["remaining"],
-                    "pending": pending_count,
-                }, ensure_ascii=False)
-            merged = f"{current}\n- {payload_text}".strip() if current else f"- {payload_text}"
-        elif action in {"replace", "remove"}:
-            if not target:
-                return _error("old_required", f"{action} 需要 old")
-            hits = current.count(target)
-            if hits == 0:
-                return _error("old_not_found", "old 不在当前内容里；先看返回的 text 再决定")
-            if action == "replace":
-                if hits > 1:
-                    return _error("old_not_unique", f"old 出现了 {hits} 次，请给更长的唯一片段")
-                if not payload_text:
-                    return _error("text_required", "replace 需要 text")
-                merged = current.replace(target, payload_text)
-            else:
-                merged = "\n".join(
-                    line for line in current.splitlines() if target not in line
-                ).strip()
-        else:
-            return _error("invalid_op", "op 只支持 append / replace / remove")
-
+        assigned_section = ""
         try:
-            written = store.write(resolved_kind, merged)
+            if action == "append":
+                if not payload_text:
+                    return _error("text_required", "append 需要 text")
+                if payload_text in current:
+                    return json.dumps({
+                        "ok": True,
+                        "duplicated": True,
+                        "kind": resolved_kind,
+                        "chars": snapshot["chars"],
+                        "budget": snapshot["budget"],
+                        "remaining": snapshot["remaining"],
+                        "pending": pending_count,
+                    }, ensure_ascii=False)
+                if resolved_kind == "user":
+                    # 偏好清单不分区：user.md 本就是一条条偏好，加标题反而更难扫读
+                    body = f"{current}\n- {payload_text}".strip() if current else f"- {payload_text}"
+                    written = store.write(resolved_kind, body)
+                else:
+                    assigned_section = resolve_section(payload_text, section or None)
+                    written = store.append_item(resolved_kind, payload_text, section=assigned_section)
+            elif action in {"replace", "remove"}:
+                if not target:
+                    return _error("old_required", f"{action} 需要 old")
+                if action == "replace":
+                    if not payload_text:
+                        return _error("text_required", "replace 需要 text")
+                    written = store.replace_in_item(resolved_kind, target, payload_text)
+                else:
+                    written = store.remove_item(resolved_kind, target)
+            else:
+                return _error("invalid_op", "op 只支持 append / replace / remove")
         except CoreMemoryOverBudget as exc:
             return json.dumps({
                 "ok": False,
@@ -341,10 +351,17 @@ def build_long_term_memory_tools(session_id: Optional[str] = None) -> list:
                 "text": current,
                 "advice": "先用 op=remove 或 op=replace 合并更旧、更不重要的条目，再重试。",
             }, ensure_ascii=False)
+        except KeyError:
+            return _error("old_not_found", "old 不在当前内容里；看返回的 text 再决定")
+        except ValueError as exc:
+            if "not_unique" in str(exc):
+                return _error("old_not_unique", "old 命中多条，请给更长的唯一片段")
+            return _error("invalid_argument", str(exc))
         return json.dumps({
             "ok": True,
             "kind": resolved_kind,
             "op": action,
+            "section": assigned_section,
             "chars": written["chars"],
             "budget": written["budget"],
             "remaining": written["remaining"],

@@ -7,6 +7,8 @@ from tlb_agent.memory.core_store import (
     CoreMemoryOverBudget,
     CoreMemoryStore,
     estimate_tokens,
+    parse_sections,
+    render_sections,
 )
 
 
@@ -88,3 +90,56 @@ def test_estimate_tokens_counts_cjk_higher():
     assert estimate_tokens("") == 0
     assert estimate_tokens("abc") >= 1
     assert estimate_tokens("中文" * 100) > estimate_tokens("ab" * 100)
+
+
+def test_sections_roundtrip_is_idempotent():
+    text = "## 需求与意图\n- 做 A\n\n## 客观事实\n- 口径 B\n"
+    once = render_sections(parse_sections(text))
+    assert render_sections(parse_sections(once)) == once
+    assert once.strip() == text.strip()
+
+
+def test_append_item_routes_by_prefix_and_strips_it(tmp_path):
+    store = _store(tmp_path)
+    store.append_item("memory", "用户要：记忆按三类记录")
+    store.append_item("memory", "坑：扁平列表里找不到东西")
+    text = store.read("memory")["text"]
+    assert "## 需求与意图\n- 记忆按三类记录" in text
+    assert "## 经验与教训\n- 扁平列表里找不到东西" in text
+    # 分区标题已标明类别，条目前的「用户要：」不该重复写进文件
+    assert "用户要：" not in text
+
+
+def test_append_item_explicit_section_wins(tmp_path):
+    store = _store(tmp_path)
+    store.append_item("memory", "用户要：但强制放事实区", section="事实")
+    text = store.read("memory")["text"]
+    assert "## 客观事实\n- 但强制放事实区" in text
+    assert "## 需求与意图" not in text
+
+
+def test_legacy_flat_file_still_parses(tmp_path):
+    store = _store(tmp_path)
+    store.write("memory", "- 老格式一条\n- 老格式两条\n")
+    assert store.sections("memory")[""] == ["老格式一条", "老格式两条"]
+    store.append_item("memory", "新的一条")
+    text = store.read("memory")["text"]
+    assert "- 老格式一条" in text and "- 老格式两条" in text
+    assert "## 客观事实\n- 新的一条" in text
+
+
+def test_replace_and_remove_item(tmp_path):
+    store = _store(tmp_path)
+    store.append_item("memory", "坑：旧结论")
+    store.replace_in_item("memory", "旧结论", "新结论")
+    assert "新结论" in store.read("memory")["text"]
+    store.remove_item("memory", "新结论")
+    assert store.read("memory")["text"].strip() == ""
+
+
+def test_replace_and_remove_item_missing_raises(tmp_path):
+    store = _store(tmp_path)
+    with pytest.raises(KeyError):
+        store.remove_item("memory", "不存在的条目")
+    with pytest.raises(KeyError):
+        store.replace_in_item("memory", "不存在的条目", "x")
