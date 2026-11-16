@@ -361,6 +361,43 @@ def host_only_hint(tool_name: str, output: str) -> str | None:
     return f"终端独立模式不支持{label}，请回 GUI。"
 
 
+#: 路径边界拒绝：读写越出工作区根时，工具层（``core/path_boundary`` / ``files._safe_any``）
+#: 返回的既有英文短语。工具层属于 Host 写保护清单，**不在这里改**；终端负责把它翻成
+#: 一句人话，并让工具卡保持「失败」的样子，而不是看起来像写成功了。
+PATH_REFUSAL_MARKERS: tuple[str, ...] = (
+    "invalid path: parent traversal is not allowed",
+    "path outside vault and trusted roots",
+    "path outside vault",
+    "path_outside_workspace",
+)
+
+
+def is_path_refusal(output: str) -> bool:
+    """工具输出是否是「越界路径被拒绝」（用于把工具卡标记为失败）。"""
+    text = output or ""
+    return any(marker in text for marker in PATH_REFUSAL_MARKERS)
+
+
+def path_boundary_hint(
+    tool_name: str, output: str, workspace: str = ""
+) -> str | None:
+    """越界读写的**人话提示**；不是这类结果则返回 ``None``。"""
+    if not is_path_refusal(output):
+        return None
+    if tool_name in ("write_file", "edit_file"):
+        action = "写入"
+    elif tool_name in ("read_file", "search_files", "list_dir"):
+        action = "读取"
+    else:
+        action = "访问"
+    where = f"（工作区：{workspace}）" if workspace else ""
+    return (
+        f"越界{action}被拒绝：终端只能{action}工作区内的路径{where}。"
+        "请改用工作区内的相对路径（如 notes/plan.md）；"
+        "不要用 ../、工作区外的绝对路径或指向工作区外的符号链接。"
+    )
+
+
 def tool_params_text(params: Any) -> str:
     """工具入参的一行摘要（卡片标题用）。"""
     if not isinstance(params, dict) or not params:

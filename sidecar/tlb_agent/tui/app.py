@@ -37,7 +37,15 @@ from . import __version__
 from .client import ServerError, TuiClient, tool_output_text
 from .commands import COMMANDS, Command, candidates, help_text, lookup
 from .instance import Instance
-from .render import clip, extract_surface, host_only_hint, surface_text, tool_params_text
+from .render import (
+    clip,
+    extract_surface,
+    host_only_hint,
+    is_path_refusal,
+    path_boundary_hint,
+    surface_text,
+    tool_params_text,
+)
 from .workspace import WorkspaceBinding, workspace_binding
 from .sessions import Session, SessionError, SessionStore
 from .settings import TuiSettings, load_settings, save_settings
@@ -1430,7 +1438,9 @@ class TrilobiteTui(App[None]):
         card = self._take_tool_card(name, _event_call_id(event))
 
         text = tool_output_text(event.get("output"))
-        failed = _looks_failed(text)
+        # 越界路径拒绝的工具层文案是英文短语，``_looks_failed`` 认不出来：
+        # 这里补判一次，避免工具卡把「拒绝」显示成「成功」。
+        failed = _looks_failed(text) or is_path_refusal(text)
         if card is None:
             card = ToolCard(name, {})
             await self._transcript().mount(card)
@@ -1438,9 +1448,11 @@ class TrilobiteTui(App[None]):
         self._scroll_end()
 
         # 独立模式（没有 Host）下，Host 中介工具必然失败。给一行「回 GUI」，
-        # 而不是把连接错误原样丢在卡片里让用户自己猜。
+        # 而不是把连接错误原样丢在卡片里让用户自己猜；越界读写则给一句人话。
         if failed:
-            hint = host_only_hint(name, text)
+            hint = host_only_hint(name, text) or path_boundary_hint(
+                name, text, str(self.workspace.root)
+            )
             if hint:
                 await self._system_line(hint)
 

@@ -16,6 +16,7 @@ import pytest
 from tlb_agent.tui import launcher
 from tlb_agent.tui.instance import Instance
 from tlb_agent.tui.render import host_only_hint
+from tlb_agent.tui.workspace import WorkspaceBinding
 
 
 class FakeProc:
@@ -501,6 +502,64 @@ def test_host_only_hint_plain_failure_is_none() -> None:
 def test_host_only_hint_ignores_known_tool_success_text() -> None:
     """调用方只在失败时调用；这里确认映射本身不会把成功文本变成提示。"""
     assert host_only_hint("unknown_tool", "全部成功") is None
+
+
+# ── 终端 Host shim 接入 ─────────────────────────────────────────────────────
+
+
+def test_build_sidecar_env_injects_shim_endpoint(tmp_path: Path) -> None:
+    """剥掉继承来的 Host 变量后，注入的是**本进程起的** shim 端点。"""
+    host = launcher.HostEndpoint(port=61234, token="tok-abc")
+    env = launcher.build_sidecar_env(
+        {"TLB_HOST_PORT": "64706", "TLB_HOST_TOKEN": "inherited", "PATH": "/bin"},
+        tmp_path,
+        tmp_path / launcher.TUI_PORT_FILE_NAME,
+        workspace=tmp_path,
+        host=host,
+    )
+    assert env["TLB_HOST_PORT"] == "61234"
+    assert env["TLB_HOST_TOKEN"] == "tok-abc"
+    assert env["PATH"] == "/bin"
+
+
+def test_build_sidecar_env_without_shim_has_no_host_vars(tmp_path: Path) -> None:
+    env = launcher.build_sidecar_env(
+        {"TLB_HOST_PORT": "64706", "TLB_HOST_TOKEN": "inherited"},
+        tmp_path,
+        tmp_path / launcher.TUI_PORT_FILE_NAME,
+    )
+    assert "TLB_HOST_PORT" not in env
+    assert "TLB_HOST_TOKEN" not in env
+
+
+def test_host_endpoint_describe_hides_token() -> None:
+    described = launcher.HostEndpoint(port=61234, token="secret-token").describe()
+    assert "61234" in described
+    assert "secret-token" not in described
+
+
+def test_start_host_shim_reports_explicit_fallback(tmp_path: Path) -> None:
+    """shim 起不来时必须一句话说清 fallback，而不是静默降级。"""
+    missing = tmp_path / "not-a-directory"
+    binding = WorkspaceBinding(root=missing, data_root=tmp_path)
+    shim, message = launcher.start_host_shim(binding, tmp_path)
+    assert shim is None
+    assert "falls back to standalone" in message
+    assert "未登记目录仍受限" in message
+
+
+def test_start_host_shim_makes_terminal_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "plain"
+    workspace.mkdir()
+    binding = WorkspaceBinding(root=workspace, data_root=tmp_path)
+    shim, message = launcher.start_host_shim(binding, tmp_path)
+    assert shim is not None
+    try:
+        assert "终端 Host shim 已就绪" in message
+        assert shim.token not in message
+        assert shim.project.root == workspace
+    finally:
+        shim.stop()
 
 
 # ── --help 覆盖面 ───────────────────────────────────────────────────────────

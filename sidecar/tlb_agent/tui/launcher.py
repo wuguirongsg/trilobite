@@ -9,7 +9,9 @@
    （后者是 Host 的，覆盖它会让 GUI 的实例发现指向错误端口）；
 2. 剥掉继承来的 ``TLB_HOST_PORT`` / ``TLB_HOST_TOKEN`` / ``TLB_PARENT_PID`` /
    ``TLB_PORT_FILE`` / ``TLB_VOICE_SESSION_TOKEN``——留着会让 sidecar 去敲 Host 并鉴权失败，
-   或者去监视一个不属于自己的父进程然后在 2 秒内自杀；
+   或者去监视一个不属于自己的父进程然后在 2 秒内自杀；随后把**本进程起的**
+   :mod:`tlb_agent.tui.host_shim` 端点（回环端口 + 随机 token）注入回去，
+   让未登记目录也能拿到工作区 binding 并正常读写文件；
 3. 退出时 SIGTERM → 最多 10s → SIGKILL，并用 pid 存活检查 + ``pgrep`` 双重复核，不留孤儿。
 """
 
@@ -32,6 +34,8 @@ from .instance import (
     run_dir,
 )
 from .workspace import WorkspaceBinding, activate_payload, workspace_binding
+
+from . import host_shim
 
 #: 独立实例的端口文件（与 Host 的 ``sidecar.port`` 严格分开）。
 TUI_PORT_FILE_NAME = "tui-sidecar.port"
@@ -74,6 +78,21 @@ class LauncherError(RuntimeError):
     """自起独立实例失败（sidecar 提前退出 / 端口迟迟不出现）。"""
 
 
+@dataclass(frozen=True)
+class HostEndpoint:
+    """注入给 sidecar 的终端 Host shim 端点（端口 + 一次性随机 token）。
+
+    token **只**经这里进子进程环境：不写文件、不打印。``describe`` 里刻意只有端口，
+    这样启动横幅可以打印端点而不泄露凭据。
+    """
+
+    port: int
+    token: str
+
+    def describe(self) -> str:
+        return f"127.0.0.1:{self.port}（token 只注入子进程环境，不落盘、不打印）"
+
+
 # ── 纯函数：环境与端口文件 ──────────────────────────────────────────────────
 
 
@@ -85,6 +104,7 @@ def build_sidecar_env(
     llm: "LLMSettings | None" = None,
     workspace: Path | None = None,
     project_id: str = "",
+    host: "HostEndpoint | None" = None,
 ) -> dict[str, str]:
     """由父进程环境派生 sidecar 环境：剥掉 Host 相关项，钉住数据根与端口文件。
 
@@ -92,7 +112,9 @@ def build_sidecar_env(
     - ``llm`` 里从 ``config.json`` 读到的三件套只**补**环境里缺的那几项
       （环境变量优先，命令行临时覆盖不被配置文件盖掉）；
     - ``workspace`` 写进 ``TLB_VAULT_PATH``：独立实例的工作区根就是启动目录；
-    - ``project_id`` 只在命中已登记项目时写入，未命中就**不写**（不伪造作用域）。
+    - ``project_id`` 只在命中已登记项目时写入，未命中就**不写**（不伪造作用域）；
+    - ``host`` 非空时把**本进程起的终端 shim** 端点写回 ``TLB_HOST_PORT`` /
+      ``TLB_HOST_TOKEN``：继承来的值已经被剥掉，这里注入的永远是自己起的那个。
     """
     env = {key: value for key, value in base.items() if key not in STRIP_ENV}
     env["TLB_PORT_FILE"] = str(port_file)
@@ -101,6 +123,9 @@ def build_sidecar_env(
         env["TLB_VAULT_PATH"] = str(workspace)
     if project_id:
         env["TLB_PROJECT_ID"] = project_id
+    if host is not None:
+        env["TLB_HOST_PORT"] = str(host.port)
+        env["TLB_HOST_TOKEN"] = host.token
     if llm is not None:
         for name, value in (
             ("TLB_LLM_PROVIDER", llm.provider),
@@ -404,6 +429,24 @@ def stray_sidecars() -> list[str]:
     return [row.strip() for row in result.stdout.splitlines() if row.strip()]
 
 
+def start_host_shim(
+    binding: WorkspaceBinding, data_root: Path
+) -> tuple["host_shim.HostShim | None", str]:
+    """起终端 Host shim；返回 ``(shim 或 None, 给用户看的一句说明)``。
+
+    起不来（工作区不可读、回环端口不可用）时**不静默降级**：返回的说明里明写
+    ``falls back to standalone``，并点明未登记目录仍受限，用户能据此判断要不要排查。
+    """
+    try:
+        shim = host_shim.HostShim.start(workspace=binding.root, data_root=data_root)
+    except host_shim.ShimUnavailable as exc:
+        return None, (
+            f"Host shim 未能启动（{exc}）：falls back to standalone"
+            "（未登记目录仍受限：读 ./x.py 会走项目选择门控、write_file 写不了）。请检查工作区目录是否可读。"
+        )
+    return shim, f"终端 Host shim 已就绪 {shim.describe()}"
+
+
 def start_sidecar(
     *,
     cwd: Path,
@@ -602,6 +645,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     llm = resolve_llm(dict(os.environ), data_root)
+    shim, shim_message = start_host_shim(binding, data_root)
+    if shim is None:
+        print(f"[tlb-tui] {shim_message}", file=sys.stderr)
+    host = None if shim is None else HostEndpoint(port=shim.port, token=shim.token)
     env = build_sidecar_env(
         dict(os.environ),
         data_root,
@@ -609,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         llm=llm,
         workspace=binding.root,
         project_id=binding.project_id,
+        host=host,
     )
     try:
         proc, log_handle = start_sidecar(cwd=root, env=env, log_path=log_path)
@@ -622,6 +670,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[tlb-tui] {exc}", file=sys.stderr)
         print(f"[tlb-tui] 清理：{stop_sidecar(proc)}", file=sys.stderr)
         log_handle.close()
+        if shim is not None:
+            shim.stop()
         return 1
 
     print(
@@ -634,17 +684,27 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[tlb-tui] 模型配置：{llm.provider}/{llm.model or '（未指定）'}"
           f"（来源 {llm.source}）", flush=True)
     print(f"[tlb-tui] {key_env_hint(dict(os.environ), llm)}", flush=True)
+    if shim is not None:
+        print(f"[tlb-tui] {shim_message}", flush=True)
     if binding.hint():
         print(f"[tlb-tui] {binding.hint()}", flush=True)
     print(
         f"[tlb-tui] {activate_sidecar_workspace(f'http://127.0.0.1:{port}', binding)}",
         flush=True,
     )
-    print(
-        "[tlb-tui] 独立模式：截屏/摄像头/A2UI 原生渲染/app 控制/数据库/项目工作区等 "
-        "Host 中介能力不可用，失败时会提示回 GUI。",
-        flush=True,
-    )
+    if shim is not None:
+        print(
+            "[tlb-tui] 独立模式：文件读写/项目发现/工作区绑定由终端 Host shim 提供；"
+            "截屏/摄像头/A2UI 原生渲染/app 控制/数据库/项目空间（需求池、看板、开发日志）等 "
+            "Host 中介能力仍不可用，失败时会提示回 GUI。审批档位固定 user（逐次确认）。",
+            flush=True,
+        )
+    else:
+        print(
+            "[tlb-tui] 独立模式（无 Host shim）：截屏/摄像头/A2UI 原生渲染/app 控制/数据库/"
+            "项目工作区等 Host 中介能力不可用；未登记目录的文件写入也不可用。",
+            flush=True,
+        )
 
     code = 1
     try:
@@ -663,6 +723,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"（http://127.0.0.1:{port}，端口文件 {port_file}），结束时请自行终止。",
                 flush=True,
             )
+            if shim is not None:
+                print(
+                    "[tlb-tui] 注意：--keep 只保留 sidecar；终端 Host shim 随启动器退出而停止，"
+                    "留下的 sidecar 之后将失去工作区 binding 与文件写入能力（退回 standalone 受限）。",
+                    flush=True,
+                )
         else:
             print(f"[tlb-tui] 清理 sidecar pid {proc.pid}：{stop_sidecar(proc)}", flush=True)
             alive = pid_alive(proc.pid)
@@ -683,6 +749,8 @@ def main(argv: list[str] | None = None) -> int:
                 port_file.unlink()
             except OSError:
                 pass
+        if shim is not None:
+            shim.stop()
     return code
 
 

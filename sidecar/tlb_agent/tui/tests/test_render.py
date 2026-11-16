@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import json
 
-from tlb_agent.tui.render import clip, extract_surface, surface_text, tool_params_text
+from tlb_agent.tui.render import (
+    clip,
+    extract_surface,
+    is_path_refusal,
+    path_boundary_hint,
+    surface_text,
+    tool_params_text,
+)
 
 
 def _surface(components: list[dict], data_model: dict | None = None, **extra) -> dict:
@@ -164,3 +171,33 @@ def test_tool_params_text_is_one_line() -> None:
     assert "第一行 第二行" in text
     assert len(text.split(" ")) >= 3
     assert "more" not in text
+
+
+# ── 越界路径：标记失败 + 人话提示 ────────────────────────────────────────────
+
+
+def test_is_path_refusal_matches_tool_layer_messages() -> None:
+    assert is_path_refusal("invalid path: parent traversal is not allowed")
+    assert is_path_refusal("path outside vault and trusted roots")
+    assert is_path_refusal("path_outside_workspace: 拒绝写入")
+    assert not is_path_refusal("已写入：notes/a.md created=true")
+    assert not is_path_refusal("not found")
+
+
+def test_path_boundary_hint_for_write_and_read() -> None:
+    write = path_boundary_hint(
+        "write_file", "invalid path: parent traversal is not allowed", "/work/proj"
+    )
+    assert write is not None
+    assert "越界写入被拒绝" in write
+    assert "/work/proj" in write
+    assert "notes/plan.md" in write
+
+    read = path_boundary_hint("read_file", "path outside vault and trusted roots")
+    assert read is not None and "越界读取被拒绝" in read
+
+
+def test_path_boundary_hint_ignores_other_failures() -> None:
+    """普通失败不该被说成越界（会误导用户去改路径）。"""
+    assert path_boundary_hint("write_file", "工具执行错误: 磁盘已满") is None
+    assert path_boundary_hint("shell_exec", "command not found") is None
