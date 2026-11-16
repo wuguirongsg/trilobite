@@ -13,6 +13,12 @@
    :mod:`tlb_agent.tui.host_shim` 端点（回环端口 + 随机 token）注入回去，
    让未登记目录也能拿到工作区 binding 并正常读写文件；
 3. 退出时 SIGTERM → 最多 10s → SIGKILL，并用 pid 存活检查 + ``pgrep`` 双重复核，不留孤儿。
+4. 上一轮被强杀（终端没了、tmux 崩了、休眠被杀）时，自起的 sidecar 会继续活着占着端口。
+   启动时只按**自己写的** ``<数据根>/run/tui-sidecar.owner.json``（pid + 端口 + 标记串）判断：
+   只有「pid 活着」且「该端口 ``/health`` 不通」同时成立才判为残留并 SIGTERM → SIGKILL；
+   记录缺失 / pid 已死 / ``/health`` 正常 / 标记串不是本启动器写的，一律跳过不碰。
+   ``run/sidecar.port``（Host 的）与 ``run/instance-receipt.json`` 从不读也不写，
+   **绝不按进程名批量杀**。
 """
 
 from __future__ import annotations
@@ -20,11 +26,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .instance import (
     InstanceNotFound,
@@ -72,6 +80,19 @@ HEALTH_TIMEOUT_SECONDS = 30.0
 SHUTDOWN_GRACE_SECONDS = 10.0
 POLL_INTERVAL_SECONDS = 0.1
 TAIL_LINES = 20
+
+#: 只属于 TUI 启动器的 owner 记录（**不是** ``main.py`` 写的 ``tui-sidecar.port``，
+#: 也不碰 Host 的 ``sidecar.port``）：记 pid、端口、标记串、启动时间。
+TUI_OWNER_FILE_NAME = "tui-sidecar.owner.json"
+#: 记录里的标记串。只有带这个标记的记录才可能被回收：pid 被系统复用、或文件是别处
+#: 写的，都因为标记对不上而一律不动。
+TUI_OWNER_TAG = "tlb-tui-launcher/independent-sidecar"
+#: 关掉回收的开关（CLI ``--no-reclaim`` 或环境变量 ``TLB_TUI_NO_RECLAIM=1``）。
+NO_RECLAIM_ENV = "TLB_TUI_NO_RECLAIM"
+#: 回收时 SIGTERM 的等待窗口，以及 SIGKILL 之后的复核窗口。
+RECLAIM_GRACE_SECONDS = 5.0
+RECLAIM_KILL_WAIT_SECONDS = 5.0
+RECLAIM_POLL_SECONDS = 0.05
 
 
 class LauncherError(RuntimeError):
@@ -338,6 +359,286 @@ def sidecar_dir() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+# ── 只认自己的 owner 记录：回收上一轮被强杀留下的独立 sidecar ────────────────
+#
+# 判据（三条同时成立才算残留，缺一条就跳过）：
+#   1. 记录里的标记串 == TUI_OWNER_TAG（证明这份记录是本启动器上一轮亲手写的）；
+#   2. 记录里的 pid 还活着；
+#   3. 记录里的端口的 ``/health`` **不通**（通着说明实例仍在正常服务）。
+# 绝不按进程名/pgrep 批量杀，也绝不碰 Host 的 ``run/sidecar.port`` 或 Host 进程。
+
+
+def owner_record_path(data_root: Path) -> Path:
+    """TUI 自己的 owner 记录位置：``<数据根>/run/tui-sidecar.owner.json``。"""
+    return run_dir(data_root) / TUI_OWNER_FILE_NAME
+
+
+@dataclass(frozen=True)
+class OwnerRecord:
+    """上一轮启动器写下的 owner 记录（pid / 端口 / 标记串 / 启动时间）。"""
+
+    pid: int
+    port: int
+    tag: str
+    started_at: float
+    path: Path
+
+    def describe(self) -> str:
+        return f"pid {self.pid} 端口 {self.port}"
+
+
+@dataclass(frozen=True)
+class ReclaimResult:
+    """回收判定结果；``status`` 取值见 :func:`reclaim_stale_sidecar`。
+
+    ``message`` 是**一行**给用户看的说明（pid、端口、结论都在里面），为空表示不必打印。
+    """
+
+    status: str
+    message: str = ""
+    pid: int | None = None
+    port: int | None = None
+
+
+def _positive_int(value: object) -> int | None:
+    try:
+        number = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def write_owner_record(
+    data_root: Path,
+    *,
+    pid: int,
+    port: int,
+    tag: str = TUI_OWNER_TAG,
+    started_at: float | None = None,
+) -> Path:
+    """写下本轮的 owner 记录；写不进去也不打断启动（返回路径供打印）。"""
+    path = owner_record_path(data_root)
+    payload = {
+        "tag": tag,
+        "pid": int(pid),
+        "port": int(port),
+        "started_at": float(started_at if started_at is not None else time.time()),
+        "written_by": "tlb-tui-launcher",
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return path
+
+
+def clear_owner_record(data_root: Path) -> None:
+    """删掉 owner 记录（sidecar 已回收 / 已正常退出时调用）。"""
+    try:
+        owner_record_path(data_root).unlink()
+    except OSError:
+        pass
+
+
+def read_owner_record(data_root: Path) -> OwnerRecord | None:
+    """读 owner 记录；缺失、损坏、缺 pid/端口一律 ``None``（不抛错）。"""
+    path = owner_record_path(data_root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    pid = _positive_int(payload.get("pid"))
+    port = _positive_int(payload.get("port"))
+    if pid is None or port is None or port > 65535:
+        return None
+    started_at = payload.get("started_at")
+    try:
+        started = float(started_at)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        started = 0.0
+    return OwnerRecord(
+        pid=pid,
+        port=port,
+        tag=str(payload.get("tag") or ""),
+        started_at=started,
+        path=path,
+    )
+
+
+def _signal_pid(pid: int, sig: int) -> str:
+    """给**单个** pid 发信号；返回空串表示已发出，否则是跳过原因。"""
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        return "进程已不在"
+    except PermissionError:
+        return "没有权限给该 pid 发信号"
+    except OSError as exc:
+        return f"发信号失败：{exc}"
+    return ""
+
+
+def _wait_gone(
+    pid: int,
+    *,
+    alive: Callable[[int], bool],
+    sleep: Callable[[float], None],
+    timeout: float,
+    poll: float,
+) -> bool:
+    """在 ``timeout`` 内轮询 pid 是否消失；消失返回 ``True``。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        if not alive(pid):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        sleep(poll)
+
+
+def reclaim_stale_sidecar(
+    data_root: Path,
+    *,
+    enabled: bool = True,
+    alive: Callable[[int], bool] | None = None,
+    health: Callable[[int], bool] | None = None,
+    signal_pid: Callable[[int, int], str] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    grace: float = RECLAIM_GRACE_SECONDS,
+    kill_wait: float = RECLAIM_KILL_WAIT_SECONDS,
+    poll: float = RECLAIM_POLL_SECONDS,
+) -> ReclaimResult:
+    """按 owner 记录回收上一轮留下的独立 sidecar；返回一条可核对的结论。
+
+    ``status`` 取值：
+
+    - ``disabled``：关掉了回收（``--no-reclaim`` / ``TLB_TUI_NO_RECLAIM=1``），什么都不做；
+    - ``no-record``：没有可用的 owner 记录 → 跳过（默认不打印，避免每次启动都刷一行）；
+    - ``foreign``：记录里的标记串不是本启动器的 → **绝不动它**，只打印跳过原因；
+    - ``dead``：pid 已死 → 跳过，顺手清掉陈旧记录；
+    - ``healthy``：``/health`` 通 → 不回收（实例仍在正常服务），也不该再起第二个；
+    - ``reclaimed``：判为残留并已回收（SIGTERM → 必要时 SIGKILL）；
+    - ``failed``：已尝试回收但进程仍在（例如无权限），记录保留待人工处理。
+
+    所有判定只依赖这一份记录：不 pgrep、不看进程名、不碰 Host 的端口文件。
+    """
+    if not enabled:
+        return ReclaimResult(
+            status="disabled",
+            message=(
+                f"[tlb-tui] 回收：已关闭（{NO_RECLAIM_ENV}=1 或 --no-reclaim），"
+                "不检查也不碰上一轮的独立 sidecar"
+            ),
+        )
+
+    record = read_owner_record(data_root)
+    if record is None:
+        return ReclaimResult(status="no-record")
+
+    if record.tag != TUI_OWNER_TAG:
+        return ReclaimResult(
+            status="foreign",
+            message=(
+                f"[tlb-tui] 回收：跳过 pid {record.pid} 端口 {record.port}："
+                f"记录标记 {record.tag!r} 不是本启动器写的（{record.path}），不动它"
+            ),
+            pid=record.pid,
+            port=record.port,
+        )
+
+    alive = alive or pid_alive
+    health = health or (lambda port: probe_health(f"http://127.0.0.1:{port}", timeout=2.0))
+    signal_pid = signal_pid or _signal_pid
+
+    if not alive(record.pid):
+        clear_owner_record(data_root)
+        return ReclaimResult(
+            status="dead",
+            message=(
+                f"[tlb-tui] 回收：跳过 pid {record.pid} 端口 {record.port}"
+                "（进程已不在，清理陈旧的 owner 记录）"
+            ),
+            pid=record.pid,
+            port=record.port,
+        )
+
+    if health(record.port):
+        return ReclaimResult(
+            status="healthy",
+            message=(
+                f"[tlb-tui] 回收：跳过 pid {record.pid} 端口 {record.port}"
+                "（/health 正常：实例仍在服务，不回收也不重复起）"
+            ),
+            pid=record.pid,
+            port=record.port,
+        )
+
+    # 走到这里：记录是本启动器写的 + pid 活着 + 该端口 /health 不通 → 判为残留。
+    prefix = (
+        f"[tlb-tui] 回收残留独立 sidecar：pid {record.pid} 端口 {record.port}"
+        "（pid 活着但 /health 不通）"
+    )
+    problem = signal_pid(record.pid, signal.SIGTERM)
+    if problem:
+        return ReclaimResult(
+            status="failed",
+            message=f"{prefix} → SIGTERM 未能发出（{problem}），保留记录待人工处理",
+            pid=record.pid,
+            port=record.port,
+        )
+    if _wait_gone(record.pid, alive=alive, sleep=sleep, timeout=grace, poll=poll):
+        clear_owner_record(data_root)
+        return ReclaimResult(
+            status="reclaimed",
+            message=f"{prefix} → SIGTERM 后已退出（记录已清理）",
+            pid=record.pid,
+            port=record.port,
+        )
+
+    problem = signal_pid(record.pid, signal.SIGKILL)
+    if problem:
+        return ReclaimResult(
+            status="failed",
+            message=f"{prefix} → SIGTERM {grace:.0f}s 未退出，SIGKILL 未发出（{problem}）",
+            pid=record.pid,
+            port=record.port,
+        )
+    if _wait_gone(record.pid, alive=alive, sleep=sleep, timeout=kill_wait, poll=poll):
+        clear_owner_record(data_root)
+        return ReclaimResult(
+            status="reclaimed",
+            message=(
+                f"{prefix} → SIGTERM {grace:.0f}s 内未退出，SIGKILL 后已退出（记录已清理）"
+            ),
+            pid=record.pid,
+            port=record.port,
+        )
+    return ReclaimResult(
+        status="failed",
+        message=(
+            f"{prefix} → SIGTERM {grace:.0f}s + SIGKILL {kill_wait:.0f}s 后进程仍在，"
+            "需人工检查"
+        ),
+        pid=record.pid,
+        port=record.port,
+    )
+
+
+def reclaim_enabled(cli_flag: bool, env: dict[str, str]) -> bool:
+    """``--no-reclaim`` 或 ``TLB_TUI_NO_RECLAIM=1`` 任一成立即关闭回收。"""
+    if cli_flag:
+        return False
+    return (env.get(NO_RECLAIM_ENV) or "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 # ── 进程 ────────────────────────────────────────────────────────────────────
 
 
@@ -542,6 +843,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  ./scripts/tlb-tui                 复用运行中的实例，没有就自起\n"
             "  ./scripts/tlb-tui --no-reuse      强制自起独立实例（不碰 GUI 的实例）\n"
             "  ./scripts/tlb-tui --keep          退出后保留自起的 sidecar（打印 pid/端口）\n"
+            "  ./scripts/tlb-tui --no-reclaim    不回收上一轮遗留的独立 sidecar（取证/回归）\n"
             "  ./scripts/tlb-tui --resume        载入最近一个 TUI 会话\n"
             "  ./scripts/tlb-tui --data-root ~/.trilobite   指定数据根（读它的 config.json）\n"
         ),
@@ -576,6 +878,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--keep", action="store_true", help="TUI 退出后保留自起的 sidecar（打印 pid 与端口）"
+    )
+    parser.add_argument(
+        "--no-reclaim",
+        action="store_true",
+        help=(
+            "不检查也不回收上一轮遗留的独立 sidecar（取证/回归用，"
+            f"等价于环境变量 {NO_RECLAIM_ENV}=1）"
+        ),
     )
     return parser
 
@@ -622,6 +932,36 @@ def main(argv: list[str] | None = None) -> int:
                 resume=args.resume,
                 workspace=binding.root,
             )
+
+    # 上一轮 TUI 被强杀（终端没了 / tmux 崩了 / 休眠后被 kill）时，它自起的 sidecar
+    # 会继续活着占着端口。这里**只按自己写的 owner 记录**判断一次残留：
+    # pid 活着 + 该端口 /health 不通 → 才回收；其余情况一律跳过。
+    reclaim = reclaim_stale_sidecar(
+        data_root,
+        enabled=reclaim_enabled(args.no_reclaim, dict(os.environ)),
+    )
+    if reclaim.message:
+        print(reclaim.message, flush=True)
+    if reclaim.status == "healthy" and reclaim.port is not None:
+        if not args.no_reuse:
+            print(
+                f"[tlb-tui] 附着上一轮的独立实例 http://127.0.0.1:{reclaim.port}"
+                f"（pid {reclaim.pid}）：它仍在正常服务，既不回收也不再起第二个。",
+                flush=True,
+            )
+            print(f"[tlb-tui] 工作区：{binding.describe()}", flush=True)
+            return run_tui(
+                reclaim.port,
+                cwd=root,
+                data_root=data_root,
+                resume=args.resume,
+                workspace=binding.root,
+            )
+        print(
+            "[tlb-tui] 注意：--no-reuse 下仍会自起新实例；上面那个实例不会被回收，"
+            "要沿用请去掉 --no-reuse，或用 --port 附着它。",
+            flush=True,
+        )
 
     problem = config_problem(dict(os.environ), data_root)
     if problem is not None:
@@ -678,7 +1018,13 @@ def main(argv: list[str] | None = None) -> int:
         f"[tlb-tui] 已启动独立 sidecar http://127.0.0.1:{port}（pid {proc.pid}）",
         flush=True,
     )
+    owner_path = write_owner_record(data_root, pid=proc.pid, port=port)
     print(f"[tlb-tui] 端口文件 {port_file}", flush=True)
+    print(
+        f"[tlb-tui] owner 记录 {owner_path}"
+        "（下次启动回收上一轮残留时只认这份记录）",
+        flush=True,
+    )
     print(f"[tlb-tui] sidecar 日志 {log_path}", flush=True)
     print(f"[tlb-tui] 工作区：{binding.describe()}", flush=True)
     print(f"[tlb-tui] 模型配置：{llm.provider}/{llm.model or '（未指定）'}"
@@ -749,6 +1095,7 @@ def main(argv: list[str] | None = None) -> int:
                 port_file.unlink()
             except OSError:
                 pass
+            clear_owner_record(data_root)
         if shim is not None:
             shim.stop()
     return code

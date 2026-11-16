@@ -8,6 +8,7 @@ config.json 读取（provider/model/base_url + llm_profiles 兜底）、工作�
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
 from pathlib import Path
 
@@ -579,3 +580,376 @@ def test_help_mentions_required_flags(capsys) -> None:
         "--keep",
     ):
         assert flag in out, f"--help 必须覆盖 {flag}"
+
+
+
+# ── 回收上一轮被强杀留下的独立 sidecar（只认自己写的 owner 记录） ────────────
+
+
+def _record(tmp_path: Path, *, pid: int = 4321, port: int = 55551, **kwargs) -> launcher.OwnerRecord:
+    launcher.write_owner_record(tmp_path, pid=pid, port=port, **kwargs)
+    record = launcher.read_owner_record(tmp_path)
+    assert record is not None
+    return record
+
+
+def test_owner_record_roundtrip(tmp_path: Path) -> None:
+    launcher.write_owner_record(tmp_path, pid=4321, port=55551, started_at=1234.5)
+    path = launcher.owner_record_path(tmp_path)
+    assert path.name == launcher.TUI_OWNER_FILE_NAME
+    assert path.parent.name == "run"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["tag"] == launcher.TUI_OWNER_TAG
+    assert payload["pid"] == 4321 and payload["port"] == 55551
+    record = launcher.read_owner_record(tmp_path)
+    assert record is not None
+    assert (record.pid, record.port, record.tag) == (4321, 55551, launcher.TUI_OWNER_TAG)
+    launcher.clear_owner_record(tmp_path)
+    assert launcher.read_owner_record(tmp_path) is None
+
+
+@pytest.mark.parametrize("payload", ["{not json", "[]", '{"pid": 1}', '{"pid": 0, "port": 55}'])
+def test_owner_record_rejects_broken_payload(tmp_path: Path, payload: str) -> None:
+    path = launcher.owner_record_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(payload, encoding="utf-8")
+    assert launcher.read_owner_record(tmp_path) is None
+
+
+def test_reclaim_branch_health_up_skips_without_killing(tmp_path: Path, capsys) -> None:
+    """分支 1：/health 通 → 不回收（实例仍在服务，也不该再起第二个）。"""
+    _record(tmp_path, pid=4321, port=55551)
+    signals: list[tuple[int, int]] = []
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: True,
+        health=lambda port: True,
+        signal_pid=lambda pid, sig: signals.append((pid, sig)) or "",
+    )
+
+    assert result.status == "healthy"
+    assert signals == [], " /health 通着就绝不能发任何信号"
+    assert result.pid == 4321 and result.port == 55551
+    assert "/health 正常" in result.message
+    assert "不回收" in result.message
+    # 记录保留：下一轮仍然靠它判断，不能因为跳过就删掉。
+    assert launcher.read_owner_record(tmp_path) is not None
+
+
+def test_reclaim_branch_kills_stale_sidecar(tmp_path: Path) -> None:
+    """分支 2：/health 不通且 pid 活着 → SIGTERM 回收，并打印 pid/端口/结果。"""
+    _record(tmp_path, pid=25956, port=63768)
+    signals: list[tuple[int, int]] = []
+    alive = {"value": True}
+
+    def _alive(pid: int) -> bool:
+        assert pid == 25956
+        return alive["value"]
+
+    def _signal(pid: int, sig: int) -> str:
+        signals.append((pid, sig))
+        alive["value"] = False
+        return ""
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path, alive=_alive, health=lambda port: False, signal_pid=_signal
+    )
+
+    assert result.status == "reclaimed"
+    assert signals == [(25956, signal.SIGTERM)], "先 SIGTERM，活着才升级 SIGKILL"
+    assert result.pid == 25956 and result.port == 63768
+    assert "回收残留独立 sidecar" in result.message
+    assert "25956" in result.message and "63768" in result.message
+    assert launcher.read_owner_record(tmp_path) is None, "回收成功后清掉记录"
+
+
+def test_reclaim_escalates_to_sigkill(tmp_path: Path) -> None:
+    """SIGTERM 后仍活着 → 升级 SIGKILL（仍然只针对记录里的那个 pid）。"""
+    _record(tmp_path, pid=43219, port=63769)
+    signals: list[tuple[int, int]] = []
+    alive = {"value": True}
+
+    def _signal(pid: int, sig: int) -> str:
+        signals.append((pid, sig))
+        if sig == signal.SIGKILL:
+            alive["value"] = False
+        return ""
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: alive["value"],
+        health=lambda port: False,
+        signal_pid=_signal,
+        sleep=lambda _seconds: None,
+        grace=0.01,
+        kill_wait=0.05,
+    )
+
+    assert result.status == "reclaimed"
+    assert [sig for _pid, sig in signals] == [signal.SIGTERM, signal.SIGKILL]
+    assert {pid for pid, _sig in signals} == {43219}
+    assert "SIGKILL" in result.message
+
+
+def test_reclaim_branch_missing_record_is_skipped(tmp_path: Path) -> None:
+    """分支 3a：记录缺失 → 跳过，既不探测端口也不发信号。"""
+    signals: list[tuple[int, int]] = []
+    probed: list[int] = []
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: True,
+        health=lambda port: probed.append(port) or False,
+        signal_pid=lambda pid, sig: signals.append((pid, sig)) or "",
+    )
+
+    assert result.status == "no-record"
+    assert result.message == "", "没有记录时默认不打印，避免每次启动刷一行"
+    assert signals == [] and probed == []
+
+
+def test_reclaim_branch_dead_pid_is_skipped(tmp_path: Path) -> None:
+    """分支 3b：pid 已死 → 跳过回收，只清掉陈旧记录。"""
+    _record(tmp_path, pid=4321, port=55551)
+    signals: list[tuple[int, int]] = []
+    probed: list[int] = []
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: False,
+        health=lambda port: probed.append(port) or False,
+        signal_pid=lambda pid, sig: signals.append((pid, sig)) or "",
+    )
+
+    assert result.status == "dead"
+    assert signals == [] and probed == [], "pid 已死就不必探测端口，更不能发信号"
+    assert "进程已不在" in result.message
+    assert launcher.read_owner_record(tmp_path) is None
+
+
+def test_reclaim_branch_foreign_tag_is_never_touched(tmp_path: Path) -> None:
+    """分支 4：记录里的标记串不是本启动器写的（pid 复用/别的来源）→ 绝不动它。"""
+    _record(tmp_path, pid=4321, port=55551, tag="someone-else/whatever")
+    signals: list[tuple[int, int]] = []
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: True,
+        health=lambda port: False,
+        signal_pid=lambda pid, sig: signals.append((pid, sig)) or "",
+    )
+
+    assert result.status == "foreign"
+    assert signals == [], "标记对不上一个信号都不能发"
+    assert result.pid == 4321 and result.port == 55551
+    assert "不是本启动器" in result.message
+    assert launcher.read_owner_record(tmp_path) is not None, "别人的记录也不替它删"
+
+
+def test_reclaim_does_not_use_pgrep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """回收路径不得走 pgrep / 进程名批量杀。"""
+    _record(tmp_path, pid=4321, port=55551)
+
+    def _boom(*_args, **_kwargs):  # pragma: no cover - 走到就说明用了 pgrep
+        raise AssertionError("回收不得按进程名批量查找")
+
+    monkeypatch.setattr(launcher, "stray_sidecars", _boom)
+    monkeypatch.setattr(launcher.subprocess, "run", _boom)
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        alive=lambda pid: True,
+        health=lambda port: False,
+        signal_pid=lambda pid, sig: "",
+        sleep=lambda _seconds: None,
+        grace=0.01,
+        kill_wait=0.01,
+    )
+
+    assert result.status == "failed"
+    assert "仍需人工" in result.message or "需人工检查" in result.message
+
+
+def test_reclaim_disabled_ignores_stale_record(tmp_path: Path) -> None:
+    """--no-reclaim / TLB_TUI_NO_RECLAIM=1：即使记录是残留也什么都不做。"""
+    _record(tmp_path, pid=4321, port=55551)
+    signals: list[tuple[int, int]] = []
+
+    result = launcher.reclaim_stale_sidecar(
+        tmp_path,
+        enabled=False,
+        alive=lambda pid: True,
+        health=lambda port: False,
+        signal_pid=lambda pid, sig: signals.append((pid, sig)) or "",
+    )
+
+    assert result.status == "disabled"
+    assert signals == []
+    assert "--no-reclaim" in result.message
+    assert launcher.read_owner_record(tmp_path) is not None
+
+
+@pytest.mark.parametrize(
+    ("flag", "env", "expected"),
+    [
+        (False, {}, True),
+        (True, {}, False),
+        (False, {"TLB_TUI_NO_RECLAIM": "1"}, False),
+        (False, {"TLB_TUI_NO_RECLAIM": "true"}, False),
+        (False, {"TLB_TUI_NO_RECLAIM": "0"}, True),
+        (False, {"TLB_TUI_NO_RECLAIM": ""}, True),
+    ],
+)
+def test_reclaim_enabled_reads_flag_and_env(
+    flag: bool, env: dict[str, str], expected: bool
+) -> None:
+    assert launcher.reclaim_enabled(flag, env) is expected
+
+
+def test_help_mentions_no_reclaim(capsys) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        launcher.build_parser().parse_args(["--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "--no-reclaim" in out
+    assert launcher.NO_RECLAIM_ENV in out
+
+
+# ── main() 与回收的接线 ─────────────────────────────────────────────────────
+
+
+def _stub_start_flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
+    """把 main 的起进程路径全部替身化；返回 start_sidecar 收到的 kwargs 列表。"""
+    started: list[dict] = []
+    proc = FakeProc(pid=4321)
+    handle = open(tmp_path / "log.txt", "w", encoding="utf-8")
+
+    def _start(**kwargs):
+        started.append(kwargs)
+        return proc, handle
+
+    monkeypatch.setattr(
+        launcher,
+        "discover",
+        lambda **_: (_ for _ in ()).throw(launcher.InstanceNotFound("nope")),
+    )
+    monkeypatch.setattr(launcher, "start_sidecar", _start)
+    monkeypatch.setattr(launcher, "wait_for_sidecar", lambda *a, **k: 55551)
+    monkeypatch.setattr(launcher, "activate_sidecar_workspace", lambda *a, **k: "激活（测试）")
+    monkeypatch.setattr(launcher, "run_tui", lambda port, **_: 0)
+    monkeypatch.setattr(launcher, "stop_sidecar", lambda p, **k: "已退出")
+    monkeypatch.setattr(launcher, "stray_sidecars", lambda: [])
+    monkeypatch.setenv("TLB_API_KEY", "k")
+    return started
+
+
+def test_main_reclaims_stale_record_then_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+) -> None:
+    """启动前先按 owner 记录回收残留，且回收说明是一行可核对的日志。"""
+    _write_config(
+        tmp_path,
+        {"llm": {"provider": "opencode", "model": "m-1", "base_url": "https://x.invalid/v1"}},
+    )
+    started = _stub_start_flow(monkeypatch, tmp_path)
+    launcher.write_owner_record(tmp_path, pid=25956, port=55550)
+    alive = {"value": True}
+    signals: list[tuple[int, int]] = []
+
+    monkeypatch.setattr(launcher, "pid_alive", lambda pid: alive["value"])
+    monkeypatch.setattr(launcher, "probe_health", lambda base, timeout=2.0: False)
+
+    def _signal(pid: int, sig: int) -> str:
+        signals.append((pid, sig))
+        alive["value"] = False
+        return ""
+
+    monkeypatch.setattr(launcher, "_signal_pid", _signal)
+
+    assert launcher.main(["--no-reuse", "--data-root", str(tmp_path)]) == 0
+
+    assert signals == [(25956, signal.SIGTERM)]
+    assert len(started) == 1, "回收之后要照常自起新实例"
+    out = capsys.readouterr().out
+    assert "回收残留独立 sidecar" in out
+    assert "25956" in out and "55550" in out
+    # 新一轮的 owner 记录指向新 pid/端口；正常退出后清掉。
+    assert launcher.read_owner_record(tmp_path) is None
+    assert not launcher.owner_record_path(tmp_path).exists()
+
+
+def test_main_attaches_to_healthy_previous_sidecar(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+) -> None:
+    """/health 通着 → 不回收也不重复起，直接附着那一轮的独立实例。"""
+    launcher.write_owner_record(tmp_path, pid=4321, port=55552)
+    signals: list[tuple[int, int]] = []
+    ports: list[int] = []
+
+    def _no_start(**_kwargs):  # pragma: no cover - 走到就说明重复起了 sidecar
+        raise AssertionError("实例仍在正常服务时不得再起第二个 sidecar")
+
+    monkeypatch.setattr(
+        launcher,
+        "discover",
+        lambda **_: (_ for _ in ()).throw(launcher.InstanceNotFound("nope")),
+    )
+    monkeypatch.setattr(launcher, "start_sidecar", _no_start)
+    monkeypatch.setattr(launcher, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(launcher, "probe_health", lambda base, timeout=2.0: True)
+    monkeypatch.setattr(
+        launcher, "_signal_pid", lambda pid, sig: signals.append((pid, sig)) or ""
+    )
+    monkeypatch.setattr(launcher, "run_tui", lambda port, **_: ports.append(port) or 0)
+
+    assert launcher.main(["--data-root", str(tmp_path)]) == 0
+
+    assert signals == []
+    assert ports == [55552], "应当附着上一轮的实例端口"
+    out = capsys.readouterr().out
+    assert "/health 正常" in out
+    assert "附着上一轮的独立实例" in out
+
+
+def test_main_no_reclaim_keeps_old_behaviour(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+) -> None:
+    """--no-reclaim：残留记录原样留着，一个信号都不发，照旧自起。"""
+    _write_config(
+        tmp_path,
+        {"llm": {"provider": "opencode", "model": "m-1", "base_url": "https://x.invalid/v1"}},
+    )
+    started = _stub_start_flow(monkeypatch, tmp_path)
+    launcher.write_owner_record(tmp_path, pid=25956, port=55550)
+    signals: list[tuple[int, int]] = []
+
+    monkeypatch.setattr(launcher, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(launcher, "probe_health", lambda base, timeout=2.0: False)
+    monkeypatch.setattr(
+        launcher, "_signal_pid", lambda pid, sig: signals.append((pid, sig)) or ""
+    )
+
+    assert launcher.main(["--no-reuse", "--no-reclaim", "--data-root", str(tmp_path)]) == 0
+
+    assert signals == []
+    assert len(started) == 1
+    out = capsys.readouterr().out
+    assert "已关闭" in out
+
+
+def test_main_keep_leaves_owner_record_for_next_reclaim(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--keep 保留 sidecar 时也要保留 owner 记录，下一次启动才认得出它。"""
+    _write_config(
+        tmp_path,
+        {"llm": {"provider": "opencode", "model": "m-1", "base_url": "https://x.invalid/v1"}},
+    )
+    _stub_start_flow(monkeypatch, tmp_path)
+
+    assert launcher.main(["--no-reuse", "--keep", "--data-root", str(tmp_path)]) == 0
+
+    record = launcher.read_owner_record(tmp_path)
+    assert record is not None
+    assert (record.pid, record.port) == (4321, 55551)
