@@ -31,6 +31,11 @@ export interface CompanionBubbleProps {
   /** 最近一次有新内容的时刻，30 秒空闲倒计时以它为准。 */
   lastActivityAt: number;
   style?: CSSProperties;
+  /**
+   * 指针三角的额外定位（内联覆盖居中）：挂件态的三角永远指向机器人中心，
+   * 但工作台浮层是从左上角的头部延伸下来的，三角得跟着挪到那一侧。
+   */
+  tailStyle?: CSSProperties;
   onClose(): void;
   onSend(text: string): void;
   onActivity(): void;
@@ -57,6 +62,7 @@ export default function CompanionBubble({
   voiceActive,
   lastActivityAt,
   style,
+  tailStyle,
   onClose,
   onSend,
   onActivity,
@@ -115,7 +121,7 @@ export default function CompanionBubble({
       role="dialog"
       aria-label={t("companion.bubble.dialog_label")}
     >
-      <span className="companion-bubble__tail" data-side={side} aria-hidden="true" />
+      <span className="companion-bubble__tail" data-side={side} style={tailStyle} aria-hidden="true" />
       <div className="companion-bubble__inner">
         <header className="companion-bubble__header">
           <span className={`companion-bubble__dot companion-bubble__dot--${voiceActive ? voiceState : "idle"}`} aria-hidden="true" />

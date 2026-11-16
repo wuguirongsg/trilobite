@@ -126,6 +126,17 @@ export default function CompanionWindow() {
   const toggleVoice = voice.toggle;
   const voiceActive = voice.active;
   useCompanionVoiceActivity(voiceActive);
+  /**
+   * 工作台里的语音浮层（REQ-ROBOT-HEADER）：标题栏左侧的机器人头部负责开/停语音，
+   * 转录与授权卡片落在标题栏下方这块浮层里。两者补齐后，「在工作台里说话」
+   * 才有状态指示也有结束入口——原先「离开挂件就强停」的理由正在这里被消掉。
+   */
+  const [voicePanel, setVoicePanel] = useState(false);
+  /** 点头部：开/停语音，并把浮层叫出来（语音在跑时用户多半想看说了什么）。 */
+  const toggleRobotVoice = useCallback(() => {
+    setVoicePanel(true);
+    toggleVoice();
+  }, [toggleVoice]);
 
   /**
    * 气泡（REQ-173）：null 表示没有气泡。打开时窗口会放大，关闭时复原成挂件。
@@ -248,14 +259,14 @@ export default function CompanionWindow() {
   }, []);
 
   const exitCompact = useCallback(async () => {
-    // 工作台里既没有语音指示也没有结束入口：把会话带进去等于隐身录音，
-    // 再收回来时又只剩一块麦克风屏幕。离开挂件就把会话收掉。
+    // 会话不再在离开挂件时强停（REQ-ROBOT-HEADER）：工作台标题栏里就有机器人头部
+    // 显示聆听/思考/播报，浮层里有转录与结束入口，带进去不再是「隐身录音」。
+    // 气泡仍然照收——它是挂件态的布局，跟窗口形态绑在一起。
     if (bubble) await closeBubble();
-    if (voiceActive) toggleVoice();
     storeMode("expanded");
     setMode("expanded");
     await applyWindowMode("expanded");
-  }, [bubble, closeBubble, voiceActive, toggleVoice]);
+  }, [bubble, closeBubble]);
 
   // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
   useEffect(() => {
@@ -276,6 +287,13 @@ export default function CompanionWindow() {
     void openBubble();
   }, [voice.pendingAuth, mode, bubble, openBubble]);
 
+  // 工作台态同理（REQ-ROBOT-HEADER）：会话可以带进工作台，授权就必须跟着浮层露面，
+  // 否则同样是「没人看见 = 60 秒后按拒绝」。
+  useEffect(() => {
+    if (!voice.pendingAuth || mode !== "expanded") return;
+    setVoicePanel(true);
+  }, [voice.pendingAuth, mode]);
+
   /**
    * 会话结束（点机器人收掉、切走语音所有权、出错）就收气泡：没有内容可看了。
    *
@@ -293,6 +311,10 @@ export default function CompanionWindow() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (voicePanel) {
+        setVoicePanel(false);
+        return;
+      }
       if (bubble) {
         void closeBubble();
         return;
@@ -305,7 +327,7 @@ export default function CompanionWindow() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [bubble, mode, closeBubble, exitCompact]);
+  }, [bubble, mode, closeBubble, exitCompact, voicePanel]);
 
   // 透明背景：宿主窗口建窗时设了 transparent（macOS），body 的全局底色会把
   // 一块方色板露在圆角外面。挂件态与水晶壳展开态都要撤掉这层底色。
@@ -406,8 +428,18 @@ export default function CompanionWindow() {
           className="companion-window__header flex h-12 shrink-0 items-center gap-3 border-b border-outline-variant/30 bg-surface px-4 select-none"
           data-tauri-drag-region
         >
-          <span className="companion-window__brand-mark pointer-events-none" aria-hidden="true">
-            <CompanionEyes />
+          {/* 品牌位就是机器人头部（REQ-ROBOT-HEADER）：同一块屏幕从挂件放大到工作台。
+              three 仍按需加载，未就绪时先退回那双 SVG 眼睛，不留空位给用户猜。 */}
+          <span className="companion-window__brand-mark companion-window__brand-mark--robot">
+            <Suspense fallback={<CompanionEyes />}>
+              <CompanionRobot
+                variant="head"
+                onExpand={() => void enterCompact()}
+                onVoice={toggleRobotVoice}
+                onShowBubble={() => setVoicePanel(true)}
+                voiceState={voice.state}
+              />
+            </Suspense>
           </span>
           <div className="companion-window__title min-w-0 pointer-events-none">
             <h1 className="text-sm font-semibold">{t("companion.window.title")}</h1>
@@ -454,6 +486,39 @@ export default function CompanionWindow() {
             onGoalBadge={setGoalBadge} />
         </div>
       </div>
+
+      {/* 转录与授权落在标题栏下方的浮层里（REQ-ROBOT-HEADER）：直接复用挂件那份气泡组件，
+          消息流、输入框、授权卡片与「接着上一段说」都不必重画一遍。
+          用 fixed 而不是 absolute：外壳是 overflow:hidden，绝对定位会被裁掉。 */}
+      {voicePanel && (
+        <CompanionBubble
+          // 浮层在标题栏下方，指针三角朝上指向那一排页签。
+          side="down"
+          messages={voice.messages}
+          voiceState={voice.state}
+          voiceActive={voiceActive}
+          lastActivityAt={voice.lastActivityAt}
+          style={{
+            position: "fixed",
+            top: 68,
+            // 贴左侧：右侧那块「A 执行台」浮层是常驻的，语音浮层压上去两张脸谁也看不清。
+            left: 26,
+            // 外壳带 z-index:1 自成层叠上下文，浮层必须明确压过它，否则被侧栏盖住。
+            zIndex: 30,
+            width: "min(340px, calc(100vw - 52px))",
+            height: "min(420px, calc(100vh - 100px))",
+          }}
+          // 三角指回标题栏里的机器人头部（头部左边缘与浮层左边缘同在 ~28px）。
+          tailStyle={{ left: 24 }}
+          onClose={() => setVoicePanel(false)}
+          onSend={voice.sendText}
+          onActivity={voice.touch}
+          hasPrevious={voice.hasPrevious}
+          onResumePrevious={voice.resumePrevious}
+          authRequest={voice.pendingAuth}
+          onAuthDecide={(approved) => void voice.decideAuth(approved)}
+        />
+      )}
     </main>
   );
 }

@@ -963,6 +963,18 @@ html.companion-crystal body {
   filter: drop-shadow(0 0 4px rgb(92 176 255 / 70%));
 }
 
+/* 品牌位换成真的机器人头部（REQ-ROBOT-HEADER）：屏幕就是品牌标本身，
+   所以底板只做一圈深色屏框，尺寸按屏幕 1.41 的宽高比给，免得画面被拉扁。 */
+.companion-window__brand-mark--robot {
+  position: relative;
+  width: 46px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  overflow: visible;
+  pointer-events: auto;
+}
+
 .companion-workspace__connection summary { cursor: pointer; color: var(--ink-primary); text-underline-offset: 3px; }
 .companion-workspace__connection summary:hover { text-decoration: underline; }
 .companion-workspace__connection summary:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 3px; border-radius: 3px; }

@@ -16,7 +16,7 @@ import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
 import { paintVoiceStatus } from "./companionVoiceScreen";
-import type { VoiceSessionState } from "./voiceSession";
+import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import { useT } from "../../i18n";
 import "./companionRobot.css";
 // 屏内影片的播放器实体样式（REQ-158）单独放：它不属于 3D 机身，只是纹理的帧源。
@@ -1020,6 +1020,38 @@ function StudioEnvironment() {
   return null;
 }
 
+/**
+ * 头部变体在标题栏里是常驻的，但「常驻」不等于「每帧都画」（REQ-ROBOT-HEADER）：
+ * 没有悬停、也没在说话时把它降到 demand，再用一个 0.5 秒的节拍推进一次，
+ * 这样表情不会僵在半眨眼的帧上，而常驻开销从 60fps 掉到 2fps。
+ */
+function HeadIdleTick({ awake }: { awake: boolean }) {
+  const { invalidate } = useThree();
+  useEffect(() => {
+    if (awake) return;
+    const timer = window.setInterval(() => invalidate(), 500);
+    return () => window.clearInterval(timer);
+  }, [awake, invalidate]);
+  return null;
+}
+
+/**
+ * 头部变体的取景（REQ-ROBOT-HEADER）：机身在纵向偏移 0.35，屏幕面在 z=0.792。
+ * 相机退到 3.9 时可视半高约 1.07，屏幕（半高 0.8）占七成，四周还留得下机身圆角的转动。
+ */
+const HEAD_FOCUS = { x: 0, y: 0.35, z: SCREEN.z } as const;
+const HEAD_CAMERA: [number, number, number] = [0, HEAD_FOCUS.y, 3.9];
+
+/**
+ * R3F 的 camera 属性只能给位置与 fov，朝向永远看向世界原点；屏幕在纵向偏上，
+ * 照默认朝向取景会把它推到画面上缘。这里每帧把视线钉回屏幕中心。
+ */
+function HeadFocus() {
+  const { camera } = useThree();
+  useFrame(() => { camera.lookAt(HEAD_FOCUS.x, HEAD_FOCUS.y, HEAD_FOCUS.z); });
+  return null;
+}
+
 function RobotShell({
   mood,
   screenRef,
@@ -1029,6 +1061,7 @@ function RobotShell({
   activityRef,
   reducedMotion,
   videoRef,
+  head,
 }: {
   mood: RobotMood;
   screenRef: MutableRefObject<ScreenState>;
@@ -1038,6 +1071,8 @@ function RobotShell({
   activityRef: MutableRefObject<number>;
   reducedMotion: boolean;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
+  /** 只露屏幕（REQ-ROBOT-HEADER）：不画手脚，机身也不带展示倾角。 */
+  head: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -1080,9 +1115,13 @@ function RobotShell({
     const group = groupRef.current;
     if (group) {
       // 收到宿主位置后以正面为中心左右对称跟随；展示倾角不再抵消一侧转角。
-      const pointer = reducedMotion ? { x: 0, y: 0, tracked: false } : pointerRef.current;
-      const targetY = pointer.tracked ? THREE.MathUtils.clamp(pointer.x, -1, 1) * 0.62 : BASE_TILT.y;
-      const targetX = BASE_TILT.x + pointer.y * 0.22;
+      // 头部变体不跟随光标（REQ-ROBOT-HEADER）：画框刚刚好装下屏幕，转 35° 就把它转出画外，
+      // 而且标题栏里的图标跟着鼠标晃只会让人读不清状态。
+      const pointer = head || reducedMotion ? { x: 0, y: 0, tracked: false } : pointerRef.current;
+      const targetY = head
+        ? 0
+        : pointer.tracked ? THREE.MathUtils.clamp(pointer.x, -1, 1) * 0.62 : BASE_TILT.y;
+      const targetX = head ? 0 : BASE_TILT.x + pointer.y * 0.22;
       group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
       group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
       group.position.y = Math.sin(elapsed * 1.4) * 0.025;
@@ -1110,7 +1149,7 @@ function RobotShell({
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
-      <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
+      <group ref={groupRef} rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
         {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
         <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
           <meshStandardMaterial
@@ -1118,7 +1157,8 @@ function RobotShell({
             emissive="#12b9d0" emissiveIntensity={0.65}
           />
         </mesh>
-        <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />
+        {/* 头部变体不画手脚：画框只装得下屏幕，手脚落在画外也白算一遍骨骼动画。 */}
+        {head ? null : <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />}
         <mesh geometry={geometries.chassis}>
           <meshStandardMaterial color="#a2a8ad" metalness={0.75} roughness={0.3} />
         </mesh>
@@ -1226,14 +1266,21 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle" }: {
+export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", variant = "full" }: {
   onExpand: () => void;
   onVoice: () => void;
   /** 屏上「对话」页：唤出桌面气泡（REQ-173）。与表情态轻点不是同一件事。 */
   onShowBubble: () => void;
   /** 语音会话阶段（REQ-159）：屏幕据此显示聆听/思考/播报图形；idle 时仍是表情。 */
   voiceState?: VoiceSessionState;
+  /**
+   * 画面范围（REQ-ROBOT-HEADER）：`full` 是挂件态全身，机身手脚齐全；
+   * `head` 只留屏幕，给工作台标题栏那种几十像素高的位置用——缩到那么小以后
+   * 手脚只是几个像素的噪点，不如把屏幕填满容器。
+   */
+  variant?: "full" | "head";
 }) {
+  const head = variant === "head";
   const { mood, pending } = useCompanionMood();
   const t = useT();
   const hoveredRef = useRef(false);
@@ -1260,6 +1307,10 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   const pressedRef = useRef(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visible, setVisible] = useState(() => !document.hidden);
+  /** 头部变体是否该按全速画：悬停或语音进行中。挂件态恒为 false（它本来就该是活的）。 */
+  const [headAwake, setHeadAwake] = useState(false);
+  /** 真值：head 之外一律按全速画，行为与改动前完全一致。 */
+  const headAwakeNow = head && (headAwake || voiceState !== "idle");
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1419,21 +1470,24 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   }, [voiceState]);
 
   return (
-    <div className="companion-robot"
-      onPointerEnter={() => { hoveredRef.current = true; wake(); }}
+    <div className={head ? "companion-robot companion-robot--head" : "companion-robot"}
+      onPointerEnter={() => { hoveredRef.current = true; if (head) setHeadAwake(true); wake(); }}
       onPointerMove={wake}
       onPointerDownCapture={wake}
       onKeyDownCapture={wake}
       onFocusCapture={wake}
-      onPointerLeave={() => { hoveredRef.current = false; }}
+      onPointerLeave={() => { hoveredRef.current = false; if (head) setHeadAwake(false); }}
     >
       <Canvas
         className="companion-robot__canvas"
-        camera={{ position: [0, 0, 6.5], fov: 38 }}
-        frameloop={visible ? "always" : "never"}
+        camera={head ? { position: HEAD_CAMERA, fov: 38 } : { position: [0, 0, 6.5], fov: 38 }}
+        frameloop={!visible ? "never" : headAwakeNow ? "always" : head ? "demand" : "always"}
         gl={{ alpha: true, antialias: true }}
-        dpr={[1, 2]}
+        // 头部变体的画布只有几十像素高：2 倍密度换不来可见的锐度，只多出四倍像素填充。
+        dpr={head ? [1, 1.5] : [1, 2]}
       >
+        {head && <HeadFocus />}
+        {head && <HeadIdleTick awake={headAwakeNow} />}
         {/* 棚照保留水晶头部透射与金属手脚的反射层次。 */}
         <StudioEnvironment />
         <ambientLight intensity={0.35} />
@@ -1443,7 +1497,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
         <group position={[0, 0.35, 0]}>
           <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
             pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion}
-            videoRef={videoRef} />
+            videoRef={videoRef} head={head} />
         </group>
       </Canvas>
 
@@ -1461,19 +1515,31 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
       />
 
       {/* 外壳原生拖动层：机身（非屏幕）区域走原生拖动；屏幕自己区分轻点与拖动（REQ-199）。 */}
-      <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
-      <CompanionRobotHandle
-        state={mood.state}
-        menuOpen={menuOpen}
-        pageLabel={activePage?.label ?? ""}
-        pageIndex={pageIndex}
-        pageCount={pages.length}
-        onActivate={activate}
-        onSwipe={swipe}
-        onExpand={onExpand}
-        onOpenMenu={openMenu}
-        onPressedChange={(pressed) => { pressedRef.current = pressed; }}
-      />
+      {head ? null : <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />}
+      {head ? (
+        // 头部变体（REQ-ROBOT-HEADER）：画框里只有屏幕，点它就是开/停语音；
+        // 菜单手势与窗口拖动在标题栏里都没有意义，所以不挂 Handle。
+        <button
+          type="button"
+          className="companion-robot__head-hit"
+          onClick={onVoice}
+          aria-label={t("companion.bubble.dialog_label")}
+          title={voiceStateMeta(voiceState, t).label}
+        />
+      ) : (
+        <CompanionRobotHandle
+          state={mood.state}
+          menuOpen={menuOpen}
+          pageLabel={activePage?.label ?? ""}
+          pageIndex={pageIndex}
+          pageCount={pages.length}
+          onActivate={activate}
+          onSwipe={swipe}
+          onExpand={onExpand}
+          onOpenMenu={openMenu}
+          onPressedChange={(pressed) => { pressedRef.current = pressed; }}
+        />
+      )}
 
       <span className="sr-only" role="status">{mood.state}</span>
     </div>

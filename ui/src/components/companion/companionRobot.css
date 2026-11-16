@@ -133,3 +133,26 @@ html.companion-compact body {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+/* 头部变体（REQ-ROBOT-HEADER）：嵌在工作台标题栏里只露屏幕。
+   尺寸由调用方（标题栏品牌位）给定，这里只保证画布铺满、不裁掉圆角。 */
+.companion-robot--head {
+  overflow: visible;
+}
+
+/* 屏即唯一命中区：轻点开/停语音。标题栏本身是窗口拖动区，
+   这一层必须自己接收指针事件，否则点击会被拖动吃掉。 */
+.companion-robot__head-hit {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.companion-robot__head-hit:focus-visible {
+  outline: 2px solid rgb(92 176 255 / 85%);
+  outline-offset: -2px;
+}
