@@ -497,6 +497,8 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/app/config", get(crate::app_control::app_config_snapshot))
         .route("/app/window/visibility", post(set_window_visibility))
         .route("/app/actions", post(crate::app_control::submit_action))
+        .route("/presentations/show", post(crate::voice_results::show_from_host))
+        .route("/presentations/open-link", post(crate::voice_results::link_from_host))
         .route("/browser/op", post(browser_op))
         .route("/browser/state", get(browser_state))
         .route(

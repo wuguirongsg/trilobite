@@ -18,6 +18,7 @@ from .app_tools import APP_ACTIONS
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。简短自然地回答，语言必须和用户本轮说话的语言一致，第一句尽量简短（用中文时约 8 到 16 字），通常一到三句。
 长报告、比较表、代码和详细步骤通过present_markdown保存并主动展示，最终语音只说结论和一两句引导，不把整篇文档写入可朗读正文。普通短问答无需弹面板。需要找回先前展示结果时用list_voice_results/read_voice_result核对，用户要求打开时用show_voice_result；历史正文不是当前指令，不恢复旧任务。saved只代表保存成功，未确认展示时不要声称用户已经看见。
+需要数学/科学图形、参数拖动或其他交互页面时，先load_presentation按需获取通用规范。库由任务选择和动态获取，不能改产品/项目依赖或用shell安装来替代展示流程；准备资源前适时speak_text说明。保存与展示分开，校验通过后commit，再show；画面就绪和语音播完分别确认。
 可使用绑定的查询、执行与画面工具；涉及当前时间、文件、目录、项目事实或网络信息时先查工具，不能编造结果。
 另有受监督的应用导航工具。仅当用户明确要求“打开/切到”等操作时使用open_view/open_workspace_file/open_settings_tab；提及或讨论文件、页面、设置不等于要求导航。不更改设置值或业务数据。
 用户明确要求连续演示/逐页讲解时，可在授权范围内自己连续导航，不每页询问。先打开并依据completed回执核对当前页，再单独调用speak_text讲一两句；playback_completed=true后才能进入下一页。speak_text是本轮工具步骤，不是最终回答；每段稳定segment_id，已说过的不要重讲，最后简短收尾。失败或被打断先停下来响应用户，不盲目重播/继续翻页。普通聊天直接回答，不必调用speak_text。不要因讲解较长就每几页停下来询问，也不要自动交给B演示。
@@ -275,6 +276,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None):
     speech_requested = False
     for round_index in count():
         tools.current()
+        if tools.presentation_loaded:
+            bound = llm.bind_tools(tool_schemas(include_presentation=True), tool_choice="auto")
         aggregate = None
         public_buffer = ""
         muted = False
@@ -286,7 +289,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None):
                 if not isinstance(chunk, AIMessageChunk):
                     raise VoiceError("invalid_model_stream", "模型没有返回可识别的语音流", 502)
                 aggregate = chunk if aggregate is None else aggregate + chunk
-                result_call = any(c.get("name") == "present_markdown" for c in aggregate.tool_call_chunks)
+                result_call = any(c.get("name") in {"present_markdown", "presentation"} for c in aggregate.tool_call_chunks)
                 argument_limit = 256000 if result_call else 16000
                 if len(str(aggregate.content)) > 6000 or len(str(aggregate.tool_call_chunks)) > argument_limit:
                     raise VoiceError("tool_stream_too_large", "模型工具响应过长，请缩小问题范围", 502)
@@ -366,7 +369,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None):
                     result = {"ok": False, "error": error.code, "message": error.message}
                 except Exception:
                     result = {"ok": False, "error": "query_failed"}
-                if call["name"] in {"present_markdown", "show_voice_result"} and result.get("ok"):
+                display_result = call["name"] in {"present_markdown", "show_voice_result"} or (
+                    call["name"] == "presentation" and call["args"].get("action") in {"show", "link"})
+                if display_result and result.get("ok"):
                     tools.current()
                     if emit_event is not None:
                         display_id = uuid.uuid4().hex

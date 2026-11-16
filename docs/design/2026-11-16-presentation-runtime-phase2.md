@@ -1,10 +1,18 @@
 # 第二阶段：可动态扩展的交互展示运行时
 
 - 日期：2026-11-16
-- 阶段：DESIGN / PLAN
-- 状态：planned；用户已采纳统一展示与运行时按需扩展方向。本文件为实施计划，非已上线能力。
+- 阶段：BUILD（用户已明确授权按计划实现）
+- 状态：experimental；P01–P07首版代码已接入，真实模型/麦克风、完整应用重启和Windows尚未验收。功能完成状态以features.json为准。
 - 前置：[结果底座与 Markdown](2026-11-12-voice-result-presentations.md)、[统一展示方向](../../.harness/registry/decisions/2026-11-16-unified-presentation-runtime.md)。
 - 配套：[页面与扩展编写规范](2026-11-16-presentation-authoring-contract.md)、[JSXGraph 可行性证据](../testing/2026-11-16-dynamic-jsxgraph-probe.md)。
+
+## 实施快照（0.4.86）
+
+已实现通用manifest/三种模板/SDK、opaque Blob iframe、独立回环资源lease、动态npm资源缓存和受控browser-bundle、固定版本包/checkpoint、主Agent工具包与语音请求级加载、URL历史结果及浏览器打开入口。保存、页面ready、动作执行、音频播放仍是不同回执。JSXGraph不在产品源码、依赖或锁文件内。
+
+实施时收窄/调整：生成页由可信外壳创建Blob，父文档只允许`frame-src blob:`；回环服务仅提供当前包静态资源。v1禁止在线服务，WASM需manifest显式开启，SharedArrayBuffer不支持。构建器没有复用进化运行时artifact，而是在展示数据目录按官方SHA256固定下载独立Node 22.20.0工具链，配合固定esbuild 0.28.0；不读取用户npm配置或执行包脚本/插件。导出为需宿主的归档ZIP，不是可直接独立打开的网站。
+
+macOS隔离Tauri探针、真实Chromium包生命周期、动态JSXGraph与第二个ESM库探针通过；这些适配器由工程验证脚本编写，不能计作真实Agent自主生成验收。外站复用现有原生browser workspace，另有显式系统浏览器入口；Windows/CEF及真实站点组合仍待验。详见[实施与验证记录](../testing/2026-11-16-presentation-runtime.md)。以下保留原计划及验收标准，未通过项不因首版接入而完成。
 
 ## 1. 交付目标与范围
 
@@ -85,15 +93,14 @@ flowchart TD
   "build_mode": "static-assets",
   "dependencies": [
     {
-      "source": "npm",
       "package": "jsxgraph",
       "version": "1.14.3",
       "assets": ["distrib/jsxgraphcore.js", "distrib/jsxgraph.css"]
     }
   ],
-  "adapter": "adapter.js",
   "state_schema_version": 1,
-  "permissions": {"network": [], "host_actions": []}
+  "state_schema": {"type": "object", "additionalProperties": true},
+  "initial_state": {}
 }
 ```
 
@@ -192,15 +199,15 @@ flowchart TD
 
 P01 → P02；P03 可在契约确定后开发，但必须等 P02 原生门槛通过后宣称可运行；P04 依赖包/实例契约与准备服务；P05 依赖前述闭环；P06 最后验收。P07 可独立收口，不阻塞数学动态展示验证，也不因此遗漏原第二阶段外站要求。
 
-本轮登记这些 planned 切片；不自动进入产品实现，不将 probe 计为 P06 完成，不改变第一阶段/第三阶段 passes。
+用户已在后续消息授权实现这些切片；本轮首版为experimental，不将probe计为P06完成，不改变第一阶段/第三阶段passes。
 
 ## 11. 预计代码边界
 
 - 新增通用 `sidecar/tlb_agent/presentations/`：schema、draft/store、依赖准备、验证任务、动作 broker；名称/实现不绑定数学。
 - 增量修改 `voice/{results,read_tools,react,routes,threads}.py` 与主 Agent 工具包目录，保留旧 Markdown 路径。
-- 新增 `ui/src/lib/presentations/` 的 SDK/实例桥和组件承载；复用结果窗口/历史卡片，SDK 可供构建器打包。
+- SDK实际位于`sidecar/tlb_agent/presentations/assets/runtime.js`，可信实例桥为`InteractiveResult.tsx`；复用结果窗口/历史卡片。
 - `src-tauri/src/voice_results.rs` 和专属 capabilities 仅增加具名生命周期/资源动作；不开放任意 URL、路径或通用调用。
-- 构建器接入现有 runtime artifact 管理；新的依赖和产物位于数据目录，不改用户项目 package/lock。
+- 构建器使用独立固定hash工具链（实施调整见上）；依赖和产物位于数据目录，不改用户项目package/lock。
 - 实现每个代码切片时按仓库规则递增迭代版本并定向验证；本轮文档与临时探针不递增版本。
 
 ## 12. 官方参考与仍待确认的实现门槛
@@ -211,4 +218,4 @@ P01 → P02；P03 可在契约确定后开发，但必须等 P02 原生门槛通
 - [esbuild API](https://esbuild.github.io/api/)：浏览器构建与受控配置，禁止把其当沙箱。
 - [npm install](https://docs.npmjs.com/cli/v11/commands/npm-install/)：锁定与脚本策略。
 
-待 P02 实测决定资源协议与子 webview 的最终组合；待 P03 核验现有受管 Node artifact 的干净安装覆盖。这两项是实现门槛，不以开发机有 Node、Chromium 或 UI node_modules 为完成证据。
+macOS隔离探针已确认Blob子页方案；Windows仍须实测。Node按数据目录冷获取与第二库构建已通过，干净安装、实际语音/模型及完整应用重启仍须独立验收，不以开发机工具存在为完成证据。

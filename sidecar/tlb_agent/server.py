@@ -256,6 +256,9 @@ async def _lifespan(_app: FastAPI):
     from tlb_agent.voice.service import shutdown_voice_service
 
     await shutdown_voice_service()
+    from tlb_agent.presentations.service import shutdown_presentations
+
+    await shutdown_presentations()
     if 'autonomy' in locals():
         await autonomy.stop()
     from tlb_agent.tools.visible_browser import visible_browser_manager
@@ -265,6 +268,8 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
 app.include_router(voice_router)
+from tlb_agent.presentations.routes import router as presentation_router
+app.include_router(presentation_router)
 app.include_router(companion_router)
 app.include_router(judgment_router)
 from tlb_agent.mcp.routes import router as mcp_router  # noqa: E402

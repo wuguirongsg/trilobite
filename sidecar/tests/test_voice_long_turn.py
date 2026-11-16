@@ -13,6 +13,7 @@ QUESTION = "帮我查全项目里所有语音工具的调用点"
 
 class FakeTools:
     """Only the surface react_text touches; no real query worker is involved."""
+    presentation_loaded = False
 
     referenced: set[str] = set()
 

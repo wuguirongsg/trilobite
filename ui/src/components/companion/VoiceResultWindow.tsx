@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "../../i18n";
-import { resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import { externalResultUrl, resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
 import { detectPlatformKind } from "../../utils/platform";
 import "./voiceResults.css";
+import { InteractiveResult } from "./InteractiveResult";
 
 interface SourceTurn { role: string; content: string; results?: VoiceResultRef[] }
 
@@ -230,7 +231,12 @@ export default function VoiceResultWindow() {
         {!loading && document?.status === "deleted" && <div className="voice-results-empty"><Trash2 size={24} /><h2>{t("companion.result_window.deleted_title")}</h2><p>{t("companion.result_window.deleted_body")}</p></div>}
         {!loading && document?.status === "saved" && (sourceOpen ? <section className="voice-results-source" aria-label={t("companion.result_window.source_aria")}><h2>{t("companion.result_window.source_title")}</h2>
           <p>{t("companion.result_window.source_note")}</p>{turns.map((turn, index) => <div key={index}><strong>{turn.role === "user" ? t("companion.result_window.speaker_me") : t("companion.result_window.speaker_robot")}</strong><p>{turn.content}</p></div>)}
-          </section> : <article className="voice-results-document history-rendered workspace-markdown"><ResultMarkdown content={withoutDuplicateTitle(document.markdown, document.title)} /></article>)}
+          </section> : document.kind === "presentation" ? <InteractiveResult result={document} />
+            : document.kind === "url" ? <article className="voice-results-document"><p>{document.summary}</p>
+              <button type="button" onClick={() => void resultRequest("open_link", { result_id: document.result_id, revision: document.revision }).catch(cause => setNotice(String(cause)))}>{t("companion.presentation.open_link")}</button>
+              <button type="button" disabled={!externalResultUrl(document)} onClick={() => { const url = externalResultUrl(document); if (url) void open(url).catch(cause => setNotice(String(cause))); }}>{t("companion.presentation.open_system")}</button>
+              <p>{t("companion.presentation.link_note")}</p></article>
+            : <article className="voice-results-document history-rendered workspace-markdown"><ResultMarkdown content={withoutDuplicateTitle(document.markdown, document.title)} /></article>)}
       </main>
     </div>
   </div>;

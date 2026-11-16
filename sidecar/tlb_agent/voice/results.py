@@ -49,7 +49,7 @@ class ResultDisplayAck(ResultDisplayRequest):
     shown: bool
 
 
-METADATA = "v.result_id,v.revision,v.thread_id,v.turn_id,v.title,v.summary,v.created_at,r.deleted"
+METADATA = "v.result_id,v.revision,v.kind,v.thread_id,v.turn_id,v.title,v.summary,v.created_at,r.deleted"
 
 
 class ResultStore:
@@ -73,10 +73,24 @@ class ResultStore:
                 thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
                 title TEXT NOT NULL, markdown TEXT NOT NULL, summary TEXT NOT NULL,
                 created_at REAL NOT NULL, operation TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'markdown', payload TEXT NOT NULL DEFAULT '{}',
                 PRIMARY KEY (result_id, revision)
             );
             CREATE INDEX IF NOT EXISTS result_turn ON revisions(thread_id, turn_id);
         """)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(revisions)")}
+        if "kind" not in columns or "payload" not in columns:
+            backup = self.path.with_name("results.pre-presentations.sqlite3")
+            if not backup.exists():
+                with sqlite3.connect(backup) as snapshot:
+                    conn.backup(snapshot)
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(revisions)")}
+            if "kind" not in columns:
+                conn.execute("ALTER TABLE revisions ADD COLUMN kind TEXT NOT NULL DEFAULT 'markdown'")
+            if "payload" not in columns:
+                conn.execute("ALTER TABLE revisions ADD COLUMN payload TEXT NOT NULL DEFAULT '{}'")
+            conn.commit()
         try:
             with conn:
                 yield conn
@@ -85,17 +99,19 @@ class ResultStore:
 
     @staticmethod
     def _metadata(row):
-        return {"result_id": row["result_id"], "revision": row["revision"], "kind": "markdown",
+        return {"result_id": row["result_id"], "revision": row["revision"], "kind": row["kind"],
                 "thread_id": row["thread_id"], "turn_id": row["turn_id"],
                 "title": row["title"], "summary": "" if row["deleted"] else row["summary"],
                 "created_at": row["created_at"], "status": "deleted" if row["deleted"] else "saved"}
 
-    def present(self, args: PresentMarkdown, *, thread_id: str, turn_id: str, operation: str):
+    def present(self, args: PresentMarkdown, *, thread_id: str, turn_id: str, operation: str,
+                kind: str = "markdown", payload: dict | None = None):
         if not thread_id or not args.title.strip() or not args.markdown.strip():
             raise VoiceError("invalid_result", "文档需要标题、正文和有效语音对话")
         if bool(args.result_id) != (args.expected_revision is not None):
             raise VoiceError("revision_required", "修改文档必须提供结果ID和所依据的版本")
-        fingerprint = hashlib.sha256(json.dumps(args.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        content = args.model_dump() if kind == "markdown" else {**args.model_dump(), "kind": kind, "payload": payload}
+        fingerprint = hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             old = conn.execute("SELECT v.*, r.deleted FROM revisions v JOIN results r ON r.id=v.result_id WHERE operation=?", (operation,)).fetchone()
@@ -117,9 +133,10 @@ class ResultStore:
                 conn.execute("UPDATE results SET latest=? WHERE id=?", (revision, result_id))
             else:
                 conn.execute("INSERT INTO results(id,latest) VALUES (?,1)", (result_id,))
-            conn.execute("INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?,?,?)",
+            conn.execute("INSERT INTO revisions(result_id,revision,thread_id,turn_id,title,markdown,summary,created_at,operation,fingerprint,kind,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (result_id, revision, thread_id, turn_id, args.title.strip(), args.markdown,
-                          " ".join(args.markdown.split())[:160], time.time(), operation, fingerprint))
+                          " ".join(args.markdown.split())[:160], time.time(), operation, fingerprint,
+                          kind, json.dumps(payload or {}, ensure_ascii=False)))
             row = conn.execute("SELECT v.*, r.deleted FROM revisions v JOIN results r ON r.id=v.result_id WHERE result_id=? AND revision=?", (result_id, revision)).fetchone()
             return self._metadata(row)
 
@@ -128,7 +145,8 @@ class ResultStore:
             row = conn.execute("SELECT v.*, r.deleted FROM revisions v JOIN results r ON r.id=v.result_id WHERE result_id=? AND revision=?", (result_id, revision)).fetchone()
             if not row:
                 raise VoiceError("result_not_found", "找不到这份文档，请返回语音历史重新打开", 404)
-            return {**self._metadata(row), "markdown": "" if row["deleted"] else row["markdown"]}
+            return {**self._metadata(row), "markdown": "" if row["deleted"] else row["markdown"],
+                    "payload": {} if row["deleted"] else json.loads(row["payload"])}
 
     def list(self, query: str = "", limit: int = 30, *, thread_id: str | None = None):
         if not self.path.exists():
@@ -152,6 +170,7 @@ class ResultStore:
             return [self._metadata(row) for row in grouped.values()]
 
     def delete(self, result_id: str, revision: int):
+        packages = set()
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             current = conn.execute("SELECT * FROM results WHERE id=?", (result_id,)).fetchone()
@@ -159,6 +178,12 @@ class ResultStore:
                 raise VoiceError("result_not_found", "文档不存在", 404)
             if not current["deleted"] and current["latest"] != revision:
                 raise VoiceError("result_revision_changed", "文档已有新版本，请打开最新版本后再删除", 409)
+            for row in conn.execute("SELECT payload FROM revisions WHERE result_id=? AND kind='presentation'", (result_id,)):
+                package = json.loads(row["payload"]).get("package_id")
+                if package:
+                    packages.add(package)
             conn.execute("UPDATE results SET deleted=1 WHERE id=?", (result_id,))
-            conn.execute("UPDATE revisions SET markdown='', summary='' WHERE result_id=?", (result_id,))
+            conn.execute("UPDATE revisions SET markdown='', summary='',payload='{}' WHERE result_id=?", (result_id,))
+        from tlb_agent.presentations.service import remove_deleted_result
+        remove_deleted_result(self.path.parent.parent, result_id, packages)
         return {"deleted": True}

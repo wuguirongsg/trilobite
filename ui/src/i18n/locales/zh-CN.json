@@ -2670,6 +2670,18 @@
     "approval_choose": "请选择授权范围"
   },
   "companion": {
+    "presentation": {
+      "timeout": "交互内容加载超时，可以重试或从历史重新打开。",
+      "failed": "交互内容暂时不可用",
+      "ready": "可以开始交互，探索状态会自动保存",
+      "loading": "正在加载交互内容…",
+      "restore": "恢复探索状态",
+      "reset": "回到初始状态",
+      "retry": "重试",
+      "open_link": "在应用浏览器打开",
+      "link_note": "网页内容可能已更新；此处保存的是链接，不是页面的历史副本。",
+      "open_system": "在系统浏览器打开"
+    },
     "window": {
       "title": "Trilobite 协作工作台",
       "mode": "B ↔ A 协作",

@@ -1,6 +1,6 @@
-# 展示页面与动态扩展编写规范 v1（planned）
+# 展示页面与动态扩展编写规范 v1（experimental）
 
-日期：2026-11-16。配套[第二阶段架构计划](2026-11-16-presentation-runtime-phase2.md)。本规范待实现，不代表下述 SDK/模板已存在。
+日期：2026-11-16。配套[第二阶段架构计划](2026-11-16-presentation-runtime-phase2.md)。SDK/模板与通用工具首版已实现；运行时`describe`返回的schema与模板是具体接口真源，真实Agent和跨平台验收见[记录](../testing/2026-11-16-presentation-runtime.md)。
 
 ## 1. Agent 的标准工作顺序
 
@@ -39,13 +39,11 @@
 
 ## 3. 包内适配器协议
 
-以下为拟议接口形状，具体导出命名由 P01 schema/SDK 实现统一。例子不绑定任何领域库：
+以下是v1接口形状；状态schema和版本放在manifest，动作schema在register登记。例子不绑定任何领域库：
 
 ```ts
 const runtime = await Presentation.connect();
 runtime.register({
-  stateSchemaVersion: 1,
-  stateSchema: {/* bounded JSON Schema, no remote refs */},
   actions: {
     set_parameters: {
       inputSchema: {/* task-specific finite parameters */},
@@ -88,6 +86,7 @@ runtime.ready({ summary: "可修改参数并观察变化" });
 - 禁止在页面临时插入 CDN script、请求浮动 latest、引入安装脚本/原生插件、读取宿主 node_modules 或复用父页面库对象。
 - 用受管静态资源映射或可信 esbuild 构建；图片、纹理、字体、模型、Worker、WASM 必须列入资源图。跨域隔离/SharedArrayBuffer 等特殊要求显式报告，首版不保证支持。
 - 默认禁止 eval/动态 Function；优先使用可在 CSP 下工作的 API或预构建代码。库需要放宽限制时返回具体兼容性缺口，不自动扩大整个结果窗口权限。
+- v1不支持在线数据域名授权；资源必须全部归档。WASM用`manifest.wasm=true`，仅放行WASM编译而不放开JS eval；跨源隔离/SharedArrayBuffer仍不支持。
 - 所有资源在提交前校验；归档中保留必要内容与许可，不能仅保存某个缓存路径或远程 URL。
 
 ## 6. 验证回执的最低要求

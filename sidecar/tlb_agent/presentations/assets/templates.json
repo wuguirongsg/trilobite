@@ -1,0 +1,5 @@
+{
+  "document": "<article class=\"presentation-document\"><h1>标题</h1><p>摘要</p><section id=\"content\"></section></article>",
+  "explain": "<h1>讲解主题</h1><p>要理解的问题</p><div class=\"presentation-explain\"><main class=\"presentation-stage\" id=\"stage\"></main><aside class=\"presentation-controls\" id=\"controls\"></aside></div>",
+  "explore": "<section class=\"presentation-explore\"><h1>探索主题</h1><nav aria-label=\"操作\" id=\"controls\"></nav><main class=\"presentation-stage\" id=\"stage\"></main><p role=\"status\" id=\"feedback\"></p></section>"
+}

@@ -286,9 +286,22 @@ async def acknowledge_result_display(req: ResultDisplayAck):
                 != (req.session_id, req.window_id, req.request_id, req.turn_revision)
                 or (result["result_id"], result["revision"]) != (req.result_id, req.revision)):
             raise VoiceError("stale_turn", "展示不属于当前语音轮次", 409)
+        shown = req.shown
+        if shown and result.get("kind") == "presentation":
+            from tlb_agent.presentations.service import get_presentations
+            presentations = get_presentations()
+            shown = False
+            for _ in range(32):
+                service.tool_tasks.current(req.session_id, req.window_id, req.request_id, req.turn_revision)
+                if any(v["result_id"] == req.result_id and v["revision"] == req.revision and v["ready"]
+                       and v["display_request_id"] == req.request_id and time.monotonic() - v["last_seen"] < 10
+                       for v in presentations.instances.values()):
+                    shown = True
+                    break
+                await asyncio.sleep(.25)
         if not receipt.done():
-            receipt.set_result(req.shown)
-        return {"shown": req.shown}
+            receipt.set_result(shown)
+        return {"shown": shown}
     except VoiceError as error:
         raise http_error(error) from error
 

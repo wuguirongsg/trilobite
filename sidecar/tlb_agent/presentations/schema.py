@@ -105,6 +105,7 @@ class Manifest(StrictModel):
     template: Literal["document", "explain", "explore"] = "explain"
     entry: str = "index.html"
     build_mode: Literal["static-assets", "browser-bundle"] = "static-assets"
+    wasm: bool = False
     dependencies: list[Dependency] = Field(default_factory=list, max_length=12)
     state_schema_version: int = Field(default=1, ge=1, le=1000)
     state_schema: dict = Field(default_factory=lambda: {"type": "object", "additionalProperties": True})

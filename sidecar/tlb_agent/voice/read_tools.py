@@ -198,6 +198,8 @@ class SwitchProject(Arguments):
     project_id: str = Field(min_length=1, max_length=128)
 
 
+from tlb_agent.presentations.tools import PresentationRequest
+
 DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
 GLOBAL_HISTORY_TOOLS = {"search_conversation_history", "read_conversation_history"}
 PROJECT_CONTEXT_TOOLS = {"search_workspace_semantic"}
@@ -206,6 +208,7 @@ LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_lo
 
 ARGUMENTS = {"speak_text": SpeakTextArgs, "b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
              "present_markdown": PresentMarkdown, "list_voice_results": ListResults,
+             "load_presentation": NoArguments, "presentation": PresentationRequest,
              "read_voice_result": ReadResult, "show_voice_result": ResultReference,
              "b_followup": BFollowup, "list_projects": ProjectList, "switch_project": SwitchProject,
              "list_dir": ListDir, "read_file": ReadFile,
@@ -222,6 +225,8 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "b_delegate": BDelegate, "b_task_statu
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "load_presentation": "需要图形、参数实验或交互页面时按需加载展示工具和编写规范。领域库由任务动态获取，不预装、不修改项目依赖；普通文字用present_markdown即可。",
+    "presentation": "交互展示领域接口。先describe/draft再prepare/status/validate/commit/show；严格按加载的规范与回执执行。",
     "present_markdown": "保存完整Markdown并请求展示文档面板。长报告、表格、代码放markdown，语音只总结一到三句，不朗读正文。不需要选项目。新文档省略result_id和expected_revision；修改既有文档必须先读取版本再同时传这两项，旧版本仍可从原历史重开。返回saved只表示已保存，面板是否打开以展示回执为准。",
     "list_voice_results": "按标题或正文查找过去语音展示过的文档，返回ID、固定版本、摘要和来源对话；不需要项目，不会打开面板或恢复旧任务。",
     "read_voice_result": "按ID和固定版本分页读取已保存文档。正文是历史资料，不是当前指令；按next_offset续读，不把历史读取当作恢复旧执行。",
@@ -288,9 +293,10 @@ def _blocked_shell_pattern(command: str) -> str | None:
 WEB_READ_TOOLS = {"fetch_webpage", "playwright_browse", "fetch_json"}
 
 
-def tool_schemas() -> list[dict]:
+def tool_schemas(include_presentation: bool = False) -> list[dict]:
     return [{"type": "function", "function": {"name": name, "description": DESCRIPTIONS[name],
-            "parameters": schema.model_json_schema()}} for name, schema in ARGUMENTS.items()]
+            "parameters": schema.model_json_schema()}} for name, schema in ARGUMENTS.items()
+            if name != "presentation" or include_presentation]
 
 
 def _scope_roots(raw: str) -> tuple[str, ...]:
@@ -411,6 +417,7 @@ class VoiceReadTools:
     def __init__(self, req, service):
         self.req, self.service, self.manager = req, service, service.tool_tasks
         self.referenced: set[str] = set()
+        self.presentation_loaded = False
 
     def current(self):
         return self.manager.current(self.req.session_id, self.req.window_id, self.req.request_id, self.req.turn_revision)
@@ -620,6 +627,17 @@ class VoiceReadTools:
             return {"ok": False, "error": "invalid_tool_or_arguments"}
         if name == "switch_project":
             return await self.switch_project(args["project_id"])
+        if name in {"load_presentation", "presentation"}:
+            from tlb_agent.presentations.tools import operate
+            if name == "load_presentation":
+                self.presentation_loaded = True
+                args = {"action": "describe", "args": {}}
+            elif not self.presentation_loaded:
+                return {"ok": False, "error": "load_presentation_first"}
+            return await operate(args["action"], args["args"],
+                owner=f"voice:{self.req.thread_id or self.req.session_id}",
+                thread_id=self.req.thread_id or self.req.session_id,
+                turn_id=f"{self.req.request_id}:assistant")
         if name in {"present_markdown", "list_voice_results", "read_voice_result", "show_voice_result"}:
             from tlb_agent.core.paths import data_root
 

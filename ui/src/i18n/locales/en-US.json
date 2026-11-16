@@ -2670,6 +2670,18 @@
     "approval_choose": "Choose how far this approval reaches"
   },
   "companion": {
+    "presentation": {
+      "timeout": "Loading timed out. Retry or reopen this result from history.",
+      "failed": "Interactive content is unavailable",
+      "ready": "Ready. Your exploration state is saved automatically.",
+      "loading": "Loading interactive content…",
+      "restore": "Restore exploration",
+      "reset": "Reset to initial state",
+      "retry": "Retry",
+      "open_link": "Open in app browser",
+      "link_note": "The page may have changed. This result preserves its link, not a historical copy.",
+      "open_system": "Open in system browser"
+    },
     "window": {
       "title": "Trilobite Companion Workspace",
       "mode": "B ↔ A collaboration",

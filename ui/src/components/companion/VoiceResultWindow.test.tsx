@@ -37,6 +37,7 @@ function send(selection: ResultSelection) { act(() => listeners.get("voice-resul
 beforeEach(() => {
   useI18n.setState({ locale: "zh-CN" });
   invoke.mockReset(); hide.mockReset(); listeners.clear(); open.mockReset(); writeText.mockReset(); startDragging.mockReset();
+  startDragging.mockResolvedValue(undefined);
   invoke.mockImplementation(async (name: string, args?: { operation: string; payload: ResultSelection }) => {
     if (name === "voice_result_selection") return { result_id: first.result_id, revision: 1, automatic: false };
     if (args?.operation === "read") return args.payload.result_id === first.result_id ? first : second;
