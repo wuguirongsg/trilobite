@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-16] [用户·DISCOVER/proposed] 智能体应理解用户经历/能力/家庭与当前约束、组织制度历史/流程关系及社会当下信息。候选为授权信息获取、时间与来源明确的情境模型、任务上下文装配和反馈校正；区分事实/自述/推断及正式规则/实际惯例。仅讨论调研，未接入私人数据或环境采集，未确认实施/排期，Sprint/features/版本不变 → `docs/requirements/2026-11-16-agent-situational-understanding.md`。
+
 - [2026-11-16] [用户·DISCOVER/proposed] 探讨模型/上下文/文件的CPU–缓存–磁盘类比及中间工作内存：候选为可寻址任务状态、证据与结构化中间产物，加上下文按需装配和覆盖追踪。普通API仍需将所读内容放入上下文，不能宣称无限注意力；仅讨论与研究，未确认实施/排期，Sprint/features/版本不变 → `docs/requirements/2026-11-16-agent-working-memory-discussion.md`。
 
 - [2026-11-16] [用户确认·PLAN/planned] 第二阶段统一展示架构与生成规范已拆P01–P07：通用契约/模板、原生隔离、动态依赖、持久包/状态、Agent接入、无内置JSXGraph真实验收及外站恢复；库仅运行时获取到数据目录。独立JSXGraph 1.14.3浏览器探针七组通过，非产品Agent/原生验收，features保持false → `docs/design/2026-11-16-presentation-runtime-phase2.md`。
