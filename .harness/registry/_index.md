@@ -1,3 +1,5 @@
+[2026-11-16 21:10] DISCOVER 大规模分析的外部工作内存讨论：区分上下文、可寻址任务状态与原始资料，整理证据/中间产物/覆盖追踪/按需装配及MemGPT、RLM、Titans研究边界。仅proposed，未确认实施或排期、未改代码/Sprint/features/版本 → ../../docs/requirements/2026-11-16-agent-working-memory-discussion.md
+
 [2026-11-16 10:56] PLAN 第二阶段统一展示运行时规划：确认不内置JSXGraph，任务触发依赖获取/包内适配；补manifest/模板/主题/SDK/隔离/资源锁/状态历史与P01–P07 planned条目。JSXGraph 1.14.3独立浏览器七组断言、真实曲线与宽窄截图通过，真实Agent/语音/原生尚未实施；已有passes/版本不变。文档/JSON依赖与链接核验通过；未改项目依赖，保留既有Cargo.lock改动 → ../../docs/design/2026-11-16-presentation-runtime-phase2.md；../../docs/testing/2026-11-16-dynamic-jsxgraph-probe.md
 
 [2026-11-16 10:19] DECISION DESIGN/proposed 结果展示融合与动态库扩展：统一容器/资源/状态/消息协议，保留领域适配，Agent可按需构建隔离扩展；模板规范和固定版本历史继续沿用。仅方案未实施，Sprint/features/版本不变 → decisions/2026-11-16-unified-presentation-runtime.md

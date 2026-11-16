@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-16] [用户·DISCOVER/proposed] 探讨模型/上下文/文件的CPU–缓存–磁盘类比及中间工作内存：候选为可寻址任务状态、证据与结构化中间产物，加上下文按需装配和覆盖追踪。普通API仍需将所读内容放入上下文，不能宣称无限注意力；仅讨论与研究，未确认实施/排期，Sprint/features/版本不变 → `docs/requirements/2026-11-16-agent-working-memory-discussion.md`。
+
 - [2026-11-16] [用户确认·PLAN/planned] 第二阶段统一展示架构与生成规范已拆P01–P07：通用契约/模板、原生隔离、动态依赖、持久包/状态、Agent接入、无内置JSXGraph真实验收及外站恢复；库仅运行时获取到数据目录。独立JSXGraph 1.14.3浏览器探针七组通过，非产品Agent/原生验收，features保持false → `docs/design/2026-11-16-presentation-runtime-phase2.md`。
 
 - [2026-11-16] [用户·DESIGN/proposed] 融合Markdown/HTML/白板及数学/3D/CAD等展示：建议统一结果运行时、组合页面、Agent按需扩展库与隔离验证、依赖和状态持久化；模板/样式/交互规范继续保留。仅方案，未实施/安装，Sprint/features不变 → `.harness/registry/decisions/2026-11-16-unified-presentation-runtime.md`。
