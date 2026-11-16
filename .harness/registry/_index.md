@@ -1,3 +1,5 @@
+[2026-11-16 10:19] DECISION DESIGN/proposed 结果展示融合与动态库扩展：统一容器/资源/状态/消息协议，保留领域适配，Agent可按需构建隔离扩展；模板规范和固定版本历史继续沿用。仅方案未实施，Sprint/features/版本不变 → decisions/2026-11-16-unified-presentation-runtime.md
+
 [2026-11-14 23:16] FIX 收窄提示词里的身份条款：删掉「对外注册/收发邮件/填联系方式优先用该邮箱」与「该邮箱未关联 GitHub 账号、尾注不进 Contributors」两句。理由是这两句属于当前部署环境事实，本软件将来给其他用户用时他们会用自己的邮箱与账号，写进系统提示词会被当成通用规则。保留身份邮箱与 `Co-authored-by` 尾注格式。验证：`tests/test_research_agent_dsml.py` 30 passed、`_SYSTEM_PROMPT` 3701→3583 字符、关键短语不再出现、version:check 0.4.81 一致。0.4.80→0.4.81，提交 5bd1ab4b。
 
 [2026-11-14 22:55] FIX 署名规范从 AGENTS.md 迁回 Agent 自身提示词：删掉 AGENTS.md「智能体身份与提交署名」整节（身份邮箱、Co-authored 尾注属 Agent 自身属性，写进项目规则会被其他读该文件的智能体继承），改写进 `research_agent._CORE_SYSTEM_PROMPT` 第 9 条，full/tiny/light 三档复用故全档生效。验证：`tests/test_research_agent_dsml.py` 30 passed、`_SYSTEM_PROMPT` 3701 字符（断言 <4000）、version:check 0.4.80 一致；未验证真实对话中的自动尾注行为。0.4.79→0.4.80，提交 58d6dbcf。

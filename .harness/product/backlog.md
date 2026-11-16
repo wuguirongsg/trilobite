@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-16] [用户·DESIGN/proposed] 融合Markdown/HTML/白板及数学/3D/CAD等展示：建议统一结果运行时、组合页面、Agent按需扩展库与隔离验证、依赖和状态持久化；模板/样式/交互规范继续保留。仅方案，未实施/安装，Sprint/features不变 → `.harness/registry/decisions/2026-11-16-unified-presentation-runtime.md`。
+
 - [2026-11-13] [用户评审·VERIFY/DESIGN] 应用内自操作方案逐项源码复审：确认预览器具名控制缺口、主Agent句柄恢复及协议/加载兼容约束；S1/S2标planned/依赖接口扩展阻塞。补原ChatRun意图持久化、按版本协商、full-only准入/预加载硬过滤、目录迁移和状态合并；纠正handle无subscribe与bridge全局串行两处判断。未实测/改运行代码，版本/Sprint/features不变 → `docs/testing/2026-11-13-app-self-operation-design-review.md`。
 
 - [2026-11-13] [用户追补·DESIGN/proposed] 应用控制不应堆常驻工具：设计已改为4个领域接口并全部按需，复用search_tools/load_tool_pack；主Agent默认无应用schema，原5个应用工具迁入领域包，按请求释放、不恢复历史加载标记。语音保留现有兼容，动态装配后再接新操作；仅文档，未改运行代码/版本/Sprint/features → `docs/design/2026-11-13-app-self-operation.md` 第5节。
