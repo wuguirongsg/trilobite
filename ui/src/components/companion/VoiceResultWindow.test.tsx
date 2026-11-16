@@ -62,6 +62,23 @@ describe("saved voice result viewer", () => {
     expect(invoke.mock.calls.some(([, args]) => args?.operation === "delete")).toBe(false);
   });
 
+  it("does not print the document title twice when the body opens with the same heading", async () => {
+    const implementation = invoke.getMockImplementation()!;
+    const same = { ...first, title: "完整报告" };
+    invoke.mockImplementation((name: string, args?: { operation: string; payload: ResultSelection }) => {
+      if (args?.operation === "read") return Promise.resolve(same);
+      return implementation(name, args);
+    });
+    act(() => root.render(<VoiceResultWindow />)); await settle();
+    const article = container.querySelector("article")!;
+    // 窗口标题已经写过"完整报告"，正文再出现一级标题就是同一句话占两行大字。
+    expect(article.querySelector("h1")).toBeNull();
+    expect(article.textContent).toContain("建议采用第二种方案");
+    expect(container.querySelector(".voice-results-heading h1")?.textContent).toBe("完整报告");
+    // 存储内容不受影响：复制/导出仍拿原始 Markdown。
+    await click(button("复制")); expect(writeText).toHaveBeenCalledWith(same.markdown);
+  });
+
   it("retains the historical document while a new automatic result arrives", async () => {
     act(() => root.render(<VoiceResultWindow />)); await settle();
     send({ result_id: second.result_id, revision: 1, automatic: true }); await settle();

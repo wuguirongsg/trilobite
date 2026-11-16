@@ -1,66 +1,90 @@
+/* 语音结果窗口：工具条 / 侧栏 / 文档共用一套 ink 主题令牌。
+   视觉取向是「少边框、少投影，层次靠间距与字重」——原来的每条边都描线、每块都带底，
+   在真实文档上读起来像表单而不是一篇文章。 */
 .voice-results-window { height: 100vh; display: flex; flex-direction: column; background: var(--ink-background); color: var(--ink-on-surface); font-family: var(--font-sans, system-ui, sans-serif); font-size: 14px; }
 .voice-results-window button, .voice-result-card { font: inherit; color: inherit; cursor: pointer; }
-.voice-results-window button:disabled, .voice-result-card:disabled { cursor: default; opacity: .55; }
-.voice-results-window button:focus-visible, .voice-result-card:focus-visible, .voice-results-window a:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 3px; }
+.voice-results-window button:disabled, .voice-result-card:disabled { cursor: default; opacity: .45; }
+.voice-results-window button:focus-visible, .voice-result-card:focus-visible, .voice-results-window a:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
 .voice-results-window ::selection { background: var(--ink-primary); color: var(--ink-background); }
-.voice-results-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--ink-outline-variant); }
-.voice-results-heading { display: flex; gap: 12px; align-items: center; min-width: min(100%, 260px); flex: 1; }
-.voice-results-heading > svg { flex-shrink: 0; }
-.voice-results-heading h1 { font-size: 18px; font-weight: 650; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
-.voice-results-heading p { color: var(--ink-on-surface-variant); font-size: 12px; margin: 4px 0 0; }
-.voice-results-actions, .voice-results-footer > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.voice-results-picker { display: none; max-width: 220px; padding: 7px 10px; border: 1px solid var(--ink-outline-variant); border-radius: 6px; background: var(--ink-background); color: var(--ink-on-surface); font: inherit; }
-.voice-results-actions button, .voice-results-notice button, .voice-results-footer button, .voice-results-empty button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ink-outline-variant); border-radius: 6px; background: transparent; padding: 7px 10px; white-space: nowrap; }
+
+/* ── 工具条 ──────────────────────────────────────────────── */
+.voice-results-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--ink-outline-variant); }
+.voice-results-heading { display: flex; gap: 10px; align-items: center; min-width: min(100%, 240px); flex: 1; }
+.voice-results-heading > svg { flex-shrink: 0; color: var(--ink-on-surface-variant); }
+.voice-results-heading h1 { font-size: 16px; font-weight: 600; line-height: 1.4; margin: 0; overflow-wrap: anywhere; letter-spacing: -0.01em; }
+.voice-results-heading p { color: var(--ink-on-surface-variant); font-size: 11.5px; margin: 3px 0 0; }
+.voice-results-actions, .voice-results-footer > div { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.voice-results-picker { display: none; max-width: 220px; padding: 6px 8px; border: 1px solid var(--ink-outline-variant); border-radius: 8px; background: var(--ink-background); color: var(--ink-on-surface); font: inherit; font-size: 12.5px; }
+/* 操作按钮一律无边框：五个描边方块并排会把标题压掉。破坏性操作在页脚另行描边。 */
+.voice-results-actions button, .voice-results-notice button, .voice-results-footer button, .voice-results-empty button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-on-surface-variant); padding: 6px 9px; font-size: 12.5px; white-space: nowrap; transition: background-color .16s ease, color .16s ease; }
+.voice-results-actions button[aria-pressed="true"], .voice-results-footer > div > button { border: 1px solid var(--ink-outline-variant); color: var(--ink-on-surface); }
+.voice-results-actions button[aria-pressed="true"] { background: var(--ink-surface-container); border-color: transparent; }
 .voice-results-window button:hover:not(:disabled) { background: var(--ink-surface-container-low); }
+.voice-results-actions button:hover:not(:disabled) { color: var(--ink-on-surface); }
+
+/* ── 布局 ───────────────────────────────────────────────── */
 .voice-results-layout { display: flex; min-height: 0; flex: 1; }
-.voice-results-sidebar { width: 220px; flex-shrink: 0; overflow: auto; padding: 20px 12px; border-right: 1px solid var(--ink-outline-variant); }
-.voice-results-sidebar h2 { font-size: 12px; font-weight: 600; color: var(--ink-on-surface-variant); padding: 0 10px; margin: 0 0 12px; }
-.voice-results-sidebar h2 span { font-variant-numeric: tabular-nums; margin-left: 6px; }
-.voice-results-sidebar > button { display: block; text-align: left; width: 100%; padding: 12px 10px; border: 0; border-radius: 6px; background: transparent; margin: 3px 0; overflow-wrap: anywhere; }
-.voice-results-sidebar > button[aria-current="true"] { background: var(--ink-surface-container-low); box-shadow: inset 0 0 0 1px var(--ink-outline-variant); }
-.voice-results-sidebar small { display: block; color: var(--ink-on-surface-variant); font-size: 11px; margin-top: 6px; }
+.voice-results-sidebar { width: 212px; flex-shrink: 0; overflow: auto; padding: 16px 10px; border-right: 1px solid var(--ink-outline-variant); }
+.voice-results-sidebar h2 { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink-on-surface-variant); padding: 0 8px; margin: 0 0 10px; }
+.voice-results-sidebar h2 span { font-variant-numeric: tabular-nums; margin-left: 4px; opacity: .55; }
+.voice-results-sidebar > button { display: block; text-align: left; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: transparent; margin: 2px 0; overflow-wrap: anywhere; }
+.voice-results-sidebar > button > span { display: block; font-size: 12.5px; font-weight: 500; line-height: 1.5; }
+.voice-results-sidebar > button[aria-current="true"] { background: var(--ink-surface-container); }
+.voice-results-sidebar small { display: block; color: var(--ink-on-surface-variant); font-size: 11px; margin-top: 4px; }
 .voice-results-content { flex: 1; min-width: 0; overflow: auto; scroll-behavior: smooth; scrollbar-color: var(--ink-outline-variant) transparent; }
-.voice-results-document { max-width: 76ch; margin: 0 auto; padding: 32px 36px 64px; font-size: 15px; line-height: 1.85; overflow-wrap: anywhere; }
-.voice-results-document h1 { font-size: 28px; line-height: 1.35; margin: 0 0 24px; }
-.voice-results-document h2 { font-size: 21px; margin: 36px 0 14px; }
-.voice-results-document h3 { font-size: 17px; margin: 28px 0 10px; }
-.voice-results-document p { margin: 14px 0; }
-.voice-results-document ul, .voice-results-document ol { padding-left: 24px; margin: 14px 0; }
+
+/* ── 文档 ───────────────────────────────────────────────── */
+.voice-results-window .voice-results-document { max-width: 70ch; margin: 0 auto; padding: 28px 32px 64px; font-size: 14.5px; line-height: 1.75; overflow-wrap: anywhere; }
+.voice-results-document > :first-child { margin-top: 0; }
+.voice-results-window .voice-results-document h1 { font-size: 24px; line-height: 1.35; letter-spacing: -0.015em; font-weight: 650; margin: 0 0 14px; }
+.voice-results-window .voice-results-document h2 { font-size: 17px; font-weight: 650; margin: 28px 0 10px; }
+.voice-results-window .voice-results-document h3 { font-size: 15px; font-weight: 600; margin: 22px 0 8px; }
+.voice-results-document p { margin: 10px 0; }
+.voice-results-document ul, .voice-results-document ol { padding-left: 20px; margin: 10px 0; }
+.voice-results-document li { margin: 4px 0; }
+.voice-results-document li::marker { color: var(--ink-on-surface-variant); }
 .voice-results-document a { color: var(--ink-primary); text-underline-offset: 3px; text-decoration: underline; }
-.voice-results-document table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; margin: 20px 0; font-size: 13px; }
-.voice-results-document th, .voice-results-document td { padding: 10px 14px; border: 1px solid var(--ink-outline-variant); text-align: left; }
-.voice-results-document th { background: var(--ink-surface-container-low); font-weight: 600; }
-.voice-results-document pre { padding: 16px; border-radius: 8px; background: var(--ink-surface-container-low); overflow: auto; font-size: 13px; line-height: 1.7; }
+/* 表格用横线而不是全网格：五行天气数据在全网格里像表单，横线更容易横向扫读。 */
+.voice-results-window .voice-results-document table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; margin: 18px 0; font-size: 13px; }
+.voice-results-window .voice-results-document th, .voice-results-window .voice-results-document td { border: 0; border-bottom: 1px solid var(--ink-outline-variant); padding: 9px 14px 9px 0; text-align: left; }
+.voice-results-window .voice-results-document th { background: transparent; border-bottom-color: var(--ink-outline); color: var(--ink-on-surface-variant); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+.voice-results-window .voice-results-document tbody tr:last-child td { border-bottom: 0; }
+.voice-results-document pre { padding: 13px 15px; border-radius: 10px; border: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); overflow: auto; font-size: 12.5px; line-height: 1.65; }
 .voice-results-document code { font-family: var(--font-mono, ui-monospace, monospace); }
-.voice-results-window .voice-results-document blockquote { margin: 20px 0; padding: 8px 18px; border-left: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); color: var(--ink-on-surface-variant); }
-.voice-results-document hr { border: 0; border-top: 1px solid var(--ink-outline-variant); margin: 32px 0; }
-.voice-results-source { max-width: 76ch; margin: 0 auto; padding: 28px 36px; }
-.voice-results-source > p { color: var(--ink-on-surface-variant); }
-.voice-results-source > div { padding: 20px 0; border-bottom: 1px solid var(--ink-outline-variant); white-space: pre-wrap; line-height: 1.7; }
-.voice-results-empty { padding: 64px 32px; text-align: center; color: var(--ink-on-surface-variant); }
-.voice-results-empty > svg { margin: 0 auto 14px; }
-.voice-results-notice { padding: 12px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--ink-surface-container-low); }
-.voice-results-footer { border-top: 1px solid var(--ink-outline-variant); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 24px; color: var(--ink-on-surface-variant); font-size: 12px; }
+/* 引用块只留一根细线：来源/口径这类元信息应该退到背景里，而不是占据视线中心。 */
+.voice-results-window .voice-results-document blockquote { margin: 14px 0 20px; padding: 2px 0 2px 14px; border-left: 2px solid var(--ink-outline-variant); background: transparent; color: var(--ink-on-surface-variant); font-size: 13px; }
+.voice-results-window .voice-results-document blockquote p { margin: 3px 0; }
+.voice-results-document hr { border: 0; border-top: 1px solid var(--ink-outline-variant); margin: 26px 0; }
+.voice-results-source { max-width: 70ch; margin: 0 auto; padding: 26px 32px 48px; }
+.voice-results-source > h2 { font-size: 15px; margin: 0 0 4px; }
+.voice-results-source > p { color: var(--ink-on-surface-variant); font-size: 12.5px; margin: 0 0 4px; }
+.voice-results-source > div { padding: 16px 0; border-bottom: 1px solid var(--ink-outline-variant); white-space: pre-wrap; line-height: 1.7; font-size: 13px; }
+.voice-results-source > div:last-child { border-bottom: 0; }
+.voice-results-empty { padding: 72px 32px; text-align: center; color: var(--ink-on-surface-variant); font-size: 13px; }
+.voice-results-empty > svg { margin: 0 auto 12px; opacity: .55; }
+.voice-results-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 20px; border-bottom: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); color: var(--ink-on-surface-variant); font-size: 12.5px; }
+.voice-results-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--ink-outline-variant); color: var(--ink-on-surface-variant); font-size: 11.5px; }
 .voice-results-footer > span { display: flex; align-items: center; gap: 6px; }
+.voice-results-footer > span > svg { color: var(--ink-primary); opacity: .75; }
+.voice-results-footer > button { border: 1px solid var(--ink-outline-variant); }
 .voice-results-footer .voice-results-delete, .voice-results-error { color: var(--ink-error, #b42318); }
-.voice-result-cards { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; }
-.voice-result-card { display: flex; align-items: flex-start; gap: 12px; text-align: left; width: 100%; background: transparent; border: 1px solid var(--ink-outline-variant); border-radius: 12px; padding: 14px; }
+
+/* ── 结果卡片（内嵌在对话轮次里） ───────────────────────── */
+.voice-result-cards { display: flex; flex-direction: column; gap: 6px; }
+.voice-result-card { display: flex; align-items: flex-start; gap: 10px; text-align: left; width: 100%; background: transparent; border: 1px solid var(--ink-outline-variant); border-radius: 10px; padding: 10px 12px; transition: background-color .16s ease, border-color .16s ease; }
+.voice-result-card > svg { flex-shrink: 0; margin-top: 1px; color: var(--ink-on-surface-variant); }
 .voice-result-card > span { min-width: 0; flex: 1; }
-.voice-result-card strong { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.voice-result-card-meta { display: block; font-size: 11px; margin-top: 4px; color: var(--ink-on-surface-variant); }
-.voice-result-card-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.6; margin-top: 8px; }
-.voice-result-card:hover:not(:disabled) { background: var(--ink-surface-container-low); }
+.voice-result-card strong { display: block; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.voice-result-card-meta { display: block; font-size: 11px; margin-top: 2px; color: var(--ink-on-surface-variant); }
+.voice-result-card-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.55; margin-top: 6px; color: var(--ink-on-surface-variant); }
+.voice-result-card:hover:not(:disabled) { background: var(--ink-surface-container-low); border-color: var(--ink-outline); }
 .voice-result-image-missing { color: var(--ink-on-surface-variant); }
-@media (max-width: 800px) { .voice-results-toolbar { padding: 16px; } .voice-results-sidebar { width: 172px; padding: 16px 8px; } .voice-results-document, .voice-results-source { padding: 24px; } .voice-results-actions button { padding: 6px 8px; } }
-@media (max-width: 660px) { .voice-results-heading { flex-basis: 100%; } .voice-results-actions { width: 100%; } .voice-results-sidebar { display: none; } .voice-results-picker { display: block; flex: 1; min-width: 100px; max-width: none; } .voice-results-document { padding: 22px 20px 48px; } .voice-results-footer { padding: 12px 16px; } }
+@media (max-width: 800px) { .voice-results-toolbar { padding: 12px 16px; } .voice-results-sidebar { width: 168px; padding: 12px 8px; } .voice-results-window .voice-results-document, .voice-results-source { padding: 20px 18px 40px; } .voice-results-actions button { padding: 6px 7px; } }
+@media (max-width: 660px) { .voice-results-heading { flex-basis: 100%; } .voice-results-actions { width: 100%; } .voice-results-sidebar { display: none; } .voice-results-picker { display: block; flex: 1; min-width: 100px; max-width: none; } .voice-results-footer { padding: 10px 16px; } }
 @media (prefers-reduced-motion: reduce) { .voice-results-content { scroll-behavior: auto; } }
 
-/* App-wide document styles must not override the result window's theme. */
+/* 应用层的文档样式不得压过结果窗口自己的排版（workspace-markdown 的同名规则特异性更低）。 */
 .voice-results-window .voice-results-heading h1,
-.voice-results-window .voice-results-actions button,
-.voice-results-window .voice-results-document :is(h1, h2, h3, h4, th, td, blockquote),
-.voice-results-window .voice-results-footer button { color: var(--ink-on-surface); }
-.voice-results-window .voice-results-document th { background: var(--ink-surface-container-low); }
+.voice-results-window .voice-results-document :is(h1, h2, h3, h4, td) { color: var(--ink-on-surface); }
 .voice-results-window .voice-results-document pre,
 .voice-results-window .voice-results-document pre code { color: var(--ink-on-surface); background: var(--ink-surface-container-low); }
-.voice-results-window .voice-results-document blockquote { border-left-width: 1px; }
