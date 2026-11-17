@@ -28,6 +28,7 @@ class VoiceService:
         self.jobs: dict[str, asyncio.Task] = {}
         self.dialogue_jobs: set[str] = set()
         self.speech_replies: dict[str, VoiceSpeech] = {}  # Active receipts; never persisted/replayed.
+        self.user_response_waits: dict[str, object] = {}
         self.result_displays: dict[str, tuple] = {}  # Current-turn presentation receipts only.
         self.captures: set[asyncio.Task] = set()
         self.asr_lock = asyncio.Lock()

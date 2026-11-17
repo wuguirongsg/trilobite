@@ -14,6 +14,30 @@ from tlb_agent.core.settings import AgentSettings
 from tlb_agent.voice.models import DialogueRequest, TurnRequest, SessionRequest, QueryResultsRequest, QueryCancelRequest
 from tlb_agent.voice.tool_tasks import QueryScope
 from tlb_agent.voice.service import VoiceService
+from tlb_agent.voice.models import VoiceError
+
+
+@pytest.mark.parametrize("partial,recover", [(False, True), (False, False), (True, False)])
+def test_tts_timeout_retries_only_before_audio_and_failure_is_recoverable(service, monkeypatch, partial, recover):
+    calls = []
+    async def astream(_messages): yield SimpleNamespace(content="第一步。")
+    async def audio(*_args, **_kwargs):
+        calls.append(1)
+        if partial or recover and len(calls) == 2: yield b"\x01\x00"
+        if not (recover and len(calls) == 2): raise VoiceError("timeout", "语音合成超时", 504)
+    monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+    monkeypatch.setattr(module, "synthesize_stream", audio)
+    async def exercise():
+        async with asyncio.timeout(2):
+            events = [json.loads(event) async for event in module.encoded_reply(request(), service)]
+        assert len(calls) == (1 if partial else 2)
+        if recover:
+            assert events[-1]["type"] == "done"
+            assert len([e for e in events if e["type"] == "sentence"]) == 1
+        else:
+            assert events[-1]["type"] == "error" and events[-1]["recoverable"] is True
+            assert not any(e["type"] in {"done", "sentence_end"} for e in events)
+    asyncio.run(exercise())
 
 
 def request():

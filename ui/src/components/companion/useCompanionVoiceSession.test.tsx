@@ -7,7 +7,8 @@ const { loops, dialogues, realtime, listeners } = vi.hoisted(() => ({
   loops: [] as { handlers: Record<string, (...args: never[]) => void>; start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>; setPlaying: ReturnType<typeof vi.fn> }[],
   dialogues: [] as { handlers: Record<string, (...args: never[]) => void>; reply: ReturnType<typeof vi.fn>;
-    interrupt: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[],
+    interrupt: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; beginUserSpeech: ReturnType<typeof vi.fn>;
+    respondToWait: ReturnType<typeof vi.fn>; responseWaitId?: string }[],
   realtime: vi.fn(), listeners: new Map<string, (event: { payload?: string }) => void>(),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async (name: string, callback: (e: { payload?: string }) => void) => {
@@ -22,6 +23,7 @@ vi.mock("../../lib/voice/loop", () => ({ VoiceLoop: class {
 } }));
 vi.mock("../../lib/voice/dialogue", () => ({ VoiceDialogue: class {
   reply = vi.fn(); interrupt = vi.fn(); stop = vi.fn();
+  beginUserSpeech = vi.fn(() => false); respondToWait = vi.fn(); responseWaitId?: string;
   setUserSpeaking = vi.fn(); startNotifications = vi.fn();
   constructor(_connection: unknown, _context: unknown, public handlers: Record<string, (...args: never[]) => void>) { dialogues.push(this); }
 } }));
@@ -48,6 +50,33 @@ beforeEach(() => {
   loops.length = 0; dialogues.length = 0; listeners.clear(); realtime.mockClear(); });
 
 describe("window-owned voice session", () => {
+  it("routes wait responses from microphone and text without interrupting the lesson", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    dialogues[0].beginUserSpeech.mockReturnValue(true);
+    dialogues[0].responseWaitId = "w";
+    act(() => loops[0].handlers.onSpeechStart());
+    expect(dialogues[0].interrupt).not.toHaveBeenCalled();
+    act(() => loops[0].handlers.onText("没听懂" as never));
+    expect(dialogues[0].respondToWait).toHaveBeenCalledWith("没听懂", "w");
+    act(() => result.current.sendText("继续"));
+    expect(dialogues[0].respondToWait).toHaveBeenCalledWith("继续", "w");
+    expect(dialogues[0].reply).not.toHaveBeenCalled();
+  });
+
+  it("preserves the live microphone after a recoverable TTS error", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => dialogues[0].handlers.onRecoverableError("合成超时，当前讲解已暂停" as never));
+    expect(result.current.active).toBe(true);
+    expect(result.current.state).toBe("listening");
+    expect(result.current.error).toContain("合成超时");
+    expect(loops[0].stop).not.toHaveBeenCalled();
+    act(() => result.current.sendText("再讲这一步"));
+    expect(dialogues[0].reply).toHaveBeenCalledWith("再讲这一步");
+  });
   it("exposes live steps and clears them when the voice session stops", async () => {
     const { result } = renderHook(() => useCompanionVoiceSession());
     act(() => result.current.toggle());

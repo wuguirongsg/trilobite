@@ -11,9 +11,16 @@ export interface VoiceToolProgress {
   label: string;
   status: "generating" | "running" | "waiting" | "completed" | "failed";
   elapsed_ms: number;
+  remaining_ms?: number;
+  receiving?: boolean;
 }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "tool_progress";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "tool_progress" | "user_wait";
+  wait_id?: string;
+  phase?: "prompting" | "waiting" | "finished";
+  wait_status?: "responded" | "timed_out" | "cancelled";
+  remaining_ms?: number;
+  recoverable?: boolean;
   step_id?: string;
   step?: number;
   action?: string;
@@ -141,6 +148,7 @@ export interface DialogueHandlers {
   onPlaying(playing: boolean): void;
   onText(text: string): void;
   onError(message: string): void;
+  onRecoverableError?(message: string): void;
   onBUpdate?(): void;
   onProgress?(progress: VoiceToolProgress | null): void;
   /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
@@ -164,6 +172,21 @@ interface Turn {
   recorded: boolean;
   revision: number;
   hadAnswerAudio: boolean;
+  resetText?: boolean;
+}
+
+interface ResponseWait {
+  id: string;
+  playbackId: string;
+  phase: "prompting" | "waiting";
+  turn: Turn;
+  inputId: string;
+  hold?: Promise<unknown>;
+  submitted?: boolean;
+}
+
+class ReplyError extends Error {
+  constructor(message: string, readonly recoverable: boolean) { super(message); }
 }
 
 /** One foreground response, session-local history, no B task side effects. */
@@ -183,6 +206,8 @@ export class VoiceDialogue {
   private pendingAck?: string;
   private bDirectoryRevision = 0;
   private cancellation: Promise<unknown> = Promise.resolve();
+  private responseWait?: ResponseWait;
+  private responseInput?: ResponseWait;
 
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
     private readonly handlers: DialogueHandlers, options: DialogueOptions = {}) {
@@ -215,6 +240,70 @@ export class VoiceDialogue {
   setUserSpeaking(speaking: boolean) {
     this.userSpeaking = speaking;
     this.lastActivity = Date.now();
+  }
+
+  get responseWaitId(): string | undefined {
+    return this.responseInput?.id ?? (this.responseWait?.phase === "waiting" ? this.responseWait.id : undefined);
+  }
+
+  /** A reply during an explicit wait belongs to this tool call, not a new turn. */
+  beginUserSpeech(): boolean {
+    const wait = this.responseWait;
+    if (!wait || wait.submitted || wait.phase !== "waiting" || this.stopped || this.turn !== wait.turn) return false;
+    this.responseInput = wait;
+    wait.hold ??= this.waitInput(wait, "speech_start").catch(() => {
+      if (this.turn !== wait.turn || this.stopped) return;
+      this.interrupt();
+      this.handlers.onRecoverableError?.("回应暂时无法送达，请再说一次。");
+    });
+    return true;
+  }
+
+  async respondToWait(text: string, waitId: string, addressed = true): Promise<void> {
+    const wait = this.responseInput?.id === waitId ? this.responseInput : this.responseWait;
+    if (!wait || wait.submitted || wait.id !== waitId || this.turn !== wait.turn || this.stopped) return;
+    wait.submitted = true;
+    if (addressed && /^(?:请|你先|先)?(?:停|停止|暂停|别继续|不要继续|stop|pause)[吧一下讲解。！!\s]*$/i.test(text.trim())) {
+      this.interrupt();
+      return;
+    }
+    if (addressed) {
+      const heard = wait.turn.heard.splice(0).join("");
+      if (heard) this.history.push({ role: "assistant", content: heard.slice(0, 2000) });
+      this.history.push({ role: "user", content: text.slice(0, 2000) });
+      wait.turn.resetText = true;
+      this.handlers.onText("");
+    }
+    try {
+      await wait.hold;
+      if (this.turn !== wait.turn) return;
+      await this.waitInput(wait, addressed ? "reply" : "ignore", text);
+      if (this.responseInput === wait) this.responseInput = undefined;
+      if (addressed && this.responseWait === wait) this.responseWait = undefined;
+      if (!addressed) { wait.inputId = crypto.randomUUID(); wait.hold = undefined; wait.submitted = false; }
+    } catch {
+      if (this.turn !== wait.turn) return;
+      this.interrupt();
+      this.handlers.onRecoverableError?.("回应暂时无法送达，请再说一次。");
+    }
+  }
+
+  private async waitInput(wait: ResponseWait, action: "speech_start" | "reply" | "ignore", text = "") {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const signal = wait.turn.controller.signal;
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 3000);
+    try {
+      const response = await voiceFetch(this.connection, "/response-wait/input", {
+        ...requestIdentity(this.connection, wait.turn.id), session_id: this.connection.session_id,
+        turn_revision: wait.turn.revision, wait_id: wait.id, input_id: wait.inputId, action, text,
+      }, controller.signal);
+      if ((await response.json()).accepted !== true) throw new Error("response_not_accepted");
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   startNotifications() {
@@ -267,6 +356,7 @@ export class VoiceDialogue {
   interrupt() {
     const turn = this.turn;
     this.turn = undefined;
+    this.responseWait = this.responseInput = undefined;
     this.handlers.onProgress?.(null);
     this.player.stop();
     if (turn) {
@@ -363,7 +453,39 @@ export class VoiceDialogue {
         if (this.connection.session_id && (event.session_id !== this.connection.session_id || event.turn_revision !== turn.revision)) {
           throw new Error("语音回答轮次已失效");
         }
-        if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
+        if (event.type === "error") throw new ReplyError(event.message ?? "语音回答失败", event.recoverable === true);
+        if (event.type === "user_wait") {
+          if (!event.wait_id || !event.playback_id) throw new Error("等待回应的身份不完整");
+          if (event.phase === "prompting") {
+            this.responseWait = { id: event.wait_id, playbackId: event.playback_id, phase: "prompting", turn,
+              inputId: crypto.randomUUID() };
+          } else if (this.responseWait?.id === event.wait_id) {
+            if (event.phase === "finished") {
+              if (event.wait_status === "timed_out" && this.responseInput?.id === event.wait_id) {
+                // Local VAD saw a reply, but its hold request may have lost the
+                // race with the server deadline. Never play the next step over it.
+                this.interrupt();
+                return;
+              }
+              this.responseWait = undefined;
+              if (this.responseInput?.id === event.wait_id) this.responseInput = undefined;
+              if (event.reason === "response_incomplete") {
+                this.handlers.onRecoverableError?.("没有收到完整回应，讲解已暂停，请再说一次。");
+              }
+              this.handlers.onState(this.userSpeaking ? "listening" : "thinking");
+            }
+            else if (event.phase === "waiting") {
+              this.responseWait.phase = "waiting";
+              const english = typeof document !== "undefined" && document.documentElement.lang.startsWith("en");
+              this.handlers.onProgress?.({ step_id: event.wait_id, step: event.step ?? 1, tool: "wait_for_user_response", action: "",
+                label: event.label?.slice(0, 80) ?? (english ? "Waiting for your reply" : "等待你的回应"), status: "waiting", elapsed_ms: 0,
+                remaining_ms: Math.max(0, event.remaining_ms ?? 0), receiving: this.userSpeaking || !!this.responseInput });
+              this.handlers.onState("listening");
+            }
+          }
+          stage = "user_response";
+          continue;
+        }
         if (event.type === "tool_progress") {
           if (typeof event.label === "string" && typeof event.step_id === "string" && Number.isSafeInteger(event.step)
               && event.step! > 0 && ["generating", "running", "waiting", "completed", "failed"].includes(event.status ?? "")) {
@@ -401,6 +523,7 @@ export class VoiceDialogue {
           continue;
         }
         if (event.type === "sentence") {
+          if (turn.resetText) { generated = ""; turn.resetText = false; }
           sentences.set(event.segment!, event.text ?? "");
           if (event.kind === "status") statusSegments.add(event.segment!);
           else {
@@ -456,6 +579,7 @@ export class VoiceDialogue {
       if (!current()) return;
       console.debug("[voice] reply_completed", { request_id: turn.id, elapsed_ms: Math.round(performance.now() - started) });
       this.turn = undefined;
+      this.responseWait = this.responseInput = undefined;
       this.handlers.onProgress?.(null);
       this.handlers.onState("listening");
     } catch (error) {
@@ -466,6 +590,8 @@ export class VoiceDialogue {
       if (notificationId) {
         this.notificationBackoffUntil = Date.now() + 10000;
         console.debug("[voice] b_notification_playback_deferred");
+      } else if (error instanceof ReplyError && error.recoverable) {
+        this.handlers.onRecoverableError?.(error.message);
       } else this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
     } finally {
       clearInterval(slowTimer);
@@ -507,6 +633,9 @@ export class VoiceDialogue {
       if (signal.aborted) finish();
     });
     if (!current()) return;
+    if (this.responseWait?.playbackId === playbackId) {
+      this.responseWait.phase = "waiting";
+    }
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal.addEventListener("abort", abort, { once: true });

@@ -15,6 +15,7 @@ STAGES = {
     "read_image": ("识别图片", "Reading image"),
     "load_presentation": ("加载展示规范", "Loading guidance"),
     "speak_text": ("讲解当前步骤", "Explaining"),
+    "wait_for_user_response": ("等待你的回应", "Waiting for your reply"),
     "python_repl": ("执行计算", "Running calculation"),
     "calculator": ("核对计算", "Checking calculation"),
     "shell_exec": ("执行命令", "Running command"),
@@ -88,7 +89,8 @@ class VoiceProgress:
                 self.spoken()
                 continue
             state = self.state
-            if (not self.seen_tool or not state or state["status"] not in {"running", "generating", "waiting"}
+            if (not self.seen_tool or not state or state["tool"] == "wait_for_user_response"
+                    or state["status"] not in {"running", "generating", "waiting"}
                     or time.monotonic() - self.last_speech < PROGRESS_INTERVAL_SECONDS):
                 continue
             await self.publish()

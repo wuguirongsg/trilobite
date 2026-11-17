@@ -20,7 +20,8 @@ export function paintToolProgress(ctx: CanvasRenderingContext2D, width: number, 
   ctx.textAlign = "center";
   ctx.fillStyle = "#d3f4eb";
   ctx.font = '500 26px system-ui, sans-serif';
-  ctx.fillText(`${english ? "Step" : "步骤"} ${progress.step}`, width / 2, 68);
+  const waiting = progress.tool === "wait_for_user_response" && progress.remaining_ms !== undefined;
+  ctx.fillText(waiting ? (english ? "Your turn" : "轮到你了") : `${english ? "Step" : "步骤"} ${progress.step}`, width / 2, 68);
   let size = 44;
   do { ctx.font = `600 ${size}px system-ui, sans-serif`; size -= 2; }
   while (ctx.measureText(progress.label).width > width - 52 && size >= 26);
@@ -29,7 +30,9 @@ export function paintToolProgress(ctx: CanvasRenderingContext2D, width: number, 
   ctx.font = '500 26px system-ui, sans-serif';
   ctx.fillStyle = "#d3f4eb";
   const seconds = Math.max(0, Math.floor(elapsed));
-  const state = progress.status === "failed" ? (english ? "Step failed" : "本步失败")
+  const state = waiting ? (progress.receiving ? (english ? "Listening to you" : "正在听你说")
+    : (english ? `${Math.ceil(progress.remaining_ms! / 1000)}s to reply` : `还等 ${Math.ceil(progress.remaining_ms! / 1000)} 秒`))
+    : progress.status === "failed" ? (english ? "Step failed" : "本步失败")
     : progress.status === "completed" ? (english ? "Step completed" : "本步完成")
       : english ? `${seconds}s elapsed` : `已用 ${seconds} 秒`;
   ctx.fillText(state, width / 2, 211, width - 52);

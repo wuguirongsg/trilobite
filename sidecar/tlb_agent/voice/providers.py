@@ -11,7 +11,9 @@ import base64
 import gzip
 import io
 import json
+import logging
 import struct
+import time
 import uuid
 import wave
 import zlib
@@ -29,6 +31,11 @@ from .speech_lang import (
 from .commentary import speech_instruction
 
 ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
+logger = logging.getLogger(__name__)
+TTS_FIRST_AUDIO_SECONDS = 20.0
+TTS_IDLE_SECONDS = 10.0
+TTS_NETWORK_BUDGET_SECONDS = 60.0
+
 TTS_URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 # TTS is PCM16 mono at 24 kHz. Keep its bounded playback budget separate
 # from the ASR protocol payload cap (1 MiB is only ~22 seconds of TTS).
@@ -173,42 +180,66 @@ async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然"
     }}
     owned = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
+    phase, total, chunks = "connect", 0, 0
+    io_spent = 0.0
+    opening = time.monotonic()
     try:
-        async with asyncio.timeout(20):
-            async with client.stream("POST", TTS_URL, headers=headers, json=body) as response:
-                if response.status_code in (401, 403):
-                    raise VoiceError("provider_auth_failed", "合成服务鉴权失败，请核对 Key 和开通资源", 502)
-                if response.status_code == 429:
-                    raise VoiceError("rate_limited", "语音服务繁忙，请稍后重试", 429)
-                if response.status_code != 200:
-                    raise VoiceError("provider_protocol_error", "合成服务请求失败", 502)
-                parser, total, complete = JsonStream(), 0, False
-                tail = b""
-                async for chunk in response.aiter_text():
-                    for event in parser.feed(chunk):
-                        code = event.get("code")
-                        if code == 20000000:
-                            complete = True
-                        elif code != 0:
-                            raise VoiceError("provider_protocol_error", "合成服务拒绝了请求，请核对音色与资源", 502)
-                        if event.get("data"):
-                            if complete:
-                                raise VoiceError("provider_protocol_error", "合成结束后仍收到音频", 502)
-                            try:
-                                chunk_pcm = tail + base64.b64decode(event["data"], validate=True)
-                            except (ValueError, TypeError) as error:
-                                raise VoiceError("provider_protocol_error", "合成音频编码异常", 502) from error
-                            total += len(chunk_pcm) - len(tail)
-                            if total > MAX_TTS_PCM_BYTES:
-                                raise VoiceError("provider_protocol_error", "合成音频过长", 502)
-                            even = len(chunk_pcm) - len(chunk_pcm) % 2
-                            tail = chunk_pcm[even:]
-                            if even:
-                                yield chunk_pcm[:even]
-                if not complete or parser.buffer.strip() or tail or not total:
-                    raise VoiceError("provider_protocol_error", "语音合成未完整结束", 502)
+        async with client.stream("POST", TTS_URL, headers=headers, json=body) as response:
+            io_spent += time.monotonic() - opening
+            if response.status_code in (401, 403):
+                raise VoiceError("provider_auth_failed", "合成服务鉴权失败，请核对 Key 和开通资源", 502)
+            if response.status_code == 429:
+                raise VoiceError("rate_limited", "语音服务繁忙，请稍后重试", 429)
+            if response.status_code != 200:
+                raise VoiceError("provider_protocol_error", "合成服务请求失败", 502)
+            parser, total, complete = JsonStream(), 0, False
+            tail = b""
+            incoming = response.aiter_text().__aiter__()
+            while True:
+                phase = "idle_read" if total else "first_audio"
+                budget = (TTS_NETWORK_BUDGET_SECONDS if total else TTS_FIRST_AUDIO_SECONDS) - io_spent
+                if budget <= 0:
+                    phase = "network_budget" if total else "first_audio"
+                    raise TimeoutError()
+                reading = time.monotonic()
+                try:
+                    # Bound provider reads only. A yield suspends this generator
+                    # while the downstream queue/player is busy, outside this clock.
+                    async with asyncio.timeout(min(TTS_IDLE_SECONDS if total else TTS_FIRST_AUDIO_SECONDS, budget)):
+                        chunk = await anext(incoming)
+                except StopAsyncIteration:
+                    break
+                finally:
+                    io_spent += time.monotonic() - reading
+                for event in parser.feed(chunk):
+                    code = event.get("code")
+                    if code == 20000000:
+                        complete = True
+                    elif code != 0:
+                        raise VoiceError("provider_protocol_error", "合成服务拒绝了请求，请核对音色与资源", 502)
+                    if event.get("data"):
+                        if complete:
+                            raise VoiceError("provider_protocol_error", "合成结束后仍收到音频", 502)
+                        try:
+                            chunk_pcm = tail + base64.b64decode(event["data"], validate=True)
+                        except (ValueError, TypeError) as error:
+                            raise VoiceError("provider_protocol_error", "合成音频编码异常", 502) from error
+                        total += len(chunk_pcm) - len(tail)
+                        if total > MAX_TTS_PCM_BYTES:
+                            raise VoiceError("provider_protocol_error", "合成音频过长", 502)
+                        even = len(chunk_pcm) - len(chunk_pcm) % 2
+                        tail = chunk_pcm[even:]
+                        if even:
+                            chunks += 1
+                            yield chunk_pcm[:even]
+            if not complete or parser.buffer.strip() or tail or not total:
+                raise VoiceError("provider_protocol_error", "语音合成未完整结束", 502)
     except (TimeoutError, httpx.TimeoutException) as error:
-        raise VoiceError("timeout", "语音合成超时", 504) from error
+        if phase == "connect":
+            io_spent = time.monotonic() - opening
+        logger.warning("Voice TTS timeout phase=%s io_ms=%s pcm_bytes=%s chunks=%s error_type=%s",
+                       phase, int(io_spent * 1000), total, chunks, type(error).__name__)
+        raise VoiceError("timeout", "语音合成超时，本次讲解已暂停；你可以让我重讲这一步", 504) from error
     except httpx.HTTPError as error:
         raise VoiceError("provider_protocol_error", "无法连接语音合成服务", 502) from error
     finally:

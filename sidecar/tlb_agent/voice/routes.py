@@ -23,6 +23,7 @@ from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
 from .dialogue import encoded_reply
 from .results import ResultDisplayAck, ResultDisplayRequest, ResultReference, ResultStore
+from .user_response import UserResponseInput
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,18 @@ async def auth_decision(req: AuthDecision):
     if not resolved:
         raise http_error(VoiceError("auth_stale", "这条授权请求已失效", 409))
     return {"resolved": True, "auth_id": req.auth_id, "approved": req.approved}
+
+
+@router.post("/response-wait/input", dependencies=[Depends(require_token)])
+async def response_wait_input(req: UserResponseInput):
+    try:
+        waiter = get_voice_service().user_response_waits.get(req.request_id)
+        if waiter is None:
+            raise VoiceError("stale_wait", "等待用户回应的轮次已结束", 409)
+        receipt, _ = waiter.submit(req)
+        return receipt
+    except VoiceError as error:
+        raise http_error(error) from error
 
 
 @router.post("/thread/resume", dependencies=[Depends(require_token)])
@@ -457,6 +470,7 @@ async def dialogue(req: DialogueRequest):
         else:
             stream = encoded_reply(req, service)
         answer: list[str] = []
+        answer_req = req
         try:
             async for data in stream:
                 if not current():
@@ -468,11 +482,20 @@ async def dialogue(req: DialogueRequest):
                 if (isinstance(event, dict) and event.get("type") == "sentence"
                         and event.get("kind") == "answer" and isinstance(event.get("text"), str)):
                     answer.append(event["text"])
+                if (isinstance(event, dict) and event.get("type") == "user_wait"
+                        and event.get("phase") == "finished" and event.get("response_text")):
+                    split_req = req.model_copy(update={"request_id": f"{req.request_id}:{event['wait_id']}"})
+                    # The first assistant piece keeps the original stable ID:
+                    # saved presentation refs already point to that turn.
+                    record_dialogue_turn(answer_req, "assistant", "".join(answer), thread_id)
+                    answer.clear()
+                    record_dialogue_turn(split_req, "user", event["response_text"], thread_id)
+                    answer_req = split_req
                 await queue.put(data)
         finally:
             await stream.aclose()
             # 轨迹与结论同批落盘（REQ-197）；take 是取走即清，同一轮不会重复记两次。
-            record_dialogue_turn(req, "assistant", "".join(answer), thread_id,
+            record_dialogue_turn(answer_req, "assistant", "".join(answer), thread_id,
                                  tools=service.take_dialogue_trace(req.request_id))
             if service.jobs.get(req.request_id) is asyncio.current_task():
                 service.jobs.pop(req.request_id, None)

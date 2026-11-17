@@ -32,6 +32,113 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+describe("explicit user response wait", () => {
+  it("keeps the tool turn alive across microphone speech and routes the answer back without another dialogue", async () => {
+    let stream: ReadableStreamDefaultController<Uint8Array>;
+    let identity: object;
+    const handlers = { ...callbacks(), onProgress: vi.fn(), onRecoverableError: vi.fn() };
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path === "/dialogue") return new Response(new ReadableStream({ start(controller) {
+        stream = controller;
+        identity = { request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision };
+        for (const event of [
+          { type: "user_wait", phase: "prompting", wait_id: "w", playback_id: "question" },
+          { type: "sentence", text: "这一步懂了吗？", segment: 1 },
+          { type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment: 1 },
+          { type: "sentence_end", segment: 1, playback_id: "question" },
+        ]) controller.enqueue(encode({ ...identity, ...event }));
+      } }));
+      if (path === "/playback/ack") {
+        stream.enqueue(encode({ ...identity, type: "user_wait", phase: "waiting", wait_id: "w", playback_id: "question", remaining_ms: 20000 }));
+        return new Response('{"playback_completed":true}');
+      }
+      if (path === "/response-wait/input" && body.action === "reply") {
+        expect(body.text).toBe("没听懂，再讲一次");
+        for (const event of [
+          { type: "user_wait", phase: "finished", wait_id: "w", playback_id: "question" },
+          { type: "sentence", text: "好，再看这个直角。", segment: 2 },
+          { type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment: 2 },
+          { type: "sentence_end", segment: 2 }, { type: "done" },
+        ]) stream.enqueue(encode({ ...identity, ...event }));
+        stream.close();
+      }
+      return new Response('{"accepted":true}');
+    });
+    const dialogue = new VoiceDialogue({ ...connection, session_id: "s" }, {} as AudioContext, handlers);
+    const reply = dialogue.reply("一步步讲");
+    await vi.waitFor(() => expect(players[0].finish).toHaveLength(1));
+    expect(dialogue.beginUserSpeech()).toBe(false); // The question has not finished playing.
+    players[0].finish.splice(0).forEach(fn => fn());
+    await vi.waitFor(() => expect(dialogue.responseWaitId).toBe("w"));
+    dialogue.setUserSpeaking(true);
+    expect(dialogue.beginUserSpeech()).toBe(true);
+    dialogue.setUserSpeaking(false);
+    await Promise.all([dialogue.respondToWait("没听懂，再讲一次", "w"), dialogue.respondToWait("没听懂，再讲一次", "w")]);
+    await reply;
+    expect(fetchVoice.mock.calls.filter(c => c[1] === "/dialogue")).toHaveLength(1);
+    expect(fetchVoice.mock.calls.filter(c => c[1] === "/response-wait/input").map(c => c[2].action)).toEqual(["speech_start", "reply"]);
+    expect(handlers.onText).toHaveBeenLastCalledWith("好，再看这个直角。");
+    expect(handlers.onError).not.toHaveBeenCalled();
+    expect(handlers.onRecoverableError).not.toHaveBeenCalled();
+    expect(dialogue.responseWaitId).toBeUndefined();
+    await dialogue.respondToWait("迟到回答", "w");
+    expect(fetchVoice.mock.calls.filter(c => c[1] === "/response-wait/input")).toHaveLength(2);
+    dialogue.stop();
+  });
+
+  it.each(["timed_out", "stop"])("clears held input on %s so late input cannot revive an old wait", async (ending) => {
+    let stream: ReadableStreamDefaultController<Uint8Array>;
+    let identity: object;
+    const handlers = { ...callbacks(), onProgress: vi.fn(), onRecoverableError: vi.fn() };
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response('{"accepted":true}');
+      return new Response(new ReadableStream({ start(controller) {
+        stream = controller;
+        identity = { request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision };
+        for (const phase of ["prompting", "waiting"]) controller.enqueue(encode({ ...identity, type: "user_wait", phase,
+          wait_id: "w", playback_id: "p", remaining_ms: 10000 }));
+      } }));
+    });
+    const dialogue = new VoiceDialogue({ ...connection, session_id: "s" }, {} as AudioContext, handlers);
+    const reply = dialogue.reply("讲题");
+    await vi.waitFor(() => expect(dialogue.responseWaitId).toBe("w"));
+    expect(dialogue.beginUserSpeech()).toBe(true);
+    if (ending === "stop") await dialogue.respondToWait("停止讲解", "w");
+    else {
+      stream!.enqueue(encode({ ...identity!, type: "user_wait", phase: "finished", wait_status: "timed_out", wait_id: "w", playback_id: "p" }));
+      stream!.enqueue(encode({ ...identity!, type: "done" }));
+      stream!.close();
+    }
+    await reply;
+    expect(dialogue.responseWaitId).toBeUndefined();
+    await dialogue.respondToWait("迟到回答", "w");
+    expect(fetchVoice.mock.calls.filter(c => c[1] === "/response-wait/input" && c[2].action === "reply")).toHaveLength(0);
+    expect(handlers.onRecoverableError).not.toHaveBeenCalled();
+    dialogue.stop();
+  });
+
+  it("keeps synthesis errors recoverable while other reply errors remain fatal", async () => {
+    const handlers = { ...callbacks(), onRecoverableError: vi.fn() };
+    let recoverable = true;
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response("{}");
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(encode({ type: "error", request_id: body.request_id, recoverable, message: "本段合成超时" }));
+        controller.close();
+      } }));
+    });
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, handlers);
+    await dialogue.reply("讲题");
+    expect(handlers.onRecoverableError).toHaveBeenCalledWith("本段合成超时");
+    expect(handlers.onError).not.toHaveBeenCalled();
+    expect(handlers.onState).toHaveBeenLastCalledWith("listening");
+    recoverable = false;
+    await dialogue.reply("再讲");
+    expect(handlers.onError).toHaveBeenCalledOnce();
+    dialogue.stop();
+  });
+});
+
 describe("live tool progress", () => {
   it("delivers stage events without speaking their data and clears them on completion", async () => {
     const handlers = { ...callbacks(), onProgress: vi.fn() };

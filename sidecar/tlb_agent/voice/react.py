@@ -337,21 +337,27 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         calls = aggregate.tool_calls
         if calls:
             public_buffer = ""
-            speech_requested |= any(call["name"] == "speak_text" for call in calls)
+            speech_requested |= any(call["name"] in {"speak_text", "wait_for_user_response"} for call in calls)
             # 参数不完整时停止，不执行部分生成的调用。
             if _invalid_calls(calls):
                 yield SpeechFragment("这次查询参数没有完整生成，请再说一次。")
                 return
             messages.append(AIMessage(content="", tool_calls=calls))
             speech_incomplete = False
+            response_incomplete = False
+            response_barrier = False
             mixed_switch = len(calls) > 1 and any(call["name"] == "switch_project" for call in calls)
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
-                await progress.begin(call["name"], call["args"].get("action", "") if call["name"] == "presentation" else "",
-                                     key=call["id"])
+                if not response_barrier:
+                    await progress.begin(call["name"], call["args"].get("action", "") if call["name"] == "presentation" else "",
+                                         key=call["id"])
                 started = time.monotonic()
                 try:
-                    if mixed_switch:
+                    if response_barrier:
+                        result = {"ok": False, "skipped": True, "error": "replan_after_user_response",
+                                  "message": "等待后的预生成调用未执行，请根据刚收到的回答或超时结果重新决定。"}
+                    elif mixed_switch:
                         result = {"ok": False, "error": "project_switch_requires_separate_call",
                                   "message": "请单独调用switch_project，成功后再调用依赖该项目的工具；本批均未执行。"}
                     elif speech_incomplete:
@@ -411,21 +417,29 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                             service.result_displays.pop(display_id, None)
                         if not result.get("shown"):
                             result["message"] = "文档已保存，但面板未确认打开；可从语音历史重开。"
-                if call["name"] in APP_ACTIONS and not speech_incomplete:
+                if call["name"] in APP_ACTIONS and not speech_incomplete and not result.get("skipped"):
                     last_navigation = result
-                if call["name"] == "speak_text":
+                if call["name"] == "speak_text" and not result.get("skipped"):
                     status_notified = True
                     speech_incomplete = result.get("playback_completed") is not True
+                if call["name"] == "wait_for_user_response" and not result.get("skipped"):
+                    status_notified = True
+                    response_barrier = True
+                    speech_incomplete = result.get("ok") is not True
+                    response_incomplete = result.get("error") == "response_incomplete"
                 # 只记模型主动发起的调用：后面那批 query_status 是给已完成任务收尾的
                 # 内部轮询，记进来会让一条链路看起来比实际长一倍。
                 service.trace_dialogue(req.request_id).append(tool_trace_entry(call, result, started))
-                await progress.finish(ok=not result.get("error") and result.get("ok") is not False,
-                                      waiting=result.get("status") in {"running", "queued"})
+                if not result.get("skipped"):
+                    await progress.finish(ok=not result.get("error") and result.get("ok") is not False,
+                                          waiting=result.get("status") in {"running", "queued"})
                 messages.append(ToolMessage(content=json.dumps(result, ensure_ascii=False),
                                             tool_call_id=call["id"], name=call["name"]))
                 if call["name"] == "switch_project" and result.get("ok") is True:
                     messages[0] = SystemMessage(content=system + "\n\n" + session.project_context)
             if speech_incomplete:
+                if response_incomplete:
+                    return  # The user may still be speaking; no extra TTS/model step.
                 yield SpeechFragment("页面或讲解还没确认完成，我先停在这里。")
                 return
             # Avoid another model round just to narrate a pending receipt.

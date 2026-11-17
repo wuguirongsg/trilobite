@@ -30,6 +30,7 @@ class Segment:
     result: asyncio.Future
     ready: bool = False
     kind: str = "answer"
+    enqueued: bool = False
 
 
 class VoiceSpeech:
@@ -45,10 +46,9 @@ class VoiceSpeech:
     def busy(self):
         return any(not segment.result.done() for segment in self.segments.values())
 
-    async def speak(self, text: str, segment_id: str, tone: str = "自然", *, kind="answer") -> dict:
+    def prepare(self, text: str, segment_id: str, tone: str = "自然", *, kind="answer") -> Segment:
         self.current()
         segment = self.segments.get(segment_id)
-        created = segment is None
         if segment:
             if (segment.text, segment.tone, segment.kind) != (text, tone, kind):
                 raise VoiceError("speech_segment_changed", "同一讲解段落不能更换内容")
@@ -57,10 +57,15 @@ class VoiceSpeech:
                 raise VoiceError("empty_speech", "讲解内容不能为空")
             segment = Segment(text, tone, uuid.uuid4().hex, asyncio.get_running_loop().create_future(), kind=kind)
             self.segments[segment_id] = segment
+        return segment
+
+    async def speak(self, text: str, segment_id: str, tone: str = "自然", *, kind="answer") -> dict:
+        segment = self.prepare(text, segment_id, tone, kind=kind)
         try:
             async with asyncio.timeout(PLAYBACK_TIMEOUT_SECONDS):
                 # Only the creator enqueues speech; duplicates await the same receipt.
-                if created:
+                if not segment.enqueued:
+                    segment.enqueued = True
                     await self.emit(text, segment.playback_id, tone)
                 result = await asyncio.shield(segment.result)
         except TimeoutError:

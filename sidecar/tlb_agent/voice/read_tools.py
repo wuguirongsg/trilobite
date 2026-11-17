@@ -23,6 +23,7 @@ from .b_bridge import B_TOOLS, B_WRITES
 from .models import VoiceError
 from .tool_tasks import QueryScope
 from .speech import SpeakTextArgs
+from .user_response import WaitForUserArgs
 from .results import ListResults, PresentMarkdown, ReadResult, ResultReference, ResultStore
 from .app_tools import APP_ACTIONS, APP_READS, action_identity, action_status, read_app, run_action
 
@@ -206,7 +207,8 @@ PROJECT_CONTEXT_TOOLS = {"search_workspace_semantic"}
 LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
 
 
-ARGUMENTS = {"speak_text": SpeakTextArgs, "b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
+ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserArgs,
+             "b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
              "present_markdown": PresentMarkdown, "list_voice_results": ListResults,
              "load_presentation": NoArguments, "presentation": PresentationRequest,
              "read_voice_result": ReadResult, "show_voice_result": ResultReference,
@@ -225,6 +227,7 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "b_delegate": BDelegate, "b_task_statu
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "wait_for_user_response": "用户要求一步步确认、边演示边回应时使用。先讲当前一步，再调用本工具提出question；工具自己朗读问题，实际播完后等10或20秒（默认20秒），不要提前重复提问。返回responded时根据response_text决定：懂了/继续则下一步，没懂/提问则解释本步，停止则终止；timed_out按用户设定继续，但不代表已确认。不得用于权限或交易批准。同批后续工具会跳过，必须收到结果后重新决定，不预先执行下一步。",
     "load_presentation": "需要图形、参数实验或交互页面时按需加载展示工具和编写规范。领域库由任务动态获取，不预装、不修改项目依赖；普通文字用present_markdown即可。",
     "presentation": "交互展示领域接口。先describe/draft再prepare/status/validate/commit/show；严格按加载的规范与回执执行。",
     "present_markdown": "保存完整Markdown并请求展示文档面板。长报告、表格、代码放markdown，语音只总结一到三句，不朗读正文。不需要选项目。新文档省略result_id和expected_revision；修改既有文档必须先读取版本再同时传这两项，旧版本仍可从原历史重开。返回saved只表示已保存，面板是否打开以展示回执为准。",
@@ -672,6 +675,11 @@ class VoiceReadTools:
             if speech is None:
                 return {"ok": False, "playback_completed": False, "error": "speech_unavailable"}
             return await speech.speak(**args)
+        if name == "wait_for_user_response":
+            waiter = self.service.user_response_waits.get(self.req.request_id)
+            if waiter is None:
+                return {"ok": False, "error": "wait_unavailable"}
+            return await waiter.wait(**args, call_id=call_id)
         if name in {"query_status", "cancel_query"}:
             # Recheck scope before exposing a cached file result.
             job_id = args["tool_task_id"]

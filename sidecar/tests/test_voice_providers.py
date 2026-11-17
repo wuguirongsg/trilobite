@@ -12,6 +12,45 @@ import pytest
 from tlb_agent.voice.models import DoubaoConfig, VoiceError, MAX_PCM_BYTES
 from tlb_agent.voice.providers import asr_frame, parse_asr_frame, synthesize, synthesize_stream
 from tlb_agent.voice.providers import MAX_TTS_PCM_BYTES
+from tlb_agent.voice import providers
+
+
+def test_tts_backpressure_does_not_consume_network_budget(monkeypatch):
+    monkeypatch.setattr(providers, "TTS_FIRST_AUDIO_SECONDS", .03)
+    monkeypatch.setattr(providers, "TTS_NETWORK_BUDGET_SECONDS", .03)
+    async def exercise():
+        class Live(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield json.dumps({"code": 0, "data": "AQA="}).encode()
+                yield json.dumps({"code": 20000000}).encode()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Live()))) as client:
+            stream = synthesize_stream("key", DoubaoConfig(), "你好", client=client)
+            assert await anext(stream) == b"\x01\x00"
+            await asyncio.sleep(.05)
+            assert [chunk async for chunk in stream] == []
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_tts_stalled_provider_times_out_at_first_audio_or_idle_and_closes(monkeypatch, caplog, partial):
+    monkeypatch.setattr(providers, "TTS_FIRST_AUDIO_SECONDS", .03)
+    monkeypatch.setattr(providers, "TTS_IDLE_SECONDS", .02)
+    async def exercise():
+        closed = asyncio.Event()
+        class Stalled(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                if partial: yield json.dumps({"code": 0, "data": "AQA="}).encode()
+                await asyncio.Event().wait()
+                yield b""
+            async def aclose(self): closed.set()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Stalled()))) as client:
+            with pytest.raises(VoiceError) as error:
+                async with asyncio.timeout(1):
+                    _ = [chunk async for chunk in synthesize_stream("secret-key", DoubaoConfig(), "你好", client=client)]
+            assert error.value.code == "timeout" and closed.is_set()
+        assert ("phase=idle_read" if partial else "phase=first_audio") in caplog.text
+        assert "secret-key" not in caplog.text and "你好" not in caplog.text
+    asyncio.run(exercise())
 
 
 def response_frame(value, *, flags=1, sequence=1):

@@ -184,6 +184,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     from .progress import VoiceProgress
     progress = VoiceProgress(req, None)
     speech = None
+    user_wait = None
 
     async def emit_event(event: dict) -> None:
         """把非语音事件插进输出流（REQ-204）。
@@ -244,11 +245,14 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = react_text(req, service, llm, messages, emit_event=emit_event, progress=progress)
         else:
             stream = plain_text()
-        nonlocal speech
+        nonlocal speech, user_wait
         if req.session_id and notification_text is None:
             from .speech import VoiceSpeech
             speech = VoiceSpeech(req, service.tool_tasks, speak_segment)
             service.speech_replies[req.request_id] = speech
+            from .user_response import UserResponseWait
+            user_wait = UserResponseWait(req, speech, emit_event, progress)
+            service.user_response_waits[req.request_id] = user_wait
         progress_task = asyncio.create_task(progress.narrate(speech)) if speech else None
         try:
             async for fragment in stream:
@@ -309,20 +313,30 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                     if client is None:
                         client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
                     options = {"tone": tone} if playback_id else {}
-                    stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client, **options)
-                    try:
-                        async for chunk in stream:
-                            has_audio = has_audio or bool(chunk)
-                            await events.put({"type": "audio", "segment": segment, "kind": kind,
-                                              "pcm": base64.b64encode(chunk).decode(),
-                                              "sample_rate": 24000,
-                                              "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
-                    finally:
-                        await stream.aclose()
+                    for attempt in range(2):
+                        stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client, **options)
+                        try:
+                            async for chunk in stream:
+                                has_audio = has_audio or bool(chunk)
+                                await events.put({"type": "audio", "segment": segment, "kind": kind,
+                                                  "pcm": base64.b64encode(chunk).decode(),
+                                                  "sample_rate": 24000,
+                                                  "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
+                            break
+                        except VoiceError as error:
+                            if error.code != "timeout" or has_audio or attempt:
+                                raise
+                            logger.info("Voice TTS retry before audio segment=%s", segment,
+                                        extra={"run_id": req.request_id, "event": "voice.dialogue"})
+                        finally:
+                            await stream.aclose()
             except VoiceError as error:
                 # 语种与音色冲突、或本地引擎不可用时只丢这一段语音：整条回答随 502
                 # 一起静音，用户得到的信号只会更少。
                 if error.code not in SKIPPABLE_TTS_ERRORS:
+                    # Only the reply failed: the independent ASR connection can
+                    # still listen. Cancelling the producer stops dependent tools.
+                    error.recoverable = error.code in {"timeout", "rate_limited", "provider_protocol_error"}
                     raise
                 skipped = error.code
                 logger.warning("voice tts segment skipped: %s", error.code)
@@ -374,6 +388,10 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             if service.speech_replies.get(req.request_id) is speech:
                 service.speech_replies.pop(req.request_id, None)
             speech.close()
+        if user_wait is not None:
+            if service.user_response_waits.get(req.request_id) is user_wait:
+                service.user_response_waits.pop(req.request_id, None)
+            user_wait.close()
 
 
 async def encoded_reply(req: DialogueRequest, service, *, notification_text: str | None = None,
@@ -421,7 +439,8 @@ async def encoded_reply(req: DialogueRequest, service, *, notification_text: str
             message = "语音回答超时，请重新提问"
         else:
             message = "语音回答失败，请检查模型配置和网络后重试"
-        yield json.dumps({"type": "error", "request_id": req.request_id, "message": message} | identity, ensure_ascii=False) + "\n"
+        yield json.dumps({"type": "error", "request_id": req.request_id, "message": message,
+                          "recoverable": isinstance(error, VoiceError) and error.recoverable} | identity, ensure_ascii=False) + "\n"
     finally:
         with contextlib.suppress(Exception):
             await stream.aclose()

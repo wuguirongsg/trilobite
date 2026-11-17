@@ -890,7 +890,8 @@ function paintScreen(
   // 那是用户刚按下屏幕的直接反馈，不能被状态图形盖掉。
   const voiceMode = voiceScreenMode(screen.voice);
   if (voiceMode !== "idle") {
-    if (screen.toolProgress && voiceMode === "thinking") {
+    if (screen.toolProgress && (voiceMode === "thinking" ||
+        voiceMode === "listening" && screen.toolProgress.tool === "wait_for_user_response" && screen.toolProgress.remaining_ms !== undefined)) {
       paintToolProgress(ctx, width, screen.toolProgress,
         (screen.toolProgress.elapsed_ms + Math.max(0, performance.now() - screen.progressAt)) / 1000, screen.english, LED_ACCENT);
     } else paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT);

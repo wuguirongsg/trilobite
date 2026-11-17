@@ -12,6 +12,7 @@ from tlb_agent.voice.app_tools import host_client
 from tlb_agent.voice.models import DialogueRequest, PlaybackAck, TurnRequest, VoiceError
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice.speech import VoiceSpeech
+from tlb_agent.voice.user_response import UserResponseInput
 
 
 @pytest.fixture
@@ -88,6 +89,60 @@ class DemoModel:
                     {"name": "speak_text", "args": {"text": f"这是{page}页面。", "segment_id": page}, "id": f"speak-{page}"},
                 ])
             yield AIMessageChunk(content="", tool_calls=calls)
+
+
+def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice, monkeypatch):
+    service, req = voice
+    recorded = []
+    recorded_ids = []
+    def record(record_req, role, text, *a, **kw):
+        recorded.append((role, text))
+        recorded_ids.append((record_req.request_id, role))
+    monkeypatch.setattr(routes, "record_dialogue_turn", record)
+    class LessonModel(DemoModel):
+        round = 0
+        async def astream(self, messages):
+            self.round += 1
+            if self.round == 1:
+                yield AIMessageChunk(content="", tool_calls=[
+                    {"name": "speak_text", "args": {"text": "先看这个直角。", "segment_id": "step1"}, "id": "explain"},
+                    {"name": "wait_for_user_response", "args": {"question": "这一步明白了吗？", "timeout_seconds": 20}, "id": "ask"},
+                    {"name": "open_view", "args": {"view": "gallery", "reason": "预生成动作"}, "id": "unsafe-next"},
+                    {"name": "speak_text", "args": {"text": "预生成下一步。", "segment_id": "step2"}, "id": "unsafe-speech"},
+                ])
+            elif self.round == 2:
+                results = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
+                assert results["ask"]["response_text"] == "没听懂，再解释一下"
+                assert results["unsafe-next"]["skipped"] and results["unsafe-speech"]["skipped"]
+                yield AIMessageChunk(content="", tool_calls=[
+                    {"name": "speak_text", "args": {"text": "好，我们再看这一步。", "segment_id": "repeat1"}, "id": "repeat"}])
+            else:
+                yield AIMessageChunk(content="")
+    async def exercise():
+        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=LessonModel())
+        async with asyncio.timeout(3):
+            for _ in range(2):
+                ending = await endings.get()
+                await routes.playback_ack(ack(req, ending["playback_id"]))
+            waiter = service.user_response_waits[req.request_id]
+            while waiter.phase != "waiting": await asyncio.sleep(0)
+            identity = req.model_dump(include={"request_id", "session_id", "window_id", "turn_revision"})
+            result = await routes.response_wait_input(UserResponseInput(**identity, wait_id=waiter.wait_id,
+                input_id="spoken", action="reply", text="没听懂，再解释一下"))
+            assert result["accepted"]
+            ending = await endings.get()
+            await routes.playback_ack(ack(req, ending["playback_id"]))
+            await collector
+        assert not opened
+        assert not service.user_response_waits
+        assert [e["text"] for e in events if e["type"] == "sentence"] == [
+            "先看这个直角。", "这一步明白了吗？", "好，我们再看这一步。"]
+        assert recorded[-3:] == [("assistant", "先看这个直角。这一步明白了吗？"),
+                                 ("user", "没听懂，再解释一下"), ("assistant", "好，我们再看这一步。")]
+        assert recorded_ids[-3] == (req.request_id, "assistant")
+        assert recorded_ids[-1][0] != req.request_id  # Split follow-up never overwrites the first result's turn.
+        await service.shutdown()
+    asyncio.run(exercise())
 
 
 async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status="completed", model=None):

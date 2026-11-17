@@ -77,3 +77,20 @@ def test_fast_chat_and_completed_steps_do_not_generate_waiting_speech(monkeypatc
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
     asyncio.run(exercise())
+
+
+def test_explicit_wait_never_interrupts_user_with_progress_narration(monkeypatch):
+    monkeypatch.setattr(module, "PROGRESS_INTERVAL_SECONDS", .01)
+    async def exercise():
+        calls = []
+        class Speech:
+            busy = False
+            async def speak(self, *args, **kwargs): calls.append(args)
+        tracker = VoiceProgress(request(), None)
+        await tracker.begin("wait_for_user_response", key="ask")
+        worker = asyncio.create_task(tracker.narrate(Speech()))
+        await asyncio.sleep(.04)
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        assert not calls
+    asyncio.run(exercise())

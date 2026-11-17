@@ -216,7 +216,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             // 只有「正在播报时被插话」才可能需要续说；安静状态下开口从来不算。
             interruptedRef.current = playingRef.current;
             current.dialogue?.setUserSpeaking(true);
-            current.dialogue?.interrupt();
+            if (current.dialogue?.beginUserSpeech()) interruptedRef.current = false;
+            else current.dialogue?.interrupt();
             setError("");
             setState((state) => reduceVoiceSession(state, { type: "user_speech_start" }));
           },
@@ -243,6 +244,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             }
             const interrupted = interruptedRef.current;
             interruptedRef.current = false;
+            const responseWaitId = current.dialogue?.responseWaitId;
             if (trimmed) {
               appendMessage({ role: "user", text: trimmed });
               setLastActivityAt(Date.now());
@@ -309,6 +311,10 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                   return prev;
                 });
                 if (!verdict.addressed) {
+                  if (responseWaitId) {
+                    void current.dialogue?.respondToWait(mergedText, responseWaitId, false);
+                    return;
+                  }
                   if (interrupted) {
                     // 被打断，且这句是跟别人说的 → 接着上一话题继续说（REQ-194）。
                     const attempt = continueCount.current + 1;
@@ -335,13 +341,15 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
                 continueCount.current = 0;
                 // 提交合并后的全文（REQ-198）：前面若挂起等过半句，text 只是最后那一段，
                 // 用它提交等于让模型只看见后半句，「最好是」落的那个空就补不上了。
-                void current.dialogue?.reply(mergedText);
+                if (responseWaitId) void current.dialogue?.respondToWait(mergedText, responseWaitId);
+                else void current.dialogue?.reply(mergedText);
               })();
               return;
             }
             // 开关关闭 → 完全回到旧行为：每句话都回应，被打断也照常回答。
             continueCount.current = 0;
-            void current.dialogue?.reply(text);
+            if (responseWaitId) void current.dialogue?.respondToWait(text, responseWaitId);
+            else void current.dialogue?.reply(text);
           },
           onError: (message) => { if (valid()) { stop(); setError(message); } },
         });
@@ -358,6 +366,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             .map((turn) => ({ role: turn.role, text: turn.content })));
         }
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
+          onRecoverableError: (message) => { if (valid()) { setError(message); setState("listening"); } },
           onProgress: (progress) => { if (valid()) setToolProgress(progress); },
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => {
@@ -437,7 +446,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     if (!dialogue) return;
     appendMessage({ role: "user", text: trimmed });
     setLastActivityAt(Date.now());
-    void dialogue.reply(trimmed);
+    const waitId = dialogue.responseWaitId;
+    if (waitId) void dialogue.respondToWait(trimmed, waitId);
+    else void dialogue.reply(trimmed);
   }, [appendMessage]);
 
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
