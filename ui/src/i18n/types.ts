@@ -11,5 +11,5 @@ type FlattenKeys<T, Prefix extends string = ""> = {
     : never;
 }[keyof T & string];
 
-export type I18nKey = FlattenKeys<typeof zhCN>;
-export type Locale = "zh-CN" | "en-US";
+export type I18nKey = FlattenKeys<typeof zhCN>;export type Locale = "zh-CN" | "zh-TW" | "en-US";
+

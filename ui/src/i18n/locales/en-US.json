@@ -1819,7 +1819,7 @@
       "ui_font_size": "UI font size (px)",
       "language": "Language",
       "lang_zh": "简体中文",
-      "lang_en": "English",
+      "lang_en": "English",      "lang_zh_tw": "繁體中文",
       "layout_style": "Typesetting Style",
       "layout_style_modern": "Modern Editorial",
       "layout_style_classic": "Classic Book (LaTeX)",

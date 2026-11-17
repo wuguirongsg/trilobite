@@ -515,10 +515,11 @@ export function SettingsAppearanceTab() {
           value={locale}
           options={[
             { value: "zh-CN", label: t("settings.appearance.lang_zh") },
+            { value: "zh-TW", label: t("settings.appearance.lang_zh_tw") },
             { value: "en-US", label: t("settings.appearance.lang_en") },
           ]}
           onChange={setLocale}
-          className="grid-cols-2 sm:max-w-md"
+          className="grid-cols-3 sm:max-w-md"
         />
       </SectionCard>
 
