@@ -110,6 +110,8 @@ def test_real_tool_loop_saves_long_document_waits_for_receipt_and_only_speaks_su
                     assert body not in receipts[-1].content
                     yield AIMessageChunk(content="我推荐第二种，完整比较放在旁边了。")
         async def emit(event):
+            if event["type"] == "tool_progress":
+                return
             assert event["type"] == "result"
             result = event["result"]
             assert ResultStore(tmp_path).read(result["result_id"], 1)["markdown"] == body

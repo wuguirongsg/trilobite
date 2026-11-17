@@ -48,6 +48,17 @@ beforeEach(() => {
   loops.length = 0; dialogues.length = 0; listeners.clear(); realtime.mockClear(); });
 
 describe("window-owned voice session", () => {
+  it("exposes live steps and clears them when the voice session stops", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => dialogues[0].handlers.onProgress({ label: "准备页面资源", step: 2 } as never));
+    expect(result.current.toolProgress?.label).toBe("准备页面资源");
+    act(() => result.current.toggle());
+    expect(result.current.toolProgress).toBeNull();
+    act(() => dialogues[0].handlers.onProgress({ label: "迟到旧步骤" } as never));
+    expect(result.current.toolProgress).toBeNull();
+  });
   it("connects recognized text, playback state and interruption without a workspace", async () => {
     const { result, rerender, unmount } = renderHook(() => useCompanionVoiceSession());
     act(() => result.current.toggle());

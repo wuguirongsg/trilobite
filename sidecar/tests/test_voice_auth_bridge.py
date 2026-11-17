@@ -151,6 +151,8 @@ def test_denied_call_does_not_execute_and_reports_auth_denied(tmp_path, monkeypa
         events = []
 
         async def emit_event(event):
+            if event["type"] != "auth_required":
+                return
             events.append(event)
             asyncio.get_running_loop().call_soon(
                 lambda: service.auth_bridge.resolve(event["auth_id"], False)
@@ -179,6 +181,8 @@ def test_approved_call_executes(tmp_path, monkeypatch):
         events = []
 
         async def emit_event(event):
+            if event["type"] != "auth_required":
+                return
             events.append(event)
             asyncio.get_running_loop().call_soon(
                 lambda: service.auth_bridge.resolve(event["auth_id"], True)

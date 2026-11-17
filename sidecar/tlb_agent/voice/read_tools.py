@@ -628,16 +628,19 @@ class VoiceReadTools:
         if name == "switch_project":
             return await self.switch_project(args["project_id"])
         if name in {"load_presentation", "presentation"}:
-            from tlb_agent.presentations.tools import operate
+            from tlb_agent.presentations.tools import operate, presentation_failure
             if name == "load_presentation":
                 self.presentation_loaded = True
                 args = {"action": "describe", "args": {}}
             elif not self.presentation_loaded:
                 return {"ok": False, "error": "load_presentation_first"}
-            return await operate(args["action"], args["args"],
-                owner=f"voice:{self.req.thread_id or self.req.session_id}",
-                thread_id=self.req.thread_id or self.req.session_id,
-                turn_id=f"{self.req.request_id}:assistant")
+            try:
+                return await operate(args["action"], args["args"],
+                    owner=f"voice:{self.req.thread_id or self.req.session_id}",
+                    thread_id=self.req.thread_id or self.req.session_id,
+                    turn_id=f"{self.req.request_id}:assistant")
+            except (ValueError, KeyError, OSError, RuntimeError) as error:
+                return presentation_failure(error)
         if name in {"present_markdown", "list_voice_results", "read_voice_result", "show_voice_result"}:
             from tlb_agent.core.paths import data_root
 

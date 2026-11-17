@@ -3,8 +3,22 @@ import { PcmPlayer } from "./pcmPlayer";
 import type { VoiceResultRef } from "./results";
 
 export interface DialogueMessage { role: "user" | "assistant"; content: string }
+export interface VoiceToolProgress {
+  step_id: string;
+  step: number;
+  tool: string;
+  action: string;
+  label: string;
+  status: "generating" | "running" | "waiting" | "completed" | "failed";
+  elapsed_ms: number;
+}
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "tool_progress";
+  step_id?: string;
+  step?: number;
+  action?: string;
+  label?: string;
+  status?: VoiceToolProgress["status"];
   result?: VoiceResultRef;
   display_id?: string;
   request_id: string;
@@ -128,6 +142,7 @@ export interface DialogueHandlers {
   onText(text: string): void;
   onError(message: string): void;
   onBUpdate?(): void;
+  onProgress?(progress: VoiceToolProgress | null): void;
   /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
   onAuthRequest?(request: VoiceAuthRequest): void;
   onResult?(result: VoiceResultRef, identity: { request_id: string; session_id: string; turn_revision: number; window_id: string }, current: () => boolean): Promise<boolean>;
@@ -252,6 +267,7 @@ export class VoiceDialogue {
   interrupt() {
     const turn = this.turn;
     this.turn = undefined;
+    this.handlers.onProgress?.(null);
     this.player.stop();
     if (turn) {
       const revision = ++this.revision;
@@ -337,6 +353,7 @@ export class VoiceDialogue {
       console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
       const sentences = new Map<number, string>();
       const audioSegments = new Set<number>();
+      const statusSegments = new Set<number>();
       const acknowledgedSpeech = new Set<string>();
       let done = false;
       let generated = "";
@@ -347,6 +364,14 @@ export class VoiceDialogue {
           throw new Error("语音回答轮次已失效");
         }
         if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
+        if (event.type === "tool_progress") {
+          if (typeof event.label === "string" && typeof event.step_id === "string" && Number.isSafeInteger(event.step)
+              && event.step! > 0 && ["generating", "running", "waiting", "completed", "failed"].includes(event.status ?? "")) {
+            this.handlers.onProgress?.({ step_id: event.step_id, step: event.step!, tool: event.tool ?? "", action: event.action ?? "",
+              label: event.label.slice(0, 80), status: event.status!, elapsed_ms: Math.max(0, event.elapsed_ms ?? 0) });
+          }
+          continue;
+        }
         if (event.type === "result") {
           if (!event.result || !event.display_id) continue;
           const identity = { request_id: turn.id, session_id: this.connection.session_id!,
@@ -377,8 +402,11 @@ export class VoiceDialogue {
         }
         if (event.type === "sentence") {
           sentences.set(event.segment!, event.text ?? "");
-          generated += event.text ?? "";
-          this.handlers.onText(generated);
+          if (event.kind === "status") statusSegments.add(event.segment!);
+          else {
+            generated += event.text ?? "";
+            this.handlers.onText(generated);
+          }
           stage = "tts_stream";
           console.debug("[voice] sentence", { request_id: turn.id, segment: event.segment, kind: event.kind,
             elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms, public_text_ms: event.public_text_ms });
@@ -403,11 +431,11 @@ export class VoiceDialogue {
             if (event.playback_id) {
               if (!acknowledgedSpeech.has(event.playback_id)) {
                 stage = "speech_playback";
-                await this.confirmSpeech(turn, event.playback_id, sentence);
+                await this.confirmSpeech(turn, event.playback_id, sentence, !statusSegments.has(event.segment!));
                 acknowledgedSpeech.add(event.playback_id);
                 stage = "model_stream";
               }
-            } else this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
+            } else if (!statusSegments.has(event.segment!)) this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
           }
         } else if (event.type === "done") done = true;
       }
@@ -428,6 +456,7 @@ export class VoiceDialogue {
       if (!current()) return;
       console.debug("[voice] reply_completed", { request_id: turn.id, elapsed_ms: Math.round(performance.now() - started) });
       this.turn = undefined;
+      this.handlers.onProgress?.(null);
       this.handlers.onState("listening");
     } catch (error) {
       if (!current()) return;
@@ -453,7 +482,7 @@ export class VoiceDialogue {
     await voiceDecideAuth(this.connection, authId, authId, approved);
   }
 
-  private async confirmSpeech(turn: Turn, playbackId: string, sentence: string) {
+  private async confirmSpeech(turn: Turn, playbackId: string, sentence: string, record = true) {
     const signal = turn.controller.signal;
     const current = () => !signal.aborted && this.turn === turn && !this.stopped;
     await new Promise<void>((resolve, reject) => {
@@ -472,7 +501,7 @@ export class VoiceDialogue {
       this.player.markSentence(() => {
         if (settled) return;
         console.debug("[voice] playback_marker_completed", { request_id: turn.id, playback_id: playbackId });
-        if (current()) turn.heard.push(sentence);
+        if (current() && record) turn.heard.push(sentence);
         finish();
       });
       if (signal.aborted) finish();

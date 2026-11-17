@@ -15,7 +15,8 @@ import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
-import { paintVoiceStatus } from "./companionVoiceScreen";
+import { paintToolProgress, paintVoiceStatus } from "./companionVoiceScreen";
+import type { VoiceToolProgress } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import { useT } from "../../i18n";
 import "./companionRobot.css";
@@ -711,6 +712,9 @@ interface ScreenState {
   transition: ScreenTransition | null;
   /** 语音会话阶段（REQ-159）：非 idle 时整屏让给聆听/思考/播报图形。 */
   voice: VoiceSessionState;
+  toolProgress: VoiceToolProgress | null;
+  progressAt: number;
+  english: boolean;
 }
 
 /** 绘制层每帧用的状态：在 ScreenState 之上多一个 0..1 的过渡进度。 */
@@ -886,7 +890,10 @@ function paintScreen(
   // 那是用户刚按下屏幕的直接反馈，不能被状态图形盖掉。
   const voiceMode = voiceScreenMode(screen.voice);
   if (voiceMode !== "idle") {
-    paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT);
+    if (screen.toolProgress && voiceMode === "thinking") {
+      paintToolProgress(ctx, width, screen.toolProgress,
+        (screen.toolProgress.elapsed_ms + Math.max(0, performance.now() - screen.progressAt)) / 1000, screen.english, LED_ACCENT);
+    } else paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT);
     surface.texture.needsUpdate = true;
     return;
   }
@@ -1266,13 +1273,14 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", variant = "full" }: {
+export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", voiceProgress = null, variant = "full" }: {
   onExpand: () => void;
   onVoice: () => void;
   /** 屏上「对话」页：唤出桌面气泡（REQ-173）。与表情态轻点不是同一件事。 */
   onShowBubble: () => void;
   /** 语音会话阶段（REQ-159）：屏幕据此显示聆听/思考/播报图形；idle 时仍是表情。 */
   voiceState?: VoiceSessionState;
+  voiceProgress?: VoiceToolProgress | null;
   /**
    * 画面范围（REQ-ROBOT-HEADER）：`full` 是挂件态全身，机身手脚齐全；
    * `head` 只留屏幕，给工作台标题栏那种几十像素高的位置用——缩到那么小以后
@@ -1283,6 +1291,8 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   const head = variant === "head";
   const { mood, pending } = useCompanionMood();
   const t = useT();
+  const progressRef = useRef({ value: voiceProgress, at: performance.now() });
+  if (progressRef.current.value !== voiceProgress) progressRef.current = { value: voiceProgress, at: performance.now() };
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
   const wake = useCallback(() => { activityRef.current = performance.now(); }, []);
@@ -1347,7 +1357,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   const swipeAnimRef = useRef<ScreenTransition | null>(null);
   const screenRef = useRef<ScreenState>({
     menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, media: null, transition: null,
-    voice: voiceState,
+    voice: voiceState, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
   });
   screenRef.current = {
     menuOpen,
@@ -1357,7 +1367,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     pressed: pressedRef.current,
     media,
     transition: swipeAnimRef.current,
-    voice: voiceState,
+    voice: voiceState, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
   };
 
   /**
@@ -1524,7 +1534,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
           className="companion-robot__head-hit"
           onClick={onVoice}
           aria-label={t("companion.bubble.dialog_label")}
-          title={voiceStateMeta(voiceState, t).label}
+          title={voiceProgress?.label ?? voiceStateMeta(voiceState, t).label}
         />
       ) : (
         <CompanionRobotHandle
@@ -1541,7 +1551,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
         />
       )}
 
-      <span className="sr-only" role="status">{mood.state}</span>
+      <span className="sr-only" role="status">{voiceProgress?.label ?? mood.state}</span>
     </div>
   );
 }

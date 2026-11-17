@@ -369,6 +369,7 @@ export default function CompanionWindow() {
                   onVoice={toggleVoice}
                   onShowBubble={() => void openBubble()}
                   voiceState={voice.state}
+                  voiceProgress={voice.toolProgress}
                 />
               </Suspense>
               {voiceNotice && (
@@ -406,6 +407,7 @@ export default function CompanionWindow() {
                 onVoice={toggleVoice}
                 onShowBubble={() => void openBubble()}
                 voiceState={voice.state}
+                voiceProgress={voice.toolProgress}
               />
             </Suspense>
             {voiceNotice && (
@@ -438,11 +440,13 @@ export default function CompanionWindow() {
                 onVoice={toggleRobotVoice}
                 onShowBubble={() => setVoicePanel(true)}
                 voiceState={voice.state}
+                voiceProgress={voice.toolProgress}
               />
             </Suspense>
           </span>
           <div className="companion-window__title min-w-0 pointer-events-none">
             <h1 className="text-sm font-semibold">{t("companion.window.title")}</h1>
+            {voice.toolProgress && <p className="max-w-[160px] truncate text-[10px] text-on-surface-variant" role="status">{voice.toolProgress.label}</p>}
           </div>
           <span className="companion-window__mode pointer-events-none">{t("companion.window.mode")}</span>
           <nav className="companion-window__nav" aria-label={t("companion.window.nav_label")}>

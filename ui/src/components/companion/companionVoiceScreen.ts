@@ -5,12 +5,36 @@
  * 既能被独立渲染成图核对小屏可读性，也不必把 3D 场景拖进任何验证里。
  */
 import { easeOutCubic } from "./companionScreen";
+import type { VoiceToolProgress } from "../../lib/voice/dialogue";
 import {
   VOICE_BAR_COUNT, ecgOffset, listenRing, speakRing, voiceBarHeight, type VoiceScreenMode,
 } from "./companionVoiceGlyph";
 
 /** 三态图形与眼睛同一水平线：切换时屏幕的重心不会跳。 */
 export const VOICE_MID_Y = 134;
+
+/** A real tool stage, not an estimated completion bar, on the existing display. */
+export function paintToolProgress(ctx: CanvasRenderingContext2D, width: number, progress: VoiceToolProgress,
+  elapsed: number, english: boolean, tone: string): void {
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#d3f4eb";
+  ctx.font = '500 26px system-ui, sans-serif';
+  ctx.fillText(`${english ? "Step" : "步骤"} ${progress.step}`, width / 2, 68);
+  let size = 44;
+  do { ctx.font = `600 ${size}px system-ui, sans-serif`; size -= 2; }
+  while (ctx.measureText(progress.label).width > width - 52 && size >= 26);
+  ctx.fillStyle = tone;
+  ctx.fillText(progress.label, width / 2, 139, width - 52);
+  ctx.font = '500 26px system-ui, sans-serif';
+  ctx.fillStyle = "#d3f4eb";
+  const seconds = Math.max(0, Math.floor(elapsed));
+  const state = progress.status === "failed" ? (english ? "Step failed" : "本步失败")
+    : progress.status === "completed" ? (english ? "Step completed" : "本步完成")
+      : english ? `${seconds}s elapsed` : `已用 ${seconds} 秒`;
+  ctx.fillText(state, width / 2, 211, width - 52);
+  ctx.restore();
+}
 
 /** 聆听：麦克风轮廓。屏上只占约 20 px 高，所以只留胶囊 + 拾音弧 + 支杆三笔。 */
 function paintMicGlyph(ctx: CanvasRenderingContext2D, scale: number, tone: string): void {

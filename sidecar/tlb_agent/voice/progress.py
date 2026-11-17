@@ -1,0 +1,106 @@
+"""Public execution state and paced narration, independent of model tool choice."""
+from __future__ import annotations
+
+import asyncio
+import time
+
+from .speech_lang import detect_speech_language
+
+PROGRESS_INTERVAL_SECONDS = 20
+
+# Labels describe a real execution stage; no arguments, source text or percentages.
+STAGES = {
+    "inspect_screen": ("识别屏幕", "Reading screen"),
+    "inspect_camera": ("识别画面", "Reading camera"),
+    "read_image": ("识别图片", "Reading image"),
+    "load_presentation": ("加载展示规范", "Loading guidance"),
+    "speak_text": ("讲解当前步骤", "Explaining"),
+    "python_repl": ("执行计算", "Running calculation"),
+    "calculator": ("核对计算", "Checking calculation"),
+    "shell_exec": ("执行命令", "Running command"),
+    "shell_exec_global": ("执行命令", "Running command"),
+    "read_file": ("读取资料", "Reading file"),
+    "fetch_webpage": ("读取网页", "Reading webpage"),
+    "web_search": ("检索资料", "Searching"),
+    "present_markdown": ("保存完整讲解", "Saving explanation"),
+    "show_voice_result": ("打开结果面板", "Opening result"),
+}
+PRESENTATION_STAGES = {
+    "describe": ("读取展示规范", "Reading guidance"),
+    "draft": ("生成交互页面", "Creating page"),
+    "prepare": ("准备页面资源", "Preparing resources"),
+    "status": ("等待页面检查", "Waiting for checks"),
+    "validate": ("校验交互页面", "Checking page"),
+    "commit": ("保存交互结果", "Saving result"),
+    "show": ("打开交互面板", "Opening page"),
+    "inspect": ("查看画面状态", "Inspecting scene"),
+    "act": ("更新演示画面", "Updating scene"),
+    "cancel": ("停止页面任务", "Stopping page task"),
+    "link": ("保存网页链接", "Saving link"),
+    "open_link": ("打开网页", "Opening webpage"),
+}
+
+
+class VoiceProgress:
+    def __init__(self, req, emit):
+        self.emit = emit
+        self.english = detect_speech_language(req.messages[-1].content) == "en"
+        self.step = 0
+        self.state = None
+        self.since = time.monotonic()
+        self.last_speech = self.since
+        self.seen_tool = False
+
+    def spoken(self):
+        self.last_speech = time.monotonic()
+
+    async def begin(self, tool="", action="", *, status="running", key="", permission=False):
+        if tool:
+            self.seen_tool = True
+        if not self.state or self.state["step_id"] != key:
+            self.step += 1
+            self.since = time.monotonic()
+        labels = (PRESENTATION_STAGES.get(action, ("准备交互页面", "Preparing page")) if tool == "presentation"
+                  else STAGES.get(tool, ("整理下一步", "Planning next step") if not tool else ("执行工具步骤", "Running tool")))
+        if status == "generating" and tool and not (tool == "presentation" and action in {"", "draft"}):
+            labels = ("准备" + labels[0], "Preparing: " + labels[1].lower())
+        self.state = {"step_id": key, "step": self.step, "tool": tool, "action": action,
+                      "label": (("Checking tool permission" if self.english else "核对工具权限") if permission else labels[int(self.english)]), "status": status}
+        await self.publish()
+
+    async def finish(self, *, ok=True, waiting=False):
+        if self.state:
+            self.state["status"] = "waiting" if waiting else "completed" if ok else "failed"
+            if self.state["tool"] == "speak_text":
+                self.spoken()
+            await self.publish()
+
+    async def publish(self):
+        if self.emit and self.state:
+            await self.emit({"type": "tool_progress", **self.state,
+                             "elapsed_ms": max(0, int((time.monotonic() - self.since) * 1000))})
+
+    async def narrate(self, speech):
+        serial = 0
+        while True:
+            await asyncio.sleep(min(1, PROGRESS_INTERVAL_SECONDS))
+            if speech.busy:
+                self.spoken()
+                continue
+            state = self.state
+            if (not self.seen_tool or not state or state["status"] not in {"running", "generating", "waiting"}
+                    or time.monotonic() - self.last_speech < PROGRESS_INTERVAL_SECONDS):
+                continue
+            await self.publish()
+            label = state["label"]
+            if self.english:
+                text = f"I'm still working on this step: {label.lower()}. It hasn't finished yet."
+            elif state["status"] == "generating" and state["tool"] == "presentation":
+                text = "我在生成交互页面代码，还没开始校验。"
+            else:
+                text = f"还在{label}，这一步尚未完成。"
+            serial += 1
+            receipt = await speech.speak(text, f"runtime-progress-{serial}", kind="status")
+            self.spoken()
+            if receipt.get("playback_completed") is not True:
+                return  # Do not stack/retry speech whose playback is unknown.

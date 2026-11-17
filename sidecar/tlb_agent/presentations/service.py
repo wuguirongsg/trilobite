@@ -130,6 +130,7 @@ class PresentationService:
                             await request.abort()
                     await context.route("**/*", route)
                     page = await context.new_page()
+                    page.set_default_timeout(5000)
                     page.on("pageerror", lambda error: errors.append(str(error)[:500]))
                     page.on("console", lambda message: errors.append(message.text[:500]) if message.type == "error" else None)
                     await page.set_content('<meta http-equiv="Content-Security-Policy" content="frame-src blob:"><iframe title="preview" sandbox="allow-scripts" style="width:100%;height:740px;border:0"></iframe>')
@@ -152,7 +153,16 @@ class PresentationService:
                         frame.contentWindow.postMessage({type:'presentation-bootstrap',initial_state:initial},'*',[channel.port2]);
                       };window.preview.url=URL.createObjectURL(new Blob([html],{type:'text/html'}));frame.src=window.preview.url;
                     }""", {"html": document, "initial": manifest["initial_state"]})
-                    await page.wait_for_function("window.preview.ready", timeout=15000)
+                    async def wait_ready():
+                        deadline = time.monotonic() + 15
+                        while time.monotonic() < deadline:
+                            if errors or external:
+                                raise ValueError("preview errors: " + json.dumps({"errors": errors, "external": external})[:1200])
+                            if await page.evaluate("window.preview.ready"):
+                                return
+                            await asyncio.sleep(.1)
+                        raise ValueError("presentation_not_ready: await Presentation.connect(), register serialize/restore/actions, then api.ready(); top-level await requires script type=module")
+                    await wait_ready()
                     snapshot = await page.evaluate("window.command('inspect')")
                     check_schema(manifest["state_schema"], snapshot["state"])
                     frame = page.frame_locator("iframe")
@@ -169,14 +179,15 @@ class PresentationService:
                             await page.evaluate("p=>window.command(p.action,p.args)", check)
                         if "selector" in check:
                             node = frame.locator(check["selector"])
+                            await node.first.wait_for(state="attached")
                             if "fill" in check:
                                 await node.fill(str(check["fill"]))
                             if check.get("click"):
                                 await node.click()
-                            if "text" in check and check["text"] not in await node.inner_text():
+                            if "text" in check and str(check["text"]) not in "\n".join(await node.all_text_contents()):
                                 raise ValueError("validation text mismatch")
                             if check.get("svg_path") and len(await node.get_attribute("d") or "") < 100:
-                                raise ValueError("plot path empty")
+                                raise ValueError("plot path empty: svg_path requires an actual SVG path with a nonempty d; for SVG line/text use selector or text checks")
                         if "state" in check:
                             current = await page.evaluate("window.command('inspect')")
                             check_schema(manifest["state_schema"], current["state"])
@@ -189,7 +200,7 @@ class PresentationService:
                         window.preview.port.close();
                         document.querySelector('iframe').src = window.preview.url;
                     }""")
-                    await page.wait_for_function("window.preview.ready", timeout=15000)
+                    await wait_ready()
                     await page.evaluate("state=>window.command('restore',state)", snapshot["state"])
                     restored = await page.evaluate("window.command('inspect')")
                     if restored["state"] != snapshot["state"]:

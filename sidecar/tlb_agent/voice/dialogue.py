@@ -181,6 +181,9 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     # A reply's phrases share the HTTP connection instead of paying a new TLS
     # handshake for every phrase. The client closes on completion or interruption.
     client = None
+    from .progress import VoiceProgress
+    progress = VoiceProgress(req, None)
+    speech = None
 
     async def emit_event(event: dict) -> None:
         """把非语音事件插进输出流（REQ-204）。
@@ -189,6 +192,8 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         sentence/audio 同一个队列，由同一条 NDJSON 流按序送出。
         """
         await events.put(event)
+
+    progress.emit = emit_event
 
     async def generate():
         nonlocal first_token_ms, public_text_ms
@@ -199,6 +204,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             nonlocal emitted
             text = spoken_text(text)
             if text:
+                progress.spoken()
                 await sentences.put((text, kind, playback_id, tone))
                 emitted += 1
             elif playback_id:
@@ -206,6 +212,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
 
         async def speak_segment(text: str, playback_id: str, tone: str):
             nonlocal buffer, total, public_text_ms
+            kind = speech.segment(playback_id).kind if speech else "answer"
+            if kind == "status":
+                # The watchdog must not flush/mutate the model producer's buffer.
+                await enqueue(text, kind, playback_id, tone)
+                return
             if not foreground and total + len(text) > 1200:
                 raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
             total += len(text)
@@ -214,7 +225,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             if buffer.strip():
                 await enqueue(buffer.strip(), buffer_kind)
                 buffer = ""
-            await enqueue(text, "answer", playback_id, tone)
+            await enqueue(text, kind, playback_id, tone)
         async def plain_text():
             stream = llm.astream(messages)
             try:
@@ -230,14 +241,15 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = notice_text()
         elif req.session_id:
             from .react import react_text
-            stream = react_text(req, service, llm, messages, emit_event=emit_event)
+            stream = react_text(req, service, llm, messages, emit_event=emit_event, progress=progress)
         else:
             stream = plain_text()
-        speech = None
+        nonlocal speech
         if req.session_id and notification_text is None:
             from .speech import VoiceSpeech
             speech = VoiceSpeech(req, service.tool_tasks, speak_segment)
             service.speech_replies[req.request_id] = speech
+        progress_task = asyncio.create_task(progress.narrate(speech)) if speech else None
         try:
             async for fragment in stream:
                 text = fragment.text
@@ -268,10 +280,9 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             await sentences.put(None)
         finally:
             await stream.aclose()
-            if speech is not None:
-                if service.speech_replies.get(req.request_id) is speech:
-                    service.speech_replies.pop(req.request_id, None)
-                speech.close()
+            if progress_task:
+                progress_task.cancel()
+                await asyncio.gather(progress_task, return_exceptions=True)
 
     async def synthesize_sentences():
         nonlocal client
@@ -359,6 +370,10 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         await asyncio.gather(*(t for t in (pending_event, producer, consumer) if t is not None), return_exceptions=True)
         if client is not None:
             await client.aclose()
+        if speech is not None:
+            if service.speech_replies.get(req.request_id) is speech:
+                service.speech_replies.pop(req.request_id, None)
+            speech.close()
 
 
 async def encoded_reply(req: DialogueRequest, service, *, notification_text: str | None = None,

@@ -32,6 +32,47 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+describe("live tool progress", () => {
+  it("delivers stage events without speaking their data and clears them on completion", async () => {
+    const handlers = { ...callbacks(), onProgress: vi.fn() };
+    fetchVoice.mockImplementation(async (_connection: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response("{}");
+      return new Response(new ReadableStream({ start(controller) {
+        const identity = { request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision };
+        controller.enqueue(encode({ ...identity, type: "tool_progress", step_id: "validate", step: 4, tool: "presentation",
+          action: "validate", label: "校验交互页面", status: "running", elapsed_ms: 20000 }));
+        controller.enqueue(encode({ ...identity, type: "done" }));
+        controller.close();
+      } }));
+    });
+    const dialogue = new VoiceDialogue({ ...connection, session_id: "s" }, {} as AudioContext, handlers);
+    await dialogue.reply("画图");
+    expect(handlers.onProgress).toHaveBeenCalledWith(expect.objectContaining({ label: "校验交互页面", step: 4 }));
+    expect(handlers.onProgress).toHaveBeenLastCalledWith(null);
+    expect(handlers.onText.mock.calls.flat().join("")).not.toContain("校验");
+    expect(players[0].append).not.toHaveBeenCalled();
+    dialogue.stop();
+  });
+
+  it("clears a running step immediately on interruption", async () => {
+    const handlers = { ...callbacks(), onProgress: vi.fn() };
+    fetchVoice.mockImplementation(async (_connection: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response("{}");
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(encode({ type: "tool_progress", request_id: body.request_id, step_id: "screen", step: 1,
+          tool: "inspect_screen", label: "识别屏幕", status: "running", elapsed_ms: 0 }));
+      } }));
+    });
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, handlers);
+    const reply = dialogue.reply("看屏幕");
+    await vi.waitFor(() => expect(handlers.onProgress).toHaveBeenCalledWith(expect.objectContaining({ tool: "inspect_screen" })));
+    dialogue.interrupt();
+    expect(handlers.onProgress).toHaveBeenLastCalledWith(null);
+    await reply;
+    dialogue.stop();
+  });
+});
+
 describe("saved presentation events", () => {
   it("keeps the voice session alive when a document display acknowledgement cannot be delivered", async () => {
     const handlers = { ...callbacks(), onResult: vi.fn(async () => true) };
@@ -154,19 +195,48 @@ describe("HTTP reading independent of playback", () => {
 });
 
 describe("robot speech tool playback receipts", () => {
-  function speechStream(body: { request_id: string; turn_revision: number }, close = false) {
+  function speechStream(body: { request_id: string; turn_revision: number }, close = false, kind = "answer") {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     const send = (event: object) => stream.enqueue(encode({ request_id: body.request_id,
       session_id: "session", turn_revision: body.turn_revision, ...event }));
     const response = new Response(new ReadableStream<Uint8Array>({ start(controller) {
       stream = controller;
-      send({ type: "sentence", segment: 1, text: "这里是工作区。", playback_id: "paragraph" });
+      send({ type: "sentence", segment: 1, kind, text: "这里是工作区。", playback_id: "paragraph" });
       send({ type: "audio", segment: 1, pcm: "AQACAA==", sample_rate: 24000 });
       send({ type: "sentence_end", segment: 1, playback_id: "paragraph" });
       if (close) { send({ type: "done" }); stream.close(); }
     } }));
     return { response, send, close: () => stream.close() };
   }
+
+  it("acknowledges runtime status audio without putting it into the final answer or next prompt", async () => {
+    let channel!: ReturnType<typeof speechStream>;
+    let count = 0;
+    fetchVoice.mockImplementation(async (_c, path, body) => {
+      if (path === "/dialogue") {
+        if (++count > 1) return finishReply(body.request_id, "好了。", { session_id: "session", turn_revision: body.turn_revision });
+        channel = speechStream(body, false, "status");
+        return channel.response;
+      }
+      if (path === "/playback/ack") {
+        channel.send({ type: "done" }); channel.close();
+        return new Response('{"playback_completed":true}');
+      }
+      return new Response("{}");
+    });
+    const handlers = callbacks();
+    const robot = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+    const pending = robot.reply("生成页面");
+    await vi.waitFor(() => expect(players[0]?.finish).toHaveLength(1));
+    players[0].finish.shift()!();
+    await pending;
+    expect(fetchVoice.mock.calls.some((call) => call[1] === "/playback/ack")).toBe(true);
+    expect(handlers.onText.mock.calls.flat().join("")).not.toContain("这里是工作区");
+    await robot.reply("现在呢");
+    const body = fetchVoice.mock.calls.filter((call) => call[1] === "/dialogue")[1][2];
+    expect(JSON.stringify(body.messages)).not.toContain("这里是工作区");
+    robot.stop();
+  });
 
   it("acknowledges only after the PCM marker completes, with original turn identity and no duplicate ack", async () => {
     let channel!: ReturnType<typeof speechStream>;

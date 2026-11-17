@@ -206,3 +206,26 @@ def test_real_browser_validate_dynamic_package_and_revoked_resources(tmp_path):
             with pytest.raises(httpx.ConnectError):
                 await client.get(url)
     asyncio.run(exercise())
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("TLB_PRESENTATION_BROWSER_TEST"), reason="explicit browser acceptance")
+def test_browser_svg_text_selectors_and_syntax_diagnostics(tmp_path):
+    async def exercise():
+        service = PresentationService(tmp_path)
+        try:
+            draft = fixture_draft()
+            draft.files["index.html"] = draft.files["index.html"].replace('<path id="curve"', '<text>A</text><text>O</text><path id="curve"')
+            draft.checks += [{"selector": "svg text", "text": "O"}]
+            identifier = await service.prepare(draft)
+            assert (await service.validate(identifier, draft.checks))["checks"] == 5
+            broken = Draft(title="broken", manifest=Manifest(), files={"index.html":
+                '<!doctype html><html><body><h1>test</h1><script>const api = await Presentation.connect();</script></body></html>'})
+            identifier = await service.prepare(broken)
+            import time
+            started = time.monotonic()
+            with pytest.raises(ValueError, match="preview errors") as failure:
+                await service.validate(identifier, [])
+            assert "await" in str(failure.value).lower() and time.monotonic() - started < 8
+        finally:
+            if service.origin: await asyncio.to_thread(service.origin.close)
+    asyncio.run(exercise())

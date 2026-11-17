@@ -4,7 +4,7 @@ import type { RootState } from "@react-three/fiber";
 import { Clock } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionRobot from "./CompanionRobot";
-import { paintVoiceStatus } from "./companionVoiceScreen";
+import { paintToolProgress, paintVoiceStatus } from "./companionVoiceScreen";
 
 // The DOM server renderer cannot render Three primitives. Keep their children so
 // the real scene components/hooks run, while leaving GPU objects out of HTML.
@@ -27,7 +27,7 @@ vi.mock("@react-three/fiber", () => ({
   useThree: () => ({}),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-vi.mock("./companionVoiceScreen", () => ({ paintVoiceStatus: vi.fn() }));
+vi.mock("./companionVoiceScreen", () => ({ paintVoiceStatus: vi.fn(), paintToolProgress: vi.fn() }));
 
 describe("robot animation after render-clock reset", () => {
   let milliseconds: number;
@@ -112,5 +112,16 @@ describe("robot animation after render-clock reset", () => {
     const args = calls[calls.length - 1];
     expect(args[3]).toBe(10800);
     expect(args[4]).toBe(3600);
+  });
+
+  it("shows the current tool step on the actual screen instead of the thinking glyph", () => {
+    const progress = { step_id: "validate-1", step: 4, tool: "presentation", action: "validate", label: "校验交互页面",
+      status: "running" as const, elapsed_ms: 20000 };
+    const html = renderToStaticMarkup(<CompanionRobot onExpand={() => {}} onVoice={() => {}} onShowBubble={() => {}}
+      voiceState="thinking" voiceProgress={progress} />);
+    frame(2, 2);
+    expect(paintToolProgress).toHaveBeenCalledWith(expect.anything(), expect.any(Number), progress, 21, expect.any(Boolean), expect.any(String));
+    expect(paintVoiceStatus).not.toHaveBeenCalled();
+    expect(html).toContain("校验交互页面");
   });
 });

@@ -6,7 +6,7 @@ from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 
 from tlb_agent.core.app_action_origin import current_call
-from tlb_agent.presentations.tools import PresentationRequest, operate
+from tlb_agent.presentations.tools import PresentationRequest, operate, presentation_failure
 
 
 @tool
@@ -41,4 +41,4 @@ async def presentation(action: str, args: dict, config: RunnableConfig) -> str:
                     await asyncio.sleep(.25)
         return json.dumps(result, ensure_ascii=False)
     except (ValueError, OSError, KeyError, RuntimeError) as error:
-        return json.dumps({"ok": False, "error": str(error)[:1200]}, ensure_ascii=False)
+        return json.dumps(presentation_failure(error), ensure_ascii=False)

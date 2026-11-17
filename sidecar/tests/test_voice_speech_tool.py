@@ -117,6 +117,59 @@ async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status
     return opened, events, endings, collector
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_runtime_progress_uses_the_real_speech_pipeline_during_a_slow_tool(voice, monkeypatch, interrupt):
+    from tlb_agent.voice import progress
+    monkeypatch.setattr(progress, "PROGRESS_INTERVAL_SECONDS", .02)
+    async def exercise():
+        service, req = voice
+        release = asyncio.Event()
+        class SlowTools:
+            referenced = set()
+            presentation_loaded = False
+            def current(self): return None
+            async def receipts(self): return []
+            async def invoke(self, *args, **kwargs):
+                await release.wait()
+                return {"ok": True, "result": "screen read"}
+        class Model(DemoModel):
+            count = 0
+            async def astream(self, messages):
+                self.count += 1
+                if self.count == 1:
+                    yield AIMessageChunk(content="", tool_calls=[{"name": "inspect_screen", "args": {}, "id": "screen-1"}])
+                else:
+                    yield AIMessageChunk(content="识别完成。")
+        model = Model()
+        monkeypatch.setattr(react, "VoiceReadTools", lambda *_: SlowTools())
+        async def allow(*_args, **_kwargs): return None
+        monkeypatch.setattr(react, "_authorize", allow)
+        _opened, events, endings, collector = await start_demo(voice, monkeypatch, model=model)
+        try:
+            end = await asyncio.wait_for(endings.get(), 2)
+            spoken = [e for e in events if e["type"] == "sentence"]
+            assert spoken[0]["kind"] == "status" and "识别屏幕" in spoken[0]["text"]
+            assert model.count == 1 and not release.is_set()  # No extra model call, tool still runs.
+            assert any(e["type"] == "tool_progress" and e["tool"] == "inspect_screen" for e in events)
+            if interrupt:
+                collector.cancel()
+                await asyncio.gather(collector, return_exceptions=True)
+                count = len(events)
+                await asyncio.sleep(.05)
+                assert len(events) == count and req.request_id not in service.speech_replies
+            else:
+                await routes.playback_ack(ack(req, end["playback_id"]))
+                release.set()
+                await asyncio.wait_for(collector, 2)
+                assert events[-1]["type"] == "done" and model.count == 2
+                assert req.request_id not in service.speech_replies
+        finally:
+            collector.cancel()
+            await asyncio.gather(collector, return_exceptions=True)
+            await service.shutdown()
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("final_text", ["演示完成。", ""])
 def test_real_robot_loop_waits_for_each_player_ack_before_opening_next_page(voice, monkeypatch, final_text):
     async def exercise():

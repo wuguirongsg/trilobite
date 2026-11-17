@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
-import { VoiceDialogue, type VoiceAuthRequest } from "../../lib/voice/dialogue";
+import { VoiceDialogue, type VoiceAuthRequest, type VoiceToolProgress } from "../../lib/voice/dialogue";
 import { requestIdentity, voiceFetch, type VoiceConnection } from "../../lib/voice/client";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
@@ -33,6 +33,7 @@ export interface CompanionVoiceSession {
   state: VoiceSessionState;
   error: string;
   active: boolean;
+  toolProgress?: VoiceToolProgress | null;
   /**
    * 会话内的对话轮次（REQ-173）：气泡按它渲染，也可用来判断「机器人是否已经回过话」。
    * 只保留最近若干条——气泡只显示当下这几轮，不是长期记录。
@@ -89,6 +90,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<CompanionVoiceMessage[]>([]);
   const [lastActivityAt, setLastActivityAt] = useState(0);
+  const [toolProgress, setToolProgress] = useState<VoiceToolProgress | null>(null);
   /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
   const [hasPrevious, setHasPrevious] = useState(false);
   /** 待点按的授权请求（REQ-204）：同时只会有一条，后到的覆盖前一条。 */
@@ -192,6 +194,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     setHasPrevious(false);
     // 会话结束，卡在授权上的那条立刻作废：界面不再留一个点不动的按钮。
     setPendingAuth(null);
+    setToolProgress(null);
     setLastActivityAt(0);
     setState("idle");
   }, []);
@@ -355,6 +358,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             .map((turn) => ({ role: turn.role, text: turn.content })));
         }
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
+          onProgress: (progress) => { if (valid()) setToolProgress(progress); },
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => {
             loop.setPlaying(playing);
@@ -510,6 +514,6 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), messages, lastActivityAt, toggle, sendText, touch,
+  return { state, error, active: isVoiceSessionActive(state), toolProgress, messages, lastActivityAt, toggle, sendText, touch,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }

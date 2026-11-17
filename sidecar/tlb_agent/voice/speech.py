@@ -29,6 +29,7 @@ class Segment:
     playback_id: str
     result: asyncio.Future
     ready: bool = False
+    kind: str = "answer"
 
 
 class VoiceSpeech:
@@ -40,17 +41,21 @@ class VoiceSpeech:
         return self.manager.current(self.req.session_id, self.req.window_id,
                                     self.req.request_id, self.req.turn_revision)
 
-    async def speak(self, text: str, segment_id: str, tone: str = "自然") -> dict:
+    @property
+    def busy(self):
+        return any(not segment.result.done() for segment in self.segments.values())
+
+    async def speak(self, text: str, segment_id: str, tone: str = "自然", *, kind="answer") -> dict:
         self.current()
         segment = self.segments.get(segment_id)
         created = segment is None
         if segment:
-            if (segment.text, segment.tone) != (text, tone):
+            if (segment.text, segment.tone, segment.kind) != (text, tone, kind):
                 raise VoiceError("speech_segment_changed", "同一讲解段落不能更换内容")
         else:
             if not text.strip():
                 raise VoiceError("empty_speech", "讲解内容不能为空")
-            segment = Segment(text, tone, uuid.uuid4().hex, asyncio.get_running_loop().create_future())
+            segment = Segment(text, tone, uuid.uuid4().hex, asyncio.get_running_loop().create_future(), kind=kind)
             self.segments[segment_id] = segment
         try:
             async with asyncio.timeout(PLAYBACK_TIMEOUT_SECONDS):
