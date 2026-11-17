@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮交付（2026-11-17 BUILD/experimental，0.4.88→0.4.89）**：用户授权增加语音等待回应与优化TTS超时；已接实际播完后10/20秒等待、同轮回应/识别宽限、预生成工具屏障、历史拆段和机器人等待显示，合成读流/排队计时分离及无音频重试/失败保留听取。真实供应商/麦克风与原生播放器待验，新feat-voice-user-response-wait保持false；提示词精简继续暂缓。见 `docs/testing/2026-11-17-voice-user-response-wait.md`。
+
 **本轮修复（2026-11-17 BUILD/FIX，0.4.86→0.4.87）**：基于真实数学语音会话修复静默等待/机器人步骤显示、presentation参数诊断/25秒等待及SVG文字校验；427后端/45前端/13浏览器、UI/Host构建通过。新语音供应商/麦克风、实际原生标题栏和Windows待验，相关passes不变。详见 `docs/testing/2026-11-17-voice-presentation-progress.md`。
 
 **本轮交付（2026-11-16 BUILD/experimental，0.4.84→0.4.85→0.4.86）**：统一动态展示首版完成代码接入，P01契约/模板验收通过；P02–P07有实现但原生/真实模型验收未收口。421后端、39前端、11显式浏览器/契约、UI与Host构建及隔离Mac Tauri探针通过；动态JSXGraph和第二ESM库均无产品内置。下一步在完整加载新UI/Host/sidecar后做真实Agent/麦克风、完整应用重启离线、Windows/外站验收，第三阶段仍planned。见 `docs/testing/2026-11-16-presentation-runtime.md`；features.json为状态真源。

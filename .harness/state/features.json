@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-16",
+  "_updated": "2026-11-17",
   "features": [
     {
       "id": "feat-voice-project-selection",
@@ -2973,6 +2973,19 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
       "note": "2026-11-16 BUILD，0.4.86：URL结果/历史引用、应用browser workspace打开及显式系统浏览器按钮已接入，HTTP/S无凭据校验通过；真实站点/原生/Windows和CEF组合待验，不承诺离线镜像。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
+    },
+    {
+      "id": "feat-voice-user-response-wait",
+      "priority": "P1",
+      "description": "语音讲解等待用户回应并在静默超时后接续",
+      "acceptance": "工具自行提出短问题，实际播放完成后等待10/20秒；用户回答接回原工具轮次，没懂重新解释，停止取消，静默超时继续且不伪造确认；截止前开口有界等待ASR，旁听/重复/迟到/换轮不会误续，预生成后续动作被屏障跳过；合成超时只在无音频时有界重试，失败保留可用麦克风并停止依赖步骤；自动化及真实供应商/麦克风/原生播放器讲题验收通过。",
+      "depends_on": [
+        "feat-robot-speech-tool"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-11-17-voice-user-response-wait.md",
+      "note": "2026-11-17 用户授权实施，0.4.88→0.4.89；同轮回应回送、实际播完计时、动作屏障/历史拆段/等待显示及TTS分阶段超时/首包前重试/失败保留听取已接入。自动化与浏览器证据见docs/testing/2026-11-17-voice-user-response-wait.md；真实供应商、麦克风/原生播放器尚待验收，不标passes。"
     }
   ]
 }
