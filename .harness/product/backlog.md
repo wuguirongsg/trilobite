@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-17] [用户·VERIFY/DESIGN proposed] 用户暂缓提示词精简，优先评估逐步讲题的10/20秒等待回应工具及TTS超时中断。真实11:55回答第三段合成20秒后timeout，当前错误会关闭整个语音会话；收到用户开口又会取消工具循环，不能只加sleep。建议播放完成后挂起/回答回送/超时继续/工具批次屏障及有界TTS恢复，尚未实施、未改版本/features → `.harness/registry/decisions/2026-11-17-voice-user-response-wait.md`。
+
 - [2026-11-17] [用户·VERIFY/DESIGN proposed] 语音机器人常驻系统提示词过长且重复工具说明，要求以快速执行为目标分析。实测4262字符/37段、46工具约21941字符JSON；建议精简core、工具规则去重/领域按需、执行上下文有界与token/缓存/TTFT测量。仅分析未授权实施，版本/功能状态不变 → `docs/testing/2026-11-17-voice-context-budget-review.md`。
 
 - [2026-11-17] [用户实测·BUILD/FIX/experimental] 数学语音讲解长等待静默、机器人屏幕缺步骤，presentation反复草稿/轮询/校验失败。已按真实会话补运行时20秒短播报/显示步骤、减少等待往返、具体错误与SVG校验修复；新真实供应商/麦克风组合待验 → `docs/testing/2026-11-17-voice-presentation-progress.md`。
@@ -797,6 +799,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-17] 语音用户开口当前无条件取消前台工具轮次；等待用户回应需显式输入回送和等待屏障，不能只增加sleep。TTS总20秒deadline位于流生成器yield外层，可能包含下游入队等待；现有timeout日志不能独自证明供应商故障。— 本轮源码与11:55真实日志核对，见 `.harness/registry/decisions/2026-11-17-voice-user-response-wait.md`。
 
 - [2026-11-16] 动态展示首版使用Blob opaque iframe和包级资源lease；仅macOS隔离探针/Chromium验证，Windows与真实语音/完整重启独立验收。独立Node工具链按固定官方SHA获取；无在线服务/SharedArrayBuffer，WASM需显式声明，ZIP需要宿主。工程adapter探针不能计为真实Agent自主选库验收 — 见 `docs/testing/2026-11-16-presentation-runtime.md`。
 

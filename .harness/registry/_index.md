@@ -1,3 +1,5 @@
+[2026-11-17 12:05] VERIFY/DESIGN proposed 用户暂缓提示词精简；确认最新讲题第三段TTS20秒超时及回答错误关闭会话，设计10/20秒等待回应工具：实际播完计时、ASR回送原轮、超时继续不冒充确认、同批动作屏障与TTS有界恢复。仅诊断/文档，运行代码/版本/Sprint/features不变，真实修复待实施 → decisions/2026-11-17-voice-user-response-wait.md
+
 [2026-11-17 11:17] VERIFY/DESIGN proposed 语音上下文负担评审：system4262字符/37段、46工具紧凑JSON21941字符；确认工具说明重复、单次执行源码/结果累积及TTFT/token观测缺口，建议短core+领域按需+运行时契约与有界上下文。字符不等token，缓存影响实际处理，未做真实A/B、未改代码/版本/Sprint/features → ../../docs/testing/2026-11-17-voice-context-budget-review.md
 
 [2026-11-17 11:09] FIX 0.4.86→0.4.87 数学语音真实会话审计：长识屏/生成与SDK、SVG校验失败导致静默和重试；加运行时20秒短播报/真实机器人步骤、prepare/validate终态等待、具体错误与旧图复用引导。427后端/45前端/13浏览器、UI/Host构建通过；组件视觉ship，修复后真实麦克风/供应商/原生标题栏待验，passes不变 → ../../docs/testing/2026-11-17-voice-presentation-progress.md
