@@ -2747,7 +2747,7 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-06-robot-speech-tool-feasibility.md",
       "evidence": "docs/testing/2026-11-07-robot-long-turn.md",
-      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。 2026-11-07用户新授权覆盖原12次/12轮/90秒/1200字约束；0.4.50取消前台整轮限制及会话128查询累计上限，模型适时speak_text汇报真实进度，删除预算转B提议；每段120字/120秒与播完ack、导航/插话保持。471后端/179前端、类型/UI/debug包与版本检查通过，0306459f；真实长演示及旧TTS尾部等待仍待验，passes保持false。见docs/testing/2026-11-07-robot-long-turn.md。 2026-11-07用户授权修复回执停滞，0.4.53按实际PCM节点ended及段落边界确认，独立解析/心跳/分层结束事件日志补齐。受控6ms偏差原生旧版失败、修复版14段约36秒完整ack，打断不确认旧语音；473后端/184前端通过。真实供应商/麦克风连续演示仍待用户重载验收，passes保持false。见docs/testing/2026-11-07-voice-playback-ack-fix.md。"
+      "note": "机器人自身精简ReAct已接speak_text/原TTS与PCM，实际播放ack后才继续；会话/轮次/段落身份、幂等、提前/晚到拒绝与中断清理，导航未完成或无音频不继续。12调用/12轮/90秒/1200字保持，演示到限停下不自动转B，普通查询/B桥未扩权。473后端/174前端、类型/UI/debug包与版本检查通过，0.4.41→0.4.42。未重启/启停真实目标；真实模型/麦克风三页演示与打断效果待用户验收，passes保持false。 2026-11-06用户实测半句停播，0.4.43已修HTTP读取与PCM播放等待耦合；真实日志及独立WKWebView/HTTP/静音PCM复现前3包停、修复后8包播完ack，2秒插话不复活。178前端/10后端工具及原生隔离协议通过；真实模型/麦克风仍待复测，passes保持false。见docs/testing/2026-11-06-voice-http-playback-stall.md。 2026-11-07用户新授权覆盖原12次/12轮/90秒/1200字约束；0.4.50取消前台整轮限制及会话128查询累计上限，模型适时speak_text汇报真实进度，删除预算转B提议；每段120字/120秒与播完ack、导航/插话保持。471后端/179前端、类型/UI/debug包与版本检查通过，0306459f；真实长演示及旧TTS尾部等待仍待验，passes保持false。见docs/testing/2026-11-07-robot-long-turn.md。 2026-11-07用户授权修复回执停滞，0.4.53按实际PCM节点ended及段落边界确认，独立解析/心跳/分层结束事件日志补齐。受控6ms偏差原生旧版失败、修复版14段约36秒完整ack，打断不确认旧语音；473后端/184前端通过。真实供应商/麦克风连续演示仍待用户重载验收，passes保持false。见docs/testing/2026-11-07-voice-playback-ack-fix.md。 2026-11-17 FIX/experimental 0.4.87：只读审计真实数学会话，补运行时定期短播报/机器人步骤、减少prepare/validate/status往返、具体schema/冲突诊断和SVG文字校验。427后端/45前端/13浏览器通过；修复后真实麦克风/供应商组合未验，passes保持原值。见docs/testing/2026-11-17-voice-presentation-progress.md。"
     },
     {
       "id": "feat-mcp-desktop-contract",
@@ -2946,7 +2946,7 @@
       "passes": false,
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
-      "note": "2026-11-16 BUILD，0.4.86：主Agent延迟工具包与语音请求级load_presentation已接入，生成/prepare/validate/commit/show、状态前置/幂等动作及ready回执分离。421后端/39前端与构建通过；真实模型/短语音/插话组合待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
+      "note": "2026-11-16 BUILD，0.4.86：主Agent延迟工具包与语音请求级load_presentation已接入，生成/prepare/validate/commit/show、状态前置/幂等动作及ready回执分离。421后端/39前端与构建通过；真实模型/短语音/插话组合待验。 证据：docs/testing/2026-11-16-presentation-runtime.md。 2026-11-17 FIX/experimental 0.4.87：只读审计真实数学会话，补运行时定期短播报/机器人步骤、减少prepare/validate/status往返、具体schema/冲突诊断和SVG文字校验。427后端/45前端/13浏览器通过；修复后真实麦克风/供应商组合未验，passes保持原值。见docs/testing/2026-11-17-voice-presentation-progress.md。"
     },
     {
       "id": "feat-presentation-dynamic-math-verify",
@@ -2959,7 +2959,7 @@
       "passes": false,
       "implementation_status": "experimental",
       "plan": "docs/design/2026-11-16-presentation-runtime-phase2.md",
-      "note": "2026-11-16 BUILD，0.4.86：产品源码/依赖无JSXGraph，通用服务动态下载1.14.3并通过真实曲线/7断言/状态恢复；gl-matrix ESM受管构建3断言通过。均为工程手写adapter探针，非真实Agent自主生成；真实语音/应用重启/Windows仍待验，不标通过。 证据：docs/testing/2026-11-16-presentation-runtime.md。"
+      "note": "2026-11-16 BUILD，0.4.86：产品源码/依赖无JSXGraph，通用服务动态下载1.14.3并通过真实曲线/7断言/状态恢复；gl-matrix ESM受管构建3断言通过。均为工程手写adapter探针，非真实Agent自主生成；真实语音/应用重启/Windows仍待验，不标通过。 证据：docs/testing/2026-11-16-presentation-runtime.md。 2026-11-17 FIX/experimental 0.4.87：只读审计真实数学会话，补运行时定期短播报/机器人步骤、减少prepare/validate/status往返、具体schema/冲突诊断和SVG文字校验。427后端/45前端/13浏览器通过；修复后真实麦克风/供应商组合未验，passes保持原值。见docs/testing/2026-11-17-voice-presentation-progress.md。"
     },
     {
       "id": "feat-presentation-external-pages",

@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-17] [用户实测·BUILD/FIX/experimental] 数学语音讲解长等待静默、机器人屏幕缺步骤，presentation反复草稿/轮询/校验失败。已按真实会话补运行时20秒短播报/显示步骤、减少等待往返、具体错误与SVG校验修复；新真实供应商/麦克风组合待验 → `docs/testing/2026-11-17-voice-presentation-progress.md`。
+
 - [2026-11-16] [用户反馈·DESIGN/proposed] 曾遇到Agent围绕片面信息回答并形成偏向：补情境方案第10节，区分真实性与代表性；常驻/检索记忆均需使用资格筛选、来源血缘去重复、缺口与反证、可选无画像对照及不变性评测。不能靠更多记忆或“保持客观”提示承诺解决，未实施/排期，Sprint/features/版本不变 → `docs/design/2026-11-16-situational-context-architecture.md`。
 
 - [2026-11-16] [用户追问·DESIGN/proposed] 持续情境理解细化为可信来源旁路任务、同SQLite内时间/来源/范围明确的断言投影、检索与按任务情境包、实时刷新和纠正失效。源码确认当前上下文为core Markdown/日记，不直接回灌事件；明确全局core与项目/组织范围边界。含S1–S4候选切片，未确认排期/实施，Sprint/features/版本不变 → `docs/design/2026-11-16-situational-context-architecture.md`。

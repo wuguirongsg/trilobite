@@ -1,3 +1,5 @@
+[2026-11-17 11:09] FIX 0.4.86→0.4.87 数学语音真实会话审计：长识屏/生成与SDK、SVG校验失败导致静默和重试；加运行时20秒短播报/真实机器人步骤、prepare/validate终态等待、具体错误与旧图复用引导。427后端/45前端/13浏览器、UI/Host构建通过；组件视觉ship，修复后真实麦克风/供应商/原生标题栏待验，passes不变 → ../../docs/testing/2026-11-17-voice-presentation-progress.md
+
 [2026-11-16 23:01] DONE BUILD/experimental 统一动态展示首版：0.4.84→0.4.85→0.4.86，P01契约验收通过；隔离Blob/动态npm与受控构建/包与checkpoint/主及语音按需工具/URL历史与导出已接入。421后端/39前端/11浏览器、UI/Host构建与隔离Mac探针通过；工程JSXGraph+第二库通过，真实Agent/麦克风/Windows/完整重启待验，P02–P07 false；代码ce5bfd5b → sessions/2026-11-16-2301.md
 
 [2026-11-16 22:06] DECISION DESIGN/proposed 按用户片面背景反馈修订情境方案：真实性/代表性分开，core与检索使用资格、同源血缘、缺口/反证、可选无画像对照及事实不变性评测；核对过度个性化与迎合研究，不承诺消除偏差。仅文档，未实施/排期或改Sprint/features/版本 → decisions/2026-11-16-situational-context-architecture.md

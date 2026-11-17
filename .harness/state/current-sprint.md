@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮修复（2026-11-17 BUILD/FIX，0.4.86→0.4.87）**：基于真实数学语音会话修复静默等待/机器人步骤显示、presentation参数诊断/25秒等待及SVG文字校验；427后端/45前端/13浏览器、UI/Host构建通过。新语音供应商/麦克风、实际原生标题栏和Windows待验，相关passes不变。详见 `docs/testing/2026-11-17-voice-presentation-progress.md`。
+
 **本轮交付（2026-11-16 BUILD/experimental，0.4.84→0.4.85→0.4.86）**：统一动态展示首版完成代码接入，P01契约/模板验收通过；P02–P07有实现但原生/真实模型验收未收口。421后端、39前端、11显式浏览器/契约、UI与Host构建及隔离Mac Tauri探针通过；动态JSXGraph和第二ESM库均无产品内置。下一步在完整加载新UI/Host/sidecar后做真实Agent/麦克风、完整应用重启离线、Windows/外站验收，第三阶段仍planned。见 `docs/testing/2026-11-16-presentation-runtime.md`；features.json为状态真源。
 
 **当前实施授权（2026-11-16 BUILD）**：用户明确按照第二阶段计划实现；先契约模板/隔离，再动态依赖、持久化、Agent和外站。JSXGraph只作为任务触发的运行时资源；原生/真实模型验收独立，既有未完成状态保留。
