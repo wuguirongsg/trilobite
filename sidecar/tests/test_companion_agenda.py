@@ -105,9 +105,14 @@ def test_working_stage_without_progress_degrades_to_not_stalled(tmp_path):
 
     project() 在 progressed 为 0 时返回 alive——「从未动过」和「动过又停住」
     不能混为一谈，否则新目标一建就被判停滞。
+
+    这里必须用**已启用的用户目标**：产品默认目标出厂 status='paused'
+    （source='default'，表示尚未启用），拿它当「正在工作的目标」会让用例
+    在测一个根本没被调度的对象。
     """
     store = _store(tmp_path)
-    goal = next(g for g in _open_goals(store) if g["goal_id"] == DEFAULT_GOAL_ID)
+    goal = store.save_user(statement="推进改造", success_signal="有可核对产出",
+                           priority=1, start_enabled=True)
     store.defer(goal["goal_id"], "准备流程", phase_id=goal["phase_id"],
                 delay=0, stage="plan")
 
@@ -116,6 +121,27 @@ def test_working_stage_without_progress_degrades_to_not_stalled(tmp_path):
     assert item["waiting_for"]["kind"] == "working"
     assert item["state"] in {"alive", "stalled"}
     assert item["state"] != "legal_wait"
+
+
+def test_paused_goal_is_never_reported_as_stalled(tmp_path):
+    """用户暂停的目标不能被报成 stalled。
+
+    真实事故：TUI 目标 status=paused 但 stage 停在 reconcile，投影只读 stage
+    不读 status，于是长期输出 stalled；判官据此反复判「原地打转」，而调度器
+    ``due_goals()`` 只查 status='active'，它连一次调度机会都没有——投影在
+    指控一个已被用户关掉的目标。
+    """
+    store = _store(tmp_path)
+    goal = store.save_user(statement="做终端界面", success_signal="可运行",
+                           priority=1, start_enabled=True)
+    store.defer(goal["goal_id"], "用户暂停前进度停在 reconcile",
+                phase_id=goal["phase_id"], delay=0, stage="reconcile")
+    store.control(goal["goal_id"], store.goal(goal["goal_id"])["version"], "pause")
+
+    refreshed = [g for g in _open_goals(store) if g["goal_id"] == goal["goal_id"]]
+    item = build_agenda(store, refreshed)[0]
+    assert item["state"] == "legal_wait"
+    assert item["waiting_for"]["kind"] == "user_paused"
 
 
 def test_goal_costs_missing_table_degrades_to_empty(tmp_path):

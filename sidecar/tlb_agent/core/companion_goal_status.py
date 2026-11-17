@@ -55,12 +55,54 @@ def last_progress_at(goal: dict, nodes: list[dict]) -> float:
     return float(max(values)) if values else 0.0
 
 
+# 非 active 的 goal.status：调度器根本不会调度它，因此「没动」不是停滞。
+# 之前投影只读 stage、不读 status，于是 status=paused 却停在 stage=reconcile
+# 的目标被判成 stalled——而 ``due_goals()`` 只查 status='active'，它连一次
+# 调度机会都没有。判官据此反复输出「原地打转」，实际是投影在指控一个已被
+# 用户关掉的目标。stage='user_paused' 在写入端从未被设置，所以那条映射没有
+# 兜住这种组合。
+#
+# 'paused' 有两种来源，不能一概而论：
+#   - source='user'/'agent'：用户或 B 主动暂停，属于控制态
+#   - source='default'：产品默认目标出厂就是 paused（见 companion_goals 建表
+#     INSERT 的 'paused'），表示「尚未启用」，不是任何人关掉的
+# 两者对 stall 的结论一样（都不该报 stalled），但 kind 要如实区分，否则
+# 判官会把「默认目标还没启用」读成「用户不要这个目标」。
+CONTROL_STATES: dict[str, tuple[str, str]] = {
+    'paused': ('user_paused', '目标已暂停，不参与调度'),
+    'ended': ('ended', '目标已结束'),
+    'completed': ('ended', '目标已完成'),
+}
+
+
+def _control(goal: dict) -> tuple[str, str] | None:
+    control = CONTROL_STATES.get(str(goal.get('status') or ''))
+    if control is None:
+        return None
+    if goal.get('status') == 'paused' and goal.get('source') == 'default':
+        return ('not_enabled', '产品默认目标尚未启用，不参与调度')
+    return control
+
+
 def project(goal: dict, nodes: list[dict], run_active: bool, now: float | None = None) -> dict:
     """One goal's observable status. Read-only; callers must not persist the result."""
     now = time.time() if now is None else now
     kind, reason = describe(goal.get('stage', ''))
     progressed = last_progress_at(goal, nodes)
-    if kind in LEGAL_WAIT_KINDS:
+    control = _control(goal)
+    if control is not None and not run_active and kind == 'working':
+        # 只覆盖「自称在干活」的 stage。控制态优先于 stage 判定，因为判「停滞」
+        # 的前提是它本该在推进；而 ``due_goals()`` 只查 status='active'，
+        # 暂停目标连一次调度机会都没有。之前投影不读 status，status=paused
+        # 却停在 stage=reconcile 的目标被判 stalled，判官据此反复输出
+        # 「原地打转」——它在指控一个已经被用户关掉的目标。
+        # stage='user_paused' 在写入端从未被设置（pause 只改 status），
+        # 所以那条 STAGE_WAIT 映射没有兜住这种组合。
+        # 已有合法等待 kind 的保持原样：那比「已暂停」更有信息量，且同样是
+        # legal_wait，不影响判官「该动没动」的区分。
+        kind, reason = control
+        state = 'legal_wait'
+    elif kind in LEGAL_WAIT_KINDS:
         state = 'legal_wait'
     elif run_active:
         # A live run owns its own timing. Detecting a stall *inside* a run needs

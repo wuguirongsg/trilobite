@@ -427,6 +427,20 @@ def render_payload(facts: dict) -> str:
 
 # ---------------------------------------------------------------- 触发闸门
 
+def _judgeable(goal: dict) -> bool:
+    """这个目标是否处于「本该推进」的状态，即调度器会不会调度它。
+
+    判官只该被「该动没动」触发。``status`` 非 active 的目标连一次调度机会
+    都没有（``due_goals()`` 只查 status='active'），对它反复出庭产生的是同一份
+    判决书，而判官的动作对它也全是空操作（reprioritize 被护栏挡、throttle 与
+    pause_goal 对已暂停目标不生效）。真实表现：TUI 目标暂停后仍累计 7 次
+    repeat_flagged，每次都说「原地打转」，而它根本没在跑。
+
+    仍保留在 facts 里供跨目标比较，只是不再作为触发依据。
+    """
+    return str(goal.get("status") or "") == "active"
+
+
 def should_judge(facts: dict, *, last_report_at: float | None,
                  now: float | None = None, min_interval: int = _MIN_INTERVAL) -> tuple[bool, str]:
     """规则先筛，只把灰区交给模型。
@@ -441,13 +455,16 @@ def should_judge(facts: dict, *, last_report_at: float | None,
     把 stage 改成 wait、``pause_goal`` 把状态改成 paused，两者都会让目标从
     ``stalled`` 变成 ``legal_wait``。只看 state 的话，判官一旦动手，下次就再也
     看不到问题——等于自己掩盖自己。近期被判决过仍未自愈的目标，必须再出庭。
+
+    但闸门只看**会被调度**的目标（``_judgeable``）：对不参与调度的目标反复
+    出庭，判决书必然是同一份，动作也全是空操作，那不是监督而是噪音。
     """
     now = time.time() if now is None else now
-    goals = facts.get("goals") or []
+    goals = [g for g in (facts.get("goals") or []) if _judgeable(g)]
     if last_report_at and now - last_report_at < min_interval:
         return False, "cooldown"
     if not goals:
-        return False, "no_goals"
+        return False, "no_active_goals"
     # 但也不能无限重判：判官说「还有问题」说十次也解决不了问题。超过上限后
     # 交回确定性路径（stalled / cost_without_progress），或者直接保持沉默，
     # 不把「反复出庭」当成一种进展。

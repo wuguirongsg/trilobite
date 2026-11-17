@@ -100,7 +100,14 @@ def test_b_only_tool_mount_survives_rebuild_and_applies_allowlist(env):
     for origin in ('user', 'inner_a'):
         assert _request_tools(ChatRequest(session_id='companion:one', origin=origin, messages=[]), []) == []
     req = ChatRequest(session_id='companion:one', origin='inner_b', messages=[])
-    assert [t.name for t in _request_tools(req, [])] == ['companion_task_status', 'companion_task_revise']
+    # B 的常驻集合 = 任务状态/修订 + 两个只读感知工具（REQ-235 把应用控制
+    # 拆成按需包后，B 仍需要知道用户在哪、配置是否就绪）。断言的意图是
+    # 「B 不多拿执行类工具」，不是「B 永远只有两个工具」。
+    b_tools = [t.name for t in _request_tools(req, [])]
+    assert b_tools == ['companion_task_status', 'companion_task_revise',
+                       'get_app_state', 'get_app_config']
+    # 只读感知可以挂，执行类（导航/打开文件/切设置）一律不得出现。
+    assert not {'open_view', 'open_workspace_file', 'open_settings_tab'} & set(b_tools)
     req.tool_allowlist = ['calculator']
     assert _request_tools(req, []) == []
 

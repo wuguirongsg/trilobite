@@ -24,6 +24,37 @@ from tlb_agent.core.companion_goal_prompts import GOAL_GUIDE, DECISION_GUIDE, go
 
 logger = logging.getLogger(__name__)
 
+# 基础设施瞬时故障的特征。判定失败的**性质**而不是只数次数：这类错误重试
+# 通常就好，让它消耗业务重试预算等于用网络抖动永久停摆目标。
+# 实测依据（2026-11-17）：9 次 B 轮失败里 4 次是 structured output timeout。
+_TRANSIENT_MARKERS = (
+    'timeout', 'timed out', 'rate limit', 'rate_limit', 'overloaded',
+    'temporarily unavailable', 'connection reset', 'connection aborted',
+    '503', '502', '504', '429', 'econnreset', 'upstream',
+)
+
+
+def _is_transient_failure(reason: str, outcome: str | None) -> bool:
+    """这次失败是否属于「等一会儿重试就行」的基础设施故障。"""
+    text = f"{reason or ''} {outcome or ''}".lower()
+    return any(marker in text for marker in _TRANSIENT_MARKERS)
+
+
+def _run_failure_detail(record) -> str:
+    """从 run 记录里取出可归因的失败原因。
+
+    之前两个收尾点都是写死一句「B 轮次失败或中断」，真实错误（structured output
+    timeout / review_source_not_found）就此丢掉——于是失败分档只能靠猜，
+    所有失败长得一样。这里优先用 error，缺失时退回状态本身。
+    """
+    if record is None:
+        return "run 记录缺失"
+    error = str(getattr(record, "error", "") or "").strip()
+    status = str(getattr(record, "status", "") or "").strip()
+    if error:
+        return f"{status or 'failed'}: {error}"[:300]
+    return status or "failed"
+
 
 def _evidence_output(output):
     text = str(output or '')
@@ -449,7 +480,10 @@ class CompanionGoalRuntime:
         finally:
             self.store.clear_pending_run(goal["goal_id"], run_id)
         if finished is None or finished.status != "completed":
-            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id,
+            # 把真实错误带上：分类器只能读 reason，写死一句话会让所有失败长得
+            # 一模一样，瞬时故障和契约错误就再也分不开（见 fail() 的分档）。
+            detail = _run_failure_detail(finished)
+            self.fail(goal, node, f"B 轮次未完成，下一轮先检查工具记录：{detail}", run_id=run_id,
                       outcome=finished.status if finished is not None else "interrupted")
 
     async def submit_cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> str | None:
@@ -543,7 +577,8 @@ class CompanionGoalRuntime:
             with self.store.connect() as conn:
                 owner = conn.execute('SELECT node_id FROM companion_goal_runs WHERE run_id=?', (run_id,)).fetchone()
             node = next((n for n in self.store.nodes(goal['goal_id']) if owner and n['node_id'] == owner[0]), None)
-            self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=run_id,
+            self.fail(goal, node, f"B 轮次未完成，下一轮先检查工具记录：{_run_failure_detail(record)}",
+                      run_id=run_id,
                       outcome=record.status if record is not None else "interrupted")
 
     def status_projection(self) -> dict:
@@ -598,21 +633,37 @@ class CompanionGoalRuntime:
              outcome: str | None = None) -> None:
         if self.store.goal(goal["goal_id"])["phase_id"] != goal["phase_id"]:
             return
-        # interrupted / cancelled 是进程重启或用户操作，不是目标本身失败。若照样
-        # 消耗重试预算，重启三次就会把自动重试耗尽、目标永久停摆；所以这里既不
-        # 累加 attempts，也不把节点标成失败，只安排一次快速重新诊断。
+        # 失败要按根因分档，不能只按次数退避（2026-11-02 评估的 D4）：
+        # 实测 9 次 B 轮失败里 4 次是 structured output timeout——模型侧瞬时故障，
+        # 与「契约不符 / 证据没找到」是两类事。前者重试就好，后者重试三次也一样。
+        # 若共用一份 attempts，两次网络抖动就能把节点的重试预算烧光，让它进入
+        # 「等待新证据或用户恢复」——也就是目标被基础设施抖动永久停摆。
+        #
+        #   interrupted / cancelled：进程或用户操作，完全不消耗预算（原有行为）
+        #   timeout / 503 / 限流等：基础设施，退避重试但不消耗业务预算
+        #   其余（契约/数据/权限）：真实业务失败，消耗业务预算
         environmental = outcome in {"interrupted", "cancelled"}
-        attempts = (node["attempts"] if node else goal.get("failures", 0)) + (0 if environmental else 1)
+        transient = not environmental and _is_transient_failure(reason, outcome)
+        consumes_budget = not environmental and not transient
+        attempts = (node["attempts"] if node else goal.get("failures", 0)) + (1 if consumes_budget else 0)
         if environmental:
             delay = 15 if outcome == "interrupted" else None
             reason += ("；进程中断，非目标失败，不消耗重试预算" if outcome == "interrupted"
                        else "；用户取消，等待恢复")
+        elif transient:
+            # 指数退避但上限更低（300s）：这类故障恢复得比契约问题快，
+            # 而等待期间目标不算失败，不需要 900s 的惩罚性间隔。
+            delay = min(30 * 2 ** min(attempts, 4), 300)
+            reason += f"；基础设施瞬时故障，{int(delay)} 秒后重试（不消耗业务重试预算）"
         else:
             delay = min(60 * 2 ** min(attempts, 4), 900) if attempts < 3 else None
             reason += f"；第 {attempts} 次失败，{int(delay)} 秒后重新诊断" if delay is not None else "；已达自动重试预算，等待新证据或用户恢复"
         if node:
+            # failure= 决定 finish_node 是否让 attempts+1，必须与上面的
+            # consumes_budget 同源：否则瞬时故障不算「业务失败」却又照样把
+            # 节点计数推高，分档等于没做。
             self.store.finish_node(node["node_id"], "waiting", reason, node["evidence"],
-                                   failure=not environmental, delay=delay, run_id=run_id)
+                                   failure=consumes_budget, delay=delay, run_id=run_id)
         else:
             with self.store.connect() as conn:
                 conn.execute("UPDATE companion_goals SET failures=? WHERE goal_id=?", (attempts, goal["goal_id"]))

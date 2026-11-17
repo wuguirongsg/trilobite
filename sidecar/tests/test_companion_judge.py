@@ -170,12 +170,12 @@ def test_unknown_goal_verdict_is_dropped(tmp_path):
 
 def test_legal_wait_never_triggers_judge(tmp_path):
     """正常运行不打扰判官：全部合法等待时不出庭。"""
-    facts = {"goals": [{"state": "legal_wait"}]}
+    facts = {"goals": [{"state": "legal_wait", "status": "active"}]}
     assert should_judge(facts, last_report_at=None) == (False, "all_legal_wait")
 
 
 def test_stalled_triggers_judge(tmp_path):
-    facts = {"goals": [{"state": "stalled", "cost": {}, "nodes": {}}]}
+    facts = {"goals": [{"state": "stalled", "status": "active", "cost": {}, "nodes": {}}]}
     assert should_judge(facts, last_report_at=None) == (True, "stalled")
 
 
@@ -183,6 +183,7 @@ def test_cost_without_progress_triggers_judge(tmp_path):
     """烧钱不办事要出庭，即使还没判到 stalled。"""
     facts = {"goals": [{
         "state": "progressing",
+        "status": "active",
         "cost": {"model_calls": 500},
         "nodes": {"completed_recent": 0},
     }]}
@@ -192,7 +193,7 @@ def test_cost_without_progress_triggers_judge(tmp_path):
 def test_cooldown_blocks_repeat_judging(tmp_path):
     """判官不能每轮出庭：用浪费诊断浪费。"""
     import time
-    facts = {"goals": [{"state": "stalled", "cost": {}, "nodes": {}}]}
+    facts = {"goals": [{"state": "stalled", "status": "active", "cost": {}, "nodes": {}}]}
     now = time.time()
     assert should_judge(facts, last_report_at=now - 60, now=now) == (False, "cooldown")
 
@@ -203,7 +204,7 @@ def test_repeat_flagged_goal_must_reappear(tmp_path):
     这是「判官掩盖自己」的直接对策：throttle / pause_goal 都会把目标从
     stalled 变成 legal_wait，只看 state 的话判官永远看不到自己没解决的问题。
     """
-    facts = {"goals": [{"state": "legal_wait", "cost": {}, "nodes": {}, "recent_flags": 1}]}
+    facts = {"goals": [{"state": "legal_wait", "status": "active", "cost": {}, "nodes": {}, "recent_flags": 1}]}
 
     assert should_judge(facts, last_report_at=None) == (True, "repeat_flagged")
 
@@ -212,10 +213,33 @@ def test_repeat_flags_are_capped(tmp_path):
     """但重复出庭不是进展：超过上限就交回确定性路径，不再以「还有问题」为由出庭。"""
     from tlb_agent.core.companion_judge import _MAX_REPEAT_FLAGS
 
-    facts = {"goals": [{"state": "legal_wait", "cost": {}, "nodes": {},
+    facts = {"goals": [{"state": "legal_wait", "status": "active", "cost": {}, "nodes": {},
                         "recent_flags": _MAX_REPEAT_FLAGS + 1}]}
 
     assert should_judge(facts, last_report_at=None) == (False, "all_legal_wait")
+
+
+def test_paused_goal_never_triggers_judge(tmp_path):
+    """不参与调度的目标不该成为出庭理由。
+
+    真实事故：TUI 目标被用户暂停后仍累计 7 次 repeat_flagged，每次判决书都说
+    「原地打转」。但 ``due_goals()`` 只查 status='active'，它连一次调度机会都
+    没有；判官的动作对它也全是空操作。判它不是监督，是噪音。
+    """
+    facts = {"goals": [{"state": "stalled", "status": "paused", "cost": {},
+                        "nodes": {}, "recent_flags": 7}]}
+
+    assert should_judge(facts, last_report_at=None) == (False, "no_active_goals")
+
+
+def test_active_goal_still_triggers_when_another_is_paused(tmp_path):
+    """暂停目标被排除，不能顺带把还在跑的目标也一起挡在门外。"""
+    facts = {"goals": [
+        {"state": "legal_wait", "status": "paused", "cost": {}, "nodes": {}, "recent_flags": 3},
+        {"state": "stalled", "status": "active", "cost": {}, "nodes": {}, "recent_flags": 0},
+    ]}
+
+    assert should_judge(facts, last_report_at=None) == (True, "stalled")
 
 
 def test_flag_history_counts_only_flagged_verdicts(tmp_path):
