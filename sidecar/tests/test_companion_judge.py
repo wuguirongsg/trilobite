@@ -280,3 +280,124 @@ def test_process_goal_uses_same_criteria_as_terminal_goal(tmp_path):
     # 输入里有结构信号供判断，而不是要求先判定「完成度」
     assert "节点:" in payload and "活动:" in payload
     assert default["statement"] in payload
+
+
+
+# ------------------------------------------------------------ 仓库取证（只读）
+
+def _git_evidence(monkeypatch, tmp_path, *, commits=40, files=12, ago=3600.0):
+    """伪造 git 取证结果，避免测试依赖真实仓库状态。"""
+    from tlb_agent.core import companion_judge as judge_mod
+
+    monkeypatch.setattr(judge_mod, "_project_roots", lambda ids: {"p1": str(tmp_path)})
+    monkeypatch.setattr(
+        judge_mod, "_git",
+        lambda root, since, now: {
+            "root": root, "available": True, "commits": commits,
+            "files": files, "last_commit_ago_seconds": ago, "truncated": False,
+        },
+    )
+
+
+def _store_with_project(tmp_path, monkeypatch):
+    from tlb_agent.core import companion_judge as judge_mod
+
+    store = _store(tmp_path)
+    store.save_user(statement="做 TUI 界面", success_signal="终端可运行",
+                    priority=1, start_enabled=True)
+    goal = next(g for g in store.snapshot()["goals"] if g["statement"] == "做 TUI 界面")
+    # 判官通过 project_id 定位仓库；测试里直接给目标挂一个，不依赖登记库。
+    with store.connect() as conn:
+        conn.execute("UPDATE companion_goals SET project_id='p1' WHERE goal_id=?",
+                     (goal["goal_id"],))
+    return store, goal
+
+
+def test_repo_evidence_enters_facts_and_payload(tmp_path, monkeypatch):
+    """仓库取证必须真的进事实与渲染，否则判官仍然只看节点。"""
+    store, goal = _store_with_project(tmp_path, monkeypatch)
+    _git_evidence(monkeypatch, tmp_path, commits=41, files=353, ago=3600)
+
+    facts = _facts(store)
+    item = next(g for g in facts["goals"] if g["goal_id"] == goal["goal_id"])
+
+    assert item["repo"]["available"] is True
+    assert item["repo"]["commits"] == 41
+    assert item["repo"]["files"] == 353
+    assert f"{goal['goal_id']}#repo" in facts["evidence_ids"]
+
+    payload = render_payload(facts)
+    assert "提交=41" in payload
+    assert "涉及文件=353" in payload
+
+
+def test_unavailable_repo_is_not_rendered_as_zero(tmp_path, monkeypatch):
+    """取证不可用必须写成「不可用」，不能写成 0。
+
+    「0 提交」是一个断言（这个窗口内真的没提交），「不可用」是承认没看见。
+    写成 0 会让判官拿缺失证据去判「没推进」，正是这次误判的同一个坑。
+    """
+    from tlb_agent.core import companion_judge as judge_mod
+
+    store, goal = _store_with_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(judge_mod, "_project_roots", lambda ids: {"p1": str(tmp_path)})
+    monkeypatch.setattr(judge_mod, "_git",
+                        lambda root, since, now: {"root": root, "available": False,
+                                                  "error": "not_a_repository"})
+
+    payload = render_payload(_facts(store))
+
+    assert "不可用" in payload
+    assert "不作为「没有推进」的证据" in payload
+    assert "提交=0" not in payload
+
+
+def test_goal_without_project_has_no_repo_evidence(tmp_path):
+    """没有 project_id 的目标（如系统默认目标）不编造仓库证据。"""
+    store = _store(tmp_path)
+    store.save_user(statement="无项目目标", success_signal="标准", priority=1,
+                    start_enabled=True)
+    facts = _facts(store)
+    item = next(g for g in facts["goals"] if g["statement"] == "无项目目标")
+    assert item["repo"]["available"] is False
+    assert item["repo"]["error"] == "no_project"
+
+
+def test_git_reader_ignores_commit_messages(tmp_path):
+    """取证只数事实，不读提交说明——提交信息属于 B 的自我叙述。"""
+    import subprocess
+
+    from tlb_agent.core.companion_judge import _git
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    import os
+
+    def run(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True,
+                       capture_output=True, env={**os.environ, **env})
+
+    run("init")
+    (repo / "a.py").write_text("x=1\n")
+    run("add", ".")
+    run("commit", "-m", "我已经完成了全部工作，进展非常好")
+
+    out = _git(str(repo), since=0, now=4102444800.0)
+
+    assert out["available"] is True
+    assert out["commits"] == 1
+    assert out["files"] == 1
+    # 提交说明一个字都不该出现在结果里
+    assert "我已经完成" not in str(out)
+
+
+def test_git_reader_degrades_on_non_repository(tmp_path):
+    """非仓库目录不抛异常，返回 available=False——判官不能因为取证失败而崩。"""
+    from tlb_agent.core.companion_judge import _git
+
+    out = _git(str(tmp_path), since=0, now=1.0)
+
+    assert out["available"] is False
+    assert out["error"]

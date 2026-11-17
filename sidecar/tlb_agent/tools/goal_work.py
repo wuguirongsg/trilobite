@@ -103,7 +103,7 @@ def build_goal_work_tools(session_id):
     # a new tool module. Only goal conversations require the new proposal type.
     from tlb_agent.core.companion_goal_decisions import ChangeProposal
     change_args = create_model('GoalChangeProposalArgs',
-        operation=(Literal['list', 'read', 'submit'], Field(description='list requires no other fields; read requires decision_id; submit also requires exact expected_version and full proposal.')),
+        operation=(Literal['list', 'read', 'submit', 'create'], Field(description='list requires no other fields; create opens an empty draft when nothing is pending; read requires decision_id; submit also requires exact expected_version and full proposal.')),
         decision_id=(str, ''), expected_version=(int, Field(default=0, ge=0)),
         proposal=(ChangeProposal | None, Field(default=None, description='submit requires full concrete brief; source candidates require existing targeted_tests before user review.')))
 
@@ -163,21 +163,44 @@ def build_goal_work_tools(session_id):
         return json.dumps(value, ensure_ascii=False)
 
     @tool(args_schema=change_args)
-    def goal_change_proposal(operation: Literal['list', 'read', 'submit'], decision_id: str = '',
+    def goal_change_proposal(operation: Literal['list', 'read', 'submit', 'create'], decision_id: str = '',
                              expected_version: int = 0, proposal: dict | None = None) -> str:
         """Prepare concrete human decisions for this goal. list/read captured
-        draft actions first. submit requires decision_id, exact expected_version
-        from read and a complete proposal (problem, evidence references, concrete
-        change, benefit, verification, rollback, title; targeted_tests are existing
-        test file paths). Host alone determines action/base/execution capability.
-        Missing facts must be investigated before submission. A plan agreement
-        permits only isolated preparation; it never authorizes live edits or restart.
+        draft actions first. `create` opens a draft when there is nothing to
+        fill yet — use it instead of guessing a decision_id. submit requires
+        decision_id, exact expected_version from read and a complete proposal
+        (problem, evidence references, concrete change, benefit, verification,
+        rollback, title; targeted_tests are existing test file paths). Host alone
+        determines action/base/execution capability; a created draft can never be
+        approved for execution. Missing facts must be investigated before
+        submission. A plan agreement permits only isolated preparation; it never
+        authorizes live edits or restart.
         """
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
-        store, gid, phase, _, _ = goal_scope(session_id)
+        store, gid, phase, run_id, node_id = goal_scope(session_id)
         decisions = GoalDecisionStore(store.db_path)
         if operation == 'list':
-            value = decisions.for_goal(gid, phase)
+            found = decisions.for_goal(gid, phase)
+            # 返回形状恒定是对象，不随空/非空变化：同一个工具两次调用给模型
+            # 两种结构，模型只能靠猜。空列表还必须给出可执行的下一步——
+            # 真实故障：B 拿到 [] 后依次用 ''、以及自编的 decision_id 去
+            # read/submit，三次全 not_found，最后放弃。
+            if not found:
+                return json.dumps({
+                    'decisions': [],
+                    'next': '当前没有待补全的提案。若你想主动提出变更，调用 '
+                            'goal_change_proposal(operation="create") 开启一条草稿，'
+                            '再用 read 取回 decision_id 与 version 后 submit。'
+                            '不要自行编造 decision_id。',
+                }, ensure_ascii=False)
+            return json.dumps({
+                'decisions': found,
+                'next': '用 read 取回某条 decision_id 的当前 version，再用 submit 补全 '
+                        'proposal（problem/evidence/change/benefit/verification/rollback）。',
+            }, ensure_ascii=False)
+        elif operation == 'create':
+            value = decisions.draft(gid, phase, node_id=node_id, run_id=run_id or '',
+                                    reason='B 主动发起的变更提案')
         else:
             value = decisions.read(gid, phase, decision_id)
             if operation == 'submit':

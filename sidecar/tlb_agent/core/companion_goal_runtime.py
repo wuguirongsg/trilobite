@@ -426,7 +426,11 @@ class CompanionGoalRuntime:
                 return item
             from tlb_agent.core.companion_procedures import task_procedure_current
             stale_method = not task_procedure_current(conn, row['task_id'])
-        event = json.loads(row['event'])
+        try:
+            event = json.loads(row['event'])
+        except (TypeError, ValueError):
+            # 坏行等同「该回执不存在」，不因为一条残留数据把复核链路打断。
+            return item
         revision = row['turn_id'].rsplit(':r', 1)[-1]
         if event.get('type') == 'tool_end':
             item.update(name=event.get('name'), ok=event.get('ok') is not False,

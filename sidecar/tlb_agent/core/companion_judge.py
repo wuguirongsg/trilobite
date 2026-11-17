@@ -20,9 +20,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import sqlite3
+import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,6 +57,12 @@ _MAX_PRIORITY_DELTA = 3
 # 一个目标最多连续被判几次问题。超过就不再以「还有问题」为由出庭：判官说
 # 十次「有问题」不构成解决，重复出庭不能当成进展。
 _MAX_REPEAT_FLAGS = 3
+# 单仓库 git 取证超时。判官不在主路径上，取证慢一点可以接受，但不能把
+# 判定拖成分钟级——超时就标 unavailable，让判官按缺证据处理。
+_GIT_TIMEOUT = 3.0
+# 单仓库最多看多少条提交。窗口内提交数本身是要报的数字，但 `--name-only`
+# 会为每条提交展开文件列表，无限量在大仓库上会爆掉输出。
+_GIT_MAX_COMMITS = 200
 
 
 def _flag_count(goal: dict) -> int:
@@ -61,18 +71,101 @@ def _flag_count(goal: dict) -> int:
     except (TypeError, ValueError):
         return 0
 
+
+def _project_roots(project_ids: list[str]) -> dict[str, Any]:
+    """按 project_id 查登记项目目录。只读打开 trilobite.db，绝不写。
+
+    判官要的只是「这个目标在哪个仓库里干活」，不需要工作区激活状态；
+    直接读 projects 表比穿 registered_project_root 少一层（那个函数还要求
+    传入 vault 且校验包含关系，对判官是多余的约束）。
+    """
+    ids = [pid for pid in dict.fromkeys(project_ids) if pid]
+    if not ids:
+        return {}
+    try:
+        from tlb_agent.core.paths import data_root
+
+        db = Path(data_root()) / "trilobite.db"
+        if not db.is_file():
+            return {}
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
+    except Exception:  # noqa: BLE001 - 登记库不可读就不取证，不影响判决
+        return {}
+    try:
+        rows = conn.execute(
+            f"SELECT id, path FROM projects WHERE id IN ({','.join('?' * len(ids))})",
+            tuple(ids),
+        ).fetchall()
+    except Exception:  # noqa: BLE001
+        return {}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {row[0]: row[1] for row in rows if row[1]}
+
+
+def _git(root: str, since: float, now: float) -> dict:
+    """在给定仓库里取只读取证：提交数、涉及文件数、最后提交时刻。
+
+    刻意**不读提交说明**。B 写的提交信息属于自我叙述，和 ``reason`` 同类；
+    判官一旦开始读它，判断就退化成复述 B 的心情。只数事实：
+    有几个提交、动了几份文件、最近一次是什么时候。
+
+    命令参数固定、不拼接任何外部输入；用 ``--`` 收尾避免路径被解释成选项。
+    超时/非仓库/无 git 一律降级为 unavailable，而不是抛给上层。
+    """
+    since_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(since))
+    try:
+        out = subprocess.run(
+            ["git", "-C", root, "log", f"--since={since_iso}",
+             f"--max-count={_GIT_MAX_COMMITS}", "--name-only",
+             "--pretty=format:__C__%H%x09%at", "--"],
+            capture_output=True, text=True, timeout=_GIT_TIMEOUT,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},  # 只读：不抢 index 锁
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"root": root, "available": False, "error": type(exc).__name__}
+    if out.returncode != 0:
+        return {"root": root, "available": False,
+                "error": (out.stderr or "git_failed").strip()[:120]}
+    commits = 0
+    files: set[str] = set()
+    last_at = 0.0
+    for line in out.stdout.splitlines():
+        if line.startswith("__C__"):
+            commits += 1
+            _, _, stamp = line.partition("\t")
+            if stamp.isdigit():
+                last_at = max(last_at, float(stamp))
+        elif line.strip():
+            files.add(line.strip())
+    return {
+        "root": root,
+        "available": True,
+        "commits": commits,
+        "files": len(files),
+        "last_commit_ago_seconds": round(now - last_at) if last_at else None,
+        "truncated": commits >= _GIT_MAX_COMMITS,
+    }
+
 _SYSTEM = """你是长期自主智能体的方向审查员。你只看外部痕迹，判断这条路线还值不值得继续。
 
-你能看到的只有系统事实：每个目标的声明、优先级、节点结构、成本、停滞状态、计划改写次数。
+你能看到的只有系统事实：每个目标的声明、优先级、节点结构、成本、停滞状态、计划改写次数，
+以及**仓库取证**（近窗口的提交数、涉及文件数、最近提交时间）。
 你看不到智能体自己写了什么评价——这是故意的。它说自己「正在推进」不算证据，
-只有节点真的完成、新证据真的入账才算。
+但仓库里的提交是真的发生了。**节点取消不等于没干活**：计划重排会把旧节点标记为
+取消，代码却在同时向前走。判断「是否陷在细节」必须同时看节点与仓库，只看节点
+会把「边干边改计划」误判成「原地打转」。
 
 你要回答四件事，都不是「做完了没有」：
 
 1. 方向：实际产出还在往目标声明的方向走，还是已经偏到别的事情上？
 2. 代价：花掉的钱和时间换来了什么？哪个目标在烧钱不办事？
-3. 细节：是不是陷在细节里？看两个信号——节点全在一层（没真拆过）、
-   计划改写次数远多于完成节点数（反复重排但不前进）。
+3. 细节：是不是陷在细节里？看三个信号——节点全在一层（没真拆过）、
+   计划改写次数远多于完成节点数（反复重排但不前进）、**仓库无提交**。
+   若仓库有持续提交而节点大量取消，那是计划在重排，不是原地打转。
 4. 排序：现在最该做的确实是当前这个目标吗？有没有更该先做的被压着？
 
 「用户暂停=True」的目标是用户显式停的，不是系统卡住。对它只做分析和提醒，
@@ -82,7 +175,8 @@ _SYSTEM = """你是长期自主智能体的方向审查员。你只看外部痕�
 不要因为「看起来还在跑」就判没问题——空转看起来也在跑。
 
 每个 verdict 的 evidence_refs 必须引用给定事实里的依据，格式为 <goal_id>#<字段名>，
-字段名取 priority / state / cost / nodes / activity 之一。没有可引用依据的判决不要输出。
+字段名取 priority / state / cost / nodes / activity / repo 之一。没有可引用依据的判决不要输出。
+仓库取证显示「不可用」时，不得把缺失的仓库证据当成「没有提交」。
 
 输出一行 JSON，不要代码围栏：
 {"overall":"一句话总体判断","verdicts":[{"goal_id":"...","verdict":"on_track|drifting|over_cost|stuck_in_detail|misranked","severity":"info|warn|critical","reason":"不超过80字，必须引用具体数字","evidence_refs":["<goal_id>#cost"],"action":"reprioritize|throttle|pause_goal|request_evidence|flag_drift|none","action_arg":4}],"cross_goal_note":"跨目标排序建议，没有就留空"}"""
@@ -228,6 +322,7 @@ def collect_facts(store, *, window_seconds: int = _DEFAULT_WINDOW,
     nodes = _node_stats(store, ids, since=since)
     rewrites = _rewrite_stats(store, ids, since=since)
     flagged = _flag_history(store, ids, since=since)
+    repo = _repo_evidence(goals, since=since, now=now)
 
     items = []
     for item in agenda:
@@ -249,6 +344,7 @@ def collect_facts(store, *, window_seconds: int = _DEFAULT_WINDOW,
             "nodes": nodes.get(gid, {}),
             "activity": rewrites.get(gid, {}),
             "recent_flags": flagged.get(gid, 0),
+            "repo": repo.get(gid, {"available": False, "error": "no_project"}),
         })
     return {
         "collected_at": now,
@@ -258,14 +354,48 @@ def collect_facts(store, *, window_seconds: int = _DEFAULT_WINDOW,
     }
 
 
+def _repo_evidence(agenda: list[dict], *, since: float, now: float) -> dict[str, dict]:
+    """每个目标的仓库取证。同一 project 只跑一次 git（多目标共用仓库很常见）。"""
+    roots = _project_roots([item.get("project_id") for item in agenda])
+    if not roots:
+        return {}
+    cache: dict[str, dict] = {}
+    out: dict[str, dict] = {}
+    for item in agenda:
+        pid = item.get("project_id")
+        root = roots.get(pid) if pid else None
+        if not root:
+            continue
+        if root not in cache:
+            cache[root] = _git(root, since, now)
+        out[item["goal_id"]] = cache[root]
+    return out
+
+
 def _evidence_ids(items: list[dict]) -> list[str]:
     """判官唯一被允许引用的依据。引用不在这份清单里的一律丢弃。"""
     out = []
     for item in items:
         gid = item["goal_id"]
-        for suffix in ("cost", "state", "nodes", "activity", "priority"):
+        for suffix in ("cost", "state", "nodes", "activity", "priority", "repo"):
             out.append(f"{gid}#{suffix}")
     return out
+
+
+def _render_repo(repo: dict) -> str:
+    """仓库取证的渲染。拿不到证据时明确写「不可用」，不写成 0。
+
+    写成 0 会被读成「这个窗口内没有任何提交」——那是一个断言，而实际是
+    「我们没看见」。两者对判断的影响完全相反。
+    """
+    if not repo or not repo.get("available"):
+        reason = (repo or {}).get("error") or "unavailable"
+        return f"不可用（{reason}）——不作为「没有推进」的证据"
+    ago = repo.get("last_commit_ago_seconds")
+    ago_text = f"{round(ago / 3600)}小时前" if isinstance(ago, (int, float)) else "未知"
+    note = "（已达上限，实际更多）" if repo.get("truncated") else ""
+    return (f"提交={repo.get('commits', 0)}{note} 涉及文件={repo.get('files', 0)} "
+            f"最近提交={ago_text}")
 
 
 def render_payload(facts: dict) -> str:
@@ -289,7 +419,8 @@ def render_payload(facts: dict) -> str:
             f"近窗口完成={g['nodes'].get('completed_recent',0)} 已取消={g['nodes'].get('cancelled',0)} "
             f"状态分布={json.dumps(g['nodes'].get('by_status',{}), ensure_ascii=False)}\n"
             f"  活动: 计划改写={g['activity'].get('plan_rewrites',0)} "
-            f"周期数={g['activity'].get('cycles',0)} 暂停={g['activity'].get('pauses',0)}"
+            f"周期数={g['activity'].get('cycles',0)} 暂停={g['activity'].get('pauses',0)}\n"
+            f"  仓库: {_render_repo(g.get('repo') or {})}"
         )
     return "\n".join(lines)
 

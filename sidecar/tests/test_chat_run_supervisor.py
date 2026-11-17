@@ -308,3 +308,52 @@ def test_prune_drops_only_old_terminal_run_thoughts_and_keeps_tail(tmp_path):
     assert [e["type"] for e in store.events_after("live", 0)] == ["thought", "done"]
     # has_more 依赖 events[-1].seq 与 last_event_seq 一致，末条必须留下。
     assert store.get_run("old").last_event_seq == 2
+
+def test_malformed_event_row_does_not_hide_the_rest(tmp_path, caplog):
+    """一条坏行不能让整轮事件不可读。
+
+    真实场景：runs.db 里 8 行恢复残留写成了裸字符串（如 ``ui_action:...``）
+    而不是 JSON，``_events`` 裸 json.loads 直接抛 JSONDecodeError，导致这些
+    run 的事件页永久 500——取证、复审、进度摘要全部连带失效。
+    """
+    db_path = tmp_path / "runs.db"
+    store = ChatRunStore(db_path)
+    store.create_run(ChatRunRecord(
+        run_id="r1", conversation_id="c1", turn_id="t1",
+        status="running", created_at=time.time(),
+    ))
+    store.append_event("r1", {"type": "thought", "content": "一"})
+    store.append_event("r1", {"type": "token", "content": "二"})
+    # 直接写入一行非法 JSON，模拟恢复残留。
+    with store._connect() as conn:
+        conn.execute(
+            "INSERT INTO chat_run_events (run_id, seq, event, created_at) VALUES (?, ?, ?, ?)",
+            ("r1", 3, "ui_action:p0_review:act:1:choose", time.time()),
+        )
+    store.append_event("r1", {"type": "done"})
+
+    with caplog.at_level(logging.WARNING, logger="tlb_agent.chat_runs"):
+        events = store.events_after("r1", 0)
+
+    # 坏行被跳过，其余事件按原 seq 返回（seq 不重排，否则前端增量拉取会漏）。
+    assert [event["type"] for event in events] == ["thought", "token", "done"]
+    assert [event["seq"] for event in events] == [1, 2, 4]
+    # bad row 记了 warning，且带 run_id 与 seq，便于定位脏数据。
+    assert any("r1" in r.message and "seq=3" in r.message for r in caplog.records)
+
+
+def test_get_run_event_returns_none_on_malformed_row(tmp_path):
+    """单条读取同样容错：坏行视为「该事件不存在」，不向调用方抛异常。"""
+    db_path = tmp_path / "runs.db"
+    store = ChatRunStore(db_path)
+    store.create_run(ChatRunRecord(
+        run_id="r1", conversation_id="c1", turn_id="t1",
+        status="running", created_at=time.time(),
+    ))
+    with store._connect() as conn:
+        conn.execute(
+            "INSERT INTO chat_run_events (run_id, seq, event, created_at) VALUES (?, ?, ?, ?)",
+            ("r1", 1, "not-json-at-all", time.time()),
+        )
+
+    assert store.get_run_event("r1", 1) is None

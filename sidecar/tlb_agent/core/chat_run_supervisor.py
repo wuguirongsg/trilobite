@@ -486,7 +486,16 @@ class ChatRunStore:
             ).fetchall()
         events: list[dict] = []
         for row in rows:
-            payload = json.loads(row["event"])
+            # 单条坏行不能让整个 run 的事件不可读。真实踩过：runs.db 里 8 行
+            # 恢复残留写成了裸字符串而非 JSON，_events 裸 json.loads 直接抛
+            # JSONDecodeError，导致这些 run 的事件页永久 500——一条坏数据
+            # 把整轮历史连带废掉。口径与同文件 inner_run_events 一致。
+            try:
+                payload = json.loads(row["event"])
+            except (TypeError, ValueError):
+                logger.warning("skip malformed run event run_id=%s seq=%s",
+                               run_id, row["seq"])
+                continue
             if isinstance(payload, dict):
                 payload["seq"] = row["seq"]
                 events.append(payload)
@@ -551,7 +560,12 @@ class ChatRunStore:
             ).fetchone()
         if row is None:
             return None
-        payload = json.loads(row["event"])
+        try:
+            payload = json.loads(row["event"])
+        except (TypeError, ValueError):
+            # 与 _events 同口径：单条坏行视为「这条事件不存在」，不连坐整轮。
+            logger.warning("skip malformed run event run_id=%s seq=%s", run_id, seq)
+            return None
         if not isinstance(payload, dict):
             return None
         return {**payload, "seq": seq}

@@ -128,6 +128,62 @@ class GoalDecisionStore:
                 self._wait(conn, scope.goal_id, scope.phase_id, scope.node_id, did, receipt['reason'])
         return self._decode(result)
 
+    def draft(self, goal_id: str, phase_id: str, *, node_id: str | None = None,
+              run_id: str = '', reason: str = '') -> dict:
+        """B 主动发起一条待补全的变更提案（不需要先被 Host 拦截）。
+
+        存在的理由很具体：``propose()`` 只被工具行动门在拦截时调用，于是
+        「主动想改」没有任何入口——B 取证做完，`goal_change_proposal list`
+        返回空数组，只能靠猜 ``decision_id`` 去 read/submit，全部
+        ``goal_decision_not_found``，最后 goal_finish(wait) 放弃。等于把自我
+        改进的唯一通道关掉。
+
+        关键边界：这里**只解决「无法发起」**，不放开执行。``action.supported``
+        固定为 False，因此 decide 的 approve 分支会以
+        ``goal_action_execution_not_supported`` 拒绝——提案只能走
+        accept_plan/adjust 这类「方案层」决定，真正执行仍需原来的工具级拦截
+        与一次性批准。这条不是提示词约束，是代码路径上根本不存在执行分支。
+        """
+        now = time.time()
+        with self.goals.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            goal = conn.execute(
+                "SELECT * FROM companion_goals WHERE goal_id=? AND phase_id=? AND status='active'",
+                (goal_id, phase_id)).fetchone()
+            if goal is None:
+                raise ValueError('goal_phase_inactive')
+            if node_id:
+                node = conn.execute(
+                    "SELECT * FROM companion_goal_nodes WHERE node_id=? AND phase_id=?",
+                    (node_id, phase_id)).fetchone()
+                if node is None:
+                    raise ValueError('goal_node_not_found')
+            # 同一目标+阶段已有未决提案时直接复用，避免每次醒来都造一条新记录
+            # 把决定队列灌满（B 反复醒来是常态，不是每轮都该产生新提案）。
+            prior = conn.execute(
+                "SELECT * FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? "
+                "AND status IN ('draft','pending') ORDER BY created_at DESC LIMIT 1",
+                (goal_id, phase_id)).fetchone()
+            if prior is not None:
+                return self._decode(prior)
+            did = str(uuid.uuid4())
+            conn.execute(
+                'INSERT INTO companion_goal_decisions(decision_id,fingerprint,goal_id,phase_id,node_id,'
+                'task_id,run_id,policy_version,status,reason,action_json,evidence_json,benefit,'
+                'verification,rollback,expires_at,created_at,updated_at) '
+                "VALUES (?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?)",
+                (did, 'agent-draft:' + did, goal_id, phase_id, node_id, None, run_id, 1,
+                 reason or 'B 主动发起的变更提案，待补全依据与方案',
+                 json.dumps({'supported': False, 'tool': None,
+                             'origin': 'agent_draft'}, ensure_ascii=False),
+                 '[]', '', '', '仅保存提案，未执行任何修改；实施与回退方案待补齐。',
+                 now + 86400, now, now))
+            conn.execute("UPDATE companion_goal_decisions SET goal_statement=? WHERE decision_id=?",
+                         (goal['statement'], did))
+            self._event(conn, did, 'drafted', {'run_id': run_id}, actor='agent_b')
+            return self._decode(conn.execute(
+                'SELECT * FROM companion_goal_decisions WHERE decision_id=?', (did,)).fetchone())
+
     @staticmethod
     def _wait(conn, goal_id, phase_id, node_id, did, reason):
         conn.execute("UPDATE companion_goals SET stage='awaiting_decision',reason=?,next_wake_at=NULL WHERE goal_id=? AND phase_id=?",

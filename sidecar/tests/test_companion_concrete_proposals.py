@@ -195,3 +195,103 @@ def test_newer_drafts_do_not_mask_an_older_real_decision(ctx):
         store.propose(scope,{**receipt,'fingerprint':f'unfinished:{i}'})
     assert ready['decision_id'] not in {d['decision_id'] for d in store.for_goal(goal['goal_id'],goal['phase_id'])}
     assert store.waiting_for_goal(goal['goal_id'],goal['phase_id'])[0]['decision_id']==ready['decision_id']
+
+
+
+# --------------------------------------------------- 主动发起（create）
+
+def test_empty_list_tells_b_what_to_do_instead_of_letting_it_guess(ctx):
+    """list 为空时必须给出下一步。
+
+    真实故障（run 11-16 22:43）：B 拿到 [] 后依次用 ''、以及自编的
+    'draft-chat-run-events-json-guard-20261116' 去 read/submit，三次全是
+    goal_decision_not_found，最后 goal_finish(wait) 放弃。不提示就只能猜。
+    """
+    goals, goal, scope, store, receipt = ctx
+    with bind_execution(scope):
+        tool = next(t for t in build_goal_work_tools(conversation_id(goal['goal_id']))
+                    if t.name == 'goal_change_proposal')
+        out = json.loads(tool.invoke({'operation': 'list'}))
+
+    assert out['decisions'] == []
+    assert 'create' in out['next']
+    assert '不要自行编造' in out['next']
+
+
+def test_create_opens_a_draft_that_can_be_read_and_filled(ctx):
+    """create → read → submit 全链路：B 不再需要先被拦截才能发起提案。"""
+    goals, goal, scope, store, receipt = ctx
+    with bind_execution(scope):
+        tool = next(t for t in build_goal_work_tools(conversation_id(goal['goal_id']))
+                    if t.name == 'goal_change_proposal')
+
+        created = json.loads(tool.invoke({'operation': 'create'}))
+        assert created['status'] == 'draft'
+        assert created['decision_id']
+        assert created['proposal_complete'] is False
+
+        # read 用同一 decision_id 能取回，版本可直接用于 submit
+        read = json.loads(tool.invoke({'operation': 'read',
+                                       'decision_id': created['decision_id']}))
+        assert read['decision_id'] == created['decision_id']
+        assert read['version'] == created['version']
+
+        ready = json.loads(tool.invoke({
+            'operation': 'submit', 'decision_id': created['decision_id'],
+            'expected_version': created['version'], 'proposal': BRIEF,
+        }))
+
+    assert ready['status'] == 'pending' and ready['proposal_complete'] is True
+
+
+def test_created_draft_can_never_be_approved_for_execution(ctx):
+    """create 只解决「无法发起」，不放开执行。
+
+    这是本改动最重要的边界：若 create 能产出一条可 approve 的记录，等于绕开
+    工具级拦截拿到执行许可。这里用代码路径钉住——action.supported 为 False，
+    approve 必然被拒。
+    """
+    goals, goal, scope, store, receipt = ctx
+    with bind_execution(scope):
+        tool = next(t for t in build_goal_work_tools(conversation_id(goal['goal_id']))
+                    if t.name == 'goal_change_proposal')
+        created = json.loads(tool.invoke({'operation': 'create'}))
+        ready = json.loads(tool.invoke({
+            'operation': 'submit', 'decision_id': created['decision_id'],
+            'expected_version': created['version'], 'proposal': BRIEF,
+        }))
+
+    assert ready['action']['supported'] is False
+    with pytest.raises(ValueError, match='not_supported'):
+        store.decide(ready['decision_id'], ready['version'], 'approve')
+    # 方案层决定仍可走（准备隔离候选），但不等于可以改线上代码
+    accepted = store.decide(ready['decision_id'], ready['version'], 'accept_plan')
+    assert accepted['status'] == 'plan_accepted'
+    assert accepted['review_kind'] == 'plan'
+
+
+def test_create_is_idempotent_within_same_phase(ctx):
+    """反复醒来不该把决定队列灌满：同阶段已有未决提案时复用同一条。"""
+    goals, goal, scope, store, receipt = ctx
+    with bind_execution(scope):
+        tool = next(t for t in build_goal_work_tools(conversation_id(goal['goal_id']))
+                    if t.name == 'goal_change_proposal')
+        first = json.loads(tool.invoke({'operation': 'create'}))
+        second = json.loads(tool.invoke({'operation': 'create'}))
+        listed = json.loads(tool.invoke({'operation': 'list'}))
+
+    assert first['decision_id'] == second['decision_id']
+    assert len(listed['decisions']) == 1
+
+
+def test_create_requires_active_goal_phase(tmp_path):
+    """目标/阶段不活跃时不许开草稿，避免在已结束的目标上堆积无效提案。"""
+    goals = CompanionGoalStore(tmp_path / 'runs.db')
+    goal = goals.save_user(start_enabled=True, statement='目标', success_signal='标准')
+    store = GoalDecisionStore(goals.db_path)
+    with goals.connect() as conn:
+        conn.execute("UPDATE companion_goals SET status='ended' WHERE goal_id=?",
+                     (goal['goal_id'],))
+
+    with pytest.raises(ValueError, match='goal_phase_inactive'):
+        store.draft(goal['goal_id'], goal['phase_id'])
