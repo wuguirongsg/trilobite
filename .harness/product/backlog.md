@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-17] [用户·VERIFY/DESIGN proposed] 语音机器人常驻系统提示词过长且重复工具说明，要求以快速执行为目标分析。实测4262字符/37段、46工具约21941字符JSON；建议精简core、工具规则去重/领域按需、执行上下文有界与token/缓存/TTFT测量。仅分析未授权实施，版本/功能状态不变 → `docs/testing/2026-11-17-voice-context-budget-review.md`。
+
 - [2026-11-17] [用户实测·BUILD/FIX/experimental] 数学语音讲解长等待静默、机器人屏幕缺步骤，presentation反复草稿/轮询/校验失败。已按真实会话补运行时20秒短播报/显示步骤、减少等待往返、具体错误与SVG校验修复；新真实供应商/麦克风组合待验 → `docs/testing/2026-11-17-voice-presentation-progress.md`。
 
 - [2026-11-16] [用户反馈·DESIGN/proposed] 曾遇到Agent围绕片面信息回答并形成偏向：补情境方案第10节，区分真实性与代表性；常驻/检索记忆均需使用资格筛选、来源血缘去重复、缺口与反证、可选无画像对照及不变性评测。不能靠更多记忆或“保持客观”提示承诺解决，未实施/排期，Sprint/features/版本不变 → `docs/design/2026-11-16-situational-context-architecture.md`。
