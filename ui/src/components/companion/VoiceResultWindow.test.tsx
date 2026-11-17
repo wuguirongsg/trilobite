@@ -4,6 +4,44 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultSelection, VoiceResult } from "../../lib/voice/results";
 
+// 必须早于模块导入：VoiceResultWindow → ResultMarkdown → ChatMermaid/ChatD2 在导入期读主题
+// store，进而调用 window.matchMedia；jsdom 没有该方法。localStorage 同理（Node 26 无全局实现，
+// themeStore 会把主题模式写进去）。
+vi.hoisted(() => {
+  if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: Storage }).localStorage ??= {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() {
+      return store.size;
+    },
+  } as Storage;
+});
+
 const { invoke, hide, listeners, open, writeText, startDragging } = vi.hoisted(() => ({
   invoke: vi.fn(), hide: vi.fn(), listeners: new Map<string, (event: { payload: ResultSelection }) => void>(),
   open: vi.fn(), writeText: vi.fn(), startDragging: vi.fn(),

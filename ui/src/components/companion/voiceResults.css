@@ -91,6 +91,8 @@
 .voice-result-card:hover:not(:disabled) { background: var(--ink-surface-container-low); border-color: var(--ink-outline); }
 .voice-result-image-missing { color: var(--ink-on-surface-variant); }
 
+/* ── 数学公式（KaTeX）版式统一在 App.css 的 .chat-math-* 规则里，见 agent/MarkdownMath.tsx ── */
+
 @media (max-width: 800px) {
   .voice-results-sidebar { width: 168px; padding: 6px 8px 12px; }
   .voice-results-window .voice-results-document, .voice-results-source { padding: 18px 18px 40px; }

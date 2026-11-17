@@ -5,13 +5,12 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
 import { ArrowDownToLine, Check, Copy, FileText, History, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { useT } from "../../i18n";
 import { externalResultUrl, resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
 import { detectPlatformKind } from "../../utils/platform";
 import "./voiceResults.css";
 import { InteractiveResult } from "./InteractiveResult";
+import { ResultMarkdown } from "./ResultMarkdown";
 
 interface SourceTurn { role: string; content: string; results?: VoiceResultRef[] }
 
@@ -28,23 +27,6 @@ function withoutDuplicateTitle(markdown: string, title?: string): string {
   const normalize = (value: string) => value.replace(/[*_`~]/g, "").replace(/\s+/g, "").toLowerCase();
   if (normalize(heading[1]) !== normalize(title)) return markdown;
   return body.slice(heading[0].length).replace(/^(\s*\r?\n)+/, "");
-}
-
-/** Local documents never resolve relative paths against whichever project is open. */
-export function ResultMarkdown({ content }: { content: string }) {
-  const t = useT();
-  return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
-    a: ({ href, children }) => {
-      if (href?.startsWith("#")) return <a href={href}>{children}</a>;
-      if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
-      return <a href={href} onClick={(event) => { event.preventDefault(); void open(href).catch(console.error); }}>{children}</a>;
-    },
-    // External images remain explicit links. They are not a snapshot and must
-    // not silently contact a server when a user reopens a historical document.
-    img: ({ src, alt }) => /^https?:\/\//i.test(src ?? "")
-      ? <a href={src} onClick={(event) => { event.preventDefault(); void open(src!).catch(console.error); }}>{t("companion.result_window.image_link", { alt: alt || t("companion.result_window.image") })}</a>
-      : <span className="voice-result-image-missing">{t("companion.result_window.image_missing", { alt: alt || t("companion.result_window.image") })}</span>,
-  }}>{content}</ReactMarkdown>;
 }
 
 export default function VoiceResultWindow() {

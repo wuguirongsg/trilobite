@@ -13,6 +13,8 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 import { ChatD2 } from "../agent/ChatD2";
 import { ChatMermaid } from "../agent/ChatMermaid";
+import { MarkdownMathCode } from "../agent/MarkdownMath";
+import { remarkChatMath } from "../agent/remarkChatMath";
 import { isExternalHttpLink } from "../../lib/fileLinkRouting";
 import { resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
 import { api } from "../../lib/tauri";
@@ -136,6 +138,7 @@ export function MarkdownPreview({ content, relativePath }: MarkdownPreviewProps)
         <WorkspaceMarkdownLink {...props} markdownPath={relativePath} openFile={openFile} />
       ),
       img: (props) => <WorkspaceMarkdownImage {...props} markdownPath={relativePath} />,
+      code: MarkdownMathCode,
       pre: WorkspaceMarkdownPre,
     }),
     [openFile, relativePath],
@@ -143,7 +146,7 @@ export function MarkdownPreview({ content, relativePath }: MarkdownPreviewProps)
 
   return (
     <div className="workspace-markdown history-rendered h-full overflow-auto px-8 py-6">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkChatMath]} components={components} skipHtml>
         {content}
       </ReactMarkdown>
     </div>
