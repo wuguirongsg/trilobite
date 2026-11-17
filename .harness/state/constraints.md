@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-11-17] 语音多语言不能以english布尔值、字母系统检测或音色名称等同完整支持；固定UI文案/运行播报、会话语言、ASR与TTS能力须分开。当前法语探针误走en，短日俄回应回退中文主音色；需继承可信会话语言。— 用户要求后续覆盖日/俄/法，本轮仅核查与设计，见`.harness/registry/decisions/2026-11-17-voice-internationalization.md`。
+
 - [2026-11-17] 语音等待必须在提问实际播放完成后计时，用户回答接回原轮；同批等待后的预生成动作须跳过重规划。检测到讲话但识别超出有界宽限时暂停，不把它当静默继续。TTS重试限于尚未输出PCM，合成失败不能伪造播放确认；网络超时计时不得包含生成器yield期间的下游排队。— 0.4.89实施，真实供应商/麦克风待验，见`docs/testing/2026-11-17-voice-user-response-wait.md`。
 
 - [2026-11-13] 当前file-viewer 3.1.2通用handle存在getViewState/applyViewState/subscribe，但无具名放映/工作表公开控制契约；不得把extra或渲染选项视为已支持命令。应用动作兼容须版本协商，按需包须硬排除自动预加载并与档位装配一致，不能只靠文档声明。— 自操作方案源码复审，未运行时验证，见`docs/testing/2026-11-13-app-self-operation-design-review.md`。

@@ -1,3 +1,5 @@
+[2026-11-17 12:50] VERIFY/DESIGN proposed 语音国际化核查：已有中英字典/部分日俄韩音色映射，但等待/错误/进度/停止规则未统一；纯函数证实法语误判en、短日俄回应无语言，本地ASR固定zh。建议界面/会话语言分离、结构化文案键、ASR/TTS能力与交互矩阵；仅文档，运行代码/版本/Sprint/features不变 → decisions/2026-11-17-voice-internationalization.md
+
 [2026-11-17 12:40] DONE BUILD/experimental 0.4.88→0.4.89：新增语音等待回应工具、实际播完计时/同轮ASR回送/宽限/工具批次屏障与历史分段，机器人等待显示；TTS网络时限不计排队、首包前超时重试及合成失败保留听取。后端417/前端175及最终定向37/25与39、TS/Host check/UI构建通过，真实时钟10/20秒未提前接续；真实麦克风/供应商待验，新功能passes=false；提示词精简暂缓 → sessions/2026-11-17-1240.md
 
 [2026-11-17 12:05] VERIFY/DESIGN proposed 用户暂缓提示词精简；确认最新讲题第三段TTS20秒超时及回答错误关闭会话，设计10/20秒等待回应工具：实际播完计时、ASR回送原轮、超时继续不冒充确认、同批动作屏障与TTS有界恢复。仅诊断/文档，运行代码/版本/Sprint/features不变，真实修复待实施 → decisions/2026-11-17-voice-user-response-wait.md

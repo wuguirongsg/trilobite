@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-17] [用户·VERIFY/DESIGN proposed] 语音国际化应覆盖日文/俄文/法文及后续语言。核查已有部分中英i18n及ja/ru/ko音色映射，但新增等待/错误/Canvas仍中英分支或中文，法语探针误判en、短日俄回应无可靠语言，本地ASR固定zh。建议ui/conversation locale分离、固定文案键/参数、按会话语言选ASR/TTS及规则/真实语言矩阵；仅核查设计，未实施/改版本/功能状态 → `.harness/registry/decisions/2026-11-17-voice-internationalization.md`。
+
 - [2026-11-17] [用户授权·BUILD/experimental] 已实现10/20秒等待回应工具、原轮回答回送/宽限/工具批次屏障/历史拆段、机器人等待显示；TTS计时排除下游排队，仅无音频超时重试一次，合成失败保留可用听取。0.4.88→0.4.89，自动化与组件截图通过，真实供应商/麦克风/原生播放器待验，passes=false；提示词精简暂缓 → `docs/testing/2026-11-17-voice-user-response-wait.md`。
 
 - [2026-11-17] [用户·VERIFY/DESIGN proposed] 用户暂缓提示词精简，优先评估逐步讲题的10/20秒等待回应工具及TTS超时中断。真实11:55回答第三段合成20秒后timeout，当前错误会关闭整个语音会话；收到用户开口又会取消工具循环，不能只加sleep。建议播放完成后挂起/回答回送/超时继续/工具批次屏障及有界TTS恢复，尚未实施、未改版本/features → `.harness/registry/decisions/2026-11-17-voice-user-response-wait.md`。
