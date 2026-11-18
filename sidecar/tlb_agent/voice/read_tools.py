@@ -269,7 +269,7 @@ DESCRIPTIONS = {
                       + "；".join(f"{pack}：{detail}" for pack, (detail, _) in VOICE_TOOL_PACKS.items()),
     "read_voice_tool_context": "分页回读本轮已折叠的工具参数或结果。用上下文摘要给出的record_id，按next_offset续读。"
                                "它只返回已有资料，不重新执行工具；文件和应用现状仍须按当前范围重新核对。",
-    "wait_for_user_response": "用户要求一步步确认、边演示边回应时使用。先讲当前一步，再调用本工具提出question；工具自己朗读问题，实际播完后等10或20秒（默认20秒），不要提前重复提问。返回responded时根据response_text决定：懂了/继续则下一步，没懂/提问则解释本步，停止则终止；timed_out按用户设定继续，但不代表已确认。不得用于权限或交易批准。同批后续工具会跳过，必须收到结果后重新决定，不预先执行下一步。",
+    "wait_for_user_response": "逐步讲解或演示需要用户回应才能推进时优先调用。当前一步播完后传入question，由本工具朗读问题并在本轮等候，不要提前重复提问。问题播完后等10或20秒（默认20秒）。responded时按response_text决定，懂了或要求继续就讲下一步，没懂或有疑问就解释本步，要求停止就停。timed_out时按用户约定处理，超时不算确认。收到结果后再发起下一步工具，本次调用所在批次的后续工具会跳过。不得用于权限或交易批准。",
     "load_presentation": "需要图形、画布或交互页面时加载展示工具和规范。核对原题和图形约束，复用已知原题及已有页面。"
                          "库由任务动态获取，不修改项目依赖或用shell安装；校验后保存并展示，画面和语音分别核对回执。",
     "presentation": "交互展示领域接口。先describe/draft再prepare/status/validate/commit/show；严格按加载的规范与回执执行。",
