@@ -143,6 +143,25 @@ describe("语言包加载", () => {
     expect(t("commit.files", { count: 5 })).toBe("5 个文件");
   });
 
+  it("西语语言包的复数在真实链路生效", async () => {
+    await loadLocale("es-ES");
+    useI18n.setState({ locale: "es-ES" });
+    const t = useI18n.getState().t;
+    expect(t("topbar.unsynced", { n: 1 })).toBe("1 commit por enviar");
+    expect(t("topbar.unsynced", { n: 3 })).toBe("3 commits por enviar");
+  });
+
+  it("俄语三档复数在真实链路生效（含 21 回归单数）", async () => {
+    await loadLocale("ru-RU");
+    useI18n.setState({ locale: "ru-RU" });
+    const t = useI18n.getState().t;
+    expect(t("topbar.unsynced", { n: 1 })).toBe("1 коммит к отправке");
+    expect(t("topbar.unsynced", { n: 3 })).toBe("3 коммита к отправке");
+    expect(t("topbar.unsynced", { n: 5 })).toBe("5 коммитов к отправке");
+    // 21 在俄语里回到 one 形，是最容易写错的一档
+    expect(t("topbar.unsynced", { n: 21 })).toBe("21 коммит к отправке");
+  });
+
   it("繁中包完整覆盖简中的每一条 key", async () => {
     await loadLocale("zh-TW");
     const source = useI18n.getState().dicts["zh-CN"] as Record<string, unknown>;
