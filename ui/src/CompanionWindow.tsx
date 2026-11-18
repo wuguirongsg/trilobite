@@ -214,8 +214,7 @@ export default function CompanionWindow() {
         robotSize: { width: robot.width, height: robot.height },
         bubbleSize: placement.size,
       };
-      // 打开气泡本身就是一次用户活动：未开始语音时 lastActivityAt 还是上一轮清零后的 0，
-      // 气泡自己的 30 秒空闲判据会立刻把它收掉，看起来就是「点了没反应」。
+      // 打开气泡记为一次用户活动：气泡显隐不再看它，但会话的活动时间仍以它为准。
       touchVoice();
       setBubbleLayout(layout);
       await nextFrame();
@@ -294,19 +293,8 @@ export default function CompanionWindow() {
     setVoicePanel(true);
   }, [voice.pendingAuth, mode]);
 
-  /**
-   * 会话结束（点机器人收掉、切走语音所有权、出错）就收气泡：没有内容可看了。
-   *
-   * 判据必须是「刚刚从活动变回空闲」，而不是「当前没有会话」——从屏幕菜单打开气泡时
-   * 用户还没开始听，按后者会在打开的同一次提交里就把它关掉：窗口已经放大，
-   * 气泡却没了，挂件态的机器人于是铺满整块放大窗口，看起来就是被放大几倍。
-   */
-  const voiceWasActive = useRef(voiceActive);
-  useEffect(() => {
-    const ended = voiceWasActive.current && !voiceActive;
-    voiceWasActive.current = voiceActive;
-    if (ended && bubble) void closeBubble();
-  }, [voiceActive, bubble, closeBubble]);
+  // 气泡只由用户自己收（X / Esc / 切到工作台）：结束会话不收回记录。
+  // 语音对话常常是长间隔的，隔一阵没人说话就把刚才的对话收走，用户会以为内容丢了。
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -383,7 +371,6 @@ export default function CompanionWindow() {
               messages={voice.messages}
               voiceState={voice.state}
               voiceActive={voiceActive}
-              lastActivityAt={voice.lastActivityAt}
               style={{
                 left: bubble.frame.bubbleInset.x,
                 top: bubble.frame.bubbleInset.y,
@@ -501,7 +488,6 @@ export default function CompanionWindow() {
           messages={voice.messages}
           voiceState={voice.state}
           voiceActive={voiceActive}
-          lastActivityAt={voice.lastActivityAt}
           style={{
             position: "fixed",
             top: 68,

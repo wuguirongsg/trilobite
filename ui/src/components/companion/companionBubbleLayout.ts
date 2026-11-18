@@ -33,9 +33,6 @@ export const BUBBLE_SIZE: Size = { width: 340, height: 268 };
 /** 空间实在不够时也不小于这个尺寸，否则气泡只剩一条缝，读不了也点不着。 */
 export const BUBBLE_MIN: Size = { width: 240, height: 168 };
 
-/** 无新内容多久自动收起。 */
-export const BUBBLE_IDLE_MS = 30_000;
-
 /** 候选方向按此顺序参与并列比较，保证同一组输入总是得到同一个结果。 */
 export const BUBBLE_SIDES: readonly BubbleSide[] = ["up", "down", "left", "right"];
 
@@ -207,11 +204,4 @@ export function assistantCount(messages: readonly BubbleMessage[]): number {
  */
 export function shouldAutoOpen(messages: readonly BubbleMessage[], dismissedAt: number): boolean {
   return assistantCount(messages) > Math.max(0, dismissedAt);
-}
-
-/** 无新内容满 30 秒就收起；正在输入时不计时（写到一半被收走最恼人）。 */
-export function bubbleIdleExpired(lastActivityAt: number, now: number, typing: boolean): boolean {
-  if (typing) return false;
-  if (!Number.isFinite(lastActivityAt) || lastActivityAt <= 0) return false;
-  return now - lastActivityAt >= BUBBLE_IDLE_MS;
 }

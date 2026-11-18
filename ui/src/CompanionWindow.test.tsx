@@ -132,7 +132,7 @@ describe("CompanionWindow 气泡形态", () => {
     expect(container.querySelector("[aria-label='语音对话']")).toBeTruthy();
   });
 
-  it("语音会话真的结束（活动 → 空闲）时仍然收气泡并缩回窗口", async () => {
+  it("语音会话结束（活动 → 空闲）也不收气泡：只有用户手动关", async () => {
     const view = await openBubble();
     expect(container.querySelector("[aria-label='语音对话']")).toBeTruthy();
 
@@ -142,7 +142,8 @@ describe("CompanionWindow 气泡形态", () => {
     mocks.voice.active = false;
     await act(async () => { root.render(view()); await flush(60); });
 
-    expect(container.querySelector("[aria-label='语音对话']")).toBeNull();
-    expect(FRAMES[FRAMES.length - 1]).toBeNull();
+    // 窗口也不能缩回去：气泡还在时缩窗会把它挤出可视区。
+    expect(container.querySelector("[aria-label='语音对话']")).toBeTruthy();
+    expect(FRAMES[FRAMES.length - 1]).not.toBeNull();
   });
 });

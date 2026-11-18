@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BUBBLE_GAP,
-  BUBBLE_IDLE_MS,
   BUBBLE_SIZE,
   assistantCount,
   bubbleFrame,
-  bubbleIdleExpired,
   bubbleWindowPosition,
   pickBubbleSide,
   shouldAutoOpen,
@@ -155,16 +153,5 @@ describe("companionBubble 显隐判据", () => {
     const messages = [{ role: "assistant" as const, text: "   " }];
     expect(assistantCount(messages)).toBe(0);
     expect(shouldAutoOpen(messages, 0)).toBe(false);
-  });
-
-  it("30 秒无新内容触发自动收起，正在输入时不触发", () => {
-    const now = 1_000_000;
-    expect(bubbleIdleExpired(now - BUBBLE_IDLE_MS + 1, now, false)).toBe(false);
-    expect(bubbleIdleExpired(now - BUBBLE_IDLE_MS, now, false)).toBe(true);
-    expect(bubbleIdleExpired(now - BUBBLE_IDLE_MS * 3, now, true)).toBe(false);
-  });
-
-  it("没有活动时间戳时不自动收起", () => {
-    expect(bubbleIdleExpired(0, 1_000_000, false)).toBe(false);
   });
 });

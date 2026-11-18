@@ -19,7 +19,6 @@ function renderBubble(overrides: Partial<BubbleProps> = {}) {
     messages: [],
     voiceState: "listening",
     voiceActive: true,
-    lastActivityAt: Date.now(),
     onClose: vi.fn(),
     onSend: vi.fn(),
     onActivity: vi.fn(),
@@ -104,26 +103,11 @@ describe("语音气泡", () => {
     expect(props.onClose).toHaveBeenCalledOnce();
   });
 
-  it("30 秒没有新内容就自动关闭", () => {
+  it("安静两分钟也不自己收：气泡只由用户手关", () => {
     vi.useFakeTimers();
     try {
-      const { props } = renderBubble({ lastActivityAt: Date.now() });
-      act(() => { vi.advanceTimersByTime(29_000); });
-      expect(props.onClose).not.toHaveBeenCalled();
-      act(() => { vi.advanceTimersByTime(2_000); });
-      expect(props.onClose).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("正在输入时不被自动关闭打断", () => {
-    vi.useFakeTimers();
-    try {
-      const { container, props } = renderBubble({ lastActivityAt: Date.now() });
-      const field = input(container);
-      act(() => { field.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
-      act(() => { vi.advanceTimersByTime(60_000); });
+      const { props } = renderBubble();
+      act(() => { vi.advanceTimersByTime(120_000); });
       expect(props.onClose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

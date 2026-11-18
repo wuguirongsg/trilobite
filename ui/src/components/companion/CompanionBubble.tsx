@@ -1,6 +1,6 @@
 import { Send, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { bubbleIdleExpired, type BubbleSide } from "./companionBubbleLayout";
+import type { BubbleSide } from "./companionBubbleLayout";
 import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
 import type { VoiceAuthRequest } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
@@ -28,8 +28,6 @@ export interface CompanionBubbleProps {
   voiceState: VoiceSessionState;
   /** 会话是否已开始。未开始时输入框只给提示，不偷偷开麦克风。 */
   voiceActive: boolean;
-  /** 最近一次有新内容的时刻，30 秒空闲倒计时以它为准。 */
-  lastActivityAt: number;
   style?: CSSProperties;
   /**
    * 指针三角的额外定位（内联覆盖居中）：挂件态的三角永远指向机器人中心，
@@ -43,7 +41,7 @@ export interface CompanionBubbleProps {
   hasPrevious: boolean;
   /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
   onResumePrevious(): void;
-  /** 待用户点按的授权请求（REQ-204）；有它时气泡不会因空闲自动收起。 */
+  /** 待用户点按的授权请求（REQ-204）：选项要摆在气泡里，不能让用户看不见就超时。 */
   authRequest?: VoiceAuthRequest | null;
   /** 回传授权决定。 */
   onAuthDecide?(approved: boolean): void;
@@ -60,7 +58,6 @@ export default function CompanionBubble({
   messages,
   voiceState,
   voiceActive,
-  lastActivityAt,
   style,
   tailStyle,
   onClose,
@@ -73,10 +70,7 @@ export default function CompanionBubble({
 }: CompanionBubbleProps) {
   const t = useT();
   const [draft, setDraft] = useState("");
-  const focusedRef = useRef(false);
-  const draftRef = useRef("");
   const listRef = useRef<HTMLDivElement | null>(null);
-  draftRef.current = draft;
 
   // 新内容进来就贴底：聊天窗口停在中间是最容易看漏一句的位置。
   useEffect(() => {
@@ -84,23 +78,8 @@ export default function CompanionBubble({
     if (element) element.scrollTop = element.scrollHeight;
   }, [messages]);
 
-  // 30 秒没有新内容就自己收起来；正在打字或输入框有草稿时不收。
-  // 计时器每秒 tick，超时后只关一次——重复调用会让上层重复发窗口命令。
-  const closingRef = useRef(false);
-  useEffect(() => {
-    closingRef.current = false;
-    const timer = window.setInterval(() => {
-      if (closingRef.current) return;
-      // 有待点按的授权时永不自动收起：收起来等于替用户按了「不允许」，
-      // 而他可能只是还没看到。
-      if (authRequest) return;
-      const typing = focusedRef.current || draftRef.current.trim().length > 0;
-      if (!bubbleIdleExpired(lastActivityAt, Date.now(), typing)) return;
-      closingRef.current = true;
-      onClose();
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [lastActivityAt, onClose, authRequest]);
+  // 气泡只由用户自己收（X / Esc / 切到工作台）：语音对话本来就是长间隔的，
+  // 隔一阵没人说话就把记录收走，用户会以为内容丢了。
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -267,11 +246,7 @@ export default function CompanionBubble({
               setDraft(event.target.value);
               onActivity();
             }}
-            onFocus={() => {
-              focusedRef.current = true;
-              onActivity();
-            }}
-            onBlur={() => { focusedRef.current = false; }}
+            onFocus={onActivity}
             disabled={!voiceActive}
             placeholder={
               voiceActive ? t("companion.bubble.placeholder_active") : t("companion.bubble.placeholder_idle")
