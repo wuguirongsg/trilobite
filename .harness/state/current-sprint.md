@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮交付（2026-11-18 BUILD/experimental，0.4.94→0.4.95）**：语音按需调用已配置 MCP 服务，复用 MCP 工具确认与审计并接语音审批卡片，移除 readonly_shell。真实模型、原生语音及用户服务待验。见 `docs/testing/2026-11-18-voice-mcp.md`。
+
 **本轮交付（2026-11-18 BUILD/experimental，0.4.93→0.4.94）**：语音前台提示词与常驻工具减负，领域工具按请求加载，历史源码与工具结果折叠并可按范围核查或分页回读。440 项语音与展示回归通过、2 跳过，实际模型及原生语音时延对照待验。见 `docs/testing/2026-11-17-voice-context-budget-review.md`。
 
 **本轮交付（2026-11-17 BUILD/experimental，0.4.88→0.4.89）**：用户授权增加语音等待回应与优化TTS超时；已接实际播完后10/20秒等待、同轮回应/识别宽限、预生成工具屏障、历史拆段和机器人等待显示，合成读流/排队计时分离及无音频重试/失败保留听取。真实供应商/麦克风与原生播放器待验，新feat-voice-user-response-wait保持false；提示词精简继续暂缓。见 `docs/testing/2026-11-17-voice-user-response-wait.md`。

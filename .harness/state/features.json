@@ -2316,7 +2316,7 @@
       "id": "feat-voice-readonly-tools",
       "priority": "P0",
       "description": "语音层目录文件网络时间与受限只读Shell工具",
-      "acceptance": "list_dir/search_files/read_file/web_search/current_time及受限readonly_shell可调用；可信项目与根由服务端验证，越界/不支持命令拒绝；不将通用shell_exec当只读保证；同步I/O不阻塞ASR，超时/输出限制及实际清理验证通过。",
+      "acceptance": "list_dir/search_files/read_file/web_search/current_time可调用；可信项目与根由服务端验证，越界拒绝；终端操作用现有shell_exec并遵循其执行权限；同步I/O不阻塞ASR，超时/输出限制及实际清理验证通过。",
       "depends_on": [
         "feat-voice-tool-jobs"
       ],
@@ -2325,7 +2325,7 @@
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V03",
       "evidence": "docs/testing/2026-10-29-voice-readonly-react.md",
-      "implemented_scope": "Host核对范围、POSIX只读文件与固定命令worker/网络搜索/时间；真实模型与供应商/原生组合待验。"
+      "implemented_scope": "Host核对范围、POSIX只读文件、网络搜索与时间已接线。用户于2026-11-18确认移除受限readonly_shell，终端操作转现有执行工具。真实模型与供应商/原生组合待验。"
     },
     {
       "id": "feat-voice-bounded-react",
@@ -2996,6 +2996,16 @@
       "passes": false,
       "implementation_status": "experimental",
       "plan": "docs/testing/2026-11-17-voice-context-budget-review.md"
+    },
+    {
+      "id": "feat-voice-mcp",
+      "priority": "P1",
+      "description": "语音按需查找和调用已配置确认的 MCP 服务",
+      "acceptance": "正常入口可发现全局及语音已选项目服务，按所选工具schema调用，沿用指纹、权限和语音审批，保留响应与审计。验证拒绝、插话、指纹变化及未知回执阻止重发，完成真实语音模型和用户配置服务的组合验收。",
+      "depends_on": ["feat-voice-context-budget"],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-11-18-voice-mcp.md"
     }
   ]
 }

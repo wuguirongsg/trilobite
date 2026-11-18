@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-18] [用户授权·BUILD/experimental] 语音移除 readonly_shell，复用既有 shell 执行工具。按需接入应用已配置并确认的 MCP 服务，使用语音审批卡片和原 MCP 结果回执。真实语音模型与第三方服务组合待验 → `docs/testing/2026-11-18-voice-mcp.md`。
+
 - [2026-11-18] [用户授权·BUILD/experimental] 0.4.94 已提交语音前台减负。主提示词 4,393→496 字符，常驻工具 47→12，领域工具按请求加载，近期工具上下文有界，旧源码分页回读。语音/展示回归 440 通过、2 跳过。真实模型和语音时延待对照，见 `docs/testing/2026-11-17-voice-context-budget-review.md`。
 
 - [2026-11-17] [用户·VERIFY/DESIGN proposed] 语音国际化应覆盖日文/俄文/法文及后续语言。核查已有部分中英i18n及ja/ru/ko音色映射，但新增等待/错误/Canvas仍中英分支或中文，法语探针误判en、短日俄回应无可靠语言，本地ASR固定zh。建议ui/conversation locale分离、固定文案键/参数、按会话语言选ASR/TTS及规则/真实语言矩阵；仅核查设计，未实施/改版本/功能状态 → `.harness/registry/decisions/2026-11-17-voice-internationalization.md`。
