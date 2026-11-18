@@ -1,4 +1,4 @@
-import { FileText, ArrowUpRight } from "lucide-react";
+import { FileText, ArrowUpRight, Presentation } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import { openVoiceResult, resultKey, type VoiceResultRef } from "../../lib/voice/results";
@@ -36,8 +36,9 @@ export function VoiceResultCards({ results }: { results: readonly VoiceResultRef
       const summary = plainSummary(result.summary);
       return <button type="button" key={resultKey(result)} className="voice-result-card"
         onClick={() => void open(result)} disabled={result.status === "deleted" || !!opening}>
-        <FileText size={16} aria-hidden="true" />
+        {result.renderer === "excalidraw" ? <Presentation size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
         <span><strong>{result.title}</strong><span className="voice-result-card-meta">
+          {result.renderer === "excalidraw" && `${t("companion.presentation.whiteboard")} · `}
           {t("companion.result_cards.meta", { revision: result.revision,
             status: result.status === "deleted" ? t("companion.result_cards.status_deleted")
               : opening === resultKey(result) ? t("companion.result_cards.status_opening") : t("companion.result_cards.status_saved") })}

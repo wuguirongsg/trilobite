@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from html import escape
 import json
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import tempfile
 import time
 import uuid
@@ -30,6 +32,30 @@ class PresentationService:
             self.origin = ContentOrigin()
         return self.origin
 
+    async def whiteboard_package(self):
+        from .whiteboard import renderer_draft
+
+        # The template is a recipe. Its validated artifact is shared by all scenes.
+        owner = "renderer:excalidraw:v2"
+        identifier = self.store.draft(renderer_draft(), owner)
+        async with self.locks.setdefault(owner, asyncio.Lock()):
+            job = self.job(identifier)
+            if job["status"] == "validated":
+                self.store.package(job["package_id"])
+                return job["package_id"]
+            if job["status"] != "prepared":
+                self.start(identifier, owner, whiteboard=True)
+                await self.tasks[identifier]
+                job = self.job(identifier)
+            if job["status"] != "prepared":
+                raise ValueError(job.get("error", "whiteboard build unavailable"))
+            self.start(identifier, owner, validate=True)
+            await self.tasks[identifier]
+            job = self.job(identifier)
+            if job["status"] != "validated":
+                raise ValueError(job.get("error", "whiteboard validation unavailable"))
+            return job["package_id"]
+
     def job(self, identifier):
         path = self.store.draft_path(identifier) / "job.json"
         if not path.exists():
@@ -43,7 +69,7 @@ class PresentationService:
     def set_job(self, identifier, **value):
         atomic_json(self.store.draft_path(identifier) / "job.json", value)
 
-    def start(self, identifier, owner, *, validate=False):
+    def start(self, identifier, owner, *, validate=False, whiteboard=False):
         self.store.source(identifier, owner)
         current = self.job(identifier)
         if identifier not in self.tasks and (validate or current["status"] not in {"prepared", "validated"}):
@@ -51,10 +77,10 @@ class PresentationService:
                 raise ValueError("prepare package first")
             self.set_job(identifier, status="validating" if validate else "preparing", **(
                 {"package_id": current["package_id"]} if validate else {}))
-            self.tasks[identifier] = asyncio.create_task(self._job(identifier, validate=validate))
+            self.tasks[identifier] = asyncio.create_task(self._job(identifier, validate=validate, whiteboard=whiteboard))
         return self.job(identifier)
 
-    async def _job(self, identifier, *, validate):
+    async def _job(self, identifier, *, validate, whiteboard=False):
         try:
             async with asyncio.timeout(300):
                 if validate:
@@ -62,7 +88,8 @@ class PresentationService:
                     evidence = await self.validate(package_id, self.store.source(identifier).checks)
                     self.set_job(identifier, status="validated", package_id=package_id, evidence=evidence)
                 else:
-                    package_id = await self.prepare(self.store.source(identifier))
+                    source = self.store.source(identifier)
+                    package_id = await (self.prepare(source, whiteboard=True) if whiteboard else self.prepare(source))
                     self.set_job(identifier, status="prepared", package_id=package_id)
         except asyncio.CancelledError:
             self.set_job(identifier, status="cancelled")
@@ -72,7 +99,7 @@ class PresentationService:
         finally:
             self.tasks.pop(identifier, None)
 
-    async def prepare(self, draft: Draft):
+    async def prepare(self, draft: Draft, *, whiteboard=False):
         root = self.store.root
         root.mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(dir=root))
@@ -103,7 +130,13 @@ class PresentationService:
                 scripts = re.findall(r'<script\b[^>]*\bsrc=["\']([^"\']+)["\']', html, flags=re.I)
                 scripts = [s for s in scripts if s != "__presentation/runtime.js"]
                 async with self.locks.setdefault("toolchain", asyncio.Lock()):
-                    await bundle(root, stage, draft.manifest.dependencies, scripts)
+                    styles = await bundle(root, stage, draft.manifest.dependencies, scripts)
+                links = "".join(f'<link rel="stylesheet" href="{escape(path)}">' for path in styles)
+                if links:
+                    (stage / draft.manifest.entry).write_text(html.replace("</head>", links + "</head>", 1), encoding="utf-8")
+            if whiteboard:
+                from .whiteboard import localize_font_fallback
+                localize_font_fallback(stage / "editor.js")
             atomic_json(stage / "manifest.json", draft.manifest.model_dump())
             return self.store.publish(stage)
         finally:
@@ -234,15 +267,18 @@ class PresentationService:
         package_id = result["payload"]["package_id"]
         package = self.store.package(package_id)
         manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
+        initial_state = result["payload"].get("scene", manifest["initial_state"])
+        check_schema(manifest["state_schema"], initial_state)
         lease, url = self.resources().lease(package, manifest["entry"])
         instance = {"result_id": result_id, "revision": revision, "package_id": package_id,
                     "display_request_id": display_request_id, "created_at": time.monotonic(), "last_seen": time.monotonic(),
                     "commands": [], "pending": {}, "completed": {}, "state_seq": -1,
-                    "ready": False, "manifest": manifest, "actions": {}}
+                    "ready": False, "manifest": manifest, "actions": {},
+                    "renderer": result.get("renderer"), "board_revision": revision, "board_writes": {}}
         self.instances[lease] = instance
         checkpoint = self.checkpoint_path(result_id, revision)
         return {"lease_id": lease, "url": url, "html": self.resources().document(package, manifest["entry"], lease),
-                "initial_state": manifest["initial_state"],
+                "initial_state": initial_state,
                 "checkpoint": json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.exists() else None}
 
     def checkpoint_path(self, result_id, revision):
@@ -270,14 +306,43 @@ class PresentationService:
         return {"closed": True}
 
     def report(self, lease, message):
+        from tlb_agent.voice.models import VoiceError
+
         value = self.instance(lease)
         json_value(message)
         kind = message.get("type")
+        if kind == "receipt" and value.get("renderer") and message.get("id") in value["completed"]:
+            # Preserve the first publication and its saved result identity.
+            return {"accepted": True}
+        if kind == "save_whiteboard":
+            if not value.get("renderer") or not value["ready"] or message.get("state_seq") != value["state_seq"]:
+                raise ValueError("whiteboard state changed")
+            if any(not future.done() for future in value["pending"].values()):
+                raise ValueError("whiteboard step is active")
+            operation = message.get("id", "")
+            if not isinstance(operation, str) or not re.fullmatch(r"[a-f0-9-]{36}", operation):
+                raise ValueError("invalid whiteboard save identity")
+            if operation in value["completed"]:
+                return value["completed"][operation][1]
+            result = self.save_whiteboard(value, value["state"], operation, edit=True)
+            response = {"accepted": True, "result": result}
+            value["completed"][operation] = ("user-save", response)
+            return response
         if kind in {"ready", "state"} or kind == "receipt" and message.get("ok") and "state" in message:
             state, seq = message.get("state"), message.get("state_seq")
             check_schema(value["manifest"]["state_schema"], state)
             if type(seq) is not int or seq < value["state_seq"]:
                 raise ValueError("stale state receipt")
+            write = value["board_writes"].pop(message.get("id"), None) if kind == "receipt" else None
+            if write:
+                operation, thread_id, turn_id = write
+                try:
+                    result = self.save_whiteboard(value, state, operation, thread_id=thread_id, turn_id=turn_id)
+                except (OSError, ValueError, sqlite3.Error, VoiceError) as error:
+                    message = {"type": "receipt", "id": message["id"], "ok": False,
+                               "error": "whiteboard_save_failed", "message": str(error)[:200]}
+                else:
+                    message = {**message, "result": result}
             value.update(state=state, state_seq=seq)
             if kind == "ready":
                 actions = message.get("actions", {})
@@ -286,8 +351,8 @@ class PresentationService:
                     for name in actions):
                     raise ValueError("invalid action registry")
                 value.update(ready=True, actions=actions)
-            elif kind == "state":
-                atomic_json(self.checkpoint_path(value["result_id"], value["revision"]),
+            elif kind == "state" and not message.get("transient"):
+                atomic_json(self.checkpoint_path(value["result_id"], value["board_revision"]),
                             {"state": state, "saved_at": time.time(), "schema_version": value["manifest"]["state_schema_version"]})
         if kind == "receipt":
             request_id = message.get("id")
@@ -299,11 +364,43 @@ class PresentationService:
                 value["completed"][request_id] = (fingerprint, message)
         return {"accepted": True}
 
-    async def act(self, result_id, revision, operation, args, expected_state_seq, request_id):
+    def save_whiteboard(self, value, state, operation, *, thread_id=None, turn_id=None, edit=False):
+        from tlb_agent.voice.results import PresentMarkdown, ResultStore
+
+        results = ResultStore(self.data_root)
+        old = results.read(value["result_id"], value["board_revision"])
+        if old["status"] != "saved" or not old.get("renderer"):
+            raise ValueError("whiteboard revision unavailable")
+        if edit and old["payload"]["scene"] == state:
+            return {key: item for key, item in old.items() if key not in {"markdown", "payload"}}
+        payload = {**old["payload"], "scene": state}
+        if edit:
+            payload["history_group"] = operation
+        elif old["turn_id"] != turn_id:
+            payload.pop("history_group", None)
+        result = results.present(PresentMarkdown(title=old["title"], markdown=old["markdown"],
+            result_id=old["result_id"], expected_revision=old["revision"]), kind="presentation", payload=payload,
+            thread_id=thread_id or old["thread_id"], turn_id=turn_id or old["turn_id"],
+            operation=f"whiteboard:{old['result_id']}:{operation}")
+        value["board_revision"] = result["revision"]
+        return result
+
+    def active_board(self, result_id, revision, display_request_id):
+        leases = [lease for lease, value in self.instances.items() if value.get("renderer") and value["ready"]
+                  and value["result_id"] == result_id and value["revision"] == revision
+                  and value["display_request_id"] == display_request_id]
+        if len(leases) != 1:
+            raise ValueError("whiteboard view closed; open the saved revision to resume")
+        self.instance(leases[0])
+        return leases[0]
+
+    async def act(self, result_id, revision, operation, args, expected_state_seq, request_id, *,
+                  active_lease=None, board_write=None):
         if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9._:-]{1,120}", request_id):
             raise ValueError("invalid operation identity")
         candidates = [(lease, v) for lease, v in self.instances.items()
                       if v["result_id"] == result_id and v["revision"] == revision and v["ready"]
+                      and (active_lease is None or lease == active_lease)
                       and time.monotonic() - v["last_seen"] < 10]
         if not candidates:
             raise ValueError("open one active presentation instance first")
@@ -316,7 +413,13 @@ class PresentationService:
                 raise ValueError("operation key changed")
             return result
         if operation == "inspect":
-            return {"ok": True, "state": value.get("state", {}), "state_seq": value["state_seq"], "actions": value["actions"]}
+            state = value.get("state", {})
+            if value.get("renderer"):
+                state = {"elements": [{key: item[key] for key in ("id", "type", "x", "y", "text") if key in item}
+                                      for item in state.get("elements", [])], "revision": value["board_revision"]}
+            return {"ok": True, "state": state, "state_seq": value["state_seq"], "actions": value["actions"]}
+        if value.get("renderer") and active_lease is None:
+            raise ValueError("whiteboard scene actions require an active voice step")
         if expected_state_seq != value["state_seq"]:
             raise ValueError("state changed; inspect before acting")
         if type(expected_state_seq) is not int:
@@ -328,6 +431,8 @@ class PresentationService:
             raise ValueError("presentation operation pending")
         future = asyncio.get_running_loop().create_future()
         value["pending"][request_id] = future
+        if board_write:
+            value["board_writes"][request_id] = board_write
         value["commands"].append({"id": request_id, "action": operation, "args": args, "expected_state_seq": expected_state_seq})
         try:
             async with asyncio.timeout(12):
@@ -343,6 +448,8 @@ class PresentationService:
             raise
         except TimeoutError:
             result = {"ok": False, "error": "receipt_unknown", "submission_status": "unknown"}
+        finally:
+            value["board_writes"].pop(request_id, None)
         value["completed"][request_id] = (fingerprint, result)
         return result
 

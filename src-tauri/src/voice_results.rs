@@ -209,7 +209,11 @@ pub async fn export_voice_result(app: tauri::AppHandle, window: WebviewWindow, s
 
 #[tauri::command]
 pub async fn open_voice_result_window(app: tauri::AppHandle, window: WebviewWindow, state: State<'_, AppState>, selection: Selection) -> Result<bool, String> {
-    crate::commands::voice::require_voice_window(&window, &state)?;
+    if selection.automatic {
+        crate::commands::voice::require_voice_window(&window, &state)?;
+    } else {
+        require_reader(&window, &state)?;
+    }
     if !valid_reference(&selection.result_id, selection.revision) { return Err("结果引用无效".into()); }
     if selection.automatic {
         if selection.window_id != window.label() { return Err("展示来源不匹配".into()); }

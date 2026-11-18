@@ -15,7 +15,7 @@ export interface VoiceToolProgress {
   receiving?: boolean;
 }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "tool_progress" | "user_wait";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "result_revision" | "tool_progress" | "user_wait";
   wait_id?: string;
   phase?: "prompting" | "waiting" | "finished";
   wait_status?: "responded" | "timed_out" | "cancelled";
@@ -154,6 +154,7 @@ export interface DialogueHandlers {
   /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
   onAuthRequest?(request: VoiceAuthRequest): void;
   onResult?(result: VoiceResultRef, identity: { request_id: string; session_id: string; turn_revision: number; window_id: string }, current: () => boolean): Promise<boolean>;
+  onResultRevision?(result: VoiceResultRef): void;
 }
 
 /** 会话段的接续参数（REQ-196）：由 /voice/thread/resume 给出。 */
@@ -492,6 +493,10 @@ export class VoiceDialogue {
             this.handlers.onProgress?.({ step_id: event.step_id, step: event.step!, tool: event.tool ?? "", action: event.action ?? "",
               label: event.label.slice(0, 80), status: event.status!, elapsed_ms: Math.max(0, event.elapsed_ms ?? 0) });
           }
+          continue;
+        }
+        if (event.type === "result_revision") {
+          if (event.result) this.handlers.onResultRevision?.(event.result);
           continue;
         }
         if (event.type === "result") {

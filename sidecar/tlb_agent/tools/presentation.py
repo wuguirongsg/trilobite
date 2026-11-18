@@ -24,7 +24,7 @@ async def presentation(action: str, args: dict, config: RunnableConfig) -> str:
             raise ValueError("presentation requires a conversation identity")
         result = await operate(request.action, request.args, owner=f"main:{session}",
                                thread_id=f"main:{session}", turn_id=f"{origin.get('run_id') or session}:assistant")
-        if action in {"show", "link"} and result.get("ok"):
+        if action in {"show", "link", "whiteboard"} and result.get("ok"):
             from tlb_agent.core import host_client
             reference = result["result"]
             opened = await asyncio.to_thread(host_client._post, "/presentations/show",

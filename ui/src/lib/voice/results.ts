@@ -4,6 +4,7 @@ export interface VoiceResultRef {
   result_id: string;
   revision: number;
   kind: "markdown" | "presentation" | "url";
+  renderer?: "excalidraw";
   thread_id: string;
   turn_id: string;
   title: string;

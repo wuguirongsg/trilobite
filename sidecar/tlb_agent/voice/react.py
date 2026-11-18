@@ -369,7 +369,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         calls = aggregate.tool_calls
         if calls:
             public_buffer = ""
-            speech_requested |= any(call["name"] in bound_names & {"speak_text", "wait_for_user_response"} for call in calls)
+            speech_requested |= any(call["name"] in bound_names & {"speak_text", "wait_for_user_response"}
+                                    or call["name"] == "presentation" and call["args"].get("action") == "whiteboard_step"
+                                    for call in calls)
             # 参数不完整时停止，不执行部分生成的调用。
             if _invalid_calls(calls):
                 yield SpeechFragment("这次查询参数没有完整生成，请再说一次。")
@@ -389,7 +391,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 try:
                     if response_barrier:
                         result = {"ok": False, "skipped": True, "error": "replan_after_user_response",
-                                  "message": "等待后的预生成调用未执行，请根据刚收到的回答或超时结果重新决定。"}
+                                  "message": "屏障之后的预生成调用未执行，请根据最新的回应或步骤回执重新决定。"}
                     elif mcp_failed:
                         result = {"ok": False, "skipped": True, "error": "replan_after_mcp_failure",
                                   "message": "MCP 未返回成功，后续预生成步骤未执行。请先核对回执。"}
@@ -453,7 +455,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 except Exception:
                     result = {"ok": False, "error": "query_failed"}
                 display_result = call["name"] in {"present_markdown", "show_voice_result"} or (
-                    call["name"] == "presentation" and call["args"].get("action") in {"show", "link"})
+                    call["name"] == "presentation" and call["args"].get("action") in {"show", "link", "whiteboard"})
                 if display_result and result.get("ok"):
                     tools.current()
                     if emit_event is not None:
@@ -477,6 +479,13 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 if call["name"] == "speak_text" and not result.get("skipped"):
                     status_notified = True
                     speech_incomplete = result.get("playback_completed") is not True
+                if (call["name"] == "presentation" and call["args"].get("action") == "whiteboard_step"
+                        and not result.get("skipped")):
+                    status_notified = True
+                    speech_incomplete = result.get("playback_completed") is False
+                    response_barrier = True
+                    if result.get("result") and emit_event is not None:
+                        await emit_event({"type": "result_revision", "result": result["result"]})
                 if call["name"] == "wait_for_user_response" and not result.get("skipped"):
                     status_notified = True
                     response_barrier = True

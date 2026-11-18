@@ -38,6 +38,8 @@ PRESENTATION_STAGES = {
     "validate": ("校验交互页面", "Checking page"),
     "commit": ("保存交互结果", "Saving result"),
     "show": ("打开交互面板", "Opening page"),
+    "whiteboard": ("准备可编辑白板", "Preparing whiteboard"),
+    "whiteboard_step": ("更新白板并讲解", "Updating and explaining the board"),
     "inspect": ("查看画面状态", "Inspecting scene"),
     "act": ("更新演示画面", "Updating scene"),
     "cancel": ("停止页面任务", "Stopping page task"),

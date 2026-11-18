@@ -10,6 +10,7 @@
     if (port || event.source !== parent || event.data?.type !== "presentation-bootstrap" || !event.ports[0]) return;
     port = event.ports[0];
     window.Presentation.initialState = plain(event.data.initial_state || {});
+    window.Presentation.appearance = plain(event.data.appearance || {});
     port.onmessage = async ({ data }) => {
       if (disposed || !data || typeof data.id !== "string") return;
       try {
@@ -18,6 +19,10 @@
           for (const [key, value] of Object.entries(data.args || {})) {
             if (/^(background|foreground|muted|surface|border|primary|error)$/.test(key) && typeof value === "string" && value.length < 100)
               document.documentElement.style.setProperty(`--presentation-${key}`, value);
+          }
+          if (data.args?.color_mode === "dark" || data.args?.color_mode === "light") {
+            window.Presentation.appearance.color_mode = data.args.color_mode;
+            registration?.appearance?.(window.Presentation.appearance);
           }
           result = {};
         } else if (data.action === "inspect") {
@@ -43,12 +48,14 @@
           controller.requestId = data.id;
           await action.run(plain(data.args), { signal: controller.signal });
           controller.signal.throwIfAborted();
-          activeController = null;
-          stateSeq++; await nextFrame(); result = { state: snapshot(), state_seq: stateSeq };
+          await nextFrame();
+          controller.signal.throwIfAborted();
+          stateSeq++; result = { state: snapshot(), state_seq: stateSeq };
         }
         send({ type: "receipt", id: data.id, ok: true, ...result });
         if (data.action === "dispose") { disposed = true; port.close(); }
       } catch (error) { send({ type: "receipt", id: data.id, ok: false, error: String(error).slice(0, 300) }); }
+      finally { if (activeController?.requestId === data.id) activeController = null; }
     };
     resolveConnection(window.Presentation);
   });
@@ -64,6 +71,7 @@
         actions: Object.fromEntries(Object.entries(registration?.actions || {}).map(([key, value]) => [key, value.inputSchema])) });
     },
     changed: () => { activeController?.abort(); stateSeq++; send({ type: "state", state: snapshot(), state_seq: stateSeq }); },
+    invalidate: () => { activeController?.abort(); stateSeq++; send({type: "state", state: snapshot(), state_seq: stateSeq, transient: true}); },
     event: (name, value) => send({ type: "interaction", name: String(name).slice(0, 60), value: plain(value) })
   };
 })();

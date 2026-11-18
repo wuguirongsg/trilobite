@@ -365,6 +365,16 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           setMessages(resumed.recent.slice(-RESTORED_MESSAGES)
             .map((turn) => ({ role: turn.role, text: turn.content })));
         }
+        const recordResult = (result: VoiceResultRef) => {
+          setMessages(previous => {
+            const next = [...previous];
+            let index = next.length - 1;
+            while (index >= 0 && next[index].role !== "assistant") index--;
+            if (index >= 0) next[index] = { ...next[index], results: mergeResultRefs(next[index].results ?? [], result) };
+            else next.push({ role: "assistant", text: "", results: [result] });
+            return next;
+          });
+        };
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
           onRecoverableError: (message) => { if (valid()) { setError(message); setState("listening"); } },
           onProgress: (progress) => { if (valid()) setToolProgress(progress); },
@@ -376,16 +386,12 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             if (!playing && !speakingRef.current) continueCount.current = 0;
           },
           onBUpdate: () => { if (valid()) void refreshConvIndex(); },
+          onResultRevision: (result) => {
+            if (valid()) recordResult(result);
+          },
           onResult: async (result, identity, currentTurn) => {
             if (!valid() || !currentTurn()) return false;
-            setMessages((previous) => {
-              const next = [...previous];
-              let index = next.length - 1;
-              while (index >= 0 && next[index].role !== "assistant") index--;
-              if (index >= 0) next[index] = { ...next[index], results: mergeResultRefs(next[index].results ?? [], result) };
-              else next.push({ role: "assistant", text: "", results: [result] });
-              return next;
-            });
+            recordResult(result);
             setLastActivityAt(Date.now());
             try {
               if (!currentTurn()) return false;

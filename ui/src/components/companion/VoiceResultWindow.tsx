@@ -6,7 +6,7 @@ import { open } from "@tauri-apps/plugin-shell";
 import { ArrowDownToLine, Check, Copy, FileText, History, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
-import { externalResultUrl, resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import { externalResultUrl, openVoiceResult, resultKey, resultRequest, type ResultSelection, type VoiceResult, type VoiceResultRef } from "../../lib/voice/results";
 import { detectPlatformKind } from "../../utils/platform";
 import "./voiceResults.css";
 import { InteractiveResult } from "./InteractiveResult";
@@ -107,6 +107,11 @@ export default function VoiceResultWindow() {
   }, [selection, retry, t]);
 
   const choose = (value: ResultSelection) => {
+    if (results.some(item => resultKey(item) === resultKey(value) && item.kind === "presentation")) {
+      void openVoiceResult({ result_id: value.result_id, revision: value.revision, automatic: false })
+        .catch(cause => setNotice(String(cause)));
+      return;
+    }
     follow.current = false; setSourceOpen(false); setSelection({ ...value, automatic: false });
   };
   const copy = async () => {

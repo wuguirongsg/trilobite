@@ -137,6 +137,7 @@ async def run(argv, cwd: Path, environment: dict):
             await process.wait()
         if process.returncode:
             raise ValueError("browser build failed: " + output.decode(errors="replace")[-1500:])
+        return output
     finally:
         limiter.cancel()
         if not reader.done():
@@ -176,11 +177,14 @@ const root = process.cwd();
 const roots = [path.join(root, 'source'), path.join(root, 'node_modules')];
 const allowed = value => roots.some(base => value === base || value.startsWith(base + path.sep));
 esbuild.build({entryPoints:[process.argv[2]],absWorkingDir:path.join(root,'source'),
-  outfile:process.argv[3],bundle:true,platform:'browser',format:'esm',target:'es2022',
+  outfile:process.argv[3],write:false,bundle:true,minify:true,platform:'browser',format:'esm',target:'es2022',
+  conditions:['production'],define:{'process.env.NODE_ENV':'"production"','process.env.IS_PREACT':'false'},
   tsconfigRaw:{compilerOptions:{}},
-  loader:{'.wasm':'file','.png':'file'},plugins:[{name:'package-boundary',setup(build){
+  loader:{'.wasm':'file','.png':'file','.woff':'file','.woff2':'file','.ttf':'file'},plugins:[{name:'package-boundary',setup(build){
     build.onResolve({filter:/.*/},async args=>{
       if(args.pluginData?.boundaryChecked)return;
+      if(args.kind==='url-token' && /^data:image\/(png|svg\+xml|webp|jpeg|gif)[;,]/i.test(args.path))
+        return {path:args.path, external:true};
       const resolved=await build.resolve(args.path,{kind:args.kind,resolveDir:args.resolveDir,
         pluginData:{boundaryChecked:true}});
       if(resolved.errors.length)return {errors:resolved.errors};
@@ -191,7 +195,15 @@ esbuild.build({entryPoints:[process.argv[2]],absWorkingDir:path.join(root,'sourc
       return {path:real};
     });
   }}]
-}).catch(()=>{process.exitCode=1});
+}).then(({outputFiles})=>{
+  for(const file of outputFiles){
+    if(file.path !== process.argv[3] && fs.existsSync(file.path) &&
+        !fs.readFileSync(file.path).equals(Buffer.from(file.contents)))
+      throw Error('Browser build would overwrite an existing resource: '+path.basename(file.path));
+  }
+  for(const file of outputFiles) fs.writeFileSync(file.path, file.contents);
+  process.stdout.write(JSON.stringify(outputFiles.filter(file=>file.path.endsWith('.css')).map(file=>file.path)));
+}).catch(error=>{if(!error.errors) process.stderr.write(error.message);process.exitCode=1});
 ''', encoding="utf-8")
         licenses = directory / "__presentation" / "licenses"
         for package_name in lock.get("packages", {}):
@@ -213,7 +225,23 @@ esbuild.build({entryPoints:[process.argv[2]],absWorkingDir:path.join(root,'sourc
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, target)
         # ESM resolution ascends source/ -> work/node_modules; never the project.
+        styles = []
         for script in scripts:
             relative_path(script) if not script.startswith("__presentation/") else relative_path(script.removeprefix("__presentation/"))
-            await run([node, runner, work / "source" / script, directory / script], work, environment)
+            metadata = await run([node, runner, work / "source" / script, directory / script], work, environment)
+            styles.extend(Path(path).relative_to(directory).as_posix() for path in json.loads(metadata))
+        for dependency in dependencies:
+            package = (work / "node_modules" / dependency.package).resolve()
+            for asset in dependency.assets:
+                source = package / asset
+                if not source.exists() or not source.resolve().is_relative_to(package):
+                    raise ValueError("declared browser asset unavailable")
+                for item in (source.rglob("*") if source.is_dir() else [source]):
+                    if item.is_symlink() or not item.resolve().is_relative_to(package):
+                        raise ValueError("invalid browser asset path")
+                    if item.is_file():
+                        target = directory / "deps" / dependency.package / item.relative_to(package)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(item, target)
         atomic_json(directory / "lock.json", lock)
+        return list(dict.fromkeys(styles))

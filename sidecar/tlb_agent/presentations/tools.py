@@ -12,10 +12,12 @@ from pydantic import Field, ValidationError
 
 from .schema import Draft, StrictModel
 from .service import get_presentations
+from .whiteboard import WHITEBOARD, BoardStep, OpenBoard, scene_seed
 
 
 class PresentationRequest(StrictModel):
-    action: Literal["describe", "draft", "prepare", "status", "cancel", "validate", "commit", "show", "inspect", "act", "link", "open_link"]
+    action: Literal["describe", "draft", "prepare", "status", "cancel", "validate", "commit", "show", "inspect", "act", "link",
+                    "open_link", "whiteboard", "whiteboard_step"]
     args: dict = Field(default_factory=dict)
 
 
@@ -31,6 +33,7 @@ checks可指定{selector,fill/click/text/svg_path:true}或{action,args,state:{�
 inspect取得state_seq和actions后act，携带expected_state_seq与稳定request_id。未知回执不重发；用户交互优先。历史只查看，不恢复任务/语音。新库查官方文档，不假设所有npm包浏览器兼容；不临时使用远程CDN或unsafe-eval。
 模板布局：document为阅读正文；explain为图形主区+参数/说明；explore为场景+精简操作。沿用主题，不引入任意UI系统。
 继续讲解已显示的图时先list_voice_results/read_voice_result确认原结果，再inspect/act或show；不要因为新一轮请求级重载工具就重建整页。只有修改页面内容/修复失败才创建新draft，修正后尽量复用源码，不用python/shell中转占位文件。反复失败应明确说明阻碍，不声称即将完成或继续后台作图。
+手绘图、流程和可编辑白板优先whiteboard。传标题和首组图元，模板自动按需准备、保存并展示。之后inspect读取state_seq。语音用whiteboard_step传一组新增图元或要聚焦的ID及一句口播，等待画面保存与播完回执再推进。使用同一展示版本作为实例引用，画面保存后的版本另见result。精确函数曲线和领域交互继续使用通用模板。
 """
 
 
@@ -69,11 +72,26 @@ async def operate(action: str, args: dict, *, owner: str, thread_id: str, turn_i
         return {"ok": True, "guidance": GUIDANCE, "draft_schema": Draft.model_json_schema(),
                 "templates": json.loads((Path(__file__).parent / "assets/templates.json").read_text(encoding="utf-8")),
                 "example_draft": EXAMPLE,
+                "whiteboard_schema": OpenBoard.model_json_schema(),
+                "whiteboard_step_schema": BoardStep.model_json_schema(),
                 "existing_results": results.list(thread_id=thread_id, limit=5),
                 "operations": {"draft": "Draft object", "prepare/status/cancel/validate/commit": "{draft_id}",
                                "show/inspect": "{result_id,revision}",
+                               "whiteboard": "{title,elements:[{id,type,x,y,width?,height?,text?,points?,start_id?,end_id?,color?}]}",
+                               "whiteboard_step": "{result_id,revision,expected_state_seq,step_id,operation,args,text}; operation=apply_scene_patch args={add:[element]} or focus_elements args={ids:[id]}",
                                "act": "{result_id,revision,operation,args,expected_state_seq,request_id}",
                                "link": "{title,url}"}}
+    if action == "whiteboard":
+        board = OpenBoard.model_validate(args)
+        state = scene_seed(board.elements)
+        package = await service.whiteboard_package()
+        identity = hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        reference = results.present(PresentMarkdown(title=board.title, markdown="Excalidraw"),
+            thread_id=thread_id, turn_id=turn_id, operation=f"whiteboard:create:{turn_id}:{identity}",
+            kind="presentation", payload={"package_id": package, "renderer": WHITEBOARD, "scene": state})
+        return {"ok": True, "saved": True, "result": reference, "display_requested": False}
+    if action == "whiteboard_step":
+        raise ValueError("whiteboard_step requires an active voice turn")
     if action == "draft":
         return {"ok": True, "draft_id": service.store.draft(Draft.model_validate(args), owner)}
     if action in {"prepare", "status", "cancel", "validate", "commit"}:

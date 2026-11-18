@@ -6,6 +6,7 @@ import zipfile
 from pydantic import Field
 
 from tlb_agent.voice.routes import require_token
+from tlb_agent.voice.models import VoiceError
 from tlb_agent.voice.results import ResultReference
 from .schema import StrictModel
 from .service import get_presentations
@@ -47,6 +48,8 @@ async def poll(request: InstanceRequest):
 async def report(request: ReportRequest):
     try:
         return get_presentations().report(request.lease_id, request.message)
+    except VoiceError as error:
+        raise HTTPException(error.status, detail={"message": error.message}) from error
     except (ValueError, OSError) as error:
         raise HTTPException(409, detail={"message": str(error)[:300]}) from error
 
@@ -70,6 +73,9 @@ async def export(request: ResultReference):
             for path in package.rglob("*"):
                 if path.is_file():
                     file.write(path, str(path.relative_to(package)))
+            if result.get("renderer"):
+                import json
+                file.writestr("scene.json", json.dumps(result["payload"]["scene"], ensure_ascii=False))
             file.writestr("README.txt", "Trilobite presentation package. Includes the immutable source, dependencies, runtime and manifest.\n"
                           "The entry uses a Presentation host MessageChannel; it is not a standalone website.\n")
         if output.tell() > 40 * 1024 * 1024:

@@ -49,7 +49,8 @@ class ResultDisplayAck(ResultDisplayRequest):
     shown: bool
 
 
-METADATA = "v.result_id,v.revision,v.kind,v.thread_id,v.turn_id,v.title,v.summary,v.created_at,r.deleted"
+METADATA = ("v.result_id,v.revision,v.kind,v.thread_id,v.turn_id,v.title,v.summary,v.created_at,r.deleted,"
+            "json_extract(v.payload, '$.renderer') AS renderer, json_extract(v.payload, '$.history_group') AS history_group")
 
 
 class ResultStore:
@@ -99,10 +100,12 @@ class ResultStore:
 
     @staticmethod
     def _metadata(row):
+        renderer = row["renderer"] if "renderer" in row.keys() else json.loads(row["payload"]).get("renderer")
         return {"result_id": row["result_id"], "revision": row["revision"], "kind": row["kind"],
                 "thread_id": row["thread_id"], "turn_id": row["turn_id"],
                 "title": row["title"], "summary": "" if row["deleted"] else row["summary"],
-                "created_at": row["created_at"], "status": "deleted" if row["deleted"] else "saved"}
+                "created_at": row["created_at"], "status": "deleted" if row["deleted"] else "saved",
+                **({"renderer": renderer} if renderer else {})}
 
     def present(self, args: PresentMarkdown, *, thread_id: str, turn_id: str, operation: str,
                 kind: str = "markdown", payload: dict | None = None):
@@ -155,7 +158,7 @@ class ResultStore:
             if thread_id is not None:
                 rows = conn.execute(f"SELECT {METADATA} FROM revisions v JOIN results r ON r.id=v.result_id WHERE thread_id=? ORDER BY created_at", (thread_id,)).fetchall()
                 # A card pins the last saved revision of this document in this turn.
-                grouped = {(r["turn_id"], r["result_id"]): r for r in rows}
+                grouped = {(r["turn_id"], r["result_id"], r["history_group"]): r for r in rows}
                 return [self._metadata(r) for r in grouped.values()]
             pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             rows = conn.execute(f"SELECT {METADATA} FROM revisions v JOIN results r ON r.id=v.result_id AND r.latest=v.revision WHERE r.deleted=0 AND (title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?", (pattern, pattern, limit)).fetchall()
@@ -166,7 +169,7 @@ class ResultStore:
             return []
         with self._connect() as conn:
             rows = conn.execute(f"SELECT {METADATA} FROM revisions v JOIN results r ON r.id=v.result_id ORDER BY created_at").fetchall()
-            grouped = {(r["thread_id"], r["turn_id"], r["result_id"]): r for r in rows}
+            grouped = {(r["thread_id"], r["turn_id"], r["result_id"], r["history_group"]): r for r in rows}
             return [self._metadata(row) for row in grouped.values()]
 
     def delete(self, result_id: str, revision: int):

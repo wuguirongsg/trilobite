@@ -684,6 +684,30 @@ class VoiceReadTools:
             elif not self.presentation_loaded:
                 return {"ok": False, "error": "load_presentation_first"}
             try:
+                if args["action"] == "whiteboard_step":
+                    from tlb_agent.presentations.service import get_presentations
+                    from tlb_agent.presentations.whiteboard import BoardStep
+
+                    step = BoardStep.model_validate(args["args"])
+                    speech = self.service.speech_replies.get(self.req.request_id)
+                    if speech is None:
+                        return {"ok": False, "error": "speech_unavailable"}
+                    presentations = get_presentations()
+                    lease = presentations.active_board(step.result_id, step.revision, self.req.request_id)
+                    step_key = "board-" + hashlib.sha256(f"{self.req.request_id}:{step.step_id}".encode()).hexdigest()
+                    receipt = await presentations.act(step.result_id, step.revision, step.operation, step.args,
+                        step.expected_state_seq, step_key, active_lease=lease,
+                        board_write=(step_key, self.req.thread_id or self.req.session_id,
+                                     f"{self.req.request_id}:assistant") if step.operation == "apply_scene_patch" else None)
+                    if not receipt.get("ok"):
+                        return receipt
+                    self.current()
+                    presentations.instance(lease)
+                    spoken = await speech.speak(step.text, step_key)
+                    presentations.instance(lease)
+                    return {"ok": spoken["playback_completed"], "playback_completed": spoken["playback_completed"],
+                            "state_seq": receipt["state_seq"], "result": receipt.get("result"),
+                            **({"error": "speech_incomplete"} if not spoken["playback_completed"] else {})}
                 return await operate(args["action"], args["args"],
                     owner=f"voice:{self.req.thread_id or self.req.session_id}",
                     thread_id=self.req.thread_id or self.req.session_id,
@@ -711,6 +735,7 @@ class VoiceReadTools:
                 return {"ok": False, "error": "result_deleted", "message": "这份文档已删除"}
             if name == "read_voice_result":
                 markdown = value.pop("markdown")
+                value["payload"].pop("scene", None)
                 end = args["offset"] + args["limit"]
                 return {"ok": True, "result": value, "markdown": markdown[args["offset"]:end],
                         "next_offset": end if end < len(markdown) else None}
