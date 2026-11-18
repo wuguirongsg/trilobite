@@ -28,6 +28,12 @@ const STATIC_LOCALES: Partial<Record<Locale, Dict>> = {
  */
 const LOCALE_LOADERS: Partial<Record<Locale, () => Promise<Dict>>> = {
   "zh-TW": () => import("./locales/zh-TW.json").then((m) => m.default as Dict),
+  "es-ES": () => import("./locales/es-ES.json").then((m) => m.default as Dict),
+  "fr-FR": () => import("./locales/fr-FR.json").then((m) => m.default as Dict),
+  "de-DE": () => import("./locales/de-DE.json").then((m) => m.default as Dict),
+  "pt-BR": () => import("./locales/pt-BR.json").then((m) => m.default as Dict),
+  "ja-JP": () => import("./locales/ja-JP.json").then((m) => m.default as Dict),
+  "ru-RU": () => import("./locales/ru-RU.json").then((m) => m.default as Dict),
 };
 
 const pendingLoads = new Map<Locale, Promise<void>>();

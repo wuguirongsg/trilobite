@@ -42,8 +42,28 @@ describe("语言检测", () => {
     }
   });
 
-  it("其他语言回退英文", () => {
-    for (const language of ["en-US", "ja-JP", "de-DE", "ru-RU", "fr-FR"]) {
+  it("日德法俄葡西按主标签映射到对应语言", () => {
+    const cases: Array<[string, string]> = [
+      ["ja-JP", "ja-JP"],
+      ["ja", "ja-JP"],
+      ["de-DE", "de-DE"],
+      ["de-AT", "de-DE"],
+      ["fr-FR", "fr-FR"],
+      ["fr-CA", "fr-FR"],
+      ["ru-RU", "ru-RU"],
+      ["es-ES", "es-ES"],
+      ["es-419", "es-ES"],
+      ["pt-BR", "pt-BR"],
+      ["pt-PT", "pt-BR"],
+    ];
+    for (const [language, expected] of cases) {
+      stubEnv({ language });
+      expect(detectInitialLocale()).toBe(expected);
+    }
+  });
+
+  it("未覆盖的语言回退英文", () => {
+    for (const language of ["ko-KR", "th-TH", "vi-VN", "xx"]) {
       stubEnv({ language });
       expect(detectInitialLocale()).toBe("en-US");
     }
@@ -59,10 +79,21 @@ describe("语言检测", () => {
     expect(detectInitialLocale()).toBe("zh-CN");
   });
 
-  it("支持列表含三语，isLocale 只认受支持值", () => {
-    expect(SUPPORTED_LOCALES).toEqual(["zh-CN", "zh-TW", "en-US"]);
+  it("支持列表含九语，isLocale 只认受支持值", () => {
+    expect(SUPPORTED_LOCALES).toEqual([
+      "zh-CN",
+      "zh-TW",
+      "en-US",
+      "es-ES",
+      "fr-FR",
+      "de-DE",
+      "pt-BR",
+      "ja-JP",
+      "ru-RU",
+    ]);
     expect(isLocale("zh-TW")).toBe(true);
-    expect(isLocale("fr-FR")).toBe(false);
+    expect(isLocale("fr-FR")).toBe(true);
+    expect(isLocale("ko-KR")).toBe(false);
     expect(isLocale(null)).toBe(false);
   });
 });
@@ -83,7 +114,8 @@ describe("语言包加载", () => {
     await loadLocale("zh-TW");
     expect(useI18n.getState().dicts["zh-TW"]).toBeTruthy();
     expect(useI18n.getState().t("nav.projects")).toBe("專案空間");
-    expect(useI18n.getState().t("settings.appearance.lang_zh")).toBe("簡體中文");
+    // 语言名一律用本族语，繁中包里 lang_zh 也写作「简体中文」，这里用日语名验证包真的加载了
+    expect(useI18n.getState().t("settings.appearance.lang_ja")).toBe("日本語");
     expect(useI18n.getState().t("settings.appearance.lang_zh_tw")).toBe("繁體中文");
   });
 

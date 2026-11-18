@@ -1,4 +1,4 @@
-{
+﻿{
   "pagination": {
     "total": "共 {{total}} 筆",
     "page_of": "第 {{page}}/{{pageCount}} 頁",
@@ -1826,8 +1826,9 @@
       "ui_font": "介面字型",
       "ui_font_size": "介面字號 (px)",
       "language": "介面語言",
-      "lang_zh": "簡體中文",
-      "lang_en": "English",      "lang_zh_tw": "繁體中文",
+      "lang_zh": "简体中文",
+      "lang_en": "English",
+      "lang_zh_tw": "繁體中文",
       "layout_style": "排版風格",
       "layout_style_modern": "現代社論",
       "layout_style_classic": "經典學術 (LaTeX)",
@@ -1901,7 +1902,13 @@
       "handwriting_streamline": "跟手程度",
       "handwriting_streamline_hint": "越低越跟手（適合精確繪圖），越高越平滑（適合流暢書寫）",
       "handwriting_text_jitter": "文字抖動強度",
-      "handwriting_text_jitter_hint": "控制手寫文字工具的字號、間距、基線的不規則波動幅度，0% 為工整排版，100% 為預設手寫感，可調更高更誇張"
+      "handwriting_text_jitter_hint": "控制手寫文字工具的字號、間距、基線的不規則波動幅度，0% 為工整排版，100% 為預設手寫感，可調更高更誇張",
+      "lang_es": "Español",
+      "lang_fr": "Français",
+      "lang_de": "Deutsch",
+      "lang_pt": "Português (Brasil)",
+      "lang_ja": "日本語",
+      "lang_ru": "Русский"
     },
     "search": {
       "title": "搜尋引擎",

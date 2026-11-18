@@ -1902,7 +1902,13 @@
       "handwriting_streamline": "Responsiveness",
       "handwriting_streamline_hint": "Lower = more responsive (precise), Higher = smoother (flowing).",
       "handwriting_text_jitter": "Text jitter intensity",
-      "handwriting_text_jitter_hint": "Controls how much the handwritten text tool varies font size, spacing, and baseline per character. 0% is perfectly uniform, 100% is the default handwriting feel, higher is more exaggerated."
+      "handwriting_text_jitter_hint": "Controls how much the handwritten text tool varies font size, spacing, and baseline per character. 0% is perfectly uniform, 100% is the default handwriting feel, higher is more exaggerated.",
+      "lang_es": "Español",
+      "lang_fr": "Français",
+      "lang_de": "Deutsch",
+      "lang_pt": "Português (Brasil)",
+      "lang_ja": "日本語",
+      "lang_ru": "Русский"
     },
     "search": {
       "title": "Search Engines",

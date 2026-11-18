@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Code2, Languages, Palette, Sparkles } from "lucide-react";
-import { useLocale, useSetLocale, useT, type I18nKey } from "../../i18n";
+import {
+  SUPPORTED_LOCALES,
+  useLocale,
+  useSetLocale,
+  useT,
+  type I18nKey,
+  type Locale,
+} from "../../i18n";
 import { PRESET_CORE_COLORS } from "../../lib/customAppearance";
 import {
   disableOptionalFont,
@@ -44,6 +51,19 @@ const A2UI_MODE_LABEL_KEYS = {
   content: "settings.appearance.a2ui_theme_content",
   app: "settings.appearance.a2ui_theme_app",
 } as const satisfies Record<"content" | "app", I18nKey>;
+
+/** 语言名一律用本族语显示，方便用户认出自己的语言。 */
+const LOCALE_LABEL_KEYS = {
+  "zh-CN": "settings.appearance.lang_zh",
+  "zh-TW": "settings.appearance.lang_zh_tw",
+  "en-US": "settings.appearance.lang_en",
+  "es-ES": "settings.appearance.lang_es",
+  "fr-FR": "settings.appearance.lang_fr",
+  "de-DE": "settings.appearance.lang_de",
+  "pt-BR": "settings.appearance.lang_pt",
+  "ja-JP": "settings.appearance.lang_ja",
+  "ru-RU": "settings.appearance.lang_ru",
+} as const satisfies Record<Locale, I18nKey>;
 
 /** 字段标签：整页统一，避免各块字号/颜色不一致。 */
 const fieldLabelClass = "text-2xs font-medium text-on-surface-variant/55";
@@ -511,16 +531,18 @@ export function SettingsAppearanceTab() {
         title={t("settings.appearance.group_language")}
         hint={t("settings.appearance.group_language_hint")}
       >
-        <SegmentedControl
+        <select
+          className={`${controlClass} max-w-xs`}
           value={locale}
-          options={[
-            { value: "zh-CN", label: t("settings.appearance.lang_zh") },
-            { value: "zh-TW", label: t("settings.appearance.lang_zh_tw") },
-            { value: "en-US", label: t("settings.appearance.lang_en") },
-          ]}
-          onChange={setLocale}
-          className="grid-cols-3 sm:max-w-md"
-        />
+          onChange={(e) => setLocale(e.target.value as Locale)}
+          aria-label={t("settings.appearance.group_language")}
+        >
+          {SUPPORTED_LOCALES.map((l) => (
+            <option key={l} value={l}>
+              {t(LOCALE_LABEL_KEYS[l])}
+            </option>
+          ))}
+        </select>
       </SectionCard>
 
       <SectionCard
