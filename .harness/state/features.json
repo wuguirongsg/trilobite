@@ -2986,6 +2986,16 @@
       "implementation_status": "experimental",
       "plan": ".harness/registry/decisions/2026-11-17-voice-user-response-wait.md",
       "note": "2026-11-17 用户授权实施，0.4.88→0.4.89；同轮回应回送、实际播完计时、动作屏障/历史拆段/等待显示及TTS分阶段超时/首包前重试/失败保留听取已接入。自动化与浏览器证据见docs/testing/2026-11-17-voice-user-response-wait.md；真实供应商、麦克风/原生播放器尚待验收，不标passes。"
+    },
+    {
+      "id": "feat-voice-context-budget",
+      "priority": "P1",
+      "description": "语音前台提示词精简、工具按需装载和执行上下文预算",
+      "acceptance": "首轮提示词和工具输入量下降，领域工具按请求加载并继续经过校验及审批。旧执行内容有界，保留回执、调用配对和范围核对，支持本轮分页回读。短问答、历史、项目、展示、逐步讲解及取消回归通过，并完成真实语音任务成功率和延迟对照。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/testing/2026-11-17-voice-context-budget-review.md"
     }
   ]
 }
