@@ -108,6 +108,7 @@ class _OneCallModel:
 
     def __init__(self):
         self.rounds = 0
+        self.inputs = []
 
     def bind_tools(self, schemas, **kwargs):
         return self
@@ -116,6 +117,7 @@ class _OneCallModel:
         return self._gen(messages)
 
     async def _gen(self, messages):
+        self.inputs.append(messages)
         self.rounds += 1
         if self.rounds == 1:
             yield AIMessageChunk(
@@ -159,9 +161,10 @@ def test_denied_call_does_not_execute_and_reports_auth_denied(tmp_path, monkeypa
             )
 
         messages = [SystemMessage(content=""), HumanMessage(content="现在几点")]
-        async for _ in react_text(req, service, _OneCallModel(), messages, emit_event=emit_event):
+        model = _OneCallModel()
+        async for _ in react_text(req, service, model, messages, emit_event=emit_event):
             pass
-        return events, messages
+        return events, model.inputs[-1]
 
     events, messages = run(exercise())
     assert events and events[0]["type"] == "auth_required"
@@ -189,9 +192,10 @@ def test_approved_call_executes(tmp_path, monkeypatch):
             )
 
         messages = [SystemMessage(content=""), HumanMessage(content="现在几点")]
-        async for _ in react_text(req, service, _OneCallModel(), messages, emit_event=emit_event):
+        model = _OneCallModel()
+        async for _ in react_text(req, service, model, messages, emit_event=emit_event):
             pass
-        return events, messages
+        return events, model.inputs[-1]
 
     events, messages = run(exercise())
     assert events and events[0]["type"] == "auth_required"

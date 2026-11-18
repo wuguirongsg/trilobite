@@ -1,12 +1,14 @@
 """前台长程工具循环不再因固定预算自动转交 B。"""
 import asyncio
+import json
 
-from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.voice import react
 from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.service import VoiceService
+from tlb_agent.voice.tool_context import ARCHIVE_CHARS, ARCHIVE_RECORDS, INDEX_CHARS, RECENT_CHARS, VoiceToolContext
 
 QUESTION = "帮我查全项目里所有语音工具的调用点"
 
@@ -117,3 +119,108 @@ def test_invalid_calls_detector():
     assert not react._invalid_calls([{"id": "x", "args": {}, "name": "current_time"}])
     # 已知工具的空参数按 schema 判定：read_file 必填 path，应判无效。
     assert react._invalid_calls([{"id": "x", "name": "read_file", "args": {}}])
+
+
+def test_large_draft_is_folded_with_receipt_and_readable_by_page(tmp_path, monkeypatch, caplog):
+    async def run():
+        service, req, _, messages, tools = setup(tmp_path, monkeypatch, [])
+        source = "MATH-SOURCE-" * 5000
+        draft_args = {"action": "draft", "args": {"files": {"index.html": source}}}
+
+        async def invoke(name, args, call_id):
+            tools.invoked.append(name)
+            if name == "load_presentation":
+                tools.presentation_loaded = True
+                return {"ok": True, "guidance": "验证再保存"}
+            if name == "presentation":
+                assert args == draft_args
+                return {"ok": True, "draft_id": "geometry-1"}
+            raise AssertionError(name)
+
+        monkeypatch.setattr(tools, "invoke", invoke)
+
+        class DraftModel:
+            def bind_tools(self, schemas, **kwargs):
+                self.names = {schema["function"]["name"] for schema in schemas}
+                return self
+
+            async def astream(self, model_input):
+                results = [m for m in model_input if isinstance(m, ToolMessage)]
+                assert not any(source in str(m) for m in model_input)
+                assert sum(len(str(m.content)) + len(str(getattr(m, "tool_calls", [])))
+                           for m in model_input[2:]) <= RECENT_CHARS + INDEX_CHARS + 1000
+                if not results:
+                    assert "presentation" not in self.names
+                    call = ("load_presentation", {}, "load")
+                elif "read_voice_tool_context" not in self.names:
+                    assert "presentation" in self.names
+                    call = ("presentation", draft_args, "draft")
+                elif results[-1].name != "read_voice_tool_context":
+                    entries = [line for m in model_input for line in m.content.splitlines()
+                               if line.startswith("{") and '"draft_id": "geometry-1"' in line]
+                    record_id = json.loads(entries[0])["record_id"]
+                    call = ("read_voice_tool_context", {"record_id": record_id, "field": "arguments"}, "read")
+                else:
+                    page = json.loads(results[-1].content)
+                    assert page["ok"] and page["next_offset"] == 4000 and "MATH-SOURCE-" in page["text"]
+                    paired = {call["id"] for m in model_input for call in getattr(m, "tool_calls", [])}
+                    assert paired == {result.tool_call_id for result in results}
+                    yield AIMessageChunk(content="图形草稿已准备。", usage_metadata={
+                        "input_tokens": 123, "output_tokens": 5, "total_tokens": 128,
+                        "input_token_details": {"cache_read": 70}})
+                    return
+                name, args, identity = call
+                yield AIMessageChunk(content="", tool_calls=[{"name": name, "args": args, "id": identity}])
+
+        assert await collect(react.react_text(req, service, DraftModel(), messages)) == ["图形草稿已准备。"]
+        assert tools.invoked == ["load_presentation", "presentation"]
+        assert "input_tokens=123 output_tokens=5 cache_read_tokens=70" in caplog.text
+        assert "MATH-SOURCE" not in caplog.text
+        await service.shutdown()
+
+    caplog.set_level("INFO", logger=react.__name__)
+    asyncio.run(run())
+
+
+def test_loading_pack_only_enables_tools_in_next_model_round_and_current_turn(tmp_path, monkeypatch):
+    async def run():
+        service, req, _, messages, tools = setup(tmp_path, monkeypatch, [])
+        load = {"name": "load_tool_pack", "args": {"pack": "tasks"}, "id": "pack"}
+        task = {"name": "b_task_status", "args": {}, "id": "task"}
+        llm = FakeLLM([[load, task], [task | {"id": "task-after-load"}], "查好了。"])
+        await collect(react.react_text(req, service, llm, messages))
+        refused = next(m for m in llm.seen[1] if isinstance(m, ToolMessage) and m.tool_call_id == "task")
+        assert json.loads(refused.content)["error"] == "tool_not_loaded"
+        assert tools.invoked == ["b_task_status"]
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, "new-turn", 2)
+        next_req = req.model_copy(update={"request_id": "new-turn", "turn_revision": 2})
+        llm = FakeLLM([[task], "请先加载任务工具。"])
+        await collect(react.react_text(next_req, service, llm, messages))
+        refused = next(m for m in llm.seen[1] if isinstance(m, ToolMessage))
+        assert json.loads(refused.content)["error"] == "tool_not_loaded"
+        assert tools.invoked == ["b_task_status"]
+        await service.shutdown()
+
+    asyncio.run(run())
+
+
+def test_context_keeps_receipt_but_requires_scope_recheck_and_drops_expired_records():
+    context = VoiceToolContext({"read_file"})
+    scoped = {"name": "query_status", "id": "file", "args": {"tool_task_id": "job-file"}}
+    context.append([scoped], [{"tool_name": "read_file", "tool_task_id": "job-file",
+                               "status": "succeeded", "result": "private-file" * 2000}])
+    record_id = context.records[0].record_id
+    model_messages, indexed, _ = context.model_messages()
+    assert indexed and "job-file" in model_messages[0].content
+    assert "private-file" not in model_messages[0].content
+    assert context.read(record_id, "result", 0)["error"] == "scope_recheck_required"
+    context.clear_project()
+    assert context.read(record_id, "result", 0)["error"] == "context_record_unavailable"
+    first_public = {"name": "inspect_screen", "id": "first", "args": {}}
+    context.append([first_public], [{"result": "first image"}])
+    public_id = context.records[0].record_id
+    for i in range(ARCHIVE_RECORDS):
+        context.append([first_public | {"id": str(i)}], [{"result": "evidence" * 4000}])
+    assert len(context.records) <= ARCHIVE_RECORDS and context.size <= ARCHIVE_CHARS
+    assert context.read(public_id, "result", 0)["error"] == "context_record_unavailable"
+    assert VoiceToolContext(set()).read(context.records[-1].record_id, "result", 0)["error"] == "context_record_unavailable"

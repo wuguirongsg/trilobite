@@ -14,6 +14,8 @@ STAGES = {
     "inspect_camera": ("识别画面", "Reading camera"),
     "read_image": ("识别图片", "Reading image"),
     "load_presentation": ("加载展示规范", "Loading guidance"),
+    "load_tool_pack": ("加载任务工具", "Loading tools"),
+    "read_voice_tool_context": ("回读本轮资料", "Reviewing earlier evidence"),
     "speak_text": ("讲解当前步骤", "Explaining"),
     "wait_for_user_response": ("等待你的回应", "Waiting for your reply"),
     "python_repl": ("执行计算", "Running calculation"),

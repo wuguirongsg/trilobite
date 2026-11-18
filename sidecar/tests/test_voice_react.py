@@ -61,7 +61,7 @@ def test_fragmented_structured_calls_are_validated_then_executed_without_speakin
         model = Model(planner)
         spoken = "".join([text async for text in react_text(req, service, model, messages())])
         assert spoken == "已经查到当前时间。" and "timezone" not in spoken and "PRIVATE" not in spoken
-        assert {s["function"]["name"] for s in model.schemas} >= {"list_dir", "read_file", "search_files", "web_search", "current_time", "readonly_shell"}
+        assert {s["function"]["name"] for s in model.schemas} == read_tools.VOICE_CORE_TOOLS
         assert len(service.tool_tasks.sessions["session"].jobs) == 1
         await service.shutdown()
     asyncio.run(exercise())
@@ -157,6 +157,9 @@ def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait
         monkeypatch.setattr(read_tools, "run_worker", worker)
         async def old_planner(history):
             if not any(isinstance(m, ToolMessage) for m in history):
+                pack = "files" if name in read_tools.FILE_TOOLS else "web"
+                yield call("load_tool_pack", {"pack": pack}, "pack")
+            elif not any(isinstance(m, ToolMessage) and m.name == name for m in history):
                 yield call(name, args, "slow")
             else:
                 status_spoken.set()

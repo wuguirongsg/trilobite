@@ -154,15 +154,15 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     queue is full. Only public speech enters TTS. Scoped sessions use the interruptible
     foreground tool loop; legacy requests keep their direct no-tool path.
     """
-    system = PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
-    history = await asyncio.to_thread(_history_block)
-    if history:
-        system = system + "\n\n" + history
-    if carry_over.strip():
-        # 新一段的头一轮才带交接：语音首字延迟敏感，这段只在跨段时多一次拼接，
-        # 不额外调用模型（抽取在 threads.carry_over_text 里是纯函数）。
-        system = system + "\n\n【上一段语音对话】以下是上一段对话的交接，用来自然接上话头。"
-        system += "它不是用户本轮说的话，也不要直接复述给用户：\n" + carry_over.strip()
+    foreground = bool(req.session_id) and notification_text is None
+    system = ""
+    if not foreground and notification_text is None:
+        system = PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
+        history = await asyncio.to_thread(_history_block)
+        if history:
+            system += "\n\n" + history
+        if carry_over.strip():
+            system += "\n\n【上一段语音对话交接，仅供参考】\n" + carry_over.strip()
     messages = [SystemMessage(content=system)] + [
         HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
         for m in req.messages
@@ -174,7 +174,6 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
-    foreground = bool(req.session_id) and notification_text is None
     started = time.monotonic()
     first_token_ms = None
     public_text_ms = None
@@ -238,11 +237,17 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         async def notice_text():
             yield SpeechFragment(notification_text)
 
+        def record_first_token():
+            nonlocal first_token_ms
+            if first_token_ms is None:
+                first_token_ms = int((time.monotonic() - started) * 1000)
+
         if notification_text is not None:
             stream = notice_text()
         elif req.session_id:
             from .react import react_text
-            stream = react_text(req, service, llm, messages, emit_event=emit_event, progress=progress)
+            stream = react_text(req, service, llm, messages, emit_event=emit_event, progress=progress,
+                                on_first_token=record_first_token, carry_over=carry_over)
         else:
             stream = plain_text()
         nonlocal speech, user_wait

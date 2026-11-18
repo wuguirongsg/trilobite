@@ -210,7 +210,7 @@ class ScriptedModel:
         self.rounds, self.inputs = iter(rounds), []
 
     def bind_tools(self, schemas, **kwargs):
-        assert "switch_project" in {s["function"]["name"] for s in schemas}
+        assert "load_tool_pack" in {s["function"]["name"] for s in schemas}
         return self
 
     async def astream(self, messages):
@@ -229,6 +229,7 @@ def test_real_react_switch_installs_rules_before_read_and_keeps_context_next_tur
         monkeypatch.setattr(react, "_history_block", lambda: "")
         try:
             model = ScriptedModel([
+                AIMessageChunk(content="", tool_calls=[call("load_tool_pack", {"pack": "files"}, "pack")]),
                 AIMessageChunk(content="", tool_calls=[call("switch_project", {"project_id": "a"}, "switch")]),
                 AIMessageChunk(content="", tool_calls=[call("read_file", {"path": "same.txt"}, "read")]),
                 AIMessageChunk(content="读取完成。"),
@@ -236,8 +237,8 @@ def test_real_react_switch_installs_rules_before_read_and_keeps_context_next_tur
             messages = [SystemMessage(content=""), HumanMessage(content="查看项目a")]
             text = "".join([f.text async for f in react.react_text(req, service, model, messages)])
             assert "读取完成" in text
-            assert "RULE-a" in model.inputs[1][0].content
-            results = [json.loads(m.content) for m in messages if isinstance(m, ToolMessage)]
+            assert "RULE-a" in model.inputs[2][0].content
+            results = [json.loads(m.content) for m in model.inputs[-1] if isinstance(m, ToolMessage)]
             assert any("project-a" in str(r) for r in results)
             service.tool_tasks.begin_turn("session", "companion-control", "turn2", 2)
             req2 = req.model_copy(update={"request_id": "turn2", "turn_revision": 2})
@@ -262,7 +263,7 @@ def test_mixed_switch_batch_executes_nothing_and_reports_paired_failures(tmp_pat
             ])
             messages = [SystemMessage(content=""), HumanMessage(content="切换并写入")]
             _ = [f async for f in react.react_text(req, service, model, messages)]
-            results = [json.loads(m.content) for m in messages if isinstance(m, ToolMessage)]
+            results = [json.loads(m.content) for m in model.inputs[-1] if isinstance(m, ToolMessage)]
             assert len(results) == 2 and all(r["error"] == "project_switch_requires_separate_call" for r in results)
             assert not calls and not tools.current().project_selected
             assert not (tmp_path / "WRONG").exists()
@@ -285,13 +286,15 @@ def test_approval_cannot_move_a_shell_write_to_new_ui_scope(tmp_path, monkeypatc
         monkeypatch.setattr(react, "_authorize", authorize)
         try:
             model = ScriptedModel([
+                AIMessageChunk(content="", tool_calls=[call("load_tool_pack", {"pack": "execution"}, "pack")]),
                 AIMessageChunk(content="", tool_calls=[call("shell_exec", {"command": "touch WRONG"}, "w")]),
                 AIMessageChunk(content="项目变化，没有执行。"),
             ])
             messages = [SystemMessage(content=""), HumanMessage(content="写文件")]
             _ = [f async for f in react.react_text(req, service, model, messages)]
             assert seen == [str(tmp_path)]
-            assert json.loads(next(m.content for m in messages if isinstance(m, ToolMessage)))["error"] == "scope_changed"
+            assert json.loads(next(m.content for m in model.inputs[-1]
+                                   if isinstance(m, ToolMessage) and m.name == "shell_exec"))["error"] == "scope_changed"
             assert not (tmp_path / "WRONG").exists() and not (tmp_path / "b/WRONG").exists()
         finally:
             await service.shutdown()
@@ -309,6 +312,8 @@ def test_selected_shell_write_uses_existing_full_approval_mode(tmp_path, monkeyp
         monkeypatch.setattr(approval, "prepare_run_mode", full)
         try:
             model = ScriptedModel([
+                AIMessageChunk(content="", tool_calls=[call("load_tool_pack", {"pack": "files"}, "files"),
+                                                      call("load_tool_pack", {"pack": "execution"}, "execution")]),
                 AIMessageChunk(content="", tool_calls=[call("switch_project", {"project_id": "b"}, "s")]),
                 AIMessageChunk(content="", tool_calls=[call("shell_exec", {"command": "echo approved > approved.txt"}, "w")]),
                 AIMessageChunk(content="已写入项目b。"),

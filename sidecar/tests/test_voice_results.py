@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from pydantic import ValidationError
 
 from tlb_agent.core.settings import AgentSettings
@@ -101,13 +101,16 @@ def test_real_tool_loop_saves_long_document_waits_for_receipt_and_only_speaks_su
             def bind_tools(self, *_args, **_kwargs):
                 return self
             async def astream(self, messages):
-                receipts = [m for m in messages if isinstance(m, ToolMessage)]
-                if not receipts:
+                indexed = [json.loads(line) for m in messages if isinstance(m, AIMessage)
+                           and isinstance(m.content, str) and m.content.startswith("本轮工具回执索引")
+                           for line in m.content.splitlines()[1:]]
+                if not indexed:
                     yield AIMessageChunk(content="", tool_calls=[{"name": "present_markdown", "args": {"title": "比较", "markdown": body}, "id": "doc", "type": "tool_call"}])
                 else:
-                    value = json.loads(receipts[-1].content)
+                    value = next(entry for entry in indexed if entry["tool"] == "present_markdown")
                     assert value["saved"] is True and value["shown"] is True
-                    assert body not in receipts[-1].content
+                    assert value["result_ref"]["revision"] == 1
+                    assert all(body not in str(message) for message in messages)
                     yield AIMessageChunk(content="我推荐第二种，完整比较放在旁边了。")
         async def emit(event):
             if event["type"] == "tool_progress":

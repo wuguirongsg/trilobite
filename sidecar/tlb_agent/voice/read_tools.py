@@ -207,7 +207,46 @@ PROJECT_CONTEXT_TOOLS = {"search_workspace_semantic"}
 LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
 
 
+class LoadVoiceToolPack(Arguments):
+    pack: Literal["web", "files", "app", "tasks", "history", "results", "vision", "knowledge", "execution"]
+
+
+class ReadVoiceToolContext(Arguments):
+    record_id: str = Field(min_length=1, max_length=48)
+    field: Literal["arguments", "result"] = "result"
+    offset: int = Field(default=0, ge=0)
+
+
+VOICE_CORE_TOOLS = frozenset({
+    "load_tool_pack", "load_presentation", "speak_text", "wait_for_user_response",
+    "present_markdown", "search_conversation_history", "web_search", "inspect_screen",
+    "current_time", "calculator", "query_status", "cancel_query",
+})
+VOICE_TOOL_PACKS = {
+    "web": ("网页正文、动态网页、公开JSON；核对新闻发布日期和天气城市/预报日期",
+            {"fetch_webpage", "playwright_browse", "fetch_json"}),
+    "files": ("项目选择、目录、文件与文档；跨项目先核对项目再单独切换",
+              {"list_projects", "switch_project", "list_dir", "read_file", "search_files",
+               "readonly_shell", "search_workspace_semantic"} | DOCUMENT_TOOLS),
+    "app": ("应用感知和明确要求的页面/文件/设置导航；unknown只查询，accepted只表示入队",
+            APP_READS | APP_ACTIONS),
+    "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
+              B_TOOLS | {"list_projects"}),
+    "history": ("回读命中原文；语音账本和主智能体历史分开，partial或缺索引应说明覆盖限制",
+                {"read_conversation_history"}),
+    "results": ("查找、回读、重开已有展示结果，适合延续讲解",
+                {"list_voice_results", "read_voice_result", "show_voice_result"}),
+    "vision": ("原始截图、摄像头、分析本地图片",
+               {"capture_screen", "capture_camera", "inspect_camera", "read_image"}),
+    "knowledge": ("离线知识库背景资料与文章",
+                  {"search_local_kb", "read_local_kb_article"}),
+    "execution": ("经审批执行Shell或Python；长构建按用户授权交B，Python文件操作用已核验绝对路径",
+                  {"shell_exec", "shell_exec_global", "python_repl"}),
+}
+
+
 ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserArgs,
+             "load_tool_pack": LoadVoiceToolPack, "read_voice_tool_context": ReadVoiceToolContext,
              "b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
              "present_markdown": PresentMarkdown, "list_voice_results": ListResults,
              "load_presentation": NoArguments, "presentation": PresentationRequest,
@@ -227,8 +266,13 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "load_tool_pack": "按本次任务加载更多语音工具，下一轮可用，可合并请求多个包。"
+                      + "；".join(f"{pack}：{detail}" for pack, (detail, _) in VOICE_TOOL_PACKS.items()),
+    "read_voice_tool_context": "分页回读本轮已折叠的工具参数或结果。用上下文摘要给出的record_id，按next_offset续读。"
+                               "它只返回已有资料，不重新执行工具；文件和应用现状仍须按当前范围重新核对。",
     "wait_for_user_response": "用户要求一步步确认、边演示边回应时使用。先讲当前一步，再调用本工具提出question；工具自己朗读问题，实际播完后等10或20秒（默认20秒），不要提前重复提问。返回responded时根据response_text决定：懂了/继续则下一步，没懂/提问则解释本步，停止则终止；timed_out按用户设定继续，但不代表已确认。不得用于权限或交易批准。同批后续工具会跳过，必须收到结果后重新决定，不预先执行下一步。",
-    "load_presentation": "需要图形、参数实验或交互页面时按需加载展示工具和编写规范。领域库由任务动态获取，不预装、不修改项目依赖；普通文字用present_markdown即可。",
+    "load_presentation": "需要图形、画布或交互页面时加载展示工具和规范。核对原题和图形约束，复用已知原题及已有页面。"
+                         "库由任务动态获取，不修改项目依赖或用shell安装；校验后保存并展示，画面和语音分别核对回执。",
     "presentation": "交互展示领域接口。先describe/draft再prepare/status/validate/commit/show；严格按加载的规范与回执执行。",
     "present_markdown": "保存完整Markdown并请求展示文档面板。长报告、表格、代码放markdown，语音只总结一到三句，不朗读正文。不需要选项目。新文档省略result_id和expected_revision；修改既有文档必须先读取版本再同时传这两项，旧版本仍可从原历史重开。返回saved只表示已保存，面板是否打开以展示回执为准。",
     "list_voice_results": "按标题或正文查找过去语音展示过的文档，返回ID、固定版本、摘要和来源对话；不需要项目，不会打开面板或恢复旧任务。",
@@ -296,10 +340,10 @@ def _blocked_shell_pattern(command: str) -> str | None:
 WEB_READ_TOOLS = {"fetch_webpage", "playwright_browse", "fetch_json"}
 
 
-def tool_schemas(include_presentation: bool = False) -> list[dict]:
+def tool_schemas(include_presentation: bool = False, *, names: frozenset[str] | None = None) -> list[dict]:
     return [{"type": "function", "function": {"name": name, "description": DESCRIPTIONS[name],
             "parameters": schema.model_json_schema()}} for name, schema in ARGUMENTS.items()
-            if name != "presentation" or include_presentation]
+            if (name in names if names is not None else name != "presentation" or include_presentation)]
 
 
 def _scope_roots(raw: str) -> tuple[str, ...]:
