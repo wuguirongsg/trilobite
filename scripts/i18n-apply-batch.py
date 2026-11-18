@@ -39,6 +39,35 @@ def set_path(data: dict, path: str, value: str) -> bool:
     return True
 
 
+def normalize(payload: dict, name: str) -> dict[str, dict[str, str]] | None:
+    """把两种批次格式统一成 {locale: {path: value}}。
+
+    紧凑格式（推荐，key 只写一次）：
+        {"keys": ["a.b", "c.d"], "es-ES": ["...", "..."], ...}
+    旧格式：
+        {"es-ES": {"a.b": "...", ...}, ...}
+    """
+    keys = payload.get("keys")
+    if isinstance(keys, list):
+        out: dict[str, dict[str, str]] = {}
+        for locale, values in payload.items():
+            if locale == "keys":
+                continue
+            if not isinstance(values, list) or len(values) != len(keys):
+                print(f"[FAIL] {name}: {locale} 值数组长度与 keys({len(keys)}) 不一致")
+                return None
+            out[locale] = dict(zip(keys, values))
+        return out
+
+    out = {}
+    for locale, pairs in payload.items():
+        if not isinstance(pairs, dict):
+            print(f"[FAIL] {name}: {locale} 既不是 keys 数组也不是对象")
+            return None
+        out[locale] = pairs
+    return out
+
+
 def main() -> int:
     check = "--check" in sys.argv
     files = sorted(BATCHES.glob("*.json"))
@@ -48,11 +77,10 @@ def main() -> int:
 
     merged: dict[str, dict[str, str]] = {}
     for f in files:
-        payload = json.loads(f.read_text(encoding="utf-8"))
-        for locale, pairs in payload.items():
-            if not isinstance(pairs, dict):
-                print(f"[FAIL] {f.name}: {locale} 不是对象")
-                return 1
+        normalized = normalize(json.loads(f.read_text(encoding="utf-8")), f.name)
+        if normalized is None:
+            return 1
+        for locale, pairs in normalized.items():
             merged.setdefault(locale, {}).update(pairs)
 
     failed = False
