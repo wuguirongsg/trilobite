@@ -2686,6 +2686,8 @@
   },
   "companion": {
     "presentation": {
+      "whiteboard": "白板",
+      "save_whiteboard": "儲存為新版本",
       "timeout": "交互內容載入超時，可以重試或從歷史重新開啟。",
       "failed": "交互內容暫時不可用",
       "ready": "可以開始交互，探索狀態會自動儲存",

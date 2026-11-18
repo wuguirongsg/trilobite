@@ -2686,6 +2686,8 @@
   },
   "companion": {
     "presentation": {
+      "whiteboard": "Whiteboard",
+      "save_whiteboard": "Save as new version",
       "timeout": "Loading timed out. Retry or reopen this result from history.",
       "failed": "Interactive content is unavailable",
       "ready": "Ready. Your exploration state is saved automatically.",
