@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 from contextlib import contextmanager, redirect_stdout
 
@@ -19,9 +18,8 @@ SKIP = {".git", "node_modules", "target", ".venv", "venv", "dist", "build", "__p
 SECRET = {".git", ".aws", ".ssh", ".codex", ".trilobite", ".trilobite-dev", "keychains"}
 PUBLIC_ERRORS = {"path_outside_scope", "protected_path", "not_a_directory", "not_a_regular_single_link_file",
                  "file_too_large", "directory_too_large_narrow_scope", "unknown_file_query",
-                 "unsupported_readonly_command", "unsupported_readonly_command_or_flags",
-                 "git_layout_unsupported_use_file_tools", "workspace_unavailable", "invalid_root",
-                 "file_queries_unsupported_on_this_platform", "readonly_shell_unsupported_on_this_platform",
+                 "workspace_unavailable", "invalid_root",
+                 "file_queries_unsupported_on_this_platform",
                  "gitignore_unreadable", "invalid_public_url", "public_url_required", "json_fetch_failed",
                  "webpage_fetch_failed", "browser_fetch_failed", "webpage_empty"}
 
@@ -167,33 +165,6 @@ def file_query(name: str, args: dict, root: Path) -> dict:
             "truncated": bool(stack) or scanned >= 2500 or budget <= 0 or len(matches) >= args["limit"]}
 
 
-def shell_argv(argv: list[str], root: Path) -> list[str]:
-    # Only fixed system executables. Unknown flags, revisions, scripts and path
-    # operands cannot reach the executable. Dedicated tools handle file reads.
-    if argv == ["pwd"] and Path("/bin/pwd").is_file():
-        return ["/bin/pwd"]
-    if not argv or argv[0] != "git" or len(argv) < 2 or not Path("/usr/bin/git").is_file():
-        raise ValueError("unsupported_readonly_command")
-    gitdir = root / ".git"
-    if not gitdir.is_dir() or gitdir.is_symlink() or (gitdir / "commondir").exists() or (gitdir / "objects/info/alternates").exists():
-        raise ValueError("git_layout_unsupported_use_file_tools")
-    # Do not follow internal Git links to another project/credential location.
-    for part in (gitdir / "config", gitdir / "objects", gitdir / "refs", gitdir / "HEAD"):
-        if part.is_symlink():
-            raise ValueError("git_layout_unsupported_use_file_tools")
-    command, flags = argv[1], argv[2:]
-    prefix = ["/usr/bin/git", "--no-pager", "--no-optional-locks", "--no-replace-objects",
-              f"--git-dir={gitdir}", f"--work-tree={root}",
-              "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null"]
-    if command == "status" and all(f in {"--short", "--branch"} for f in flags):
-        return prefix + ["status", "--short", "--untracked-files=normal", "--ignore-submodules=all", *flags]
-    if command == "diff" and all(f in {"--stat", "--name-only", "--cached"} for f in flags):
-        return prefix + ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", *(flags or ["--stat"])]
-    if command == "log" and (not flags or len(flags) == 2 and flags[0] == "-n" and flags[1].isdigit() and 1 <= int(flags[1]) <= 10):
-        return prefix + ["log", "--no-show-signature", "--format=%h %s", "-n", flags[1] if flags else "5"]
-    raise ValueError("unsupported_readonly_command_or_flags")
-
-
 def perform(name: str, args: dict, root: Path | None, *, project_id: str | None = None) -> dict:
     from tlb_agent.voice.read_tools import DOCUMENT_TOOLS, LOCAL_CONTEXT_TOOLS
     if name in DOCUMENT_TOOLS | LOCAL_CONTEXT_TOOLS:
@@ -211,18 +182,6 @@ def perform(name: str, args: dict, root: Path | None, *, project_id: str | None 
             return read_web(name, args)
     if root is None:
         raise ValueError("workspace_unavailable")
-    if name == "readonly_shell":
-        if os.name != "posix":
-            raise ValueError("readonly_shell_unsupported_on_this_platform")
-        with subprocess.Popen(shell_argv(args["argv"], root), cwd=root, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
-            output, total = bytearray(), 0
-            while chunk := proc.stdout.read(8192):
-                total += len(chunk)
-                output.extend(chunk[:max(0, 12000 - len(output))])
-            proc.wait()
-            return {"exit_code": proc.returncode, "output": output.decode("utf-8", errors="replace"),
-                    "truncated": total > len(output)}
     return file_query(name, args, root)
 
 

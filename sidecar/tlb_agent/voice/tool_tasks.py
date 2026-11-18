@@ -65,6 +65,8 @@ class QuerySession:
     closer: asyncio.Task | None = None
     project_selected: bool = False
     project_context: str = ""
+    # A disconnected reply cannot prove an external action never ran.
+    mcp_unsettled: set[str] = field(default_factory=set)
 
 
 class VoiceToolTasks:

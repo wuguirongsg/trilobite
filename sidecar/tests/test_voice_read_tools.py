@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
@@ -11,7 +10,7 @@ from tlb_agent.core.settings import AgentSettings
 from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice import read_tools
-from tlb_agent.voice.query_worker import file_query, shell_argv
+from tlb_agent.voice.query_worker import file_query
 
 
 def setup(tmp_path, monkeypatch):
@@ -96,35 +95,11 @@ def test_long_lines_expose_a_continuation_cursor_instead_of_silently_losing_text
     assert found == body
 
 
-@pytest.mark.parametrize("argv", [["sh", "-c", "echo x"], ["git", "reset", "--hard"], ["git", "diff", "--output=changed"],
-                                 ["git", "-c", "core.pager=sh", "log"], ["git", "log", "--all"],
-                                 ["git", "status", ";touch x"], ["python", "-c", "print(1)"]])
-def test_readonly_shell_rejects_writes_scripts_revisions_and_unknown_flags(tmp_path, argv):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    with pytest.raises(ValueError):
-        shell_argv(argv, tmp_path.resolve())
-
-
-@pytest.mark.skipif(os.name != "posix", reason="fixed system executables currently require POSIX")
-def test_real_readonly_git_and_pwd_leave_worktree_unchanged(tmp_path, monkeypatch):
-    async def exercise():
-        root, service, tools = setup(tmp_path, monkeypatch)
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / "file.txt").write_text("original")
-        subprocess.run(["git", "-C", str(root), "add", "file.txt"], check=True)
-        subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                        "commit", "-qm", "fixture"], check=True)
-        (root / "file.txt").write_text("changed")
-        index_before = (root / ".git/index").read_bytes()
-        for i, argv in enumerate((["pwd"], ["git", "status"], ["git", "diff"], ["git", "log", "-n", "1"])):
-            result = await completed(tools, "readonly_shell", {"argv": argv}, str(i))
-            data = json.loads(result["result"])
-            assert data["ok"] and data["data"]["exit_code"] == 0
-        assert (root / "file.txt").read_text() == "changed"
-        assert (root / ".git/index").read_bytes() == index_before
-        assert subprocess.check_output(["git", "-C", str(root), "diff", "--name-only"], text=True).strip() == "file.txt"
-        await service.shutdown()
-    asyncio.run(exercise())
+def test_voice_keeps_only_the_existing_shell_tools():
+    names = {schema["function"]["name"] for schema in read_tools.tool_schemas()}
+    assert "readonly_shell" not in names
+    assert {"shell_exec", "shell_exec_global"} <= names
+    assert "readonly_shell" not in read_tools.ARGUMENTS
 
 
 def test_clock_and_web_queries_use_typed_arguments_and_minimal_worker_credentials(tmp_path, monkeypatch):
@@ -148,7 +123,7 @@ def test_clock_and_web_queries_use_typed_arguments_and_minimal_worker_credential
     assert "TLB_HOST_TOKEN" not in read_tools.worker_environment(settings, "web_search")
     assert "TLB_API_KEY" not in read_tools.worker_environment(settings, "web_search")
     assert read_tools.worker_environment(settings, "web_search")["TLB_TAVILY_API_KEY"] == "web-only"
-    assert "TLB_TAVILY_API_KEY" not in read_tools.worker_environment(settings, "readonly_shell")
+    assert "TLB_TAVILY_API_KEY" not in read_tools.worker_environment(settings, "read_file")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker currently requires POSIX")

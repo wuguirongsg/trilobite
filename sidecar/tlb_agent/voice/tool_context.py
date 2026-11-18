@@ -23,7 +23,7 @@ _RECEIPT_FIELDS = (
     "playback_id", "response_text", "confirmed", "wait_id", "handle", "task_id", "project_id",
     "source", "fetched_at", "cached", "next_offset", "next_line", "next_char_offset", "truncated",
     "partial", "index_ready", "exit_code", "requires_followup", "expected_revision", "next_task_offset",
-    "next_reply_offset", "scope_revision", "skipped", "failed_checks", "url",
+    "next_reply_offset", "scope_revision", "skipped", "failed_checks", "url", "tool_ref",
 )
 _ARG_FIELDS = ("action", "draft_id", "result_id", "revision", "title", "project_id", "segment_id", "view")
 

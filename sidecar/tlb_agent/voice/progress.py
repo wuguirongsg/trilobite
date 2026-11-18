@@ -16,6 +16,8 @@ STAGES = {
     "load_presentation": ("加载展示规范", "Loading guidance"),
     "load_tool_pack": ("加载任务工具", "Loading tools"),
     "read_voice_tool_context": ("回读本轮资料", "Reviewing earlier evidence"),
+    "list_mcp_tools": ("查找 MCP 工具", "Finding MCP tools"),
+    "call_mcp_tool": ("调用 MCP 服务", "Calling an MCP service"),
     "speak_text": ("讲解当前步骤", "Explaining"),
     "wait_for_user_response": ("等待你的回应", "Waiting for your reply"),
     "python_repl": ("执行计算", "Running calculation"),

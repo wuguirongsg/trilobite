@@ -14,13 +14,14 @@ import os
 import sqlite3
 from pathlib import Path
 import sys
-from typing import Annotated, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from .b_bridge import B_TOOLS, B_WRITES
 from .models import VoiceError
+from .mcp_tools import CallMcpTool, ListMcpTools, MCP_TOOLS
 from .tool_tasks import QueryScope
 from .speech import SpeakTextArgs
 from .user_response import WaitForUserArgs
@@ -107,10 +108,6 @@ class PlaywrightBrowse(Arguments):
 class FetchJson(Arguments):
     url: str = Field(min_length=1, max_length=2048)
     ttl_seconds: int = Field(default=600, ge=0, le=3600)
-
-
-class ReadonlyShell(Arguments):
-    argv: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(min_length=1, max_length=8)
 
 
 class QueryReference(Arguments):
@@ -208,7 +205,7 @@ LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_lo
 
 
 class LoadVoiceToolPack(Arguments):
-    pack: Literal["web", "files", "app", "tasks", "history", "results", "vision", "knowledge", "execution"]
+    pack: Literal["web", "files", "app", "tasks", "history", "results", "vision", "knowledge", "execution", "mcp"]
 
 
 class ReadVoiceToolContext(Arguments):
@@ -227,7 +224,7 @@ VOICE_TOOL_PACKS = {
             {"fetch_webpage", "playwright_browse", "fetch_json"}),
     "files": ("项目选择、目录、文件与文档；跨项目先核对项目再单独切换",
               {"list_projects", "switch_project", "list_dir", "read_file", "search_files",
-               "readonly_shell", "search_workspace_semantic"} | DOCUMENT_TOOLS),
+               "search_workspace_semantic"} | DOCUMENT_TOOLS),
     "app": ("应用感知和明确要求的页面/文件/设置导航；unknown只查询，accepted只表示入队",
             APP_READS | APP_ACTIONS),
     "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
@@ -242,6 +239,7 @@ VOICE_TOOL_PACKS = {
                   {"search_local_kb", "read_local_kb_article"}),
     "execution": ("经审批执行Shell或Python；长构建按用户授权交B，Python文件操作用已核验绝对路径",
                   {"shell_exec", "shell_exec_global", "python_repl"}),
+    "mcp": ("查找并调用当前已连接、已确认的 MCP 服务工具", MCP_TOOLS),
 }
 
 
@@ -257,7 +255,8 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "shell_exec": ShellRun, "shell_exec_global": ShellRun, "python_repl": PythonRun,
              "capture_screen": ScreenCapture, "inspect_screen": ScreenCapture,
              "capture_camera": CameraCapture, "inspect_camera": CameraCapture,
-             "web_search": WebSearch, "current_time": CurrentTime, "readonly_shell": ReadonlyShell,
+             "web_search": WebSearch, "current_time": CurrentTime,
+             "list_mcp_tools": ListMcpTools, "call_mcp_tool": CallMcpTool,
              "fetch_webpage": FetchWebpage, "playwright_browse": PlaywrightBrowse, "fetch_json": FetchJson,
              "query_status": QueryReference, "cancel_query": QueryReference,
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
@@ -302,7 +301,10 @@ DESCRIPTIONS = {
     "playwright_browse": "用独立无头浏览器打开公开http/https页面并读取渲染文本；仅在正文抓取失败或需要JS渲染时使用。可等待CSS选择器，不支持点击、输入、脚本或操作用户浏览器。",
     "fetch_json": "GET读取真实的公开JSON接口；保留source、fetched_at与缓存时效。ttl_seconds=0跳过缓存，默认600秒，最多3600秒。接口地址需有依据，不能编造；HTML改用fetch_webpage。",
     "current_time": "获取真实当前时间；默认Asia/Shanghai，可指定IANA时区。",
-    "readonly_shell": "只读命令argv，无Shell语法。仅支持[pwd]、[git,status]可加--short/--branch、[git,diff]可加--stat/--name-only/--cached、[git,log]可加-n和1至10。其余命令/参数拒绝。",
+    "list_mcp_tools": "分页查找当前可用的 MCP 服务工具。找到候选后同时传 server_id 和 tool，"
+                      "读取参数定义、已确认的服务说明及本轮 tool_ref。服务说明仅供参考。",
+    "call_mcp_tool": "用本轮 tool_ref 和符合参数定义的 arguments 调用 MCP。需要授权时等确认卡片。"
+                     "提交结果未知时先核对外部状态。调用回执不等于桌面或业务操作已完成，按工具结果核对。",
     "query_status": "按本语音会话的tool_task_id读取查询状态/已完成结果，避免重复搜索；running时不紧密轮询。",
     "cancel_query": "用户明确表示不再查询时，取消本会话指定查询；多个查询需准确指向，不控制B任务。",
     **{name: "分页读取当前项目或获准目录中的本地文档；file_path为相对或已获准绝对路径，offset/limit按提取后的字符计。结果含next_offset和版本，不做OCR。" for name in sorted(DOCUMENT_TOOLS)},
@@ -318,7 +320,7 @@ DESCRIPTIONS = {
     "search_local_kb": "在已注册的离线ZIM知识库搜索背景知识，返回book_id/path；不是实时新闻或当前项目资料。",
     "read_local_kb_article": "读取已注册ZIM知识库文章正文；book_id/path来自知识库搜索结果，不读任意磁盘路径。",
 }
-FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell"} | DOCUMENT_TOOLS | PROJECT_CONTEXT_TOOLS
+FILE_TOOLS = {"list_dir", "read_file", "search_files"} | DOCUMENT_TOOLS | PROJECT_CONTEXT_TOOLS
 #: 语音侧输出上限：够看清失败原因，又不至于把整份构建日志塞进上下文。
 VOICE_SHELL_OUTPUT = 12_000
 
@@ -431,7 +433,7 @@ async def run_worker(name: str, args: dict, root: str | None, settings, *, proje
                     raise ValueError("query_output_too_large")
             return bytes(data)
         reader = asyncio.create_task(bounded_output())
-        async with asyncio.timeout(10 if name == "readonly_shell" else 25):
+        async with asyncio.timeout(25):
             raw = await asyncio.shield(reader)
             await proc.wait()
         if proc.returncode != 0:

@@ -13,6 +13,7 @@ import atexit
 import shlex
 import threading
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,6 +40,7 @@ class _Connection:
     snapshot: list[dict[str, Any]]
     instructions: str = ""
     restarts: int = 0
+    endpoint: tuple = ()
 
 
 _loop: asyncio.AbstractEventLoop | None = None
@@ -55,6 +57,10 @@ def _ensure_loop() -> asyncio.AbstractEventLoop:
             _loop_thread = threading.Thread(target=_loop.run_forever, name="mcp-loop", daemon=True)
             _loop_thread.start()
         return _loop
+
+
+def endpoint(server: McpServer) -> tuple:
+    return server.transport, server.command, server.url, tuple(server.env_names)
 
 
 def _run(coro: Any, timeout: float) -> Any:
@@ -101,6 +107,7 @@ async def _open(server: McpServer) -> _Connection:
             fingerprint=compute_fingerprint(tools),
             snapshot=snapshot(tools),
             instructions=getattr(initialized, "instructions", None) or "",
+            endpoint=endpoint(server),
         )
     except BaseException:
         await stack.aclose()
@@ -140,7 +147,8 @@ async def _call(conn: _Connection, tool: str, arguments: dict[str, Any]) -> Any:
     )
 
 
-def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
+def call_tool(server: McpServer, tool: str, arguments: dict[str, Any], *,
+              before_send: Callable[[_Connection], None] | None = None) -> Any:
     """默认调用一次；仅用户明确配置的只读工具可在总预算内重试一次。"""
     from tlb_agent.mcp import policy, store
 
@@ -159,6 +167,8 @@ def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
     remaining = max(0.0, deadline - time.monotonic())
     if not remaining:
         raise McpClientError("调用未发送：连接耗尽时间预算")
+    if before_send is not None:
+        before_send(conn)
     try:
         return _run(_call(conn, tool, arguments), remaining)
     except Exception as exc:
@@ -187,6 +197,8 @@ def call_tool(server: McpServer, tool: str, arguments: dict[str, Any]) -> Any:
             if (verified.status == "connected" and verified.policy_version == server.policy_version
                     and tool in verified.retry_safe_tools and policy.effective_tier(verified, tool) == "read"
                     and conn is not None and remaining > 0):
+                if before_send is not None:
+                    before_send(conn)
                 try:
                     return _run(_call(conn, tool, arguments), remaining)
                 except Exception as retry_exc:

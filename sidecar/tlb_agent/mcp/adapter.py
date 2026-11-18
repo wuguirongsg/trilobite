@@ -61,7 +61,7 @@ def _extract_text(result: Any, server_id: str = "") -> str:
     return "\n".join(parts)
 
 
-def _instructions_digest(instructions: str) -> str:
+def instructions_digest(instructions: str) -> str:
     return "sha256:" + hashlib.sha256(instructions.encode("utf-8")).hexdigest()
 
 
@@ -81,6 +81,11 @@ def _truncate(server_id: str, text: str) -> str:
         text[:MAX_OUTPUT_CHARS]
         + f"\n\n…[输出已截断，共 {len(text)} 字符；完整输出见 {full}]"
     )
+
+
+def render_result(server_id: str, result: Any) -> str:
+    """The same bounded text and artifact handling for chat and voice."""
+    return _truncate(server_id, _extract_text(result, server_id))
 
 
 _TOOL_INDEX: dict[str, tuple[str, str]] = {}  # 适配后工具名 → (server_id, 原始工具名)
@@ -164,12 +169,12 @@ def _make_tool(server: McpServer, mcp_tool: Any) -> StructuredTool:
         except client.McpClientError as exc:
             policy.audit(server.id, tool_name, tier, "allow", "error", arg_names, str(exc))
             raise ToolException(f"MCP 调用失败：{exc}") from exc
-        text = _extract_text(result, server.id)
         is_error = bool(getattr(result, "isError", False))
         policy.audit(server.id, tool_name, tier, "allow", "error" if is_error else "ok", arg_names)
+        text = render_result(server.id, result)
         if is_error:
-            raise ToolException(f"MCP 服务返回错误：{_truncate(server.id, text)}")
-        return _truncate(server.id, text)
+            raise ToolException(f"MCP 服务返回错误：{text}")
+        return text
 
     return StructuredTool(
         name=_tool_name(server, tool_name),
@@ -188,7 +193,7 @@ def build_pack(server: McpServer) -> ToolPack | None:
     tools: list[BaseTool] = [_make_tool(server, t) for t in conn.tools]
     instructions = getattr(conn, "instructions", "") or ""
     # 升级前的旧服务未确认过说明；保持工具可用，但不把未审核说明送入模型。
-    if server.instructions_digest != _instructions_digest(instructions):
+    if server.instructions_digest != instructions_digest(instructions):
         instructions = ""
     if instructions:
         instructions = instructions[:MAX_INSTRUCTIONS_CHARS]
@@ -225,7 +230,7 @@ def connect_verified(server_id: str) -> McpServer:
     except client.McpClientError as exc:
         return store.set_status(server_id, "failed", str(exc))
     instructions = getattr(conn, "instructions", "") or ""
-    digest = _instructions_digest(instructions)
+    digest = instructions_digest(instructions)
     if not server.fingerprint:
         return store.update_server(
             server_id,
@@ -295,9 +300,9 @@ def confirm_fingerprint(server_id: str) -> McpServer:
             raise ValueError(f"重新连接失败：{exc}") from exc
     instructions = getattr(conn, "instructions", "") or ""
     if (conn.fingerprint != server.pending_fingerprint
-            or _instructions_digest(instructions) != (server.pending_instructions_digest or _instructions_digest(""))):
+            or instructions_digest(instructions) != (server.pending_instructions_digest or instructions_digest(""))):
         diff = diff_tools(server.tool_snapshot, conn.tools)
-        if _instructions_digest(instructions) != server.instructions_digest:
+        if instructions_digest(instructions) != server.instructions_digest:
             diff["instructions_changed"] = ["instructions"]
         store.update_server(
             server_id,
@@ -306,7 +311,7 @@ def confirm_fingerprint(server_id: str) -> McpServer:
             pending_snapshot=conn.snapshot,
             pending_diff=diff,
             pending_instructions=instructions[:MAX_INSTRUCTIONS_CHARS],
-            pending_instructions_digest=_instructions_digest(instructions),
+            pending_instructions_digest=instructions_digest(instructions),
         )
         raise ValueError("工具列表或说明在确认前又发生变化，请重新查看差异后确认")
     return store.update_server(
@@ -320,7 +325,7 @@ def confirm_fingerprint(server_id: str) -> McpServer:
         pending_fingerprint="",
         pending_snapshot=[],
         pending_diff={},
-        instructions_digest=_instructions_digest(getattr(conn, "instructions", "") or ""),
+        instructions_digest=instructions_digest(getattr(conn, "instructions", "") or ""),
         pending_instructions="",
         pending_instructions_digest="",
         last_error="",

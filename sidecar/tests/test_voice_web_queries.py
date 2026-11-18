@@ -124,7 +124,7 @@ def test_worker_only_inherits_transport_browser_discovery_and_correct_cache_root
         assert env["HTTPS_PROXY"] == "http://proxy.example:8080"
         assert not {"TLB_HOST_TOKEN", "TLB_API_KEY", "TLB_TAVILY_API_KEY"} & env.keys()
     assert read_tools.worker_environment(settings, "fetch_json")["TRILOBITE_DATA_DIR"] == str(tmp_path / "override")
-    assert "PLAYWRIGHT_BROWSERS_PATH" not in read_tools.worker_environment(settings, "readonly_shell")
+    assert "PLAYWRIGHT_BROWSERS_PATH" not in read_tools.worker_environment(settings, "read_file")
 
 
 def test_real_worker_returns_public_failure_code_without_echoing_url_or_credentials(tmp_path):
