@@ -67,3 +67,18 @@
     animation: none;
   }
 }
+
+
+/* 标题栏的伙伴入口：空闲时与相邻的搜索 / 设置图标同为深灰，
+ * 只有活跃（有运行中的任务或语音会话）才恢复彩色。
+ * 图标是打包的彩色 SVG，只能用 filter 去饱和 —— 改 fill 会连带破坏
+ * data-active 控制的眨眼与脚部动效。 */
+.titlebar-companion-mascot[data-active="false"] {
+  filter: grayscale(1) brightness(0.62);
+  opacity: 0.72;
+  transition: filter 160ms ease, opacity 160ms ease;
+}
+
+.titlebar-companion-mascot[data-active="false"]:hover {
+  opacity: 0.95;
+}

@@ -139,12 +139,12 @@ export function ArtifactPanel({ changes }: { changes: FileChange[] }) {
                   </span>
                 </button>
                 {file.created && (
-                  <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] text-primary">
+                  <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                     {t("agent.artifacts.created")}
                   </span>
                 )}
                 {file.writes > 1 && (
-                  <span className="shrink-0 text-[9px] text-on-surface-variant/60">
+                  <span className="shrink-0 text-[10px] text-on-surface-variant/60">
                     {t("agent.artifacts.writes", { count: file.writes })}
                   </span>
                 )}

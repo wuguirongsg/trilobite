@@ -159,7 +159,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
           )}
           {Object.keys(tc.input ?? {}).length > 0 && (
             <div>
-              <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/40 mb-1">
+              <div className="text-[10px] font-medium tracking-widest text-on-surface-variant/40 mb-1">
                 {t("agent.tools.input")}
               </div>
               <pre className="bg-surface-container rounded p-2 text-[10px] leading-relaxed text-on-surface/80 overflow-x-auto whitespace-pre-wrap break-all max-h-32 font-mono">
@@ -169,7 +169,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
           )}
           {tc.output !== undefined && (
             <div>
-              <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/40 mb-1">
+              <div className="text-[10px] font-medium tracking-widest text-on-surface-variant/40 mb-1">
                 {t("agent.tools.output")}
               </div>
               <div className="text-[11px] leading-relaxed text-on-surface/80 whitespace-pre-wrap break-words max-h-48 overflow-y-auto font-mono">

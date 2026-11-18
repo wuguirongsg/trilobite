@@ -231,7 +231,7 @@ export function ProcessFold({
           <ListChecks size={12} className={`shrink-0 ${tone.accent}`} />
           <span className={`shrink-0 ${tone.accent}`}>{t("agent.process.label")}</span>
           {badge && (
-            <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-normal ${tone.badge}`}>
+            <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-normal ${tone.badge}`}>
               {badge}
             </span>
           )}

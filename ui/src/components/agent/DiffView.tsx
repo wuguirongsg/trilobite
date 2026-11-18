@@ -113,7 +113,7 @@ function HunkRows({ file, hunkIndex }: { file: FileDisplay; hunkIndex: number })
     <>
       {showHeader && (
         <tr>
-          <td colSpan={3} className="px-2 py-0.5 text-[9px] text-on-surface-variant/50 bg-surface-container/60 select-none">
+          <td colSpan={3} className="px-2 py-0.5 text-[10px] text-on-surface-variant/50 bg-surface-container/60 select-none">
             {hunk.header || (file.created ? t("agent.diff.new_file") : t("agent.diff.full_overwrite"))}
           </td>
         </tr>

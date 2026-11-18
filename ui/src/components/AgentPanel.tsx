@@ -1000,7 +1000,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
               {/* 欢迎区 */}
               <div className="text-center space-y-3">
-                <div className="w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mx-auto">
+                <div className="w-14 h-14 flex items-center justify-center mx-auto">
                   <AgentMascotIcon size={48} />
                 </div>
                 <h1 className="text-[26px] font-bold text-on-surface tracking-tight">
@@ -1014,7 +1014,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
                     {effectiveModel.provider} · {effectiveModel.model}
                     {convLlmOverride && (
-                      <span className="ml-0.5 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight">
+                      <span className="ml-0.5 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[10px] font-medium tracking-tight">
                         {t("topbar.conv_model_bound")}
                       </span>
                     )}
@@ -1148,7 +1148,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       {effectiveModel.provider} · {effectiveModel.model}
                       {convLlmOverride && (
                         <span
-                          className="ml-1 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight"
+                          className="ml-1 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[10px] font-medium tracking-tight"
                           title={t("topbar.conv_model_tooltip")}
                         >
                           {t("topbar.conv_model_bound")}

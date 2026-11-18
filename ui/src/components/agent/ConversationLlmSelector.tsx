@@ -110,7 +110,7 @@ export function ConversationLlmSelector({
           {effectiveModel || t("topbar.llm_unknown")}
         </span>
         {convLlm && (
-          <span className="text-[9px] px-1 rounded bg-secondary/15 text-secondary border border-secondary/30">
+          <span className="text-[10px] px-1 rounded bg-secondary/15 text-secondary border border-secondary/30">
             conv
           </span>
         )}
@@ -142,7 +142,7 @@ export function ConversationLlmSelector({
                 >
                   <span>{entry.provider}</span>
                   {disabled && (
-                    <span className="text-[9px] text-error/80">{t("topbar.llm_no_key")}</span>
+                    <span className="text-[10px] text-error/80">{t("topbar.llm_no_key")}</span>
                   )}
                 </div>
                 {models.map((model) => {

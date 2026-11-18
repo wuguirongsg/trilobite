@@ -304,7 +304,7 @@ export default function AppTitleBar() {
             <span className="text-on-surface font-medium ml-1.5 truncate max-w-[200px]">
               {currentFilePath ? currentFilePath.split("/").pop() : "AGENTS.md"}
             </span>
-            <span className="ml-2.5 text-[9px] px-1.5 py-0.5 rounded bg-secondary/10 text-secondary border border-secondary/30 font-medium tracking-tight">
+            <span className="ml-2.5 text-[10px] px-1.5 py-0.5 rounded bg-secondary/10 text-secondary border border-secondary/30 font-medium tracking-tight">
               AUTONOMOUS
             </span>
           </div>
@@ -383,7 +383,12 @@ export default function AppTitleBar() {
                 }
               }}
             >
-              <AgentMascotIcon variant="companion" size={24} active={companionActive} />
+              <AgentMascotIcon
+                variant="companion"
+                size={24}
+                active={companionActive}
+                className="titlebar-companion-mascot"
+              />
             </button>
             {companionOpen && (
               <div

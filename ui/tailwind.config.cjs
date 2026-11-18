@@ -88,6 +88,14 @@ module.exports = {
         '2xl': '1rem',
         full: '9999px',
       },
+      // 字号阶梯（根字号 14px，故 text-xs = 10.5px、text-sm = 12.25px）：
+      //   10px  text-2xs / text-[10px]   ← 可读下限，不再使用更小字号
+      //   10.5  text-xs
+      //   11px  text-[11px]
+      //   12px  text-[12px]  ｜ 12.25 text-sm
+      //   13px  text-[13px]
+      // 新增界面文字优先用语义 token；text-[9px] 已于 2026-11 收口到 10px
+      // （见 App.css「排版基线 A/B」两段：标签字距/对比度、小字对比度下限）。
       fontSize: {
         '2xs': ['10px', { lineHeight: '14px' }],
       },

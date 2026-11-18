@@ -151,7 +151,7 @@ export function HistoryListItem({
                   <span
                     key={tag.label}
                     onClick={tag.onClick}
-                    className="cursor-pointer rounded-full px-1.5 text-[9px] font-medium leading-[14px] transition-colors"
+                    className="cursor-pointer rounded-full px-1.5 text-[10px] font-medium leading-[14px] transition-colors"
                     style={{
                       color: "var(--inknode-note-tag)",
                       backgroundColor: "color-mix(in srgb, var(--inknode-note-tag) 12%, transparent)",

@@ -239,9 +239,11 @@ select.border:focus {
 .app-titlebar-breadcrumb-root {
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: .12em;
+  /* 与「排版基线 A」对齐：字距 .12em 对全角中文过宽；56% 对比度实测约 3.1:1，
+     低于 WCAG AA 4.5:1，提到 88%（四主题最低 4.61，青灰最紧）。 */
+  letter-spacing: .04em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--ink-on-surface-variant) 56%, transparent);
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 88%, transparent);
 }
 
 .app-titlebar-breadcrumb-part {
@@ -635,6 +637,57 @@ select.border:focus {
   --tlb-font-display: 'Trilobite Display Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   --tlb-font-mono: 'Trilobite Mono Latin', 'Cascadia Mono', Consolas, 'Courier New', monospace;
   font-family: var(--tlb-font-sans);
+}
+
+/* ── 排版基线 A：章节小标签（eyebrow）统一 ────────────────────────────────────
+ *
+ * 由来：全站同一语义角色（设置区章节标题 / 表单分组名）出现了 22 种写法——
+ *   字号 10 / 10.5 / 11 / 12 / 14px
+ *   × 字距 7 档（wide / wider / widest / 0.12em / 0.15em / 0.16em / 0.2em）
+ *   × 透明度 8 档（/35 / /40 / /45 / /50 / /55 / /60 / /70 / /80）
+ *   × 字重 3 档。
+ *   同一件事每次重写一遍，是"界面不像一个团队做的"的直接来源。
+ *
+ * 统一四件事（字号 / 字重 / 字距 / 颜色），使这一角色在全站只有一个规格：
+ *
+ *   1. font-size → 11px。原来 10 / 10.5 / 11 / 12 混用，同一页里标签大小不齐，
+ *      这是"看着杂乱"的主因；11px 与 Windows 分档后的 10px+1 档一致。
+ *   2. font-weight → 600。原来 400 / 600 / 700 三种并存。
+ *   3. letter-spacing → 0.04em。原来 widest（0.1em）与 [0.2em] 对全角中文过宽，
+ *      字会散开；0.04em 保留标签可辨识的间距又不松垮。
+ *   4. 颜色 → on-surface-variant 的 88%。原来 /35~/70 混用，实测对比度只有
+ *      2.15:1（暗色 /45）~ 3.40:1（浅色 /60），全部低于 WCAG AA 的 4.5:1。
+ *      88% 在四套主题下为浅色 7.00、暗色 5.17、陶土 4.84、青灰 4.61，全部达标
+ *      （取 88% 而非 85%：青灰主题在 85% 时只有 4.35，差一点点）。
+ *
+ * 与下方 Windows 分档规则的关系：那两段带 `:root[data-platform="windows"]` +
+ * 作用域类，权重高于本条且排在后面，因此在 Windows 上仍按各自 +1 档走，
+ * 本条的 font-size 只对非 Windows 平台生效。
+ *
+ * 保留强调写法：text-primary* / text-secondary* / text-on-surface 的标签不受影响。
+ */
+[class*="uppercase"][class*="tracking-"][class*="text-on-surface-variant/"] {
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 88%, transparent);
+}
+
+/* ── 排版基线 B：小字最低可读对比度 ──────────────────────────────────────────
+ *
+ * 10.5px 及以下的中文笔画本就细，再压到 /35~/55 就真读不清了（实测 2.15~2.93:1）。
+ * 这里给 ≤11px 的次要文字一个 4.5:1 的下限。
+ *
+ * 12px 以上**不在此列**：那里的弱化是有意的层次手段，WCAG 对较大字号也放宽到 3:1，
+ * 一律拉平会让次要信息与正文糊成一片。
+ */
+[class*="text-[9px]"][class*="text-on-surface-variant/"],
+[class*="text-[10px]"][class*="text-on-surface-variant/"],
+[class*="text-[11px]"][class*="text-on-surface-variant/"],
+.text-2xs[class*="text-on-surface-variant/"],
+.text-xs[class*="text-on-surface-variant/"] {
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 88%, transparent);
 }
 
 /* ── Windows：AGENT 对话界面字号整体 +1 档（仅 Windows；其它平台不受影响）──────

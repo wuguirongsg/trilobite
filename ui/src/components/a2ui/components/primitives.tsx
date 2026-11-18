@@ -73,7 +73,7 @@ export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
   if (!resolveA2uiIcon(name)) {
     return (
       <span
-        className={`inline-flex h-4 w-4 items-center justify-center ${SHAPE.full} border border-outline-variant text-[9px] text-on-surface-variant`}
+        className={`inline-flex h-4 w-4 items-center justify-center ${SHAPE.full} border border-outline-variant text-[10px] text-on-surface-variant`}
         title={`未知图标：${safeLabel(name) || "未命名"}`}
         aria-hidden
       >

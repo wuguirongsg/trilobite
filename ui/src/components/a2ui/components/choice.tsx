@@ -139,7 +139,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           active ? "border-primary bg-primary text-on-primary" : "border-outline"
         }`}
       >
-        {active ? <span className="text-[9px] leading-none">✓</span> : null}
+        {active ? <span className="text-[10px] leading-none">✓</span> : null}
       </span>
       {matrix ? (
         <span className="a2ui-choice-content">

@@ -238,7 +238,7 @@ export function DeepAnalysisCard({ run }: { run: DeepAnalysisRun }) {
                   {stage.lensRequirements?.map((req) => (
                     <span
                       key={req.lens_id}
-                      className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-medium text-primary"
+                      className="rounded bg-primary/10 px-1 py-0.5 text-[10px] font-medium text-primary"
                     >
                       +{lensDisplayName(req.lens_id, t)}
                     </span>

@@ -3,6 +3,7 @@ import { FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-rea
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
+import "./navRail.css";
 
 /**
  * 常驻图标栏（REQ-72，Codex 式布局）。
@@ -14,12 +15,29 @@ const RAIL_ITEMS: {
   id: AppView;
   labelKey: I18nKey;
   icon: React.ElementType;
-  iconColor: string;
+  /** 划过时恢复的模块色。写成完整静态类名，Tailwind 的 JIT 才扫得到；
+   *  这里不承载「常驻配色」，未划过时一律深灰。 */
+  hoverColorClass: string;
 }[] = [
-  { id: "agent", labelKey: "nav.agent", icon: AgentMascotIcon, iconColor: "text-purple-400" },
-  { id: "gallery", labelKey: "nav.gallery", icon: LayoutGrid, iconColor: "text-secondary" },
-  { id: "projects", labelKey: "nav.projects", icon: Rows3, iconColor: "text-tertiary" },
-  { id: "workspace", labelKey: "nav.workspace", icon: FolderKanban, iconColor: "text-primary" },
+  { id: "agent", labelKey: "nav.agent", icon: AgentMascotIcon, hoverColorClass: "" },
+  {
+    id: "gallery",
+    labelKey: "nav.gallery",
+    icon: LayoutGrid,
+    hoverColorClass: "group-hover:text-secondary",
+  },
+  {
+    id: "projects",
+    labelKey: "nav.projects",
+    icon: Rows3,
+    hoverColorClass: "group-hover:text-tertiary",
+  },
+  {
+    id: "workspace",
+    labelKey: "nav.workspace",
+    icon: FolderKanban,
+    hoverColorClass: "group-hover:text-primary",
+  },
 ];
 
 export function NavRail({ pendingCount }: { pendingCount: number }) {
@@ -33,7 +51,7 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
       style={{ width: NAV_RAIL_WIDTH }}
     >
       <nav className="flex flex-col items-center gap-2.5 py-3" aria-label={t("nav.workspace")}>
-        {RAIL_ITEMS.map(({ id, labelKey, icon: Icon, iconColor }) => {
+        {RAIL_ITEMS.map(({ id, labelKey, icon: Icon, hoverColorClass }) => {
           const isActive = view === id;
           return (
             <button
@@ -43,10 +61,8 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
               title={t(labelKey)}
               aria-label={t(labelKey)}
               aria-current={isActive ? "page" : undefined}
-              className={`relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-                isActive
-                  ? "bg-surface-container-lowest dark:bg-surface-container-high shadow-sm"
-                  : "hover:bg-surface-container-lowest dark:hover:bg-surface-container-high"
+              className={`nav-rail-item group relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                isActive ? "bg-surface-container-lowest dark:bg-surface-container-high shadow-sm" : ""
               }`}
             >
               <Icon
@@ -54,7 +70,9 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
                 className={
                   isActive
                     ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,157,0.45)]"
-                    : iconColor + " opacity-80"
+                    : id === "agent"
+                      ? "rail-mascot"
+                      : `text-on-surface-variant ${hoverColorClass}`
                 }
               />
             </button>
