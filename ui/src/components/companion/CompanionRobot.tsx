@@ -228,6 +228,15 @@ function createTaperedShellGeometry(
     const height = top - bottom;
     rings.push({ width, height, bottom, radius: BODY.radius, z: 0.64 - BODY.depth * t });
   }
+  if (withFrontRim) {
+    // 透明上壳和金属底板沿同一轮廓向内收，以底面和屏幕前缘为基准。
+    for (const ring of rings) {
+      ring.width *= 0.92;
+      ring.height *= 0.96;
+      ring.radius *= 0.92;
+      ring.z = THREE.MathUtils.lerp(FRONT_RIM.z, ring.z, 0.95);
+    }
+  }
   rings.forEach(({ width, height, bottom, radius, z }, ring) => {
     const shape = new THREE.Shape();
     traceRoundedRect(shape, -width / 2, bottom, width, height,
@@ -1158,8 +1167,7 @@ function RobotShell({
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
       <group ref={groupRef} rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
-        {/* 内胆贴近外壳，留一圈薄的透明间隙。 */}
-        <mesh geometry={geometries.core} scale={0.92}>
+        <mesh geometry={geometries.core} scale={0.84}>
           <meshStandardMaterial color="#b7b7b7" metalness={0.75} roughness={0.3} />
         </mesh>
         {/* 头部变体不画手脚：画框只装得下屏幕，手脚落在画外也白算一遍骨骼动画。 */}
