@@ -96,6 +96,21 @@ describe("语言包加载", () => {
     await expect(loadLocale("zh-TW")).resolves.toBeUndefined();
   });
 
+  it("英文语言包在真实链路里能挑对单复数", () => {
+    useI18n.setState({ locale: "en-US" });
+    const t = useI18n.getState().t;
+    expect(t("commit.files", { count: 1 })).toBe("1 file");
+    expect(t("commit.files", { count: 2 })).toBe("2 files");
+    // 同一句里两个计数各自判断，不会串味
+    expect(t("database.count_summary", { tables: 1, rows: 5 })).toBe("1 table · 5 rows");
+  });
+
+  it("中文量词不受复数机制影响", () => {
+    const t = useI18n.getState().t;
+    expect(t("commit.files", { count: 1 })).toBe("1 个文件");
+    expect(t("commit.files", { count: 5 })).toBe("5 个文件");
+  });
+
   it("繁中包完整覆盖简中的每一条 key", async () => {
     await loadLocale("zh-TW");
     const source = useI18n.getState().dicts["zh-CN"] as Record<string, unknown>;

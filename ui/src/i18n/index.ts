@@ -2,6 +2,7 @@ import { create } from "zustand";
 import zhCN from "./locales/zh-CN.json";
 import enUS from "./locales/en-US.json";
 import { detectInitialLocale, persistLocale, SUPPORTED_LOCALES } from "./detector";
+import { interpolate, isPluralTemplate } from "./plural";
 import { I18nKey, Locale } from "./types";
 
 export type { I18nKey, Locale };
@@ -41,13 +42,6 @@ function getNested(obj: Dict, path: string): string | undefined {
   return typeof cur === "string" ? cur : undefined;
 }
 
-function interpolate(template: string, vars?: Record<string, string | number>): string {
-  if (!vars) return template;
-  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
-    vars[k] !== undefined ? String(vars[k]) : `{{${k}}}`
-  );
-}
-
 function assertKeyCoverage(source: Dict, target: Dict, targetName: string, path = ""): void {
   for (const k of Object.keys(source)) {
     const childPath = path ? `${path}.${k}` : k;
@@ -57,6 +51,11 @@ function assertKeyCoverage(source: Dict, target: Dict, targetName: string, path 
       if (typeof t !== "string") {
         if ((import.meta as any).env?.DEV) {
           console.warn(`[i18n] ${targetName} missing key: ${childPath}`);
+        }
+      } else if (t.includes("plural") && !isPluralTemplate(t)) {
+        // 写了 plural 却解析不出结构，运行时会原样输出花括号，必须在 DEV 拦住
+        if ((import.meta as any).env?.DEV) {
+          console.warn(`[i18n] ${targetName} malformed plural template: ${childPath}`);
         }
       }
     } else if (typeof s === "object" && s !== null) {
@@ -138,7 +137,7 @@ export const useI18n = create<I18nStore>((set, get) => ({
       }
       return key;
     }
-    return interpolate(raw, vars);
+    return interpolate(raw, vars, locale);
   },
 }));
 
