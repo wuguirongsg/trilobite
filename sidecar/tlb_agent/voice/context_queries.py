@@ -96,45 +96,71 @@ def _history_meta(data: Path) -> dict:
             and re.fullmatch(r"[A-Za-z0-9_:-]{1,128}", str(entry.get("id", "")))}
 
 
-def history(name: str, args: dict, data: Path) -> dict:
-    from tlb_agent.rag.conversation_index import ConversationSemanticIndex, _ensure_message_ids, _project_of, is_visible, visible_text
-    meta = _history_meta(data)
+def history(name: str, args: dict, data: Path, thread_id: str | None = None) -> dict:
+    """历史对话检索/回读：先语音自有账本，再主智能体的会话索引。
+
+    两套账本必须分开呈现。语音轮次落在 ``memory/events-v1/voice-turns.jsonl``，
+    主智能体的对话落在 ``conversations/``；原来这里只查后者，所以机器人问「我们
+    昨天聊过啥」命中的全是主智能体的协作对话，还把别人的内容说成"我们聊的"。
+    """
+    from .voice_history import read_thread, search_threads
+    from tlb_agent.rag.conversation_index import (
+        ConversationSemanticIndex, _ensure_message_ids, _project_of, is_visible, visible_text,
+    )
+
     if name == "search_conversation_history":
-        if not (data / "memory/conversations-v1/lancedb").is_dir():
+        voice_hits = search_threads(data, args["query"], k=args["k"],
+                                    current_thread_id=thread_id or args.get("thread_id") or None)
+        index_ready = (data / "memory/conversations-v1/lancedb").is_dir()
+        if not index_ready and not voice_hits:
+            # 两条通道都没有可用来源：如实报不可用，不要返回空结果冒充"没有历史"。
             raise ValueError("index_unavailable")
-        hits = ConversationSemanticIndex.get(data).search(args["query"], k=args["k"], project_scope=None)
-        safe = []
+        safe: list[dict] = []
         skipped: dict[str, int] = {}
-        for hit in hits:
-            identity = hit.get("conversation_id")
-            # Index windows normally contain both visible roles ("mixed").
-            # Validate the actual source anchor below, not a single-role label.
-            if identity not in meta or hit.get("speaker") not in {"user", "assistant", "mixed"}:
-                continue
-            try:
-                messages = _json_file(data, f"conversations/{identity}.json", limit=HISTORY_SOURCE_BYTES)
-                if not isinstance(messages, list):
+        if index_ready:
+            meta = _history_meta(data)
+            hits = ConversationSemanticIndex.get(data).search(args["query"], k=args["k"], project_scope=None)
+            for hit in hits:
+                identity = hit.get("conversation_id")
+                # Index windows normally contain both visible roles ("mixed").
+                # Validate the actual source anchor below, not a single-role label.
+                if identity not in meta or hit.get("speaker") not in {"user", "assistant", "mixed"}:
                     continue
-                anchor = next((m for m in _ensure_message_ids(messages, identity)
-                               if m.get("messageId") == hit.get("start_message_id") and is_visible(m)), None)
-            except (ValueError, OSError) as error:
-                reason = "source_too_large" if str(error) == "file_too_large" else "source_unavailable"
-                skipped[reason] = skipped.get(reason, 0) + 1
-                continue
-            current_meta = _history_meta(data).get(identity)
-            if anchor is None or current_meta is None:
-                skipped["stale_source"] = skipped.get("stale_source", 0) + 1
-                continue
-            # The index locates a hit; the current source supplies its text.
-            # Deleted/edited messages must not leak through a stale projection.
-            safe.append({"conversation_id": identity, "start_message_id": hit["start_message_id"],
-                         "project_id": _project_of(current_meta) or None,
-                         "owner": current_meta.get("owner", "main_agent"),
-                         "title": str(current_meta.get("title", ""))[:120], "created_at": hit.get("created_at"),
-                         "speaker": anchor["role"], "text": visible_text(anchor)[:400]})
-        return {"scope": "all_projects", "source": "conversation_json", "includes_unbound": True,
-                "hits": safe, "candidate_only": True, "partial": bool(skipped), "skipped_candidates": skipped}
+                try:
+                    messages = _json_file(data, f"conversations/{identity}.json", limit=HISTORY_SOURCE_BYTES)
+                    if not isinstance(messages, list):
+                        continue
+                    anchor = next((m for m in _ensure_message_ids(messages, identity)
+                                   if m.get("messageId") == hit.get("start_message_id") and is_visible(m)), None)
+                except (ValueError, OSError) as error:
+                    reason = "source_too_large" if str(error) == "file_too_large" else "source_unavailable"
+                    skipped[reason] = skipped.get(reason, 0) + 1
+                    continue
+                current_meta = _history_meta(data).get(identity)
+                if anchor is None or current_meta is None:
+                    skipped["stale_source"] = skipped.get("stale_source", 0) + 1
+                    continue
+                # The index locates a hit; the current source supplies its text.
+                # Deleted/edited messages must not leak through a stale projection.
+                safe.append({"conversation_id": identity, "start_message_id": hit["start_message_id"],
+                             "project_id": _project_of(current_meta) or None,
+                             "owner": current_meta.get("owner", "main_agent"),
+                             "channel": "main_agent",
+                             "channel_label": "主智能体（协作工作台里的对话）与用户的历史",
+                             "title": str(current_meta.get("title", ""))[:120], "created_at": hit.get("created_at"),
+                             "speaker": anchor["role"], "text": visible_text(anchor)[:400]})
+        return {"scope": "all_projects", "source": "voice_turns+conversation_json", "includes_unbound": True,
+                "channels": {"robot_voice": {"label": "你（小T）与用户的语音对话", "hits": len(voice_hits)},
+                             "main_agent": {"label": "主智能体（协作工作台里的对话）与用户的历史", "hits": len(safe)}},
+                "index_ready": index_ready,
+                "hits": voice_hits + safe, "candidate_only": True, "partial": bool(skipped),
+                "skipped_candidates": skipped}
     identity = args["conversation_id"]
+    spoken = read_thread(data, identity, args.get("anchor_message_id", ""),
+                        args.get("before", 2), args.get("after", 3))
+    if spoken is not None:
+        return spoken
+    meta = _history_meta(data)
     if identity not in meta:
         raise ValueError("history_scope_mismatch")
     messages = _json_file(data, f"conversations/{identity}.json", limit=HISTORY_SOURCE_BYTES)
@@ -145,18 +171,22 @@ def history(name: str, args: dict, data: Path) -> dict:
     if anchor is None:
         raise ValueError("history_anchor_missing")
     start, end = max(0, anchor - args["before"]), anchor + args["after"] + 1
-    current_meta = _history_meta(data).get(identity)
+    current_meta = meta.get(identity)
     if current_meta is None:
         raise ValueError("history_scope_mismatch")
     return {"scope": "all_projects", "project_id": _project_of(current_meta) or None,
-            "owner": current_meta.get("owner", "main_agent"), "title": str(current_meta.get("title", ""))[:120],
+            "owner": current_meta.get("owner", "main_agent"),
+            "channel": "main_agent",
+            "channel_label": "主智能体（协作工作台里的对话）与用户的历史",
+            "title": str(current_meta.get("title", ""))[:120],
             "conversation_id": identity,
             "messages": [{"role": m["role"], "message_id": m["messageId"], "content": visible_text(m)[:600],
                           "truncated": len(visible_text(m)) > 600} for m in visible[start:end]],
             "windowed": True, "start": start, "total_visible": len(visible)}
 
 
-def read_context(name: str, args: dict, root: Path | None, project_id: str | None) -> dict:
+def read_context(name: str, args: dict, root: Path | None, project_id: str | None,
+                 thread_id: str | None = None) -> dict:
     from .read_tools import DOCUMENT_TOOLS, PROJECT_CONTEXT_TOOLS
     if name in DOCUMENT_TOOLS:
         if root is None:
@@ -171,7 +201,8 @@ def read_context(name: str, args: dict, root: Path | None, project_id: str | Non
     if name in PROJECT_CONTEXT_TOOLS:
         project_id = _project(project_id)
     if name in {"search_conversation_history", "read_conversation_history"}:
-        return history(name, args, data)
+        # thread_id 只用于标注「这段是当前对话」，不参与权限判定。
+        return history(name, args, data, thread_id)
     if name == "search_workspace_semantic":
         from tlb_agent.rag.store import WorkspaceSemanticIndex
         if root is None or not (data / "projects" / project_id / "retrieval/vector-v2/lancedb").is_dir():

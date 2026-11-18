@@ -33,7 +33,7 @@ def _tools_and_service(tmp_path):
 def test_history_search_runs_in_main_process(tmp_path, monkeypatch):
     """不能再走 run_worker：那样每次都要重载嵌入模型。"""
 
-    def fake_read_context(name, args, root, project_id):
+    def fake_read_context(name, args, root, project_id, thread_id=None):
         assert name == "search_conversation_history"
         # 历史检索不依赖当前项目：root 与 project_id 都必须是 None。
         assert root is None and project_id is None
@@ -69,7 +69,7 @@ def test_history_search_runs_in_main_process(tmp_path, monkeypatch):
 def test_history_search_failure_is_reported_not_as_empty_hits(tmp_path, monkeypatch):
     """索引不可用要如实报失败，不能返回空 hits 冒充"没有相关对话"。"""
 
-    def fake_read_context(name, args, root, project_id):
+    def fake_read_context(name, args, root, project_id, thread_id=None):
         raise ValueError("index_unavailable")
 
     monkeypatch.setattr(context_queries, "read_context", fake_read_context)

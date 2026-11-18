@@ -268,8 +268,8 @@ DESCRIPTIONS = {
     "open_workspace_file": "按用户明确要求打开实际选中工作区项目的相对路径文件，可指定line。不能传绝对路径/越界路径；未保存内容沿用应用保护。不读取文件正文。",
     "open_settings_tab": "按用户明确要求打开指定设置栏目，不修改设置值。回执needs_user表示需先处理未保存内容；不能声称已经打开。",
     "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",
-    "search_conversation_history": "搜索已有历史对话，默认覆盖全部项目及未绑定项目，不需要当前项目。返回会话/项目/时间来源、conversation_id和start_message_id。仅覆盖已有对话JSON索引，新B独立账本尚未接入；核实时再回读原文。",
-    "read_conversation_history": "回读本语音会话先前搜索命中的任意项目/未绑定历史原文，anchor_message_id用命中的start_message_id。仅返回可见user/assistant正文，保留会话/项目来源；不需要选择项目。",
+    "search_conversation_history": "搜索历史对话，不需要选项目。先查你自己的语音账本（hits里channel=robot_voice，就是用户与你小T的语音对话，带时间、轮数和原文片段），再查主智能体协作工作台的会话（channel=main_agent）。两类必须分开陈述：用户问“我们聊过/还记得”时主讲robot_voice，不能把main_agent的内容说成你们的语音对话。今天/昨天/上周/最近N天会被解释成时间窗。conversation_id+start_message_id用于回读。",
+    "read_conversation_history": "回读先前search_conversation_history命中的原文。conversation_id可以是语音会话的thread_id（channel=robot_voice）或主智能体会话ID，anchor_message_id用命中的start_message_id；锚点对不上时会退回该段末尾并标anchor_missing。仅返回可见user/assistant正文。",
     "search_workspace_semantic": "按主题检索当前项目已有文档语义索引，源码/具体文件名用search_files/list_dir。索引缺失时不要等待重建；结果为索引片段，当前事实需读取原文核实。",
     "search_local_kb": "在已注册的离线ZIM知识库搜索背景知识，返回book_id/path；不是实时新闻或当前项目资料。",
     "read_local_kb_article": "读取已注册ZIM知识库文章正文；book_id/path来自知识库搜索结果，不读任意磁盘路径。",
@@ -790,7 +790,8 @@ class VoiceReadTools:
 
                 try:
                     payload = await asyncio.wait_for(
-                        asyncio.to_thread(read_context, name, args, None, None),
+                        asyncio.to_thread(read_context, name, args, None, None,
+                                          getattr(self.req, "thread_id", None)),
                         timeout=HISTORY_TIMEOUT_SECONDS,
                     )
                 except ValueError as error:

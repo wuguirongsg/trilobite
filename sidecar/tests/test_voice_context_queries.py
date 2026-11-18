@@ -190,7 +190,7 @@ def test_parent_requires_owned_search_without_host_scope_and_keeps_global_result
         calls = []
         from tlb_agent.voice import context_queries
 
-        def fake_read_context(name, values, root, project_id):
+        def fake_read_context(name, values, root, project_id, thread_id=None):
             calls.append((name, root, project_id))
             return {'scope': 'all_projects', 'hits': [{'conversation_id': 'one', 'start_message_id': 'u1'}]}
 
