@@ -1,3 +1,5 @@
+[2026-11-18 23:02] VERIFY Raft 白板真实会话核查。`presentation` 19 调用中 9 失败，参数 4、活动实例或状态 3、缺诊断的初次建板 2。复现缺 `result_id` 后缺 `operation`，确认自由 `args` 与说明折叠，成功建板 79.653 秒另计。记录 backlog，运行代码和版本未改。
+
 [2026-11-18 22:10] DONE BUILD/experimental 0.4.97→0.4.98。实现按需 Excalidraw、按语音步骤落盘与播放回执、原对话固定白板和另存。真实 Chromium 拖拽/离线、隔离原生 Tauri 与十段合成回执过验。真实模型、麦克风和完整重启待验。代码 4acdb49a → sessions/2026-11-18-2210.md
 
 [2026-11-18 21:26] DECISION DESIGN/proposed Excalidraw 复用动态展示，按需构建可复用模板，补样式和本地字体、场景修订及动作与语音时序。已核对官方 SDK 与现有接口，尚未构建或验证真实 WebView。→ decisions/2026-11-18-excalidraw-dynamic-integration.md
