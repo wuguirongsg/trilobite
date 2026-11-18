@@ -27,7 +27,8 @@ vi.mock("@react-three/fiber", () => ({
   useThree: () => ({}),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-vi.mock("./companionVoiceScreen", () => ({ paintVoiceStatus: vi.fn(), paintToolProgress: vi.fn() }));
+vi.mock("./companionVoiceScreen", () => ({ paintVoiceStatus: vi.fn(), paintToolProgress: vi.fn(), paintGlassSheen: vi.fn(),
+  VOICE_INSET: { cx: 304, cy: 58, width: 118, height: 72, scale: 0.4 } }));
 
 describe("robot animation after render-clock reset", () => {
   let milliseconds: number;

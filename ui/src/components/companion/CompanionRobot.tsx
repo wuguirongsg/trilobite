@@ -15,7 +15,7 @@ import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
-import { paintToolProgress, paintVoiceStatus } from "./companionVoiceScreen";
+import { paintGlassSheen, paintToolProgress, paintVoiceStatus, VOICE_INSET } from "./companionVoiceScreen";
 import type { VoiceToolProgress } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import { useT } from "../../i18n";
@@ -895,17 +895,27 @@ function paintScreen(
     return;
   }
 
-  // 语音会话进行中整屏让给三态图形（REQ-159）。菜单仍是更高的优先级：
-  // 那是用户刚按下屏幕的直接反馈，不能被状态图形盖掉。
+  // 语音三态不再整屏替掉表情（REQ-159 的 2026-11 调整）：它嵌进两眼下方的凹槽，
+  // 眼神和「在听 / 在想 / 在说」同时可读。仍占整屏的只有真实工具步骤——
+  // 那条要一行文字，小洞里放不下。菜单优先级最高：那是用户刚按下屏幕的反馈。
   const voiceMode = voiceScreenMode(screen.voice);
-  if (voiceMode !== "idle") {
-    if (screen.toolProgress && (voiceMode === "thinking" ||
-        voiceMode === "listening" && screen.toolProgress.tool === "wait_for_user_response" && screen.toolProgress.remaining_ms !== undefined)) {
-      paintToolProgress(ctx, width, screen.toolProgress,
-        (screen.toolProgress.elapsed_ms + Math.max(0, performance.now() - screen.progressAt)) / 1000, screen.english, LED_ACCENT);
-    } else paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT);
+  const step = screen.toolProgress;
+  let stepOnScreen = false;
+  if (voiceMode !== "idle" && step) {
+    stepOnScreen = voiceMode === "thinking" ||
+      (voiceMode === "listening" && step.tool === "wait_for_user_response" && step.remaining_ms !== undefined);
+  }
+  if (stepOnScreen && step) {
+    paintToolProgress(ctx, width, step,
+      (step.elapsed_ms + Math.max(0, performance.now() - screen.progressAt)) / 1000, screen.english, LED_ACCENT);
     surface.texture.needsUpdate = true;
     return;
+  }
+
+  // 语音投影先画、眼睛后画：眼型会盖住投影两侧，读成「投影在眼睛后面」。
+  // 顺序即层级——同一张纹理上没法靠 z 排序，只能靠绘制先后。
+  if (voiceMode !== "idle") {
+    paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT, VOICE_INSET);
   }
 
   // 刚从菜单退回表情：整层淡入，别从菜单标签硬切到眼睛。
@@ -922,7 +932,8 @@ function paintScreen(
   ctx.font = `500 ${NOTICE_FONT}px ${FONT_STACK}`;
   const textWidth = ctx.measureText(mood.state).width;
   const duration = reducedMotion ? 4 : (width + textWidth) / MARQUEE_SPEED;
-  if (noticeAge >= 0 && noticeAge < duration) {
+  // 语音态下屏底让给凹槽，跑马灯不再压在上面（状态文案另有徽标出口）。
+  if (voiceMode === "idle" && noticeAge >= 0 && noticeAge < duration) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(20, 202, width - 40, 58);
@@ -935,6 +946,11 @@ function paintScreen(
     ctx.restore();
   }
   ctx.restore();
+
+  // 玻璃反光压在最上层：眼睛和投影都被它盖住一角，才读成「都在玻璃后面」。
+  if (voiceMode !== "idle") {
+    paintGlassSheen(ctx, width, TEXTURE_HEIGHT);
+  }
 
   surface.texture.needsUpdate = true;
 }

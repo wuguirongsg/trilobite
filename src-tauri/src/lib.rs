@@ -652,24 +652,44 @@ fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
                 if !window.is_visible().unwrap_or(false) {
                     continue;
                 }
-                // 气泡态窗口中心已经不等于机器人中心（REQ-173）：按旧基准推偏转会整体跑偏，索性暂停跟随。
-                if !companion_window_memory(|memory| memory.compact && !memory.bubble) {
-                    continue;
-                }
-                let (Ok(position), Ok(size), Ok(scale)) = (
-                    window.outer_position(),
-                    window.inner_size(),
-                    window.scale_factor(),
-                ) else {
+                let Ok(scale) = window.scale_factor() else {
                     continue;
                 };
-                let width = f64::from(size.width) / scale;
-                let height = f64::from(size.height) / scale;
-                if scale <= 0.0 || width <= 0.0 || height <= 0.0 {
+                if scale <= 0.0 {
                     continue;
                 }
-                let center_x = f64::from(position.x) / scale + width / 2.0;
-                let center_y = f64::from(position.y) / scale + height / 2.0;
+                let (compact, bubble, robot_rect) = companion_window_memory(|memory| {
+                    (memory.compact, memory.bubble, memory.bubble_robot)
+                });
+                // 只在挂件/气泡态跟随；工作台态是一整块工作区，追光标只会让人分神。
+                if !compact {
+                    continue;
+                }
+                // 气泡态（REQ-173）窗口会放大，但机器人仍留在放大前那块矩形里（bubbleFrame
+                // 保证它一格都不动）。所以基准要换成记下的机器人矩形中心：
+                // 继续拿放大后的窗口中心推偏转，头会整体朝一侧歪。
+                let (center_x, center_y) = match robot_rect {
+                    Some((x, y, w, h)) if bubble && w > 0 && h > 0 => (
+                        f64::from(x) / scale + f64::from(w) / scale / 2.0,
+                        f64::from(y) / scale + f64::from(h) / scale / 2.0,
+                    ),
+                    _ => {
+                        let (Ok(position), Ok(size)) =
+                            (window.outer_position(), window.inner_size())
+                        else {
+                            continue;
+                        };
+                        let width = f64::from(size.width) / scale;
+                        let height = f64::from(size.height) / scale;
+                        if width <= 0.0 || height <= 0.0 {
+                            continue;
+                        }
+                        (
+                            f64::from(position.x) / scale + width / 2.0,
+                            f64::from(position.y) / scale + height / 2.0,
+                        )
+                    }
+                };
 
                 let Some((pointer_x, pointer_y)) = companion_cursor_point(&window, scale) else {
                     continue;
