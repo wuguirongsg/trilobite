@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { DEFAULT_PAGE_SIZE, paginate } from "../../lib/pagination";
 import { api } from "../../lib/tauri";
 import { useUiStore } from "../../stores/uiStore";
 import type {
@@ -25,6 +26,7 @@ import type {
   UpdateRequirementInput,
 } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { Pagination } from "./Pagination";
 
 const PRIORITIES: { id: RequirementPriority; label: string; tone: string; badge: string }[] = [
   { id: "p0", label: "P0 紧急", tone: "text-red-500", badge: "bg-red-500/10 text-red-500 border-red-500/20" },
@@ -60,6 +62,8 @@ export function RequirementsTab({
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,6 +123,12 @@ export function RequirementsTab({
       return true;
     });
   }, [requirements, search, priorityFilter, statusFilter]);
+
+  // 分页切片：默认每页 50 条；搜索/筛选变化时由 onChange 重置到第 1 页
+  const pagedRequirements = useMemo(
+    () => paginate(filteredRequirements, page, pageSize),
+    [filteredRequirements, page, pageSize],
+  );
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -267,14 +277,20 @@ export function RequirementsTab({
               type="text"
               placeholder="搜索需求编号或标题..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setSearch(e.target.value);
+              }}
               className="w-full pl-9 pr-3 py-1.5 text-xs bg-surface-container border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary text-on-surface"
             />
           </div>
 
           <select
             value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setPriorityFilter(e.target.value);
+            }}
             className="px-2.5 py-1.5 text-xs bg-surface-container border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary"
           >
             <option value="all">所有优先级</option>
@@ -287,7 +303,10 @@ export function RequirementsTab({
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
             className="px-2.5 py-1.5 text-xs bg-surface-container border border-outline-variant/30 rounded-lg text-on-surface focus:outline-none focus:border-primary"
           >
             <option value="all">所有状态</option>
@@ -335,7 +354,7 @@ export function RequirementsTab({
             </button>
           </div>
         ) : (
-          filteredRequirements.map((req) => {
+          pagedRequirements.items.map((req) => {
             const isExpanded = expandedIds.has(req.id);
             const reqTasks = tasksByReqId.get(req.id) || [];
             const doneTasks = reqTasks.filter((t) => t.status === "done").length;
@@ -483,6 +502,22 @@ export function RequirementsTab({
           })
         )}
       </div>
+
+      {filteredRequirements.length > 0 && (
+        <Pagination
+          page={pagedRequirements.page}
+          pageCount={pagedRequirements.pageCount}
+          total={pagedRequirements.total}
+          start={pagedRequirements.start}
+          end={pagedRequirements.end}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
+      )}
 
       {/* 新建 / 编辑需求弹窗 */}
       {(isCreating || editReq) && (

@@ -1,4 +1,12 @@
 ﻿{
+  "pagination": {
+    "total": "{{total}} items",
+    "page_of": "Page {{page}} of {{pageCount}}",
+    "range": "{{start}}-{{end}} / {{total}}",
+    "per_page": "Per page",
+    "prev": "Previous page",
+    "next": "Next page"
+  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",

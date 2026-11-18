@@ -741,7 +741,11 @@ function ProjectHome({
   return (
     <div id="projects-page-container" className="h-full bg-background overflow-hidden flex relative">
       <div className="flex-1 min-w-0 overflow-y-auto">
-        <div className="mx-auto max-w-6xl px-5 py-6 sm:px-8">
+        <div
+          className={`mx-auto px-5 py-6 sm:px-8 ${
+            tab === "tasks" ? "max-w-[1600px]" : "max-w-6xl"
+          }`}
+        >
           <button
             type="button"
             onClick={onBack}

@@ -3,6 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useT, type I18nKey } from "../../i18n";
 import { loadAgentPlan, type PlanRun } from "../../lib/agentPlans";
 import { getStableCardTintClass } from "../../lib/cardTints";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginate,
+  type PaginationSlice,
+} from "../../lib/pagination";
 import { ensureProjectBoundConversation, patchAndPersistFocus } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
 import { useAgentStore } from "../../stores/agentStore";
@@ -10,6 +15,7 @@ import { useUiStore } from "../../stores/uiStore";
 import type { ProjectDetail, ProjectTask } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { FileSelector } from "./FileSelector";
+import { Pagination } from "./Pagination";
 
 const COLUMNS = [
   "todo",
@@ -82,6 +88,10 @@ export function TasksTab({
   const t = useT();
   const openAgentPanel = useUiStore((s) => s.openAgentPanel);
   const [view, setView] = useState<"kanban" | "list">("kanban");
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  /** 看板每列独立的页码（列内默认 50 条）。 */
+  const [columnPages, setColumnPages] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +116,21 @@ export function TasksTab({
     }
     return map;
   }, [detail.tasks]);
+
+  // 看板每列独立分页：列头仍显示该列总数，列内默认只渲染 50 条
+  const pagedColumns = useMemo(() => {
+    const map: Record<string, PaginationSlice<ProjectTask>> = {};
+    for (const col of COLUMNS) {
+      map[col] = paginate(byStatus[col], columnPages[col] ?? 1, DEFAULT_PAGE_SIZE);
+    }
+    return map;
+  }, [byStatus, columnPages]);
+
+  // 列表视图分页
+  const pagedList = useMemo(
+    () => paginate(detail.tasks, listPage, listPageSize),
+    [detail.tasks, listPage, listPageSize],
+  );
 
   async function refresh() {
     await onChanged();
@@ -329,12 +354,12 @@ export function TasksTab({
 
       {view === "kanban" ? (
         <div className="overflow-x-auto pb-2">
-          <div className="flex gap-3 min-w-max">
+          <div className="flex gap-3">
             {COLUMNS.map((col) => (
               <div
                 key={col}
                 data-project-task-column={col}
-                className="w-[220px] rounded-xl border border-outline-variant/20 bg-surface-container-lowest flex flex-col max-h-[560px]"
+                className="flex-1 min-w-[240px] rounded-xl border border-outline-variant/20 bg-surface-container-lowest flex flex-col max-h-[560px]"
                 aria-label={dropTarget?.status === col && !dropTarget.taskId ? t("project.tasks.drop_to_column", { status: statusLabel(t, col) }) : undefined}
               >
                 <div className="px-3 py-2.5 border-b border-outline-variant/15 flex items-center justify-between">
@@ -345,7 +370,7 @@ export function TasksTab({
                   {byStatus[col].length === 0 && !(dropTarget?.status === col && !dropTarget.taskId) ? (
                     <div className="px-2 py-6 text-2xs text-center text-on-surface-variant/35">—</div>
                   ) : (
-                    byStatus[col].map((task) => (
+                    pagedColumns[col].items.map((task) => (
                       <div key={task.id}>
                         {dropTarget?.taskId === task.id && (
                           <TaskDropPlaceholder title={dragTask?.title ?? null} label={t("project.tasks.drop_before", { title: task.title })} />
@@ -422,6 +447,18 @@ export function TasksTab({
                     <TaskDropPlaceholder title={dragTask?.title ?? null} label={t("project.tasks.drop_to_column", { status: statusLabel(t, col) })} />
                   )}
                 </div>
+                <Pagination
+                  compact
+                  page={pagedColumns[col].page}
+                  pageCount={pagedColumns[col].pageCount}
+                  total={pagedColumns[col].total}
+                  start={pagedColumns[col].start}
+                  end={pagedColumns[col].end}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  onPageChange={(next) =>
+                    setColumnPages((prev) => ({ ...prev, [col]: next }))
+                  }
+                />
               </div>
             ))}
           </div>
@@ -433,7 +470,7 @@ export function TasksTab({
               {t("project.tasks.empty")}
             </div>
           ) : (
-            detail.tasks.map((task) => (
+            pagedList.items.map((task) => (
               <button
                 key={task.id}
                 type="button"
@@ -453,6 +490,19 @@ export function TasksTab({
               </button>
             ))
           )}
+          <Pagination
+            page={pagedList.page}
+            pageCount={pagedList.pageCount}
+            total={pagedList.total}
+            start={pagedList.start}
+            end={pagedList.end}
+            pageSize={listPageSize}
+            onPageChange={setListPage}
+            onPageSizeChange={(size) => {
+              setListPageSize(size);
+              setListPage(1);
+            }}
+          />
         </div>
       )}
 
