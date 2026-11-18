@@ -1009,7 +1009,7 @@ interface CompanionPointer {
   tracked: boolean;
 }
 
-/** 本地生成柔光棚反射，让彩色塑料壳有圆润高光；不下载 HDR 资源。 */
+/** 本地生成柔光棚反射，让金属和玻璃表面有圆润高光；不下载 HDR 资源。 */
 function StudioEnvironment() {
   const { gl, scene } = useThree();
   useEffect(() => {
@@ -1153,17 +1153,14 @@ function RobotShell({
 
   return (
     <>
-      {/* 柔光棚照亮透明厚壳与青蓝内胆，保留曲面的折射和边缘高光。 */}
+      {/* 柔光棚照亮透明厚壳与银灰内胆，保留曲面的折射和边缘高光。 */}
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
       <group ref={groupRef} rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
         {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
         <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
-          <meshStandardMaterial
-            color="#078e9e" roughness={0.3}
-            emissive="#12b9d0" emissiveIntensity={0.65}
-          />
+          <meshStandardMaterial color="#b7b7b7" metalness={0.75} roughness={0.3} />
         </mesh>
         {/* 头部变体不画手脚：画框只装得下屏幕，手脚落在画外也白算一遍骨骼动画。 */}
         {head ? null : <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />}
@@ -1177,8 +1174,6 @@ function RobotShell({
             transmission={1}
             thickness={0.32}
             ior={1.48}
-            attenuationColor="#efffff"
-            attenuationDistance={1.4}
             depthWrite={false}
             metalness={0}
             roughness={0.1}
