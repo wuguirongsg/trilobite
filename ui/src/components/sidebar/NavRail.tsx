@@ -3,7 +3,6 @@ import { FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-rea
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
-import "./navRail.css";
 
 /**
  * 常驻图标栏（REQ-72，Codex 式布局）。
@@ -19,7 +18,7 @@ const RAIL_ITEMS: {
    *  这里不承载「常驻配色」，未划过时一律深灰。 */
   hoverColorClass: string;
 }[] = [
-  { id: "agent", labelKey: "nav.agent", icon: AgentMascotIcon, hoverColorClass: "" },
+  { id: "agent", labelKey: "nav.agent", icon: AgentMascotIcon, hoverColorClass: "group-hover:text-[#3fa905]" },
   {
     id: "gallery",
     labelKey: "nav.gallery",
@@ -70,9 +69,7 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
                 className={
                   isActive
                     ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,157,0.45)]"
-                    : id === "agent"
-                      ? "rail-mascot"
-                      : `text-on-surface-variant ${hoverColorClass}`
+                    : `text-on-surface-variant ${hoverColorClass}`
                 }
               />
             </button>

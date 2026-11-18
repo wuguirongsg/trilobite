@@ -1001,7 +1001,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 欢迎区 */}
               <div className="text-center space-y-3">
                 <div className="w-14 h-14 flex items-center justify-center mx-auto">
-                  <AgentMascotIcon size={48} />
+                  <AgentMascotIcon size={48} className="text-[#3fa905]" />
                 </div>
                 <h1 className="text-[26px] font-bold text-on-surface tracking-tight">
                   {t("agent.greeting")}
