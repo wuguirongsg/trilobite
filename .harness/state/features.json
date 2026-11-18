@@ -2881,8 +2881,10 @@
         "feat-voice-results-markdown"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-11-12-voice-result-presentations.md"
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-11-18-excalidraw-dynamic-integration.md",
+      "evidence": "docs/testing/2026-11-18-excalidraw-whiteboard.md",
+      "note": "0.4.98 已接入动态白板、绘图和播放器回执、原历史的固定场景及显式另存。浏览器、隔离 macOS WebView 和十段模拟回执通过。真实模型、麦克风、完整原生重启和素材闭环尚待验收。"
     },
     {
       "id": "feat-presentation-contract-templates",

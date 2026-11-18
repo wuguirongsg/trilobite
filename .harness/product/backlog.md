@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-18] [用户授权·BUILD/experimental] 0.4.98 动态 Excalidraw 首版已接入现有结果面板和历史，分段落盘后口播、可拖动及另存，真实组合待复测。见 `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
+
 - [2026-11-18] [用户·DESIGN proposed] Excalidraw 第三阶段接入采用按需构建的画板模板，复用现有展示窗口与历史卡片。先验证 React/CSS/本地字体、固定修订与离线恢复，再接场景增量、语音和插话回执。详见 `.harness/registry/decisions/2026-11-18-excalidraw-dynamic-integration.md`。
 
 - [2026-11-18] [用户·FIX] 17:47–17:52 的 WPS 讲解会话重复询问，已连接的 macOS MCP 没有调用记录，拒绝来自 Python 脚本审批。0.4.97 只在当前请求命中明确的逐步等待语句时绑定等待工具，原轮收到「不用一直问」后取消后续等待。桌面应用操作和放映请求按需绑定 MCP 发现工具，短续讲可参考近期用户的演示指令。432 项语音回归通过，真实模型和 WPS 操作待重试。
@@ -815,6 +817,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-18] Excalidraw 0.18.0 即使设了本地资源路径仍会为 `FontFace` 注册 CDN 回退，引发隔离页 CSP 诊断。固定该发行版并在受管构建中将其回退变为包内地址，真实浏览器验证包外请求和错误为 0。— `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
 
 - [2026-11-17] 修复前语音用户开口无条件取消工具轮次、TTS总20秒deadline包含yield下游入队，不能只增加sleep或仅凭timeout认定供应商故障。0.4.89已接显式等待输入回送/屏障与独立网络预算；真实供应商/麦克风待验。— 见 `.harness/registry/decisions/2026-11-17-voice-user-response-wait.md`、`docs/testing/2026-11-17-voice-user-response-wait.md`。
 

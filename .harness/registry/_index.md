@@ -1,3 +1,5 @@
+[2026-11-18 22:10] DONE BUILD/experimental 0.4.97→0.4.98。实现按需 Excalidraw、按语音步骤落盘与播放回执、原对话固定白板和另存。真实 Chromium 拖拽/离线、隔离原生 Tauri 与十段合成回执过验。真实模型、麦克风和完整重启待验。代码 4acdb49a → sessions/2026-11-18-2210.md
+
 [2026-11-18 21:26] DECISION DESIGN/proposed Excalidraw 复用动态展示，按需构建可复用模板，补样式和本地字体、场景修订及动作与语音时序。已核对官方 SDK 与现有接口，尚未构建或验证真实 WebView。→ decisions/2026-11-18-excalidraw-dynamic-integration.md
 
 [2026-11-18 18:00] FIX 0.4.96→0.4.97。真实 WPS 会话未调用 MCP，拒绝来自 Python 审批。桌面演示按需绑定 MCP 工具，明确要求逐步确认时才绑定等待工具。已配置服务的工具定义可读，432 项语音回归、Host 与版本脚本检查通过，真实 WPS 翻页待复验。代码 543b0848。

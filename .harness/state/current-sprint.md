@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮交付（2026-11-18 BUILD/experimental，0.4.97→0.4.98）**：用户确认实施第三阶段首版。Excalidraw 版本与资源按需构建，语音按步骤更新、存档、播报，历史固定版本及另存接入。真实 Chromium、隔离 macOS WebView 和十段合成回执通过，真实模型、麦克风和应用重启待验。见 `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
+
 **本轮交付（2026-11-18 BUILD/experimental，0.4.94→0.4.95）**：语音按需调用已配置 MCP 服务，复用 MCP 工具确认与审计并接语音审批卡片，移除 readonly_shell。真实模型、原生语音及用户服务待验。见 `docs/testing/2026-11-18-voice-mcp.md`。
 
 **本轮交付（2026-11-18 BUILD/experimental，0.4.93→0.4.94）**：语音前台提示词与常驻工具减负，领域工具按请求加载，历史源码与工具结果折叠并可按范围核查或分页回读。440 项语音与展示回归通过、2 跳过，实际模型及原生语音时延对照待验。见 `docs/testing/2026-11-17-voice-context-budget-review.md`。
