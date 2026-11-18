@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-18] [用户·DESIGN proposed] 白板、交互页、外链和历史展示优化。主智能体已有按需 `presentation` 和通用技能加载，语音有专用指南入口。拟共享按场景绑定的结构化工具、区分活动句柄和持久结果、按需加载复杂页面编写指南。见 `.harness/registry/decisions/2026-11-18-presentation-tool-contracts.md`。
+
 - [2026-11-18] [VERIFY] Raft 真机语音会话的 19 次 `presentation` 有 9 次失败。4 次为参数结构，3 次为活动实例／状态保护，2 次冷建板回执缺诊断。模型函数参数只有 `action` 和自由 `args`，详细说明三批后折叠，且活动展示的初始版本与新保存版本各有用途。建议将常用白板操作与实际状态显式纳入结构化接口。这次只核查和复现参数回执。
 
 - [2026-11-18] [用户授权·BUILD/experimental] 0.4.98 动态 Excalidraw 首版已接入现有结果面板和历史，分段落盘后口播、可拖动及另存，真实组合待复测。见 `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
