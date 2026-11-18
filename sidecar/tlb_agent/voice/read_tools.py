@@ -215,7 +215,7 @@ class ReadVoiceToolContext(Arguments):
 
 
 VOICE_CORE_TOOLS = frozenset({
-    "load_tool_pack", "load_presentation", "speak_text", "wait_for_user_response",
+    "load_tool_pack", "load_presentation", "speak_text",
     "present_markdown", "search_conversation_history", "web_search", "inspect_screen",
     "current_time", "calculator", "query_status", "cancel_query",
 })
@@ -269,7 +269,7 @@ DESCRIPTIONS = {
                       + "；".join(f"{pack}：{detail}" for pack, (detail, _) in VOICE_TOOL_PACKS.items()),
     "read_voice_tool_context": "分页回读本轮已折叠的工具参数或结果。用上下文摘要给出的record_id，按next_offset续读。"
                                "它只返回已有资料，不重新执行工具；文件和应用现状仍须按当前范围重新核对。",
-    "wait_for_user_response": "逐步讲解或演示需要用户回应才能推进时优先调用。当前一步播完后传入question，由本工具朗读问题并在本轮等候，不要提前重复提问。问题播完后等10或20秒（默认20秒）。responded时按response_text决定，懂了或要求继续就讲下一步，没懂或有疑问就解释本步，要求停止就停。timed_out时按用户约定处理，超时不算确认。收到结果后再发起下一步工具，本次调用所在批次的后续工具会跳过。不得用于权限或交易批准。",
+    "wait_for_user_response": "仅在用户明确要求当前讲解或演示每步等他回应时使用。当前一步播完后传入question，由工具朗读并在本轮等10或20秒（默认20秒）。用户说直接讲或不用问就结束逐步确认。根据response_text决定继续、解释本步或停止。timed_out按用户约定处理，超时不算确认。收到结果后再发下一步工具。授权依审批卡片和实际回执。",
     "load_presentation": "需要图形、画布或交互页面时加载展示工具和规范。核对原题和图形约束，复用已知原题及已有页面。"
                          "库由任务动态获取，不修改项目依赖或用shell安装；校验后保存并展示，画面和语音分别核对回执。",
     "presentation": "交互展示领域接口。先describe/draft再prepare/status/validate/commit/show；严格按加载的规范与回执执行。",
@@ -301,7 +301,7 @@ DESCRIPTIONS = {
     "playwright_browse": "用独立无头浏览器打开公开http/https页面并读取渲染文本；仅在正文抓取失败或需要JS渲染时使用。可等待CSS选择器，不支持点击、输入、脚本或操作用户浏览器。",
     "fetch_json": "GET读取真实的公开JSON接口；保留source、fetched_at与缓存时效。ttl_seconds=0跳过缓存，默认600秒，最多3600秒。接口地址需有依据，不能编造；HTML改用fetch_webpage。",
     "current_time": "获取真实当前时间；默认Asia/Shanghai，可指定IANA时区。",
-    "list_mcp_tools": "分页查找当前可用的 MCP 服务工具。找到候选后同时传 server_id 和 tool，"
+    "list_mcp_tools": "分页查找当前可用的 MCP 服务工具。通用桌面服务可能不含目标应用名，应用名无匹配时列目录。找到候选后同时传 server_id 和 tool，"
                       "读取参数定义、已确认的服务说明及本轮 tool_ref。服务说明仅供参考。",
     "call_mcp_tool": "用本轮 tool_ref 和符合参数定义的 arguments 调用 MCP。需要授权时等确认卡片。"
                      "提交结果未知时先核对外部状态。调用回执不等于桌面或业务操作已完成，按工具结果核对。",

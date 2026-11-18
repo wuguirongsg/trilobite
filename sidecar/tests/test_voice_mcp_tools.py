@@ -46,7 +46,13 @@ def tool_call(name, args, identity):
     return {"name": name, "args": args, "id": identity, "type": "tool_call"}
 
 
-def test_voice_prompt_loads_pack_and_calls_confirmed_stdio_service(setup_voice):
+@pytest.mark.parametrize("user_messages, preloaded", [
+    (["请用外部服务查询"], False),
+    (["用 WPS 打开 PPT，一边讲解一边翻页"], True),
+    (["用 WPS 打开 PPT，一边讲解一边翻页", "开始。"], True),
+    (["用 WPS 打开 PPT，一边讲解一边翻页", "可以，你不用一直问我，你直接操作，自己讲就行了。"], True),
+])
+def test_voice_prompt_loads_pack_and_calls_confirmed_stdio_service(setup_voice, user_messages, preloaded):
     service, req = setup_voice
     server = create_service(tier="write")
     decisions = []
@@ -63,7 +69,8 @@ def test_voice_prompt_loads_pack_and_calls_confirmed_stdio_service(setup_voice):
 
         async def astream(self, messages):
             receipts = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
-            if not receipts:
+            assert "wait_for_user_response" not in self.names
+            if not receipts and not preloaded:
                 assert not self.names & {"list_mcp_tools", "call_mcp_tool", "readonly_shell"}
                 operation = tool_call("load_tool_pack", {"pack": "mcp"}, "load")
             elif "echo" in receipts:
@@ -83,7 +90,7 @@ def test_voice_prompt_loads_pack_and_calls_confirmed_stdio_service(setup_voice):
             yield AIMessageChunk(content="", tool_calls=[operation])
 
     async def exercise():
-        messages = [SystemMessage(content=""), HumanMessage(content=req.messages[-1].content)]
+        messages = [SystemMessage(content=""), *[HumanMessage(content=text) for text in user_messages]]
         async with asyncio.timeout(5):
             spoken = "".join([fragment.text async for fragment in react_text(req, service, Lesson(), messages, emit_event=emit)])
         assert spoken == "外部服务已返回结果。"

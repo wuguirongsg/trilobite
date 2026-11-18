@@ -47,6 +47,29 @@ def call(name, args, identity):
     return AIMessageChunk(content="", tool_calls=[{"name": name, "args": args, "id": identity, "type": "tool_call"}])
 
 
+def test_unsolicited_wait_is_skipped_during_continuous_voice_execution(tmp_path):
+    async def exercise():
+        service, req = setup(tmp_path)
+
+        async def planner(history):
+            receipts = [m for m in history if isinstance(m, ToolMessage)]
+            if not receipts:
+                yield call("wait_for_user_response", {"question": "可以继续吗？"}, "ask")
+            else:
+                result = json.loads(receipts[-1].content)
+                assert result["skipped"] and result["error"] == "wait_not_requested"
+                yield AIMessageChunk(content="继续讲解。")
+
+        model = Model(planner)
+        history = [*messages("我确认后你再讲下一步"), HumanMessage(content="不用每步都问，我想听你连续讲完。")]
+        spoken = "".join([text async for text in react_text(req, service, model, history)])
+        assert spoken == "继续讲解。"
+        assert "wait_for_user_response" not in {s["function"]["name"] for s in model.schemas}
+        await service.shutdown()
+
+    asyncio.run(exercise())
+
+
 def test_fragmented_structured_calls_are_validated_then_executed_without_speaking_arguments(tmp_path):
     async def exercise():
         service, req = setup(tmp_path)

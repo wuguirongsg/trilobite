@@ -91,8 +91,10 @@ class DemoModel:
             yield AIMessageChunk(content="", tool_calls=calls)
 
 
-def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice, monkeypatch):
+@pytest.mark.parametrize("reply, wait_armed", [("没听懂，再解释一下", True), ("不用一直问我，直接讲", False)])
+def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice, monkeypatch, reply, wait_armed):
     service, req = voice
+    req.messages[-1].content = "讲一步，我先确认一下，你再讲下一步。"
     recorded = []
     recorded_ids = []
     def record(record_req, role, text, *a, **kw):
@@ -101,6 +103,11 @@ def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice
     monkeypatch.setattr(routes, "record_dialogue_turn", record)
     class LessonModel(DemoModel):
         round = 0
+        def bind_tools(self, schemas, **kwargs):
+            assert ("wait_for_user_response" in {x["function"]["name"] for x in schemas}) == (
+                self.round == 0 or wait_armed)
+            return super().bind_tools(schemas, **kwargs)
+
         async def astream(self, messages):
             self.round += 1
             if self.round == 1:
@@ -112,7 +119,7 @@ def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice
                 ])
             elif self.round == 2:
                 results = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
-                assert results["ask"]["response_text"] == "没听懂，再解释一下"
+                assert results["ask"]["response_text"] == reply
                 assert results["unsafe-next"]["skipped"] and results["unsafe-speech"]["skipped"]
                 yield AIMessageChunk(content="", tool_calls=[
                     {"name": "speak_text", "args": {"text": "好，我们再看这一步。", "segment_id": "repeat1"}, "id": "repeat"}])
@@ -128,7 +135,7 @@ def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice
             while waiter.phase != "waiting": await asyncio.sleep(0)
             identity = req.model_dump(include={"request_id", "session_id", "window_id", "turn_revision"})
             result = await routes.response_wait_input(UserResponseInput(**identity, wait_id=waiter.wait_id,
-                input_id="spoken", action="reply", text="没听懂，再解释一下"))
+                input_id="spoken", action="reply", text=reply))
             assert result["accepted"]
             ending = await endings.get()
             await routes.playback_ack(ack(req, ending["playback_id"]))
@@ -138,7 +145,7 @@ def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice
         assert [e["text"] for e in events if e["type"] == "sentence"] == [
             "先看这个直角。", "这一步明白了吗？", "好，我们再看这一步。"]
         assert recorded[-3:] == [("assistant", "先看这个直角。这一步明白了吗？"),
-                                 ("user", "没听懂，再解释一下"), ("assistant", "好，我们再看这一步。")]
+                                 ("user", reply), ("assistant", "好，我们再看这一步。")]
         assert recorded_ids[-3] == (req.request_id, "assistant")
         assert recorded_ids[-1][0] != req.request_id  # Split follow-up never overwrites the first result's turn.
         await service.shutdown()
