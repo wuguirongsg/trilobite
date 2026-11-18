@@ -285,12 +285,12 @@ function createTaperedShellGeometry(
   return geometry;
 }
 
-/** 无色水晶也有烟灰厚边；只衰减体色，物理反射高光仍由原材质计算。 */
+/** 水晶边缘保留轻微烟灰色，物理反射高光仍由原材质计算。 */
 function shadeCrystalEdges(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
   shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
     `#include <normal_fragment_maps>
     float crystalCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
-    float crystalPath = min((1.0 / crystalCos - 1.0) * 0.22, 1.8);
+    float crystalPath = min((1.0 / crystalCos - 1.0) * 0.11, 0.9);
     diffuseColor.rgb *= exp(-vec3(1.25, 1.05, 0.95) * crystalPath);
     float crystalEdge = smoothstep(0.35, 0.92, 1.0 - crystalCos);
     diffuseColor.a = mix(diffuseColor.a, 0.96, crystalEdge);`);
@@ -1153,13 +1153,13 @@ function RobotShell({
 
   return (
     <>
-      {/* 柔光棚照亮透明厚壳与银灰内胆，保留曲面的折射和边缘高光。 */}
+      {/* 柔光棚照亮透明薄壳与银灰内胆，保留曲面的折射和边缘高光。 */}
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
       <group ref={groupRef} rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
-        {/* 内胆留出更宽的透明间隙，让曲面厚边和折射层次可见。 */}
-        <mesh geometry={geometries.core} scale={[0.84, 0.84, 0.84]}>
+        {/* 内胆贴近外壳，留一圈薄的透明间隙。 */}
+        <mesh geometry={geometries.core} scale={0.92}>
           <meshStandardMaterial color="#b7b7b7" metalness={0.75} roughness={0.3} />
         </mesh>
         {/* 头部变体不画手脚：画框只装得下屏幕，手脚落在画外也白算一遍骨骼动画。 */}
@@ -1172,7 +1172,7 @@ function RobotShell({
             color="#ffffff"
             onBeforeCompile={shadeCrystalEdges}
             transmission={1}
-            thickness={0.32}
+            thickness={0.16}
             ior={1.48}
             depthWrite={false}
             metalness={0}
