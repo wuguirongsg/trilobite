@@ -3020,6 +3020,16 @@
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-19-graph-cognition-e1a.md"
+    },
+    {
+      "id": "feat-graph-cognition-e2",
+      "priority": "P2",
+      "description": "神经式图状态在流式观察中保留时间记忆并按新证据纠正判断",
+      "acceptance": "按E2设计在独立时间序列、长延迟、修正及历史状态查询上通过预先冻结的标准，完成五种子/存储与GRU等对照和独立检查点回放；E2a当前状态记忆先导不替代历史查询或长期真实情境验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/design/2026-11-19-graph-cognition-followup.md"
     }
   ]
 }
