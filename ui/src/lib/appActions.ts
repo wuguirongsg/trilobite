@@ -17,6 +17,13 @@ import {
   requestPresentation,
   resolvePresentationStep,
 } from "./documentControl";
+import {
+  inheritGlobalModel,
+  selectAgentConversation,
+  setAgentEffort,
+  setAgentModel,
+  type AgentEditorCode,
+} from "./agentEditor";
 
 export interface ActionOutcome {
   status: Exclude<ActionStatus, "accepted">;
@@ -39,6 +46,7 @@ const SUPPORTED_ACTIONS = [
   "navigation.open_view",
   "workspace.open_file",
   "document.control",
+  "agent.control",
   "settings.open_tab",
   "voice.speak_text",
 ];
@@ -53,6 +61,11 @@ function outcome(
 }
 
 /** 把文档控制面的错误码映射成回执码：页面越界属参数问题，不是「未就绪」。 */
+/** 编辑器服务的错误码与回执码同名，缺省按内部错误处理；跨域拒绝走 policy_denied。 */
+function editorReceiptCode(code: AgentEditorCode | undefined): ReceiptCode {
+  return code ?? "internal_error";
+}
+
 function pageChangeCode(result: { code?: string }): ReceiptCode {
   if (result.code === "revision_conflict") return "revision_conflict";
   if (result.code === "page_out_of_range") return "invalid_args";
@@ -198,6 +211,82 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
       }
 
       return outcome("rejected", "invalid_args", "document action is not registered");
+    }
+
+    case "agent.control": {
+      const kind = String(action.args.action ?? "");
+      const conversationId =
+        typeof action.args.conversation_id === "string" ? action.args.conversation_id : undefined;
+
+      if (kind === "select_conversation") {
+        if (!conversationId) {
+          return outcome(
+            "rejected",
+            "invalid_args",
+            "select_conversation requires conversation_id",
+          );
+        }
+        const selected = await selectAgentConversation(conversationId);
+        if (!selected.ok) {
+          return outcome(
+            "rejected",
+            editorReceiptCode(selected.code),
+            selected.summary ?? "会话未切换",
+          );
+        }
+        return outcome("completed", "ok", `selected conversation ${conversationId}`, {
+          ...selected.snapshot,
+        } as Record<string, unknown>);
+      }
+
+      if (kind === "set_model") {
+        const provider = typeof action.args.provider === "string" ? action.args.provider : "";
+        const model = typeof action.args.model === "string" ? action.args.model : "";
+        if (!provider || !model) {
+          return outcome("rejected", "invalid_args", "set_model requires provider and model");
+        }
+        const bound = await setAgentModel(provider, model, conversationId);
+        if (!bound.ok) {
+          return outcome("rejected", editorReceiptCode(bound.code), bound.summary ?? "模型未设置");
+        }
+        return outcome("completed", "ok", `conversation model set to ${provider}/${model}`, {
+          ...bound.snapshot,
+        } as Record<string, unknown>);
+      }
+
+      if (kind === "set_effort") {
+        const effort = typeof action.args.effort === "string" ? action.args.effort : "";
+        if (!effort) {
+          return outcome("rejected", "invalid_args", "set_effort requires effort");
+        }
+        const applied = await setAgentEffort(effort, conversationId);
+        if (!applied.ok) {
+          return outcome(
+            "rejected",
+            editorReceiptCode(applied.code),
+            applied.summary ?? "档位未修改",
+          );
+        }
+        return outcome("completed", "ok", `effort set to ${effort}`, {
+          ...applied.snapshot,
+        } as Record<string, unknown>);
+      }
+
+      if (kind === "inherit_global") {
+        const inherited = await inheritGlobalModel(conversationId);
+        if (!inherited.ok) {
+          return outcome(
+            "rejected",
+            editorReceiptCode(inherited.code),
+            inherited.summary ?? "未解除会话模型绑定",
+          );
+        }
+        return outcome("completed", "ok", "conversation inherits the global model", {
+          ...inherited.snapshot,
+        } as Record<string, unknown>);
+      }
+
+      return outcome("rejected", "invalid_args", "agent action is not registered");
     }
 
     case "voice.speak_text": {

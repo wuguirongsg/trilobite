@@ -171,6 +171,7 @@ from tlb_agent.tools.app_control import (  # noqa: E402
     open_workspace_file,
 )
 from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
+from tlb_agent.tools.agent_control import agent_control  # noqa: E402
 from tlb_agent.tools.document_control import document_control  # noqa: E402
 
 APP_PACK_PROMPT = """## 应用控制（本对话已加载）
@@ -196,6 +197,14 @@ result.pageTextUnavailable 表示该格式不给页级文本（表格、纯图�
 应用内翻页与放映不要用屏幕点击、按键模拟或 AX 遍历：那条路要拿 PID、遍历元素树，
 一次往返接近一秒，而且只能靠元素变化猜结果。
 
+### 会话控制
+`agent_control(action, ...)` 管 Agent 页的会话选择与模型配置：select_conversation /
+set_model / set_effort / inherit_global。它**不发送消息**，也没有 send 这个 action。
+回执 result 带回 provider / model / effort / efforts / selectionRevision 快照，可直接据它汇报。
+档位不被支持时返回 invalid_args 并列出合法选项——照实转述，不要自己猜一个近似档位。
+sidecar 未就绪时返回 not_ready：那是「无法确认能力」，不是「该模型没有档位」。
+跨域会话会被拒绝（伙伴窗口与主 Agent 不互通），不要靠猜 id 绕过。
+
 不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"""
 
 
@@ -215,13 +224,14 @@ PACK_CATALOG: dict[str, ToolPack] = {
     "app_control": ToolPack(
         id="app_control",
         name="应用控制",
-        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，并控制文档翻页与放映",
+        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，控制文档翻页放映与会话模型档位",
         tools=(
             app_inspect,
             open_view,
             open_workspace_file,
             open_settings_tab,
             document_control,
+            agent_control,
         ),
         keywords=(
             "打开页面",

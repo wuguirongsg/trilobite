@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "../../i18n";
+import { conversationOwner, type ConversationOwner } from "../../lib/conversationOwner";
 import { postSidecar, resolveSidecarPort } from "../../lib/sidecar";
 import { ensureMessageIdentity, newMessageId } from "./messageIdentity";
 import type {
@@ -14,15 +15,10 @@ import type {
 // 模块级缓存，供 HistoryPanel 的 useState 初始化器同步读取
 let _indexCache: ConvMeta[] = [];
 
-export type ConversationOwner = "main_agent" | "companion";
-
-/** 独立伙伴入口和主窗口在不同 WebView 中运行；由入口决定 Host namespace。 */
-export function conversationOwner(): ConversationOwner {
-  return window.location.pathname.endsWith("/companion.html")
-    || window.location.pathname === "/companion.html"
-    ? "companion"
-    : "main_agent";
-}
+// owner 判定下沉到 lib（动作处理器与编辑器服务也要用），这里保留同名 re-export，
+// 既有调用点与测试无需改动。
+export type { ConversationOwner };
+export { conversationOwner };
 
 function invokeConversation<T>(command: string, args: Record<string, unknown> = {}) {
   return invoke<T>(command, { ...args, owner: conversationOwner() });

@@ -1054,6 +1054,7 @@ const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>
     ("navigation.open_view", validate_open_view),
     ("workspace.open_file", validate_open_file),
     ("document.control", validate_document_control),
+    ("agent.control", validate_agent_control),
     ("settings.open_tab", validate_settings_tab),
     ("voice.speak_text", validate_speech),
 ];
@@ -1092,6 +1093,49 @@ fn validate_speech(args: &Map<String, Value>) -> Result<(), &'static str> {
 
 /// 文档翻页与放映。这两个能力原先只能靠桌面自动化触达，因此也最容易被绕过；
 /// 校验只拦明显非法输入，真正的到页确认由界面回执承担。
+fn validate_agent_control(args: &Map<String, Value>) -> Result<(), &'static str> {
+    for key in args.keys() {
+        if !matches!(
+            key.as_str(),
+            "action" | "conversation_id" | "provider" | "model" | "effort"
+        ) {
+            return Err(
+                "agent.control accepts only action, conversation_id, provider, model and effort",
+            );
+        }
+    }
+
+    let action = match args.get("action").and_then(Value::as_str) {
+        Some(action) => action,
+        None => return Err("action is required"),
+    };
+    if !["select_conversation", "set_model", "set_effort", "inherit_global"].contains(&action) {
+        return Err("agent action is not registered");
+    }
+
+    // 空串不是"未提供"：界面侧若拿到空 conversation_id 会去查一个不可能存在的会话，
+    // 报错信息就会变成找不到会话，掩盖真正的参数问题。
+    for key in ["conversation_id", "provider", "model", "effort"] {
+        if let Some(value) = args.get(key) {
+            match value.as_str() {
+                Some(text) if !text.trim().is_empty() => {}
+                _ => return Err("agent.control arguments must be non-empty strings"),
+            }
+        }
+    }
+
+    match action {
+        "select_conversation" if args.get("conversation_id").is_none() => {
+            Err("select_conversation requires conversation_id")
+        }
+        "set_model" if args.get("provider").is_none() || args.get("model").is_none() => {
+            Err("set_model requires provider and model")
+        }
+        "set_effort" if args.get("effort").is_none() => Err("set_effort requires effort"),
+        _ => Ok(()),
+    }
+}
+
 fn validate_document_control(args: &Map<String, Value>) -> Result<(), &'static str> {
     for key in args.keys() {
         if !matches!(key.as_str(), "action" | "page" | "include_text") {
@@ -1450,6 +1494,58 @@ mod tests {
             "expiresAt": iso(now + Duration::minutes(2)),
             "target": {"uiInstanceId": "ui-1"},
         })
+    }
+
+    #[test]
+    fn agent_control_rejects_malformed_arguments() {
+        let mut args = Map::new();
+        assert!(validate_agent_control(&args).is_err(), "action is required");
+
+        args.insert("action".into(), Value::String("send".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "send is not a registered action; this tool must never submit messages"
+        );
+
+        args.insert("action".into(), Value::String("select_conversation".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "conversation_id is required"
+        );
+
+        args.insert("conversation_id".into(), Value::String("   ".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "blank id must not be treated as provided"
+        );
+
+        args.insert("conversation_id".into(), Value::String("conv-1".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("action".into(), Value::String("set_model".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "set_model requires provider and model"
+        );
+
+        args.insert("provider".into(), Value::String("openai".into()));
+        args.insert("model".into(), Value::String("gpt-4o".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("action".into(), Value::String("set_effort".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "set_effort requires effort"
+        );
+
+        args.insert("effort".into(), Value::String("high".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("unexpected".into(), Value::from(1));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "unknown keys are rejected rather than ignored"
+        );
     }
 
     #[test]
