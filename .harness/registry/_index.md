@@ -1,3 +1,5 @@
+[2026-11-19 10:41] DESIGN/proposed 讨论知识图谱与大模型协作思考：候选为提出假设、按关系取证、外部验证与校验后更新的有界循环。已核对 GraphRAG/Think-on-Graph 原始研究，想法记入 backlog；未确认架构或实施，运行代码/版本/Sprint/features不变。
+
 [2026-11-18 23:16] DECISION DESIGN/proposed 核查主智能体展示工具与两端技能入口，拟共享分场景参数契约、活动句柄和按需页面编写指南。运行代码与版本未改 → decisions/2026-11-18-presentation-tool-contracts.md
 
 [2026-11-18 23:02] VERIFY Raft 白板真实会话核查。`presentation` 19 调用中 9 失败，参数 4、活动实例或状态 3、缺诊断的初次建板 2。复现缺 `result_id` 后缺 `operation`，确认自由 `args` 与说明折叠，成功建板 79.653 秒另计。记录 backlog，运行代码和版本未改。
