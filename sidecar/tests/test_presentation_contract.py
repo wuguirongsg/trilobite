@@ -3,6 +3,114 @@ import pytest
 from tlb_agent.presentations.schema import Draft, Manifest, check_schema, relative_path
 
 
+def test_main_and_voice_export_object_args_without_langchain_reserved_alias():
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+    from tlb_agent.tools.presentation import presentation
+    from tlb_agent.voice.read_tools import tool_schemas
+
+    main = convert_to_openai_tool(presentation)["function"]["parameters"]
+    voice = next(tool["function"]["parameters"] for tool in tool_schemas(include_presentation=True)
+                 if tool["function"]["name"] == "presentation")
+    for schema in (main, voice):
+        assert set(schema["properties"]) == {"action", "args"}
+        assert schema["properties"]["args"]["type"] == "object"
+        assert "act" in schema["properties"]["action"]["enum"]
+        assert "expected_state_seq" in schema["properties"]["args"]["description"]
+        assert "for_action" in schema["properties"]["args"]["description"]
+
+
+@pytest.mark.parametrize("field,value", [("expected_state_seq", False), ("expected_state_seq", "0"),
+                                         ("revision", True), ("revision", 1.5)])
+def test_act_contract_preserves_integer_state_and_revision_checks(field, value):
+    from tlb_agent.presentations.tools import ActArguments
+
+    arguments = {"result_id": "a" * 32, "revision": 1, "operation": "set_value", "args": {"value": 2},
+                 "expected_state_seq": 0, "request_id": "set-1"}
+    assert ActArguments.model_validate(arguments).expected_state_seq == 0
+    arguments[field] = value
+    with pytest.raises(ValueError):
+        ActArguments.model_validate(arguments)
+
+
+def test_main_tool_normal_entry_point_loads_shared_skill_and_checks_act(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from tlb_agent.tools.presentation import presentation
+    from tlb_agent.skills_loader import load_builtin_skill_prompt
+
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    config = {"configurable": {"session_id": "contract-probe"}}
+
+    async def exercise():
+        # Exercise LangChain parsing and function invocation, including omitted defaults.
+        for arguments in ({"action": "describe", "args": {}}, {"action": "describe"}):
+            loaded = json.loads(await presentation.ainvoke(arguments, config=config))
+            assert loaded["ok"] and loaded["skill"]["id"] == "presentation-authoring"
+            assert loaded["guidance"] == load_builtin_skill_prompt("presentation-authoring")
+        failed = json.loads(await presentation.ainvoke({"action": "act", "args": {
+            "action": "focus_elements", "ids": ["f1", "f2"]}}, config=config))
+        assert not failed["ok"]
+        assert failed["error"] == "invalid_presentation_arguments"
+        assert {"result_id", "revision", "operation", "expected_state_seq", "request_id"} <= set(failed["required_fields"])
+        schema = json.loads(await presentation.ainvoke(failed["schema_query"], config=config))
+        assert schema["action"] == "act"
+        assert set(schema["argument_schema"]["required"]) == set(failed["required_fields"])
+        assert "guidance" not in schema
+        assert schema["argument_schema"]["properties"]["args"]["type"] == "object"
+
+    asyncio.run(exercise())
+
+
+def test_main_tool_runs_page_lifecycle_and_link_through_langchain(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from tlb_agent.core import host_client
+    from tlb_agent.presentations import service as service_module
+    from tlb_agent.presentations.tools import EXAMPLE
+    from tlb_agent.presentations.service import PresentationService
+    from tlb_agent.tools.presentation import presentation
+    from tlb_agent.voice.results import ResultStore
+
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    service = PresentationService(tmp_path)
+    monkeypatch.setitem(service_module._SERVICES, str(tmp_path), service)
+    opened = []
+
+    def show(path, data):
+        opened.append((path, data))
+        return {"opened": False}
+
+    monkeypatch.setattr(host_client, "_post", show)
+
+    async def validate(package_id, checks):
+        return {"package_id": package_id, "checks": len(checks)}
+
+    monkeypatch.setattr(service, "validate", validate)
+
+    async def call(action, args):
+        value = json.loads(await presentation.ainvoke({"action": action, "args": args},
+            config={"configurable": {"session_id": "contract-page"}}))
+        assert value["ok"], value
+        return value
+
+    async def exercise():
+        draft = await call("draft", EXAMPLE)
+        job = {"draft_id": draft["draft_id"]}
+        assert (await call("prepare", job))["status"] == "prepared"
+        assert (await call("validate", job))["status"] == "validated"
+        saved = await call("commit", job)
+        reference = {key: saved["result"][key] for key in ("result_id", "revision")}
+        result = await call("show", reference)
+        assert not result["shown"] and not result["display_requested"]
+        link = await call("link", {"title": "来源", "url": "https://example.com/article"})
+        assert link["saved"] and not link["shown"]
+        assert len(opened) == 2 and all(path == "/presentations/show" for path, _ in opened)
+        history = ResultStore(tmp_path).list(thread_id="main:contract-page")
+        assert len(history) == 2
+
+    asyncio.run(exercise())
+
+
 def test_package_contract_is_library_independent_and_rejects_paths():
     source = Draft(title="experiment", manifest=Manifest(), files={"index.html": "<h1>test</h1>"})
     assert source.manifest.dependencies == []
@@ -38,13 +146,34 @@ def test_voice_presentation_domain_is_loaded_only_for_the_current_request(tmp_pa
         assert blocked["error"] == "load_presentation_first"
         loaded = await tools.invoke("load_presentation", {}, "load")
         assert loaded["ok"] and "templates" in loaded and tools.presentation_loaded
+        from tlb_agent.skills_loader import load_builtin_skill_prompt
+        assert loaded["skill"] == {"id": "presentation-authoring", "source": "builtin"}
+        assert loaded["guidance"] == load_builtin_skill_prompt("presentation-authoring")
         assert not VoiceReadTools(req, service).presentation_loaded
         invalid = await tools.invoke("presentation", {"action": "draft", "args": {
             "title": "demo", "draft_id": "placeholder", "manifest": {}, "files": {"index.html": "private source must not echo"}}}, "bad")
         assert invalid["error"] == "invalid_presentation_arguments"
         assert invalid["issues"][0]["field"] == "draft_id"
         assert "private source" not in __import__("json").dumps(invalid)
+        repaired = await tools.invoke("presentation", invalid["schema_query"], "schema")
+        assert repaired["ok"] and repaired["action"] == "draft"
+        assert "files" in repaired["argument_schema"]["required"]
     asyncio.run(exercise())
+
+
+def test_voice_does_not_bind_presentation_when_bundled_skill_is_missing(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from tlb_agent.voice.read_tools import VoiceReadTools
+
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("tlb_agent.skills_loader.load_builtin_skill_prompt", lambda _: None)
+    req = SimpleNamespace(thread_id="thread", session_id="session", window_id="companion-control",
+                          request_id="request", turn_revision=1)
+    service = SimpleNamespace(tool_tasks=SimpleNamespace(current=lambda *args: None))
+    tools = VoiceReadTools(req, service)
+    failed = asyncio.run(tools.invoke("load_presentation", {}, "load"))
+    assert not failed["ok"] and not tools.presentation_loaded
 
 
 def test_prepare_and_validate_return_finished_receipts_without_model_polling(tmp_path, monkeypatch):

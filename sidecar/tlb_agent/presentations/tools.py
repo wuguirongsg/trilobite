@@ -15,34 +15,70 @@ from .service import get_presentations
 from .whiteboard import WHITEBOARD, BoardStep, OpenBoard, scene_seed
 
 
+PresentationAction = Literal["describe", "draft", "prepare", "status", "cancel", "validate", "commit", "show", "inspect", "act", "link",
+                             "open_link", "whiteboard", "whiteboard_step"]
+AUTHORING_SKILL = "presentation-authoring"
+
+
 class PresentationRequest(StrictModel):
-    action: Literal["describe", "draft", "prepare", "status", "cancel", "validate", "commit", "show", "inspect", "act", "link",
-                    "open_link", "whiteboard", "whiteboard_step"]
-    args: dict = Field(default_factory=dict)
+    action: PresentationAction = Field(description="选择展示操作；先describe获取共享编写技能和参数schema。")
+    args: dict = Field(default_factory=dict, description=(
+        "当前action的参数对象。describe用{}或{for_action:操作名}读取该操作的schema。"
+        "draft传{title,manifest,files,checks?}；prepare/status/cancel/validate传{draft_id}；"
+        "commit传{draft_id,result_id?,expected_revision?}；show/inspect/open_link传{result_id,revision}；"
+        "link传{title,url}；whiteboard传{title,elements}。"
+        "act必须传{result_id,revision,operation,args,expected_state_seq,request_id}，"
+        "内层args是inspect返回的页面动作参数，例如{ids:[元素ID]}。"
+        "whiteboard_step仅语音可用，传{result_id,revision,expected_state_seq,step_id,operation,args,text}。"
+        "result_id和展示revision取实际回执，expected_state_seq取inspect；保留活动展示revision，保存的新版本另见result。"
+    ))
 
 
-GUIDANCE = """交互结果流程：draft → prepare(等待本步结果) → validate(等待本步结果) → commit → show；仅返回preparing/validating时再status等待，不额外反复轮询已完成的步骤。
-依赖使用精确npm版本；不修改产品/用户项目依赖，不安装插件。static-assets用deps/<package>/<asset>相对路径；browser-bundle支持npm import，由受管esbuild构建。
-默认生成标准HTML/JS，使用产品模板样式presentation-document/explain/explore、presentation-stage/controls。SDK与CSS会自动注入。
-页面：const api=await Presentation.connect(); let state={...api.initialState}; 创建实际图形；api.register({serialize:()=>state,restore:async value=>{state=value;实际更新图形},actions:{操作名:{inputSchema:有界JSONschema,run:async args=>{修改state和画面}}},suspend:()=>停止动画,dispose:()=>释放资源}); api.ready({summary:'如何交互'}); 用户完成拖动后api.changed()。
-connect返回Promise，必须await；顶层await只用于type=module脚本，普通script必须用(async()=>{...})()包裹。不能省略connect/register/ready，不能写placeholder代替真实页面；从返回的example_draft生命周期骨架改写。checks在draft里声明，validate只传draft_id，不要把checks放进validate。
-操作名只接受小写字母数字下划线；state/actions用object/properties/required/additionalProperties及number/string/array等schema，无$ref。动作必须更新实际画面，不接受JS字符串。
-checks可指定{selector,fill/click/text/svg_path:true}或{action,args,state:{预期字段值}}；svg_path选择实际曲线路径，不能只验证坐标轴。至少验证一次交互，图形需有标签/单位、重置和说明。
-准备与验证异步，返回的job/draft状态不等于成功。验证失败查原因后修正为新草稿。commit只保存已验证内容；show确认回执后才说已展示。语音保持简短。
-需要WebAssembly时manifest.wasm=true并声明全部本地wasm/loader资源，不能开启JS eval；SharedArrayBuffer/跨源隔离或在线服务不在v1支持范围，须如实说明。外部页面用link保存，再show；用户要求打开原网页时open_link，只按Host回执判断。
-inspect取得state_seq和actions后act，携带expected_state_seq与稳定request_id。未知回执不重发；用户交互优先。历史只查看，不恢复任务/语音。新库查官方文档，不假设所有npm包浏览器兼容；不临时使用远程CDN或unsafe-eval。
-模板布局：document为阅读正文；explain为图形主区+参数/说明；explore为场景+精简操作。沿用主题，不引入任意UI系统。
-继续讲解已显示的图时先list_voice_results/read_voice_result确认原结果，再inspect/act或show；不要因为新一轮请求级重载工具就重建整页。只有修改页面内容/修复失败才创建新draft，修正后尽量复用源码，不用python/shell中转占位文件。反复失败应明确说明阻碍，不声称即将完成或继续后台作图。
-手绘图、流程和可编辑白板优先whiteboard。传标题和首组图元，模板自动按需准备、保存并展示。之后inspect读取state_seq。语音用whiteboard_step传一组新增图元或要聚焦的ID及一句口播，等待画面保存与播完回执再推进。使用同一展示版本作为实例引用，画面保存后的版本另见result。精确函数曲线和领域交互继续使用通用模板。
-"""
+class DescribeArguments(StrictModel):
+    for_action: PresentationAction | None = None
 
 
-def presentation_failure(error):
+class DraftArguments(StrictModel):
+    draft_id: str = Field(min_length=1, max_length=128, description="draft实际返回的草稿ID。")
+    # Older callers can pass commit metadata to job queries as well.
+    result_id: str | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class ResultArguments(StrictModel):
+    result_id: str = Field(pattern=r"^[a-f0-9]{32}$", description="实际保存回执中的result_id。")
+    revision: int = Field(ge=1, strict=True, description="目标展示的固定修订；活动页面保持show时使用的版本。")
+
+
+class ActArguments(ResultArguments):
+    operation: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$", description="inspect返回的actions中的动作名。")
+    args: dict = Field(default_factory=dict, description="符合inspect返回的该动作input schema的参数对象。")
+    expected_state_seq: int = Field(ge=0, strict=True, description="最近一次inspect或已确认操作回执的state_seq。")
+    request_id: str = Field(pattern=r"^[a-zA-Z0-9._:-]{1,120}$", description="稳定操作ID；未知回执先查询，同一操作重试保持ID与内容。")
+
+
+class LinkArguments(StrictModel):
+    title: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=1, max_length=4000)
+
+
+ACTION_ARGUMENTS = {
+    "describe": DescribeArguments, "draft": Draft,
+    **dict.fromkeys(("prepare", "status", "cancel", "validate", "commit"), DraftArguments),
+    **dict.fromkeys(("show", "inspect", "open_link"), ResultArguments),
+    "act": ActArguments, "link": LinkArguments, "whiteboard": OpenBoard, "whiteboard_step": BoardStep,
+}
+
+
+def presentation_failure(error, *, action=None):
     """Actionable diagnostics without echoing generated source or user input."""
     if isinstance(error, ValidationError):
-        return {"ok": False, "error": "invalid_presentation_arguments", "message": "按describe返回的schema修正字段，不要创建占位草稿。",
+        contract = ACTION_ARGUMENTS.get(action)
+        return {"ok": False, "error": "invalid_presentation_arguments", "message": "按当前操作的参数schema修正字段。",
                 "issues": [{"field": ".".join(str(x)[:80] for x in item["loc"]), "reason": item["type"]}
-                           for item in error.errors(include_input=False, include_url=False)[:8]]}
+                           for item in error.errors(include_input=False, include_url=False)[:8]],
+                **({"action": action, "required_fields": contract.model_json_schema().get("required", []),
+                    "schema_query": {"action": "describe", "args": {"for_action": action}}} if contract else {})}
     if isinstance(error, KeyError):
         return {"ok": False, "error": "missing_presentation_argument", "field": str(error.args[0])[:80],
                 "message": "缺少操作参数；describe列出了各action的参数形状。"}
@@ -66,10 +102,25 @@ document.querySelector('#increment').onclick=()=>{state.value++;render();api.cha
 
 async def operate(action: str, args: dict, *, owner: str, thread_id: str, turn_id: str):
     from tlb_agent.voice.results import PresentMarkdown, ResultStore
+    contract = ACTION_ARGUMENTS.get(action)
+    if contract is None:
+        raise ValueError("unknown presentation operation")
+    if action in {"prepare", "status", "cancel", "validate", "commit"} and set(args) - set(DraftArguments.model_fields):
+        raise ValueError("unexpected draft arguments; checks/files/manifest belong to draft, not prepare/validate/status")
+    args = contract.model_validate(args).model_dump(exclude_unset=True)
     service = get_presentations()
     results = ResultStore(service.data_root)
     if action == "describe":
-        return {"ok": True, "guidance": GUIDANCE, "draft_schema": Draft.model_json_schema(),
+        if args.get("for_action"):
+            selected = args["for_action"]
+            return {"ok": True, "action": selected, "argument_schema": ACTION_ARGUMENTS[selected].model_json_schema(),
+                    "usage": "调用presentation(action=返回的action,args=符合argument_schema的对象)。ID与版本取实际回执。"}
+        from tlb_agent.skills_loader import load_builtin_skill_prompt
+        guidance = load_builtin_skill_prompt(AUTHORING_SKILL)
+        if not guidance:
+            raise RuntimeError("bundled presentation authoring skill unavailable")
+        return {"ok": True, "guidance": guidance,
+                "skill": {"id": AUTHORING_SKILL, "source": "builtin"}, "draft_schema": Draft.model_json_schema(),
                 "templates": json.loads((Path(__file__).parent / "assets/templates.json").read_text(encoding="utf-8")),
                 "example_draft": EXAMPLE,
                 "whiteboard_schema": OpenBoard.model_json_schema(),
@@ -80,7 +131,8 @@ async def operate(action: str, args: dict, *, owner: str, thread_id: str, turn_i
                                "whiteboard": "{title,elements:[{id,type,x,y,width?,height?,text?,points?,start_id?,end_id?,color?}]}",
                                "whiteboard_step": "{result_id,revision,expected_state_seq,step_id,operation,args,text}; operation=apply_scene_patch args={add:[element]} or focus_elements args={ids:[id]}",
                                "act": "{result_id,revision,operation,args,expected_state_seq,request_id}",
-                               "link": "{title,url}"}}
+                               "link": "{title,url}", "open_link": "{result_id,revision}"},
+                "schema_query": {"action": "describe", "args": {"for_action": "act"}}}
     if action == "whiteboard":
         board = OpenBoard.model_validate(args)
         state = scene_seed(board.elements)
@@ -95,8 +147,6 @@ async def operate(action: str, args: dict, *, owner: str, thread_id: str, turn_i
     if action == "draft":
         return {"ok": True, "draft_id": service.store.draft(Draft.model_validate(args), owner)}
     if action in {"prepare", "status", "cancel", "validate", "commit"}:
-        if set(args) - {"draft_id", "result_id", "expected_revision"}:
-            raise ValueError("unexpected draft arguments; checks/files/manifest belong to draft, not prepare/validate/status")
         identifier = args["draft_id"]
         source = service.store.source(identifier, owner)
         if action in {"prepare", "validate"}:

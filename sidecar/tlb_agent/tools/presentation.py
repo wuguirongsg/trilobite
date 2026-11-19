@@ -9,14 +9,15 @@ from tlb_agent.core.app_action_origin import current_call
 from tlb_agent.presentations.tools import PresentationRequest, operate, presentation_failure
 
 
-@tool
-async def presentation(action: str, args: dict, config: RunnableConfig) -> str:
-    """生成并展示可持久交互结果。先describe获取规范，按draft→prepare→status→validate→commit→show执行。
+@tool(args_schema=PresentationRequest)
+async def presentation(action: str, config: RunnableConfig, args: dict | None = None) -> str:
+    """生成并展示可持久交互结果。describe按需读取共享presentation-authoring技能和操作schema。
 
-    库在任务中按需获取，不修改项目依赖。支持动态数学/图形/三维库、状态恢复和外站链接。
+    参数直接按action对应的args对象填写。白板用whiteboard，外链用link，页面按draft→prepare→validate→commit→show。
+    仅preparing/validating时再status。库按需获取，支持数学/三维/历史恢复。
     """
     try:
-        request = PresentationRequest(action=action, args=args)
+        request = PresentationRequest(action=action, args={} if args is None else args)
         origin = current_call() or {}
         settings = config.get("configurable", {})
         session = str(settings.get("session_id") or settings.get("thread_id") or origin.get("run_id") or "")
@@ -41,4 +42,4 @@ async def presentation(action: str, args: dict, config: RunnableConfig) -> str:
                     await asyncio.sleep(.25)
         return json.dumps(result, ensure_ascii=False)
     except (ValueError, OSError, KeyError, RuntimeError) as error:
-        return json.dumps(presentation_failure(error), ensure_ascii=False)
+        return json.dumps(presentation_failure(error, action=action), ensure_ascii=False)

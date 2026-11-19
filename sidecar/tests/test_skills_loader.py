@@ -24,6 +24,22 @@ def _archive() -> bytes:
     return content.getvalue()
 
 
+def test_presentation_skill_is_discoverable_and_shared_with_the_builtin_loader(tmp_path, monkeypatch):
+    monkeypatch.setattr(skills_loader, "_vault_skills_dir", lambda _: tmp_path)
+    skill = next(item for item in skills_loader.list_all_skills("") if item["id"] == "presentation-authoring")
+    assert skill["enabled"] and skill["source"] == "builtin"
+    assert skill["version"] == "0.1.0"
+    body = skills_loader.load_builtin_skill_prompt(skill["id"])
+    assert body and skills_loader.load_skill_prompt(skill["id"], "") == body
+
+    override = tmp_path / skill["id"]
+    override.mkdir()
+    (override / "SKILL.md").write_text(_skill("project-guide"))
+    assert skills_loader.load_skill_prompt(skill["id"], "") != body
+    assert skills_loader.load_builtin_skill_prompt(skill["id"]) == body
+    assert skills_loader.load_builtin_skill_prompt("../presentation-authoring") is None
+
+
 class _Response:
     status_code = 200
     ok = True

@@ -305,6 +305,14 @@ def list_all_skills(vault_path: str) -> list[dict]:
     return result
 
 
+def load_builtin_skill_prompt(skill_id: str) -> str | None:
+    """Read a bundled guide without consulting the selected project's overrides."""
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill_id):
+        return None
+    parsed = _parse_skill_md(_builtin_skills_dir() / skill_id / "SKILL.md")
+    return parsed[1] if parsed else None
+
+
 def load_skill_prompt(skill_id: str, vault_path: str) -> str | None:
     """读取指定技能的 SKILL.md body 内容。vault 级优先。"""
     vault_dir = _vault_skills_dir(vault_path)
@@ -314,11 +322,7 @@ def load_skill_prompt(skill_id: str, vault_path: str) -> str | None:
         if parsed:
             return parsed[1]
 
-    builtin_file = _builtin_skills_dir() / skill_id / "SKILL.md"
-    parsed = _parse_skill_md(builtin_file)
-    if parsed:
-        return parsed[1]
-    return None
+    return load_builtin_skill_prompt(skill_id)
 
 
 def load_skill_quickstart(skill_id: str, vault_path: str) -> str | None:

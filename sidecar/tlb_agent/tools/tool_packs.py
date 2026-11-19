@@ -198,9 +198,11 @@ APP_DOCUMENT_PROMPT = (
 PACK_CATALOG: dict[str, ToolPack] = {
     "presentation": ToolPack(
         id="presentation", name="交互结果展示",
-        description="动态页面、数学/科学图形、参数实验、3D/CAD展示与历史状态恢复",
-        tools=(presentation,), keywords=("交互页面", "数学讲解", "参数", "可视化", "三维", "3d", "cad", "化学"),
-        prompt="先presentation(action='describe',args={})读取编写规范。依赖按任务动态获取，页面在隔离运行时验证并保存，不修改用户项目依赖。语音保持简短。",
+        description="白板/Excalidraw、交互页面、数学/科学图形、3D/CAD与历史状态恢复",
+        tools=(presentation,), keywords=("白板", "excalidraw", "交互页面", "数学讲解", "参数", "可视化", "三维", "3d", "cad", "化学"),
+        prompt="先presentation(action='describe',args={})按需读取共享presentation-authoring技能与模板。"
+               "具体操作可describe(args={for_action:操作名})取参数schema；result_id和版本来自回执。"
+               "依赖动态获取，页面验证后保存，不修改用户项目依赖。语音保持简短。",
         auto_preload=False, supported_tiers=("full",), catalog_detail="summary",
     ),
     # 四个应用包默认不预加载（auto_preload=False），且首期只允许 full 档装配。
