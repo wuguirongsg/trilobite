@@ -1,0 +1,2089 @@
+{
+  "freeze_commit": "1cbf3cff9c5f49b5823e45f19836e99a0ad95ef2",
+  "checks": [
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 0,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 1,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 2,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 3,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_gated",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "joint_voltage",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "memory_only",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "novel",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "delay",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "path",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "before",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "combined",
+      "family": "after",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "no_messages",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "reset_each_tick",
+      "answer_count": 768,
+      "matches": true
+    },
+    {
+      "seed": 4,
+      "variant": "register_snapshot",
+      "group": "iid",
+      "family": "untyped",
+      "answer_count": 768,
+      "matches": true
+    }
+  ],
+  "answer_predictions": 199680,
+  "source_and_data_hashes_match": true,
+  "independent_reverse_path_reference_matches": true,
+  "same_prefix_before_revision": true
+}

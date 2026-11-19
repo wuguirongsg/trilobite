@@ -1,0 +1,56 @@
+{
+  "phase": "confirm",
+  "created_utc": "2026-11-19T05:14:04.237757+00:00",
+  "python": "3.12.7",
+  "torch": "2.5.1",
+  "numpy": "1.26.4",
+  "config": {
+    "experiment": "joint-graph-j1-v1",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "variants": [
+      "joint_gated",
+      "joint_voltage",
+      "memory_only",
+      "register_snapshot"
+    ],
+    "train_count": 1536,
+    "dev_count": 384,
+    "test_count": 384,
+    "train_seed": 71001,
+    "dev_seed": 72001,
+    "test_seed": 1730001,
+    "batch_size": 64,
+    "epochs": 60,
+    "warmup_epochs": 10,
+    "snapshot_replay_modulus": 4,
+    "learning_rate": 0.003,
+    "snapshot_ticks": 12,
+    "gates": {
+      "each_task_each_group_f1": 0.8,
+      "known_joint_accuracy": 0.7,
+      "revision_four_correct": 0.7
+    }
+  },
+  "source_sha256": {
+    "joint_models.py": "7b77a222c093aaa2d1eab322c1c1c79d9cb842b30c2d8c6cb20d7e36e66f5437",
+    "joint_worlds.py": "b56507ac40ca9e487597ded853243e7eb004d228859309f74be5c71f1987c7d4",
+    "joint_run.py": "ba8b4edbb2574d0e6a22a472c522783fa45d8a451488b5ecb1896fcbc4b4d34a",
+    "protocol-joint.json": "0048656165fda4e79c8547a5ca8716da75d5a94a07f7fc9f83a05ac4fbe0fec7",
+    "worlds.py": "016bc157d94a875bce14b070ec11f1501e7f20d237e004adac4e7f9a4ca55442"
+  },
+  "data_sha256": {
+    "train": "5fe69fcb6b8fc4a6f002849b4398be368854fca52774c7cb1d2a1ac752d74af0",
+    "dev": "cdba8ffdff52b7d28bc0da3d14b661fd10d12465b93b586905db31393ebc9e60",
+    "iid": "cbaac15349a4daf1b22ccc5d3e4078a05ba7bd0a850ef013b8f3818b4e8d473b",
+    "novel": "d23766013a72a252b841342fe9ab2198c98cb193bb73270b10403921974f61a4",
+    "delay": "a4d622e8619afbe215c3623e9fb937f8c3cb4e678e28f08adc40906da50793ba",
+    "path": "a9856bfeb58a109fdd36e840eaffb44e869065446e79b91c4aab8c489ec2e851",
+    "combined": "bdf472cbe3dc164c4e7ed22f7beb1903ca67ea90c6973b5d425e0c88c0c3b265"
+  }
+}

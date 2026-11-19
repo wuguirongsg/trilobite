@@ -3039,7 +3039,7 @@
       "depends_on": [],
       "passes": false,
       "implementation_status": "experimental",
-      "evidence": "docs/design/2026-11-19-graph-cognition-joint.md"
+      "evidence": "docs/testing/2026-11-19-graph-cognition-joint.md"
     }
   ]
 }

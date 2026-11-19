@@ -1,0 +1,10 @@
+[
+  {
+    "case": "source",
+    "rejected": true
+  },
+  {
+    "case": "data",
+    "rejected": true
+  }
+]

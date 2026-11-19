@@ -1,0 +1,30 @@
+{
+  "joint_gated": {
+    "each_task_each_group_f1": false,
+    "known_joint": true,
+    "revision_four": false,
+    "internal_neural_memory": true,
+    "passes_J1_gate": false
+  },
+  "joint_voltage": {
+    "each_task_each_group_f1": false,
+    "known_joint": false,
+    "revision_four": false,
+    "internal_neural_memory": true,
+    "passes_J1_gate": false
+  },
+  "memory_only": {
+    "each_task_each_group_f1": false,
+    "known_joint": false,
+    "revision_four": false,
+    "internal_neural_memory": true,
+    "passes_J1_gate": false
+  },
+  "register_snapshot": {
+    "each_task_each_group_f1": false,
+    "known_joint": false,
+    "revision_four": false,
+    "internal_neural_memory": false,
+    "passes_J1_gate": false
+  }
+}
