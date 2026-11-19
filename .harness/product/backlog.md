@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-19] [用户授权·BUILD/experimental] 已完成神经式图计算E1a：无LLM、3000训练图/600开发图/四组各630测试图、四模型×五种子。LIF F1为1.0000/0.9667/0.8981/0.8723，连续控制1.0000/0.8773/0.7960/0.7620；原始图、20检查点及失败样本存档，50400条回放一致。达E1a平均门槛但非完整E1，feat-graph-cognition-e1仍false；后续需无积分二值控制、合取/否定冲突及E2时序实验。0.4.98→0.4.99 → `docs/testing/2026-11-19-graph-cognition-e1a.md`。
+
 - [2026-11-19] [用户追问·DESIGN proposed] 已形成神经式图计算的可证伪实验方案E1–E4：无LLM的多步关系组合/未见图泛化、时序与纠正记忆、反馈学习迁移、给定目标下主动取证。另立脉冲价值假设，对照普通GNN/简单扩散/规则参考，使用独立oracle、隐藏测试、机制干预及多种子统计；门槛是拟议工程推进标准，不是研究成果。建议先仅实施E1先导，尚未确认训练/实施/排期，Sprint/features/版本不变 → `docs/design/2026-11-19-graph-neural-cognition-experiments.md`。
 
 - [2026-11-19] [用户澄清·DISCOVER/DESIGN proposed] 用户目标更激进：基于graph实现类似SNN神经元的思考，使知识图谱本身承担动态计算，而不只作为LLM检索源。候选研究机制为节点/神经元群状态、关系条件化脉冲传播、抑制/衰减/可塑性、目标与证据驱动的局部推断及反馈学习；这些机制是方案解释，尚未确认具体架构。已查神经符号SNN、GRSNN和预测编码图原始研究，受限图推理证据不能外推为开放通用思考；激活强度与断言真实性、语义关系与计算连接须区分。未授权实施/训练/启动目标，Sprint/features/版本不变。研究：https://arxiv.org/abs/2208.02576 、https://arxiv.org/abs/2405.16851 、https://github.com/pkuxmq/GRSNN 、https://arxiv.org/abs/2201.13180 。
@@ -829,6 +831,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-19] E1a仅抽象三状态、六种固定关系和单有效路径；3000训练图只有180种唯一短查询程序，最难组一个LIF种子仅0.7531，关闭膜电位后同深度均分仍0.9471。通过平均门槛只支持受限图计算，不能声明通用思考、稳定跨时间记忆或真实节能。— 五种子冻结实验，见`docs/testing/2026-11-19-graph-cognition-e1a.md`。
 
 - [2026-11-19] [官方资料核查·DESIGN proposed] 图谱实现选型须区分论文复现、检索框架与产品运行时：Microsoft GraphRAG README 已声明主要维护模式，不新增功能/接受新PR，保留缺陷与安全更新，且代码非官方支持产品；ToG/ToG-2主要提供Freebase/Wikidata实验管线，ToG-3 README仍将ReAct/Agentic查询列为planned。LightRAG有REST/WebUI/增量与删除能力；Graphiti有时间/来源/混合检索，但参考MCP/REST明确不具备生产部署的认证授权。上述为2026-11-19文档核查，未部署或性能验收，不代表已决定引入。来源：https://github.com/microsoft/graphrag 、https://github.com/DataArcTech/ToG 、https://github.com/DataArcTech/ToG-2 、https://github.com/DataArcTech/ToG-3 、https://github.com/HKUDS/LightRAG 、https://github.com/getzep/graphiti 。
 

@@ -1,0 +1,21 @@
+{
+  "freeze_commit": "611e8ecf78ef084b90ee27794cf3b9e2c9edf518",
+  "files_sha256": {
+    "checkpoints.tar.gz": "9d400e46bdda797614832d893af4b77bb30835285b9b73a9a1e53c73fdbfff4b",
+    "confirmation.log.gz": "38de333e5379b52cdfac51ba61a0b9e23b7028a3a2bb95e7b86a5d92fa7d4a13",
+    "coverage.json": "6fc1437fc6e9c0136f64b96e7920f6eae02f352aac89395c5f9e6bfe94d347be",
+    "development.json.gz": "1f03909f0a0300f2e632f46e6212ff3ad3ad948a006deaa11263035f1a0b4460",
+    "failure_examples.json": "1245fb4307f9063c28fcc49361c3499bed100d01459b008f50b39f90abb57392",
+    "gates.json": "84d0b0595f81c339524fbb783ad41068b3f311ef6fed464b322824c3d58b0aff",
+    "metadata.json": "3f6ed2fc140149005cfbb24732402cb40d3e6f1ee688065ceb4d081d6322a993",
+    "results.json.gz": "885415cc76c2a4604bedc6bb7c230b73c38813d68388cb190169f4f400a47e26",
+    "results.png": "b6c2540d5001db772a7ccf1ad8d7a722b040f1b0e1109cad4d78693c7f3bb2c5",
+    "scores.csv": "5a00d0bdaa272640a36ce556bc2b9260b23f5b77c6e0875ecaa01fd13a3a6f79",
+    "summary.json": "6593337fd9e139c33a605276012ab9d26ce688e96c5f52b12d22eca294d54bbe",
+    "verification.json": "209734f914b0ac43350599c134f8e51f1e325bf9b1a18c80e0c4caf2ba8d914e",
+    "worlds.json.gz": "829fce01d913cf6eb12d44b332a9a9fab8503cc5b93932225c757bbe95ff02b1"
+  },
+  "scope": "E1a three-state single-path composition; not complete E1 or general cognition",
+  "analysis_numpy": "1.26.4",
+  "analysis_matplotlib": "3.9.2"
+}

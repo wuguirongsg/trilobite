@@ -1,0 +1,14 @@
+{
+  "continuous": {
+    "iid": true,
+    "all_ood": false,
+    "all_diffusion_margins": true,
+    "full_E1_acceptance": false
+  },
+  "lif": {
+    "iid": true,
+    "all_ood": true,
+    "all_diffusion_margins": true,
+    "full_E1_acceptance": false
+  }
+}

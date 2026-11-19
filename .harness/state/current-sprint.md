@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮旁路实验交付（2026-11-19 BUILD/experimental，0.4.98→0.4.99）**：E1a五种子、四模型训练及隐藏测试完成，冻结核心611e8ecf未按测试调参。LIF平均F1：同深度1.0000、未见组合0.9667、长路径0.8981、组合长路径0.8723；最难组最低种子0.7531。80组检查点回放/50,400预测一致，9项针对性检查通过；抽象三状态单路径不替代完整E1，passes=false，E2–E4未执行。见`docs/testing/2026-11-19-graph-cognition-e1a.md`。
+
 **当前用户授权旁路实验（2026-11-19 BUILD/experimental）**：用户明确“那你来实验吧”，先实施独立E1a：无LLM抽象三状态关系组合、普通图网络/脉冲网络与扩散/浅层对照、五种子隐藏测试与干预。E1完整语义验收另记feat-graph-cognition-e1，未过不得改passes；本轮不启动E2–E4或真实目标，不接入主流程。方案见`docs/design/2026-11-19-graph-neural-cognition-experiments.md`。
 
 **本轮交付（2026-11-18 BUILD/experimental，0.4.97→0.4.98）**：用户确认实施第三阶段首版。Excalidraw 版本与资源按需构建，语音按步骤更新、存档、播报，历史固定版本及另存接入。真实 Chromium、隔离 macOS WebView 和十段合成回执通过，真实模型、麦克风和应用重启待验。见 `docs/testing/2026-11-18-excalidraw-whiteboard.md`。

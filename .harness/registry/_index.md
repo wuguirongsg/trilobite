@@ -1,3 +1,5 @@
+[2026-11-19 12:08] DONE BUILD/experimental 0.4.98→0.4.99。独立E1a四模型×五种子：LIF F1 1.0000/0.9667/0.8981/0.8723；80组/50400预测回放一致，9项检查通过，源码冻结611e8ecf。抽象三状态单路径、最难组最差种子0.7531，完整E1仍false，E2–E4未执行 → docs/testing/2026-11-19-graph-cognition-e1a.md；sessions/2026-11-19-1208.md
+
 [2026-11-19 11:41] DESIGN/proposed 制定神经式图计算E1–E4实验协议，拆分图计算/时序记忆/学习/主动调查与脉冲独立贡献；独立oracle、无LLM核心测试、组合外推、机制干预/对照及报告边界已写明。仅设计，无实验结果，未实施或改版本/features → docs/design/2026-11-19-graph-neural-cognition-experiments.md
 
 [2026-11-19 11:31] DISCOVER/DESIGN proposed 用户明确希望图自身具备类似SNN的动态思考能力。核查神经符号SNN/GRSNN/预测编码图研究，讨论关系条件化状态传播、推断与反馈学习，区分联想与推理、激活与真值；尚未决定架构或实施，版本/features不变。

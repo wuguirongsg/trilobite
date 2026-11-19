@@ -90,6 +90,13 @@ intervention results, failure-world IDs, bootstrap comparisons and peak process
 RSS. Report wall time for inference with already collated tensors separately
 from setup/serialization; CPU activity counts are not an energy measurement.
 
+After completion, replay checkpoints with `verify.py --run /ABS/RUN` in the
+training environment. Then run `analyze.py --run /ABS/RUN --output /ABS/NEW_ARCHIVE
+--freeze-commit COMMIT` in an environment with NumPy and matplotlib to preserve
+inputs/checkpoints/predictions, export CSV scores, and render the static figure.
+Coverage includes unique relation sequences: many independently randomized
+worlds can instantiate the same short relation program.
+
 Research context and proposed later work:
 [experiment design](../../docs/design/2026-11-19-graph-neural-cognition-experiments.md),
 [GRSNN research code](https://github.com/pkuxmq/GRSNN).
