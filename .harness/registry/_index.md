@@ -1,3 +1,5 @@
+[2026-11-19 12:48] DONE BUILD/experimental 0.4.100→0.4.101。E1b/E2a45模型五种子：连续/脉冲长记忆F1 0.9644/0.6222，晚到修正成对正确0.925/0.410；脉冲电位关系增益区间宽未证等效。320组130800预测回放一致，18检查通过，完整E1/E2仍false、两个独立网络非统一系统 → docs/testing/2026-11-19-graph-cognition-followup.md；sessions/2026-11-19-1248.md
+
 [2026-11-19 12:24] FIX 0.4.99→0.4.100。正式入口复现并修复presentation的v__args参数别名，主/语音共用显式契约、逐操作schema和presentation-authoring技能。500通过、2跳过，真实模型/原生语音待重载复测 → ../../docs/testing/2026-11-19-presentation-contract-skill.md
 
 [2026-11-19 12:08] DONE BUILD/experimental 0.4.98→0.4.99。独立E1a四模型×五种子：LIF F1 1.0000/0.9667/0.8981/0.8723；80组/50400预测回放一致，9项检查通过，源码冻结611e8ecf。抽象三状态单路径、最难组最差种子0.7531，完整E1仍false，E2–E4未执行 → docs/testing/2026-11-19-graph-cognition-e1a.md；sessions/2026-11-19-1208.md
