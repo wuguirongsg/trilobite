@@ -1,0 +1,28 @@
+{
+  "experiment": "graph-holding-j3-v1",
+  "seeds": [0, 1, 2, 3, 4],
+  "variants": ["clock_short", "clock_wide", "event_short", "event_wide"],
+  "train_count": 1024,
+  "dev_count": 256,
+  "test_count": 256,
+  "train_seed": 91001,
+  "dev_seed": 92001,
+  "test_seed": 3730001,
+  "revision_seed": 3910000,
+  "batch_size": 64,
+  "epochs": 60,
+  "learning_rate": 0.003,
+  "weight_decay": 0.00001,
+  "gates": {
+    "each_task_each_group_mean_f1": 0.8,
+    "known_joint_mean": 0.7,
+    "revision_four_mean": 0.7,
+    "first_fact_after_both_mean": 0.8,
+    "unknown_false_definite_max": 0.05,
+    "each_seed_each_group_revision_min": 0.7,
+    "each_seed_task_min": 0.7,
+    "six_correct_mean": 0.7,
+    "each_seed_six_min": 0.7,
+    "hold_disagreement_max": 0.01
+  }
+}
