@@ -9,7 +9,7 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from .inference import InferenceOptions, InvocationPurpose, resolve_inference_options
-from .model_catalog import transport_root
+from .model_catalog import custom_provider, transport_root
 from .provider_adapters import (
     gateway_provider,
     inference_provider,
@@ -464,6 +464,15 @@ def _build_chat_model(
             kwargs = {"model_name": model, **resolved.model_kwargs}
             if base_url:
                 kwargs["base_url"] = base_url.rstrip("/").removesuffix("/v1")
+            if custom_provider(provider) is not None:
+                # 用户自建的 Anthropic 兼容平台几乎都是「beta 代理」：即使请求走
+                # 非 beta 的 /v1/messages，响应里也会带 context_management /
+                # iterations 这类 beta 字段。GA 事件类型里没有这些字段，SDK 只能
+                # 按 extra="allow" 留成裸 dict，而 langchain 在 message_delta 分支
+                # 直接 context_management.model_dump() → AttributeError。
+                # 空 betas 只是让客户端走 beta 通道（事件类型与服务端字段集一致），
+                # 不启用任何 beta 特性；官方 anthropic 与 opencode 网关不在此列。
+                kwargs.setdefault("betas", [])
         if api_key:
             kwargs["api_key"] = api_key
         for key, value in _cloud_timeouts("anthropic").items():
