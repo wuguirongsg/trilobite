@@ -1,3 +1,5 @@
+[2026-11-19 10:47] DESIGN/proposed 细化图谱调用机制候选：程序轻量召回与模型补查、实体消歧、实际关系目录、有界遍历及来源回读。核对 GraphRAG local search 与 Think-on-Graph；未确认架构或实施，代码/版本/features不变。
+
 [2026-11-19 10:41] DESIGN/proposed 讨论知识图谱与大模型协作思考：候选为提出假设、按关系取证、外部验证与校验后更新的有界循环。已核对 GraphRAG/Think-on-Graph 原始研究，想法记入 backlog；未确认架构或实施，运行代码/版本/Sprint/features不变。
 
 [2026-11-18 23:16] DECISION DESIGN/proposed 核查主智能体展示工具与两端技能入口，拟共享分场景参数契约、活动句柄和按需页面编写指南。运行代码与版本未改 → decisions/2026-11-18-presentation-tool-contracts.md
