@@ -1,0 +1,33 @@
+{
+  "experiment": "joint-graph-j1-v1",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "variants": [
+    "joint_gated",
+    "joint_voltage",
+    "memory_only",
+    "register_snapshot"
+  ],
+  "train_count": 1536,
+  "dev_count": 384,
+  "test_count": 384,
+  "train_seed": 71001,
+  "dev_seed": 72001,
+  "test_seed": 1730001,
+  "batch_size": 64,
+  "epochs": 60,
+  "warmup_epochs": 10,
+  "snapshot_replay_modulus": 4,
+  "learning_rate": 0.003,
+  "snapshot_ticks": 12,
+  "gates": {
+    "each_task_each_group_f1": 0.8,
+    "known_joint_accuracy": 0.7,
+    "revision_four_correct": 0.7
+  }
+}

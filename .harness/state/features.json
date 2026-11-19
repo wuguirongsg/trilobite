@@ -3030,6 +3030,16 @@
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-19-graph-cognition-followup.md"
+    },
+    {
+      "id": "feat-graph-cognition-j1",
+      "priority": "P2",
+      "description": "单一共享节点网络在受控关系图上联合保留事实、组合关系并按新证据修正推断",
+      "acceptance": "按J1冻结协议，5种子/5类隐藏图每组记忆与推断平均F1均≥0.80，known同世界两题均对≥0.70，修订前后四题均对≥0.70；有只学记忆、显式存储加神经推理对照、共享规则检查、干预、完整数据与检查点回放。只指此受控任务，不代表完整E1/E2或通用思考。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/design/2026-11-19-graph-cognition-joint.md"
     }
   ]
 }
