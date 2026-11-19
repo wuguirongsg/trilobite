@@ -1,3 +1,5 @@
+[2026-11-19 22:14] DONE BUILD/VERIFY experimental 0.4.102→0.4.104（共享工作区最终冻结版本）。J2四条件五种子20模型完成：普通首次晚到写入两题正确0.625%→100%；显式支撑约束最难组修订四题52.40%，最差种子11.72%，仍未过门槛。39检查通过，210组345600答案回放一致；四候选均失败，E1/E2/J1/J2保持false，未接Agent。 → docs/testing/2026-11-19-graph-cognition-revision.md；sessions/2026-11-19-2214.md
+
 [2026-11-19 16:37] DONE BUILD/VERIFY experimental 0.4.101→0.4.102。J1四方案五种子共20模型完成；同一门控网络普通记忆/推理F1 0.9995/0.9953，组合外推0.8105/0.7598、修订四题全对0.4620，未过预设门槛。260组199680答案回放一致，28检查及2项hash篡改拒绝通过；E1/E2/J1仍false，未接产品Agent。 → docs/testing/2026-11-19-graph-cognition-joint.md；sessions/2026-11-19-1637.md
 
 [2026-11-19 12:48] DONE BUILD/experimental 0.4.100→0.4.101。E1b/E2a45模型五种子：连续/脉冲长记忆F1 0.9644/0.6222，晚到修正成对正确0.925/0.410；脉冲电位关系增益区间宽未证等效。320组130800预测回放一致，18检查通过，完整E1/E2仍false、两个独立网络非统一系统 → docs/testing/2026-11-19-graph-cognition-followup.md；sessions/2026-11-19-1248.md
