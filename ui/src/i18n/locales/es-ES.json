@@ -2686,6 +2686,8 @@
   },
   "companion": {
     "presentation": {
+      "whiteboard": "Pizarra",
+      "save_whiteboard": "Guardar como nueva versión",
       "timeout": "Loading timed out. Retry or reopen this result from history.",
       "failed": "Interactive content is unavailable",
       "ready": "Ready. Your exploration state is saved automatically.",
