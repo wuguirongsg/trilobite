@@ -87,6 +87,32 @@ def _signature(text: str) -> str:
     return hashlib.sha256(re.sub(r"\W+", "", text).casefold().encode()).hexdigest()
 
 
+def _lineage(title: str, success_signal: str) -> str:
+    """方案指纹：只由「要做什么 + 什么算完成」决定，跨相位与重排稳定。
+
+    刻意不含 phase_id / work_round / goal_version：那三者一变就换了身份，
+    而这正是要跨过的东西。也不含 project_id——同一件事换项目做，仍然是
+    同一个方案尝试，失败历史应当继承。
+    """
+    return hashlib.sha256(
+        re.sub(r"\W+", "", f"{title}\n{success_signal}").casefold().encode()
+    ).hexdigest()
+
+
+def _carried_failures(conn, goal_id: str, lineage: str) -> int:
+    """同一条方案线此前累计消耗掉的业务失败次数（跨相位、跨重排）。
+
+    只数 attempts 的最大值而不是求和：重排会把一个失败节点拆成两个更细的
+    节点，求和会把「一次失败」记成两次，让预算比设计更快耗尽。取最大值
+    表达的是「这条路线最深走到第几次失败」，与单个节点的 attempts 语义一致。
+    """
+    row = conn.execute(
+        "SELECT MAX(attempts) AS n FROM companion_goal_nodes WHERE goal_id=? AND lineage=?",
+        (goal_id, lineage),
+    ).fetchone()
+    return int((row["n"] if row is not None else 0) or 0)
+
+
 class CompanionGoalStore:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -113,6 +139,18 @@ class CompanionGoalStore:
                 conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN executor_reason TEXT NOT NULL DEFAULT ''")
             if 'access_mode' not in columns:
                 conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'exclusive'")
+            # lineage：方案指纹，跨相位与重排稳定。老行留空（NULL），
+            # 由 backfill 按 title+success_signal 补齐，否则它们的失败历史
+            # 永远无法被新节点继承。
+            if 'lineage' not in columns:
+                conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN lineage TEXT NOT NULL DEFAULT ''")
+            if 'lineage' not in columns or conn.execute(
+                    "SELECT 1 FROM companion_goal_nodes WHERE lineage='' LIMIT 1").fetchone():
+                for row in conn.execute("SELECT node_id,title,success_signal FROM companion_goal_nodes WHERE lineage=''").fetchall():
+                    conn.execute("UPDATE companion_goal_nodes SET lineage=? WHERE node_id=?",
+                                 (_lineage(row["title"], row["success_signal"]), row["node_id"]))
+                conn.execute("CREATE INDEX IF NOT EXISTS companion_goal_nodes_lineage "
+                             "ON companion_goal_nodes(goal_id,lineage)")
             conn.commit()
             now = time.time()
             conn.execute("INSERT OR IGNORE INTO companion_goals(goal_id,source,statement,success_signal,"
@@ -342,6 +380,15 @@ class CompanionGoalStore:
                                 ",".join("?" for _ in refs) + ") ORDER BY seq", refs).fetchall()
         return [{**dict(row), "payload": json.loads(row["payload_json"])} for row in rows]
 
+    def carried_failures(self, goal_id: str, lineage: str) -> int:
+        """同一条方案线上此前的失败次数（跨相位、跨重排）。
+
+        B 需要「这条路已经试过几次」才能判断要不要换方案；signature 含
+        phase_id 与 work_round，重排后新节点本是全新的，靠谱系把历史接回来。
+        """
+        with self.connect() as conn:
+            return _carried_failures(conn, goal_id, lineage)
+
     def nodes(self, goal_id: str, *, include_history: bool = False, _conn=None) -> list[dict]:
         with (nullcontext(_conn) if _conn is not None else self.connect()) as conn:
             goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
@@ -466,7 +513,19 @@ class CompanionGoalStore:
                 depth = existing[parent]["depth"] + 1 if parent else 1
                 if depth > 3:
                     raise ValueError("plan_depth_limit")
+                # signature 是节点在**本相位本轮工作**内的身份，含 phase_id 与
+                # work_round，所以重排后重建的同类节点会拿到新 signature、attempts
+                # 从 0 开始。这是对的（它确实是新节点），但会导致「同一方案反复
+                # 失败」看不见：真实库有三个节点 1/2/2 次失败，原因都是同一对
+                # 「goal_phase_inactive 中断 + goal_project_write_busy 拒绝」。
+                #
+                # lineage 是**方案指纹**：只由目标 + 标题 + 成功信号决定，不含
+                # phase_id / work_round / version。同一方案无论被重排多少次都落在
+                # 同一条 lineage 上，历史失败次数可以跨重排累加，B 才有机会看到
+                # 「这条路已经试过 N 次」而不是第三次仍以为是第一次。
                 signature = _signature(goal["phase_id"] + str(goal['work_round']) + step["title"] + step["success_signal"])
+                lineage = _lineage(step["title"], step["success_signal"])
+                carried = _carried_failures(conn, goal_id, lineage)
                 duplicate = next((n for n in existing.values() if n["signature"] == signature and n["status"] != "cancelled"), None)
                 if duplicate:
                     aliases[key] = duplicate["node_id"]
@@ -478,11 +537,11 @@ class CompanionGoalStore:
                 signature = _signature(signature + str(version)) if any(n["signature"] == signature for n in existing.values()) else signature
                 node_id = str(uuid.uuid4())
                 conn.execute("INSERT INTO companion_goal_nodes(node_id,goal_id,goal_version,parent_id,depth,"
-                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round,executor,executor_reason,access_mode) "
-                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round,executor,executor_reason,access_mode,lineage,attempts) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (node_id, goal_id, version, parent, depth, _text(step["title"]),
                               _text(step["success_signal"]), step.get("project_id") or goal["project_id"],
-                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason, access_mode))
+                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason, access_mode, lineage, carried))
                 aliases[key] = node_id
                 existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
             replacements_of = retired | ({replace_node_id} if replace_node_id else set())

@@ -31,6 +31,14 @@ _TRANSIENT_MARKERS = (
     'timeout', 'timed out', 'rate limit', 'rate_limit', 'overloaded',
     'temporarily unavailable', 'connection reset', 'connection aborted',
     '503', '502', '504', '429', 'econnreset', 'upstream',
+    # 内部资源竞争，不是 B 的业务错误。真实事故：A 轮在收尾阶段两次
+    # edit_file 被 goal_project_write_busy 拒绝、一条 shell_exec 报
+    # database is locked，这些被当成业务失败消耗重试预算，三次就进入
+    # 「等待新证据或用户恢复」。而它们恰恰恢复得比网络抖动更快——写租约
+    # 几秒内释放，SQLite 锁在 WAL 下也是秒级。原先只认模型侧故障，
+    # 把「我们自己锁住了自己」记在 B 头上。
+    'database is locked', 'database table is locked', 'db_locked',
+    'write_busy', 'write busy', 'project_write_busy', 'lock timeout',
 )
 
 

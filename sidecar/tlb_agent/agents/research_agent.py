@@ -3397,6 +3397,23 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
+                # 回填经验成败：只在「前提成立」的规则上投票，没触发记 success、
+                # 触发了记 failure。此前全仓只有 hit（注入次数），success_count
+                # 永远是 0，trusted 因此不可达。
+                if experience_store is not None:
+                    try:
+                        # 只按 signature 聚合。trace.violations 存的是 code
+                        # （PROTOCOL_LEAK 等大写常量），与 signature
+                        # （protocol_leak_in_final）不是同一套命名，混进来会让
+                        # violated 永远匹配不上任何经验条目。
+                        violated = set(checker.violated_signatures)
+                        experience_store.record_outcome(
+                            applied=checker.applicable_signatures(),
+                            violated=violated,
+                            evidence_run_id=trace.run_id,
+                        )
+                    except Exception:
+                        pass
                 yield _sse(context_usage.final())
                 evolution_event = evolution_lifecycle.finish(succeeded=True)
                 if evolution_event is not None:

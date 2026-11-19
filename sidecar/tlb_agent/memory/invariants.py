@@ -46,6 +46,43 @@ class InvariantChecker:
         }
         self._last_tool_attempt: tuple[str, str, str, str] | None = None
         self._same_stalled_attempts = 0
+        # 本轮各工具被调用次数。用来判断「某条经验的前提条件是否成立」，
+        # 见 applicable_signatures。
+        self._tool_call_counts: dict[str, int] = {}
+        # 本轮触发过的全部经验签名（含工具轮与最终答案轮）。经验成败判定
+        # 不能只看最后一次 check_final_answer：repeat_tool 这类规则在工具轮
+        # 就已触发，收尾时再查一次是查不到的，会被误记成 success。
+        self.violated_signatures: set[str] = set()
+
+    def note_violations(self, violations: list[Any]) -> None:
+        """记录本轮已触发的签名，供收尾时统一回填经验成败。"""
+        for v in violations or []:
+            sig = getattr(v, "signature", "")
+            if sig:
+                self.violated_signatures.add(str(sig))
+
+    def applicable_signatures(self) -> set[str]:
+        """本轮**可能被违反**的经验签名集合，即前提条件成立的规则。
+
+        这是经验成败判定的关键：一条「引用已加载时不要声称不知道」的经验，
+        在本轮根本没加载任何引用时**什么都没证明**。把它记为 success 会让
+        success_count 只反映「跑过多少次」，而不是「拦住过多少次」——
+        与原来只记 hit 的错误一样，只是换了个字段名。
+
+        所以 success 只在「前提成立且未触发」时记；前提不成立的轮次不投票。
+        """
+        out: set[str] = set()
+        if self.loaded_paths:
+            out.add("mention_loaded_but_claimed_unknown")
+            out.add("redundant_list_or_read_after_mention_loaded")
+        # repeat_tool 要连续 3 次同参才触发；只要本轮调用过 2 次，
+        # 这条规则就已经处在「可能触发」的位置上。
+        for name, count in self._tool_call_counts.items():
+            if count >= 2:
+                out.add(f"repeat_tool:{name}")
+        # 最终输出必然产出，泄漏检查在任何一轮都可评估。
+        out.add("protocol_leak_in_final")
+        return out
 
     def check_narration(self, narration: str) -> list[Violation]:
         text = narration or ""
@@ -77,6 +114,8 @@ class InvariantChecker:
     ) -> list[Violation]:
         out = self.check_narration(narration)
         names = list(tool_names or [])
+        for name in names:
+            self._tool_call_counts[name] = self._tool_call_counts.get(name, 0) + 1
         if self.loaded_paths:
             redundant = [n for n in names if n in {"list_dir", "read_file"}]
             # read_file 仅在 truncated 时允许；loaded 时禁止
@@ -92,6 +131,7 @@ class InvariantChecker:
                         signature="redundant_list_or_read_after_mention_loaded",
                     )
                 )
+        self.note_violations(out)
         return out
 
     def check_tool_results(self, executions: list[dict[str, Any]]) -> list[Violation]:
@@ -134,6 +174,7 @@ class InvariantChecker:
                         signature=f"repeat_tool:{name}",
                     )
                 )
+        self.note_violations(out)
         return out
 
     def check_final_answer(self, answer: str) -> list[Violation]:
@@ -149,6 +190,7 @@ class InvariantChecker:
                 )
             )
         out.extend(self.check_narration(text))
+        self.note_violations(out)
         return out
 
     @staticmethod
