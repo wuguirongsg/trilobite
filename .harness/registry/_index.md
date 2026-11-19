@@ -1,3 +1,5 @@
+[2026-11-19 11:41] DESIGN/proposed 制定神经式图计算E1–E4实验协议，拆分图计算/时序记忆/学习/主动调查与脉冲独立贡献；独立oracle、无LLM核心测试、组合外推、机制干预/对照及报告边界已写明。仅设计，无实验结果，未实施或改版本/features → docs/design/2026-11-19-graph-neural-cognition-experiments.md
+
 [2026-11-19 11:31] DISCOVER/DESIGN proposed 用户明确希望图自身具备类似SNN的动态思考能力。核查神经符号SNN/GRSNN/预测编码图研究，讨论关系条件化状态传播、推断与反馈学习，区分联想与推理、激活与真值；尚未决定架构或实施，版本/features不变。
 
 [2026-11-19 10:56] DESIGN/research 核查GraphRAG/ToG官方实现成熟度及LightRAG/Graphiti候选：GraphRAG主要维护模式、ToG系列研究管线与planned查询项、框架与参考服务边界记入backlog。仅文档核查，未部署/选型/实施，版本与features不变。
