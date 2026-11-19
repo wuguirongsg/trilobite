@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前用户授权J2（2026-11-19 BUILD/VERIFY）**：继续验证首次晚到写入、unknown传播和修订一致性；2×2训练经历/显式支撑位，5种子、全新6组隐藏图，正式测试前冻结。仅旁路实验，历史E1/E2/J1保持false，见`docs/design/2026-11-19-graph-cognition-revision.md`。
+
 **J1本轮交付（2026-11-19 BUILD/VERIFY·experimental，0.4.101→0.4.102）**：J1四方案五种子共20模型完成；同一门控网络普通记忆/推理F1 0.9995/0.9953，组合外推0.8105/0.7598、修订四题全对0.4620，未过预设门槛。260组199680答案回放一致，28检查及2项hash篡改拒绝通过；E1/E2/J1仍false，未接产品Agent。 下一步优先晚到首次写入、unknown传播和修订一致性；后续尚未执行。见`docs/testing/2026-11-19-graph-cognition-joint.md`。
 
 **当前用户授权J1（2026-11-19 BUILD/VERIFY）**：继续实验，在一个共享节点更新/读出网络中同时验证事实记忆、关系组合与新事实修正。四候选/对照、5种子、5类隐藏测试，先冻结再评估。新增feat-graph-cognition-j1；E1/E2历史完整验收不变，不接产品Agent或真实目标。见`docs/design/2026-11-19-graph-cognition-joint.md`。

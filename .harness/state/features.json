@@ -3040,6 +3040,16 @@
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-19-graph-cognition-joint.md"
+    },
+    {
+      "id": "feat-graph-cognition-j2",
+      "priority": "P2",
+      "description": "受控共享图网络可靠处理首次晚到事实、未知传播与事实修订",
+      "acceptance": "按J2冻结协议四条件五种子六组新隐藏图；每组两项平均F1≥0.80、已知联合/修订四题正确≥0.70、首次事实两题正确≥0.80、unknown误报≤0.05；各种子各组两项F1及修订四题≥0.70，完整数据/检查点/独立参考与回放。显式支撑位不等于学会不确定性或通用真值维护。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/design/2026-11-19-graph-cognition-revision.md"
     }
   ]
 }
