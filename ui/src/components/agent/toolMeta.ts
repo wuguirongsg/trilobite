@@ -8,6 +8,7 @@ import {
   Clock,
   Code2,
   Database,
+  Eye,
   FileText,
   FolderPlus,
   Globe,
@@ -146,6 +147,31 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   save_local_image_to_vault: ImagePlus,
   search_local_kb: BookOpen,
   read_local_kb_article: BookMarked,
+  // 数据接口 / 文档 / 元工具
+  fetch_json: Globe,
+  fetch_article_previews: Image,
+  read_document: FileText,
+  search_tools: SearchCode,
+  // 展示 / 应用控制
+  presentation: PlayCircle,
+  app_inspect: Eye,
+  document_control: FileText,
+  agent_control: ListTodo,
+  // MCP 目录
+  search_mcp_registry: Network,
+  draft_mcp_server: Package,
+  add_mcp_server_draft: ListPlus,
+  // 学术
+  search_academic: GraduationCap,
+  // 浏览器
+  browser_observe: Globe,
+  browser_act: Globe,
+  browser_tabs: ClipboardList,
+  // 记忆
+  goal_review_read: BookOpen,
+  search_memory: BrainCircuit,
+  read_memory_day: BookOpen,
+  write_memory: NotebookPen,
 };
 
 export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
@@ -295,6 +321,31 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   search_dev_log: "agent.tools.actions.search_dev_log",
   append_dev_log: "agent.tools.actions.append_dev_log",
   update_project_overview: "agent.tools.actions.update_project_overview",
+  // 数据接口 / 文档 / 元工具
+  fetch_json: "agent.tools.actions.fetch_json",
+  fetch_article_previews: "agent.tools.actions.fetch_article_previews",
+  read_document: "agent.tools.actions.read_document",
+  search_tools: "agent.tools.actions.search_tools",
+  // 展示 / 应用控制
+  presentation: "agent.tools.actions.presentation",
+  app_inspect: "agent.tools.actions.app_inspect",
+  document_control: "agent.tools.actions.document_control",
+  agent_control: "agent.tools.actions.agent_control",
+  // MCP 目录
+  search_mcp_registry: "agent.tools.actions.search_mcp_registry",
+  draft_mcp_server: "agent.tools.actions.draft_mcp_server",
+  add_mcp_server_draft: "agent.tools.actions.add_mcp_server_draft",
+  // 学术
+  search_academic: "agent.tools.actions.search_academic",
+  // 浏览器
+  browser_observe: "agent.tools.actions.browser_observe",
+  browser_act: "agent.tools.actions.browser_act",
+  browser_tabs: "agent.tools.actions.browser_tabs",
+  // 记忆
+  goal_review_read: "agent.tools.actions.goal_review_read",
+  search_memory: "agent.tools.actions.search_memory",
+  read_memory_day: "agent.tools.actions.read_memory_day",
+  write_memory: "agent.tools.actions.write_memory",
 };
 
 /** Human-readable purposes shared by execution cards and the settings inventory. */

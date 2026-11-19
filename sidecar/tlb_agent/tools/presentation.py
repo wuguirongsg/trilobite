@@ -11,7 +11,7 @@ from tlb_agent.presentations.tools import PresentationRequest, operate, presenta
 
 @tool(args_schema=PresentationRequest)
 async def presentation(action: str, config: RunnableConfig, args: dict | None = None) -> str:
-    """生成并展示可持久交互结果。describe按需读取共享presentation-authoring技能和操作schema。
+    """生成并展示可持久交互结果：白板、交互页面、数学或三维图形、外链。先 describe 读取 presentation-authoring 技能与操作 schema。
 
     参数直接按action对应的args对象填写。白板用whiteboard，外链用link，页面按draft→prepare→validate→commit→show。
     仅preparing/validating时再status。库按需获取，支持数学/三维/历史恢复。

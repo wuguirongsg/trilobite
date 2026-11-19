@@ -48,7 +48,7 @@ def agent_control(
     model: str | None = None,
     effort: str | None = None,
 ) -> str:
-    """控制 Agent 页的会话选择与模型配置（**不发送消息**）。
+    """控制 Agent 页的会话选择与模型配置（不发送消息）。
 
     action：
       - select_conversation：切到 conversation_id 指定的已有会话。只改选中项，
