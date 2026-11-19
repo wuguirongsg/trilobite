@@ -321,6 +321,26 @@ def load_skill_prompt(skill_id: str, vault_path: str) -> str | None:
     return None
 
 
+def load_skill_quickstart(skill_id: str, vault_path: str) -> str | None:
+    """读取技能的常驻速查（同目录 `QUICKSTART.md`，可选）。vault 级优先。
+
+    技能正文改为渐进披露：常驻只放速查，完整规范按意图 / 显式 load_skill 注入。
+    速查缺失时返回 None，调用方必须回退完整正文——不能退化成「工具在手、用法缺席」。
+    """
+    vault_file = _vault_skills_dir(vault_path) / skill_id / "QUICKSTART.md"
+    builtin_file = _builtin_skills_dir() / skill_id / "QUICKSTART.md"
+    for path in (vault_file, builtin_file):
+        if not path.exists():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            return text
+    return None
+
+
 def _tokenize_for_match(text: str) -> set[str]:
     """将文本拆分为用于匹配的 token 集合。中文按双字切分，英文按单词。"""
     tokens: set[str] = set()

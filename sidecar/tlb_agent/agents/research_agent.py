@@ -102,6 +102,7 @@ from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
     load_enabled_skill_prompts,
     load_skill_prompt,
+    load_skill_quickstart,
     smart_load_skills,
 )
 from tlb_agent.a2ui.action import project_ui_action_payload
@@ -1131,14 +1132,43 @@ def _append_skill_prompts_within_budget(
     return used
 
 
+# 命中这些措辞时才注入 A2UI 完整排版规范；其余轮次只带常驻速查。
+# 这里放的是「会产出结构化条目」的信号词，不是泛泛的界面词：日常问答不该付这份钱。
+_UI_INTENT_KEYWORDS: tuple[str, ...] = (
+    "界面", "卡片", "清单", "列表", "对比", "比较", "表格", "报表", "看板",
+    "新闻", "资讯", "摘要", "总览", "概览", "详情", "时间线", "进度",
+    "表单", "选项", "dashboard", "table", "list", "news",
+)
+
+
+def _wants_full_ui_guidance(user_text: str, session_key: str) -> bool:
+    """本轮是否需要 A2UI 完整排版规范（否则只给常驻速查）。
+
+    三个来源：显式 `load_skill` 过该技能、上一轮刚成功渲染过界面、措辞命中界面意图。
+    渲染标记只消费一次——否则渲染过一次之后就每轮常驻全文，省下的上下文又还回去了。
+    顺序上先判显式加载，避免白白消耗掉一次性标记。
+    """
+    if "agent-generated-ui" in _explicit_skill_ids(session_key):
+        return True
+    from tlb_agent.a2ui.tools import consume_ui_rendered
+
+    if consume_ui_rendered(session_key):
+        return True
+    text = (user_text or "").lower()
+    return any(word in text for word in _UI_INTENT_KEYWORDS)
+
+
 async def _forced_skill_candidates(
     enabled_skills: list[str],
     session_key: str,
     vault_path: str,
+    user_text: str = "",
 ) -> list[tuple[str, str | None]]:
     """不受关键词评分影响的技能正文候选，按优先级排列。
 
-    1) `agent-generated-ui`：`render_ui` 是无条件绑定的工具，工具在手就必须带用法；
+    1) `agent-generated-ui`：`render_ui` 是无条件绑定的工具，所以**常驻一份精简速查**
+       （`QUICKSTART.md`，约 2k 字符）；完整规范按界面意图 / 显式加载 / 上轮刚渲染后注入。
+       速查缺失时回退完整正文——「工具在手、用法缺席」是更坏的结果。
     2) 显式 `load_skill` 过的技能（会话级 LRU，最近使用的优先）。
 
     返回值与 `_append_skill_prompts_within_budget` 配套使用：正文可能为 None
@@ -1146,14 +1176,16 @@ async def _forced_skill_candidates(
     """
     candidates: list[tuple[str, str | None]] = []
     if "agent-generated-ui" in enabled_skills:
-        candidates.append(
-            (
-                "agent-generated-ui",
-                await asyncio.to_thread(
-                    load_skill_prompt, "agent-generated-ui", vault_path
-                ),
+        body: str | None = None
+        if not _wants_full_ui_guidance(user_text, session_key):
+            body = await asyncio.to_thread(
+                load_skill_quickstart, "agent-generated-ui", vault_path
             )
-        )
+        if body is None:
+            body = await asyncio.to_thread(
+                load_skill_prompt, "agent-generated-ui", vault_path
+            )
+        candidates.append(("agent-generated-ui", body))
     for explicit_id in _explicit_skill_ids(session_key):
         if explicit_id not in enabled_skills:
             continue
@@ -2829,7 +2861,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         # 不受关键词评分影响的技能正文：render_ui 无条件绑定（工具在手就必须带用法），
         # 外加显式 load_skill 过的技能跨轮重放。两者都受统一字符预算约束。
         skill_candidates = await _forced_skill_candidates(
-            req.enabled_skills, req.session_id or "", vault_path
+            req.enabled_skills, req.session_id or "", vault_path, user_text
         )
         if skill_candidates:
             _append_skill_prompts_within_budget(

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections import OrderedDict
 from copy import deepcopy
 from typing import Any
 
@@ -25,6 +27,42 @@ _SURFACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MAX_SUMMARY = 200
 _MAX_TITLE = 60
 _MAX_NEWS_PREVIEWS = 8
+
+# ── 会话级「刚渲染过界面」标记（render_ui 的技能正文渐进披露）──────────────
+# 常驻只注入精简速查，完整排版规范按需注入。这里记住"这个会话最近渲染过界面"，
+# 让**下一轮**能拿到全文（用户接着改排版时，模型手里必须有完整规范）。
+# 只消费一次：否则一渲染过就每轮常驻全文，省下的上下文又还回去了。
+_UI_RENDERED_SESSIONS: "OrderedDict[str, None]" = OrderedDict()
+_UI_RENDERED_LOCK = threading.Lock()
+_MAX_TRACKED_UI_SESSIONS = 200
+
+
+def note_ui_rendered(conversation_id: str) -> None:
+    """记下该会话刚成功渲染过界面（供下一轮补完整规范）。"""
+    if not conversation_id:
+        return
+    with _UI_RENDERED_LOCK:
+        _UI_RENDERED_SESSIONS.pop(conversation_id, None)
+        _UI_RENDERED_SESSIONS[conversation_id] = None
+        while len(_UI_RENDERED_SESSIONS) > _MAX_TRACKED_UI_SESSIONS:
+            _UI_RENDERED_SESSIONS.popitem(last=False)
+
+
+def consume_ui_rendered(conversation_id: str) -> bool:
+    """取出并清除标记：返回值表示该会话刚渲染过界面。"""
+    if not conversation_id:
+        return False
+    with _UI_RENDERED_LOCK:
+        if conversation_id not in _UI_RENDERED_SESSIONS:
+            return False
+        _UI_RENDERED_SESSIONS.pop(conversation_id, None)
+        return True
+
+
+def _reset_ui_rendered_sessions() -> None:
+    """清空会话级界面渲染标记（仅测试用）。"""
+    with _UI_RENDERED_LOCK:
+        _UI_RENDERED_SESSIONS.clear()
 
 
 def _enrich_news_messages(messages: list) -> list:
@@ -189,6 +227,8 @@ def _build_render_ui(conversation_id: str):
                 },
                 ensure_ascii=False,
             )
+        # 成功产出后记一笔：下一轮补完整排版规范（只消费一次）。
+        note_ui_rendered(conversation_id)
         payload: dict[str, Any] = {
             "ok": True,
             "ui_surface": result,
