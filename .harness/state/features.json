@@ -3057,9 +3057,9 @@
       "description": "受控共享图网络在极长等待、静默和连续修订下达到稳定性门槛",
       "acceptance": "按J3冻结协议四条件五种子九组新隐藏图全部通过J2基础门槛，两项平均F1≥0.80、四题≥0.70、首次写入≥0.80、unknown误报≤0.05、每种子两项F1/四题≥0.70；另六题平均及每种子≥0.70，64静默tick后各组各种子答案改变≤1%；独立参考/完整数据/检查点回放。仅此受控任务，人工事件保持不代表生物记忆或产品准入。",
       "depends_on": [],
-      "passes": false,
+      "passes": true,
       "implementation_status": "experimental",
-      "evidence": "docs/design/2026-11-19-graph-cognition-holding.md"
+      "evidence": "docs/testing/2026-11-19-graph-cognition-holding.md"
     }
   ]
 }

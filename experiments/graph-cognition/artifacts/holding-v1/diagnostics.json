@@ -1,0 +1,75 @@
+{
+  "posthoc": true,
+  "no_training_or_selection_changes": true,
+  "hold_flip_directions": {
+    "clock_short": {
+      "total": 11520,
+      "correct_to_wrong": 3868,
+      "wrong_to_correct": 164,
+      "wrong_to_wrong": 1027,
+      "changed": 5059
+    },
+    "clock_wide": {
+      "total": 11520,
+      "correct_to_wrong": 10,
+      "wrong_to_correct": 85,
+      "wrong_to_wrong": 11,
+      "changed": 106
+    },
+    "event_short": {
+      "total": 11520,
+      "correct_to_wrong": 0,
+      "wrong_to_correct": 0,
+      "wrong_to_wrong": 0,
+      "changed": 0
+    },
+    "event_wide": {
+      "total": 11520,
+      "correct_to_wrong": 0,
+      "wrong_to_correct": 0,
+      "wrong_to_wrong": 0,
+      "changed": 0
+    }
+  },
+  "event_short_wide_pairs": [
+    {
+      "seed": 0,
+      "maximum_parameter_difference": 2.975575625896454e-07,
+      "answer_disagreements": 0,
+      "answer_count": 18432
+    },
+    {
+      "seed": 1,
+      "maximum_parameter_difference": 3.5762786865234375e-07,
+      "answer_disagreements": 0,
+      "answer_count": 18432
+    },
+    {
+      "seed": 2,
+      "maximum_parameter_difference": 2.384185791015625e-07,
+      "answer_disagreements": 0,
+      "answer_count": 18432
+    },
+    {
+      "seed": 3,
+      "maximum_parameter_difference": 2.384185791015625e-07,
+      "answer_disagreements": 0,
+      "answer_count": 18432
+    },
+    {
+      "seed": 4,
+      "maximum_parameter_difference": 2.384185791015625e-07,
+      "answer_disagreements": 0,
+      "answer_count": 18432
+    }
+  ],
+  "seed0_development_formal_equal": true,
+  "review_correction": {
+    "original_freeze": "28ea41892570fb3e7390ff78f6744b0c117922e1",
+    "review_commit": "c35239b773d55944a6f6ddd633728ac560085f5b",
+    "original_negative_key": "train",
+    "actual_dataset_key": "train_short",
+    "review_sha256": "cb5dd1c50b7ebb0dc46b2dbc2644cee9f5c3f60d60672860a6b2bb630a4eb270",
+    "first_archive_attempt": "replay passed; failed negative dataset-hash probe due to obsolete key"
+  }
+}
