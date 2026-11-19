@@ -1,3 +1,5 @@
+[2026-11-19 10:56] DESIGN/research 核查GraphRAG/ToG官方实现成熟度及LightRAG/Graphiti候选：GraphRAG主要维护模式、ToG系列研究管线与planned查询项、框架与参考服务边界记入backlog。仅文档核查，未部署/选型/实施，版本与features不变。
+
 [2026-11-19 10:47] DESIGN/proposed 细化图谱调用机制候选：程序轻量召回与模型补查、实体消歧、实际关系目录、有界遍历及来源回读。核对 GraphRAG local search 与 Think-on-Graph；未确认架构或实施，代码/版本/features不变。
 
 [2026-11-19 10:41] DESIGN/proposed 讨论知识图谱与大模型协作思考：候选为提出假设、按关系取证、外部验证与校验后更新的有界循环。已核对 GraphRAG/Think-on-Graph 原始研究，想法记入 backlog；未确认架构或实施，运行代码/版本/Sprint/features不变。

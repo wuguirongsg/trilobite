@@ -826,6 +826,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-11-19] [官方资料核查·DESIGN proposed] 图谱实现选型须区分论文复现、检索框架与产品运行时：Microsoft GraphRAG README 已声明主要维护模式，不新增功能/接受新PR，保留缺陷与安全更新，且代码非官方支持产品；ToG/ToG-2主要提供Freebase/Wikidata实验管线，ToG-3 README仍将ReAct/Agentic查询列为planned。LightRAG有REST/WebUI/增量与删除能力；Graphiti有时间/来源/混合检索，但参考MCP/REST明确不具备生产部署的认证授权。上述为2026-11-19文档核查，未部署或性能验收，不代表已决定引入。来源：https://github.com/microsoft/graphrag 、https://github.com/DataArcTech/ToG 、https://github.com/DataArcTech/ToG-2 、https://github.com/DataArcTech/ToG-3 、https://github.com/HKUDS/LightRAG 、https://github.com/getzep/graphiti 。
+
 - [2026-11-18] Excalidraw 0.18.0 即使设了本地资源路径仍会为 `FontFace` 注册 CDN 回退，引发隔离页 CSP 诊断。固定该发行版并在受管构建中将其回退变为包内地址，真实浏览器验证包外请求和错误为 0。— `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
 
 - [2026-11-17] 修复前语音用户开口无条件取消工具轮次、TTS总20秒deadline包含yield下游入队，不能只增加sleep或仅凭timeout认定供应商故障。0.4.89已接显式等待输入回送/屏障与独立网络预算；真实供应商/麦克风待验。— 见 `.harness/registry/decisions/2026-11-17-voice-user-response-wait.md`、`docs/testing/2026-11-17-voice-user-response-wait.md`。
