@@ -1,3 +1,5 @@
+[2026-11-19 12:24] FIX 0.4.99→0.4.100。正式入口复现并修复presentation的v__args参数别名，主/语音共用显式契约、逐操作schema和presentation-authoring技能。500通过、2跳过，真实模型/原生语音待重载复测 → ../../docs/testing/2026-11-19-presentation-contract-skill.md
+
 [2026-11-19 12:08] DONE BUILD/experimental 0.4.98→0.4.99。独立E1a四模型×五种子：LIF F1 1.0000/0.9667/0.8981/0.8723；80组/50400预测回放一致，9项检查通过，源码冻结611e8ecf。抽象三状态单路径、最难组最差种子0.7531，完整E1仍false，E2–E4未执行 → docs/testing/2026-11-19-graph-cognition-e1a.md；sessions/2026-11-19-1208.md
 
 [2026-11-19 11:41] DESIGN/proposed 制定神经式图计算E1–E4实验协议，拆分图计算/时序记忆/学习/主动调查与脉冲独立贡献；独立oracle、无LLM核心测试、组合外推、机制干预/对照及报告边界已写明。仅设计，无实验结果，未实施或改版本/features → docs/design/2026-11-19-graph-neural-cognition-experiments.md

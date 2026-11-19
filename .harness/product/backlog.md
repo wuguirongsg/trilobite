@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-19] [用户·FIX/experimental] 主智能体 `presentation` 的 `args` 被自动推断成 `v__args:array`，正式工具入口复现报错。已显式共用参数模型，补逐操作schema、缺字段诊断及内置presentation-authoring技能，两端按需读取。500项回归通过、2跳过，0.4.99→0.4.100；真实模型和原生语音待重载复验。独立场景工具/活动句柄/一次发布编排仍为proposed。见 `docs/testing/2026-11-19-presentation-contract-skill.md`。
+
 - [2026-11-19] [用户授权·BUILD/experimental] 已完成神经式图计算E1a：无LLM、3000训练图/600开发图/四组各630测试图、四模型×五种子。LIF F1为1.0000/0.9667/0.8981/0.8723，连续控制1.0000/0.8773/0.7960/0.7620；原始图、20检查点及失败样本存档，50400条回放一致。达E1a平均门槛但非完整E1，feat-graph-cognition-e1仍false；后续需无积分二值控制、合取/否定冲突及E2时序实验。0.4.98→0.4.99 → `docs/testing/2026-11-19-graph-cognition-e1a.md`。
 
 - [2026-11-19] [用户追问·DESIGN proposed] 已形成神经式图计算的可证伪实验方案E1–E4：无LLM的多步关系组合/未见图泛化、时序与纠正记忆、反馈学习迁移、给定目标下主动取证。另立脉冲价值假设，对照普通GNN/简单扩散/规则参考，使用独立oracle、隐藏测试、机制干预及多种子统计；门槛是拟议工程推进标准，不是研究成果。建议先仅实施E1先导，尚未确认训练/实施/排期，Sprint/features/版本不变 → `docs/design/2026-11-19-graph-neural-cognition-experiments.md`。
