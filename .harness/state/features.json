@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-17",
+  "_updated": "2026-11-19",
   "features": [
     {
       "id": "feat-voice-project-selection",
@@ -3004,10 +3004,22 @@
       "priority": "P1",
       "description": "语音按需查找和调用已配置确认的 MCP 服务",
       "acceptance": "正常入口可发现全局及语音已选项目服务，按所选工具schema调用，沿用指纹、权限和语音审批，保留响应与审计。验证拒绝、插话、指纹变化及未知回执阻止重发，完成真实语音模型和用户配置服务的组合验收。",
-      "depends_on": ["feat-voice-context-budget"],
+      "depends_on": [
+        "feat-voice-context-budget"
+      ],
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-18-voice-mcp.md"
+    },
+    {
+      "id": "feat-graph-cognition-e1",
+      "priority": "P2",
+      "description": "神经式图计算在无LLM条件下学习多步关系组合并通过未见图、未见组合与长路径验证",
+      "acceptance": "按2026-11-19实验方案完成独立oracle、组合/长度外推、多种子与普通GNN/扩散等对照及机制干预；完整E1覆盖成立/明确否定/证据不足与合取，隐藏测试达到事先冻结的推进标准。E1a抽象三状态先导不足以替代完整验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/design/2026-11-19-graph-neural-cognition-experiments.md"
     }
   ]
 }

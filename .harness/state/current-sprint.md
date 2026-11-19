@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前用户授权旁路实验（2026-11-19 BUILD/experimental）**：用户明确“那你来实验吧”，先实施独立E1a：无LLM抽象三状态关系组合、普通图网络/脉冲网络与扩散/浅层对照、五种子隐藏测试与干预。E1完整语义验收另记feat-graph-cognition-e1，未过不得改passes；本轮不启动E2–E4或真实目标，不接入主流程。方案见`docs/design/2026-11-19-graph-neural-cognition-experiments.md`。
+
 **本轮交付（2026-11-18 BUILD/experimental，0.4.97→0.4.98）**：用户确认实施第三阶段首版。Excalidraw 版本与资源按需构建，语音按步骤更新、存档、播报，历史固定版本及另存接入。真实 Chromium、隔离 macOS WebView 和十段合成回执通过，真实模型、麦克风和应用重启待验。见 `docs/testing/2026-11-18-excalidraw-whiteboard.md`。
 
 **本轮交付（2026-11-18 BUILD/experimental，0.4.94→0.4.95）**：语音按需调用已配置 MCP 服务，复用 MCP 工具确认与审计并接语音审批卡片，移除 readonly_shell。真实模型、原生语音及用户服务待验。见 `docs/testing/2026-11-18-voice-mcp.md`。

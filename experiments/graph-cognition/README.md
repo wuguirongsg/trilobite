@@ -1,0 +1,95 @@
+# Graph cognition: E1a controlled pilot
+
+Status: **experimental**, standalone research code. No product Agent, model API,
+real-world data, tool execution, continual learning, or automatic promotion.
+
+This first pilot narrows the proposed E1: it tests **ordered three-state relation
+composition**, not the full true/false/unknown, conjunction, contradiction,
+episodic-memory, or active-investigation experiments. States 0/1/2 are abstract
+symbols, not truth/confidence values. Passing this pilot would support only a
+restricted computation claim, not general thought or biological equivalence.
+
+## Task and controls
+
+Each independent world has 64 anonymous nodes, six fixed relation types, a
+directed query path and 96 distractor edges, including cycles and activated
+dead-end branches. Relations are permutations of three abstract states; order
+can change the answer. Only the source is stimulated. The target's state must
+be inferred from the input edges, without intermediate-state supervision.
+
+An exact product-graph oracle scores answers. Its transformation table is in
+`worlds.py`; neural inference in `models.py` does not import or use that table.
+The runner passes no label, path, depth, or intermediate states into the model.
+Labels are used only for training loss and scoring. Readout is a linear map of
+the target node's accumulated activity; it cannot inspect the full graph.
+
+- Diffusion: untyped propagation with learned linear target-history readout.
+- Bag: global relation counts and source/target neighborhoods; a shallow MLP
+  with approximately the same parameter count as the graph models, no passing.
+- Continuous: shared relation-weight message passing with sigmoid activity,
+  leaky voltage and reset.
+- LIF: identical trainable parameters, messages, leak and reset, with hard binary
+  threshold spikes in the forward pass and a surrogate derivative in training.
+  It is a discrete-time simulated SNN, not neuromorphic hardware or STDP.
+
+The model update rules are hand designed, as in any neural architecture. The six
+relation transformation matrices are **learned** from training labels, not
+preloaded with the oracle rule. There is one selected path to the query target;
+this is deliberately easier than branching symbolic inference with conjunction.
+
+Training and validation use 2–3-step paths excluding six ordered relation pairs.
+Hidden tests separately cover new graphs with familiar combinations (IID), held
+relation pairs (novel), 4–6-step paths (long), and both changes (novel_long).
+All relation meanings stay fixed; no arbitrary unseen predicate semantics are
+assumed. Labels are balanced within depth groups. Novel whole graphs do not
+necessarily imply novel short relation sequences; the novel split tests that.
+
+## Freeze and scope
+
+Two development runs use only 1,200 training and 300 validation worlds, seed 0,
+8 epochs. They never construct hidden test sets. The first checks trainability;
+the second also checks the shallow control. Their logs/summaries are retained in
+the final evidence archive. `protocol.json` fixes the final five-seed budget.
+
+Before `--phase confirm`, commit the implementation and protocol. Confirmation
+creates and hashes all datasets, runs the fixed training budget, chooses each
+checkpoint by validation macro-F1, and evaluates the hidden sets without tuning
+the configuration afterward. Archive the freeze commit and source hashes.
+
+Proposed gates are engineering choices: mean IID macro-F1 >= .90, every OOD split
+>= .80 and >= .10 above diffusion. Report each seed, class, depth and shallow
+control regardless of passing. These are not a definition of intelligence.
+Paired accuracy intervals resample independent worlds after averaging training
+seeds; report seed variability separately. These intervals do not represent all
+future training randomness. No hyperparameter search is performed on test data.
+
+Interventions on hidden IID worlds: no messages, one tick, relation type removed,
+and membrane retention removed. They are post-training sensitivity checks, not
+retrained capacity-matched baselines. Separately change a task-relevant relation
+and recompute the true answer; modify an irrelevant relation and verify unchanged
+truth; rename nodes/reorder edges and check output invariance.
+
+## Reproduce
+
+Use a separate environment; do not add torch to the product's dependencies.
+Tested runtime: Python 3.12, torch 2.5.1, NumPy, CPU with one torch thread.
+
+```sh
+rtk proxy /ABS/VENV/bin/python -m pip install -r /Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/requirements.txt
+rtk proxy /ABS/VENV/bin/python -m unittest discover -s /Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition -p test_experiment.py -v
+rtk proxy /ABS/VENV/bin/python /Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/run.py --phase confirm --output /ABS/NEW_OUTPUT
+```
+
+`--output` must be absolute and unused. No path depends on the shell's working
+directory. Development and run directories under `artifacts/` are ignored; retain
+a separate compact evidence archive for the delivered result.
+
+Outputs: configuration/runtime/source hashes, compressed complete input worlds,
+five seeds' checkpoints, training curves, predictions/confusions by group,
+intervention results, failure-world IDs, bootstrap comparisons and peak process
+RSS. Report wall time for inference with already collated tensors separately
+from setup/serialization; CPU activity counts are not an energy measurement.
+
+Research context and proposed later work:
+[experiment design](../../docs/design/2026-11-19-graph-neural-cognition-experiments.md),
+[GRSNN research code](https://github.com/pkuxmq/GRSNN).
