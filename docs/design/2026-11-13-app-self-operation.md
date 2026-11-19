@@ -112,9 +112,9 @@
 | 新接口 | 主要操作 | 暴露时机 |
 |---|---|---|
 | `app_inspect(domain, query, target?)` | 当前状态、可用能力、设置字段描述、动作回执；按目标分页/限量读取 | 加载任一应用包时共享，按名称去重 |
-| `document_control(operation, target, params, expected_revision)` | 指定页、进入/退出放映、选择工作表 | 仅 `app_document` |
-| `agent_control(operation, target, params, preconditions)` | 选择会话、更新草稿/附件、配置模型/档位、提交 | 仅 `app_agent` |
-| `settings_control(operation, target, params, preconditions)` | 暂存、保存/应用、丢弃设置草稿 | 仅 `app_settings` |
+| `document_control(action, page, include_text?)` | 指定页（带回该页文本）、进入/退出放映、上一页/下一页 | `app_control` |
+| `agent_control(operation, target, params, preconditions)` | 选择会话、更新草稿/附件、配置模型/档位、提交 | 未实现；实施时再定是否单独成包 |
+| `settings_control(operation, target, params, preconditions)` | 暂存、保存/应用、丢弃设置草稿 | 未实现；实施时再定是否单独成包 |
 
 `operation` 使用严格枚举与分操作参数校验。例如 `select_sheet` 必须提供 `sheetId`，不能接受任意 renderer 方法名；`settings_control` 不接受任意配置 key。`app_inspect` 只允许当前已加载领域和调用方已提交动作的读取，不借共享工具读取未加载/未授权领域。
 
@@ -124,23 +124,22 @@
 
 ### 5.3 工具包划分
 
-| 包 ID（拟议） | 绑定的工具 | 用途 |
+| 包 ID | 绑定的工具 | 用途 |
 |---|---|---|
-| `app_navigation` | `app_inspect`、原 `open_view/open_workspace_file/open_settings_tab` | 只需查看应用或打开页面、文件、设置栏目 |
-| `app_document` | `app_inspect`、`document_control`、原 `open_workspace_file` | PPT 翻页/放映、Excel 工作表；打开文件不必再加载整个导航包 |
-| `app_agent` | `app_inspect`、`agent_control`、原 `open_view` | Agent 页草稿、模型、附件与提交 |
-| `app_settings` | `app_inspect`、`settings_control`、原 `open_settings_tab` | 设置字段编辑与保存 |
+| `app_control` | `app_inspect`、原 `open_view/open_workspace_file/open_settings_tab`、`document_control` | 查看应用状态、打开页面 / 文件 / 设置栏目，以及文档翻页与放映 |
 
-`app_inspect` 在包注册层使用同一单例 BaseTool，不在四个包里分别构造不同说明/不同参数的同名实例；请求身份通过调用上下文获取，不写入共享可变闭包。装配时校验同名工具的 schema 与描述指纹，冲突即报错，不能依赖 `tools_for_packs` 当前“按名取首个”的行为掩盖差异。重复工具按名称与一致 schema 合并。未加载时，主 Agent 的应用控制 schema 数为 **0**；只加载文档包时增加 3 个，读取全部领域后工具集合取并集，不重复增加共享查询工具。包 ID 以实际登记目录为准，模型不得凭猜测调用。
+**2026-11-14 修订**：原拟议的 `app_navigation / app_document / app_agent / app_settings` 四包已合并为单一 `app_control`。四个包各自的 `app_inspect` 本是同一实例，目录里却会把这个工具列四遍，模型还要先判断该加载哪个；合并后一次加载拿到全部前台能力，包内工具不重复。旧 id 保留重定向（`resolve_pack_id`），加载时返回「已并入 `app_control`」的提示，避免历史对话或技能说明里的旧引用直接失效。`agent_control` / `settings_control` 尚未实现，实施时再决定是否单独成包——写操作的授权语义与只读查询不同，那时拆开有理由；仅仅"读状态"与"开页面"的差异不构成拆包理由。
+
+`app_inspect` 在包注册层使用同一单例 BaseTool，不在多个包里分别构造不同说明/不同参数的同名实例；请求身份通过调用上下文获取，不写入共享可变闭包。装配时校验同名工具的 schema 与描述指纹，冲突即报错，不能依赖 `tools_for_packs` 当前“按名取首个”的行为掩盖差异。重复工具按名称与一致 schema 合并。未加载时，主 Agent 的应用控制 schema 数为 **0**；加载 `app_control` 一次增加 5 个（app_inspect / open_view / open_workspace_file / open_settings_tab / document_control），包内不重复。包 ID 以实际登记目录为准，模型不得凭猜测调用。
 
 例如用户说“打开工作区的演示文稿并讲解前三页”：
 
 ```text
 search_tools("Trilobite 工作区 PPT 放映 翻页")
-  → 命中 app_document 的工具摘要
-load_tool_pack("app_document")
-  → 下一次模型请求绑定 app_inspect / document_control / open_workspace_file
-打开文件 → 查询就绪与页数 → 指定页展示 → 语音讲解 → 下一页
+  → 命中 app_control 的工具摘要
+load_tool_pack("app_control")
+  → 下一次模型请求绑定 app_inspect / open_workspace_file / document_control 等
+打开文件 → 查询就绪与页数 → 指定页展示（回执带回该页文本）→ 语音讲解 → 下一页
 ```
 
 “帮我生成 PPT”或讨论如何做演示不等于要求操作当前应用。应用包首期不参加关键词自动预加载。具体在包元数据登记 `auto_preload=false`，在 `_preloaded_pack_ids_for_tier` 选取前两个/前三个包之前统一过滤，所有自动挂载入口都复用该条件；只将包加入 `PACK_CATALOG` 并不足以实现这个承诺。关键词仍用于 `search_tools` 发现，不能因出现“Agent”“设置”“PPT”自动挂载。发现摘要需区分内容生成、外部软件控制与本应用操作。

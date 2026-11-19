@@ -173,27 +173,31 @@ from tlb_agent.tools.app_control import (  # noqa: E402
 from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
 from tlb_agent.tools.document_control import document_control  # noqa: E402
 
-APP_PACK_PROMPT = (
-    "## 应用内操作（本对话已加载）\n"
-    "`app_inspect` 读取应用状态与配置；同包内的其它工具执行对应的前台操作。\n"
-    "每次调用返回 JSON：status / code / executionKnown / actionId / intentLedger。\n"
-    "status=accepted 表示已收件但界面尚未确认；executionKnown=false 表示可能已执行也可能没有，"
-    "必须按同一 actionId 查询，不得重发。intentLedger=unavailable 表示本轮没有运行身份，"
-    "该动作不具备幂等保证。\n"
-    "不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"
-)
+APP_PACK_PROMPT = """## 应用控制（本对话已加载）
 
-# 文档包要额外写明「翻页/放映有专用通道」。缺了这句，模型会转而用桌面自动化：
-# 先打开应用、取 PID、遍历元素树，再模拟按键——每一步都比应用自身接口慢一个数量级。
-APP_DOCUMENT_PROMPT = (
-    APP_PACK_PROMPT
-    + "\n\n## 文档控制\n"
-    "`document_control(action, page)` 是翻页与放映的唯一通道："
-    "show_page（到指定页）/ present（进入放映）/ exit_present / next / prev。\n"
-    "应用内翻页与放映不要用屏幕点击、按键模拟或 AX 遍历：那条路要拿 PID、遍历元素树，"
-    "一次往返接近一秒，而且只能靠元素变化猜结果。\n"
-    "工作表切换目前没有公开接口；需要时如实说明缺口，不要用点击标签页冒充成功。"
-)
+- app_inspect：读取当前应用状态（当前页面、视图、设置栏目、已脱敏配置）
+- open_view：切换应用页面（workspace / gallery / projects / agent / git / settings）
+- open_workspace_file：打开项目工作区文件；列目录传 kind="directory"
+- open_settings_tab：打开设置并切到指定栏目（tools / llm / runtime / appearance）
+- document_control：文档翻页与放映（show_page / present / exit_present / next / prev）
+
+每次调用返回 JSON：status / code / executionKnown / actionId / intentLedger。
+status=accepted 表示已收件但界面尚未确认；executionKnown=false 表示可能已执行也可能没有，
+必须按同一 actionId 查询，不得重发。intentLedger=unavailable 表示本轮没有运行身份，
+该动作不具备幂等保证。
+
+### 文档控制
+`document_control(action, page)` 是翻页与放映的唯一通道。翻页回执默认带回该页文本
+（result.pageText，过长会截断并标 pageTextTruncated），可直接据此讲解，不必再读整个文件。
+result.pageTextUnavailable 表示该格式不给页级文本（表格、纯图片扫描件等），
+不是「这一页是空的」，此时应改用视觉工具而不是等文本。
+表格文件没有分页，会返回 unsupported——工作表切换目前没有公开接口，需要时如实说明缺口，
+不要用点击标签页冒充成功。
+应用内翻页与放映不要用屏幕点击、按键模拟或 AX 遍历：那条路要拿 PID、遍历元素树，
+一次往返接近一秒，而且只能靠元素变化猜结果。
+
+不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"""
+
 
 PACK_CATALOG: dict[str, ToolPack] = {
     "presentation": ToolPack(
@@ -205,13 +209,20 @@ PACK_CATALOG: dict[str, ToolPack] = {
                "依赖动态获取，页面验证后保存，不修改用户项目依赖。语音保持简短。",
         auto_preload=False, supported_tiers=("full",), catalog_detail="summary",
     ),
-    # 四个应用包默认不预加载（auto_preload=False），且首期只允许 full 档装配。
-    # 关键词仍用于 search_tools 发现，但「设置」「Agent」「PPT」这些词不应触发挂载。
-    "app_navigation": ToolPack(
-        id="app_navigation",
-        name="应用导航",
-        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目",
-        tools=(app_inspect, open_view, open_workspace_file, open_settings_tab),
+    # 应用控制合成一个包。原先按导航/文档/会话/设置拆成四个，代价是 app_inspect 这类
+    # 共享工具在目录里重复出现四遍，模型还得先判断该加载哪个；合并后一次加载拿全部前台能力。
+    # 仍然 auto_preload=False：只说「打开设置」「PPT」不该把整套应用工具挂上去。
+    "app_control": ToolPack(
+        id="app_control",
+        name="应用控制",
+        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，并控制文档翻页与放映",
+        tools=(
+            app_inspect,
+            open_view,
+            open_workspace_file,
+            open_settings_tab,
+            document_control,
+        ),
         keywords=(
             "打开页面",
             "打开设置",
@@ -219,18 +230,6 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "应用状态",
             "当前页面",
             "app inspect",
-        ),
-        prompt=APP_PACK_PROMPT,
-        auto_preload=False,
-        supported_tiers=("full",),
-        catalog_detail="summary",
-    ),
-    "app_document": ToolPack(
-        id="app_document",
-        name="文档控制",
-        description="打开工作区文档，按指定页翻页与全屏放映（工作表切换暂无公开接口）",
-        tools=(app_inspect, open_workspace_file, document_control),
-        keywords=(
             "ppt",
             "演示文稿",
             "幻灯片",
@@ -239,29 +238,16 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "翻页",
             "放映",
             "讲解文档",
+            "草稿",
+            "附件",
+            "会话模型",
+            "思考档位",
+            "发送消息",
+            "应用设置",
+            "偏好设置",
+            "界面语言",
+            "模型配置",
         ),
-        prompt=APP_DOCUMENT_PROMPT,
-        auto_preload=False,
-        supported_tiers=("full",),
-        catalog_detail="summary",
-    ),
-    "app_agent": ToolPack(
-        id="app_agent",
-        name="会话控制",
-        description="Agent 页草稿 / 附件 / 会话模型与提交（首期仅实现打开页面）",
-        tools=(app_inspect, open_view),
-        keywords=("草稿", "附件", "会话模型", "思考档位", "发送消息"),
-        prompt=APP_PACK_PROMPT,
-        auto_preload=False,
-        supported_tiers=("full",),
-        catalog_detail="summary",
-    ),
-    "app_settings": ToolPack(
-        id="app_settings",
-        name="设置控制",
-        description="读取与修改应用设置字段（首期仅实现打开设置栏目）",
-        tools=(app_inspect, open_settings_tab),
-        keywords=("应用设置", "偏好设置", "主题", "界面语言", "模型配置"),
         prompt=APP_PACK_PROMPT,
         auto_preload=False,
         supported_tiers=("full",),
@@ -494,8 +480,44 @@ PACK_CATALOG: dict[str, ToolPack] = {
 }
 
 
+# 四个应用包已合并为 app_control。旧 id 保留重定向：历史对话、技能说明或模型记忆里
+# 仍可能写着 app_navigation / app_document，直接回「未知工具包」会让它改去猜包名。
+_PACK_ALIASES: dict[str, str] = {
+    "app_navigation": "app_control",
+    "app_document": "app_control",
+    "app_agent": "app_control",
+    "app_settings": "app_control",
+}
+
+
+def resolve_pack_id(pack_id: str) -> str:
+    """把已合并的旧包 id 解析到当前包；未登记的 id 原样返回。"""
+    return _PACK_ALIASES.get(pack_id, pack_id)
+
+
+class _AliasAwareCatalog(dict):
+    """查表时认旧 id，遍历时只给真实包。
+
+    `load_tool_pack` 用 `pack_id not in PACK_CATALOG` 判断存在性、用 `PACK_CATALOG[pack_id]`
+    取包；而工具目录与设置页是遍历 items() 的。前者需要旧 id 生效，后者不能被污染——
+    否则和应用包会在目录里重复出现，正是这次合并要消掉的问题。
+    """
+
+    def __contains__(self, key: object) -> bool:
+        return super().__contains__(resolve_pack_id(key) if isinstance(key, str) else key)
+
+    def __getitem__(self, key):
+        return super().__getitem__(resolve_pack_id(key) if isinstance(key, str) else key)
+
+    def get(self, key, default=None):
+        return super().get(resolve_pack_id(key) if isinstance(key, str) else key, default)
+
+
+PACK_CATALOG = _AliasAwareCatalog(PACK_CATALOG)
+
+
 def get_pack_meta(pack_id: str) -> dict[str, Any] | None:
-    pack = PACK_CATALOG.get(pack_id)
+    pack = PACK_CATALOG.get(resolve_pack_id(pack_id))
     if pack is None:
         return None
     return {"id": pack.id, "name": pack.name, "description": pack.description}
@@ -540,7 +562,9 @@ def build_pack_catalog(loaded_ids: set[str]) -> str:
 
 
 def _tools_for_pack(pack_id: str, tier: str) -> list[BaseTool]:
-    pack = PACK_CATALOG[pack_id]
+    pack = PACK_CATALOG.get(resolve_pack_id(pack_id))
+    if pack is None:
+        return []
     if tier not in pack.supported_tiers:
         # 装配兜底：低档位不放出未验收的工具。真正的「明确拒绝」在 load_tool_pack，
         # 这里只是防止绕过 loader 的其他装配路径悄悄放行。
@@ -552,8 +576,6 @@ def tools_for_packs(pack_ids: list[str], tier: str = "full") -> list[BaseTool]:
     seen: set[str] = set()
     result: list[BaseTool] = []
     for pack_id in pack_ids:
-        if pack_id not in PACK_CATALOG:
-            continue
         for tool in _tools_for_pack(pack_id, tier):
             if tool.name not in seen:
                 seen.add(tool.name)
@@ -565,10 +587,11 @@ def pack_prompt_sections(pack_ids: list[str]) -> list[str]:
     sections: list[str] = []
     seen: set[str] = set()
     for pack_id in pack_ids:
-        if pack_id in seen or pack_id not in PACK_CATALOG:
+        resolved = resolve_pack_id(pack_id)
+        if resolved in seen or resolved not in PACK_CATALOG:
             continue
-        seen.add(pack_id)
-        prompt = PACK_CATALOG[pack_id].prompt.strip()
+        seen.add(resolved)
+        prompt = PACK_CATALOG[resolved].prompt.strip()
         if prompt:
             sections.append(prompt)
     return sections

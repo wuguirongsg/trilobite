@@ -6,10 +6,11 @@ def test_catalog_has_expected_groups():
     data = build_tools_catalog()
     ids = [g["id"] for g in data["groups"]]
     assert ids[0] == "core"
-    # 应用控制已迁至按需包，不再有常驻的 app_control 组（REQ-235）。
+    # 应用控制按需加载（REQ-235），且原四个包已合并为单组 pack:app_control。
     assert "app_control" not in ids
-    for pid in ("app_navigation", "app_document", "app_agent", "app_settings"):
-        assert f"pack:{pid}" in ids
+    assert "pack:app_control" in ids
+    for legacy in ("app_navigation", "app_document", "app_agent", "app_settings"):
+        assert f"pack:{legacy}" not in ids, "合并后旧的四组不应再出现在目录里"
     assert "auth_required" in ids
     for pid in ("academic", "media", "database"):
         assert f"pack:{pid}" in ids
@@ -18,25 +19,23 @@ def test_catalog_has_expected_groups():
     assert "conditional:project" in ids
 
 
-def test_app_control_lives_in_on_demand_packs():
+def test_app_control_pack_carries_every_frontend_tool_once():
     data = build_tools_catalog()
-    nav = next(g for g in data["groups"] if g["id"] == "pack:app_navigation")
-    assert nav["kind"] == "pack"
-    names = {t["name"] for t in nav["tools"]}
+    group = next(g for g in data["groups"] if g["id"] == "pack:app_control")
+    assert group["kind"] == "pack"
+    assert 'load_tool_pack("app_control")' in group["description"]
+    tools = group["tools"]
+    names = [t["name"] for t in tools]
     assert {
         "app_inspect",
         "open_view",
         "open_workspace_file",
         "open_settings_tab",
-    }.issubset(names)
-    inspect = next(t for t in nav["tools"] if t["name"] == "app_inspect")
-    assert "on_demand" in inspect["badges"]
-
-    # 需要打开文件的任务不必加载整个导航包；设置包同样自带只读检查。
-    document = next(g for g in data["groups"] if g["id"] == "pack:app_document")
-    assert {"app_inspect", "open_workspace_file"} <= {t["name"] for t in document["tools"]}
-    settings = next(g for g in data["groups"] if g["id"] == "pack:app_settings")
-    assert {"app_inspect", "open_settings_tab"} <= {t["name"] for t in settings["tools"]}
+        "document_control",
+    } <= set(names)
+    # 合并前 app_inspect 出现在四个包里，目录里会被列四遍。
+    assert len(names) == len(set(names)), "同一工具不应在包内重复"
+    assert all("on_demand" in t["badges"] for t in tools)
 
 
 def test_core_contains_file_tools_and_load_tool_pack():

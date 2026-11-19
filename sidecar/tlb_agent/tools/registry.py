@@ -76,8 +76,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     search_files,
     write_file,
     edit_file,
-    # 应用控制已迁至按需包（app_navigation / app_document / app_agent / app_settings），
-    # 不再常驻：默认轮次的应用控制 schema 数为 0（设计 5.1）。
+    # 应用控制已迁至按需包（app_control），不再常驻：
+    # 默认轮次的应用控制 schema 数为 0（设计 5.1）。
     read_logs,
     # 文件读取
     fetch_webpage,
