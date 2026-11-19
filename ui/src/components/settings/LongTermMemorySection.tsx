@@ -10,6 +10,7 @@ import {
   type LongTermMemoryCore,
 } from "../../lib/memory";
 import { useT, type I18nKey } from "../../i18n";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 
 const BLOCK_META: Record<string, { labelKey: I18nKey; hintKey: I18nKey; Icon: typeof Brain }> = {
   memory: {
@@ -103,27 +104,22 @@ export function LongTermMemorySection() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-lg font-semibold text-on-surface">
-            <Brain size={18} />
-            {t("settings.memory.long_term.title")}
-          </div>
-          <div className="mt-1 text-sm text-on-surface-variant">
-            {t("settings.memory.long_term.subtitle")}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
-          onClick={() => void runDigest()}
-          disabled={busy !== ""}
-        >
-          <RefreshCw size={14} className={busy === "digest" ? "animate-spin" : ""} />
-          {t("settings.memory.long_term.digest")}
-        </button>
-      </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.memory.long_term.title")}
+        description={t("settings.memory.long_term.subtitle")}
+        actions={
+          <button
+            type="button"
+            className={settingsHeaderActionClass}
+            onClick={() => void runDigest()}
+            disabled={busy !== ""}
+          >
+            <RefreshCw size={12} className={busy === "digest" ? "animate-spin" : ""} />
+            {t("settings.memory.long_term.digest")}
+          </button>
+        }
+      />
 
       {error && (
         <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
@@ -143,7 +139,7 @@ export function LongTermMemorySection() {
         return (
           <div key={block.kind} className="rounded-lg border border-outline-variant/40 p-3">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-on-surface">
+              <div className="flex items-center gap-2 text-sm font-semibold text-on-surface">
                 <Icon size={14} />
                 {t(meta.labelKey)}
               </div>
@@ -185,7 +181,7 @@ export function LongTermMemorySection() {
       })}
 
       <div className="rounded-lg border border-outline-variant/40 p-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-on-surface">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-on-surface">
           <FileText size={14} />
           {t("settings.memory.long_term.archive_title")}
           <span className="text-xs font-normal text-on-surface-variant">
@@ -214,6 +210,6 @@ export function LongTermMemorySection() {
           </pre>
         )}
       </div>
-    </div>
+    </SettingsTabShell>
   );
 }

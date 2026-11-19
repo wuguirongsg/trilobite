@@ -9,6 +9,7 @@ import {
   type ToolCatalogGroup,
 } from "../../lib/tools/catalog";
 import { useT, type I18nKey, type TFunction } from "../../i18n";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 import { TrustedRootsSection } from "./TrustedRootsSection";
 import { TOOL_ACTION_KEYS, TOOL_DESCRIPTION_KEYS } from "../agent/toolMeta";
 
@@ -79,23 +80,17 @@ export function SettingsToolsTab() {
   const toolCount = visibleGroups.reduce((n, g) => n + g.tools.length, 0);
 
   return (
-    <div className="space-y-6">
-      <section>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-semibold text-on-surface">{t("settings.tools.title")}</h2>
-            <p className="mt-1 text-sm text-on-surface-variant">{t("settings.tools.subtitle")}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high"
-          >
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.tools.title")}
+        description={t("settings.tools.subtitle")}
+        actions={
+          <button type="button" onClick={() => void load()} className={settingsHeaderActionClass}>
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
             {t("common.retry")}
           </button>
-        </div>
-      </section>
+        }
+      />
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-on-surface-variant">
@@ -193,6 +188,6 @@ export function SettingsToolsTab() {
           <div className="mt-0.5 text-xs text-on-surface-variant/70">{t("settings.tools.footer_hint")}</div>
         </div>
       )}
-    </div>
+    </SettingsTabShell>
   );
 }

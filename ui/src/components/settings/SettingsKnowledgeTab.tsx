@@ -10,6 +10,7 @@ import {
   type ZimBook,
 } from "../../lib/zim";
 import { useUiStore } from "../../stores/uiStore";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 const KIWIX_LIBRARY_URL = "https://browse.library.kiwix.org/#lang=eng";
 
@@ -102,33 +103,34 @@ export function SettingsKnowledgeTab() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-sm font-semibold text-on-surface">{t("settings.knowledge.title")}</h2>
-          <p className="mt-1 text-xs text-on-surface-variant">{t("settings.knowledge.subtitle")}</p>
-          <p className="mt-2 text-xs text-on-surface-variant">
-            {t("settings.knowledge.download_hint")}{" "}
-            <a
-              href={KIWIX_LIBRARY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 text-primary hover:underline"
-            >
-              {t("settings.knowledge.download_link")}
-              <ExternalLink size={10} />
-            </a>
-          </p>
-        </div>
-        <button
-          onClick={() => void handleAddBook()}
-          disabled={adding}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 transition-colors"
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.knowledge.title")}
+        description={t("settings.knowledge.subtitle")}
+        actions={
+          <button
+            onClick={() => void handleAddBook()}
+            disabled={adding}
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-on-primary transition-colors hover:bg-primary/90 disabled:opacity-50"
+          >
+            {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
+            {adding ? t("settings.knowledge.adding") : t("settings.knowledge.add_book")}
+          </button>
+        }
+      />
+
+      <p className="text-xs text-on-surface-variant/60">
+        {t("settings.knowledge.download_hint")}{" "}
+        <a
+          href={KIWIX_LIBRARY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 text-primary hover:underline"
         >
-          {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-          {adding ? t("settings.knowledge.adding") : t("settings.knowledge.add_book")}
-        </button>
-      </div>
+          {t("settings.knowledge.download_link")}
+          <ExternalLink size={10} />
+        </a>
+      </p>
 
       {error && (
         <div className="rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
@@ -138,7 +140,7 @@ export function SettingsKnowledgeTab() {
 
       <div className="grid grid-cols-1 gap-4">
         <div className="rounded-xl border border-outline-variant bg-surface-container p-3 space-y-2">
-            <h3 className="text-xs font-semibold text-on-surface">{t("settings.knowledge.books_title")}</h3>
+            <h3 className="text-sm font-semibold text-on-surface">{t("settings.knowledge.books_title")}</h3>
             {loading ? (
               <div className="flex items-center gap-2 text-xs text-on-surface-variant py-6 justify-center">
                 <Loader2 size={14} className="animate-spin" />
@@ -190,6 +192,6 @@ export function SettingsKnowledgeTab() {
             )}
           </div>
       </div>
-    </div>
+    </SettingsTabShell>
   );
 }

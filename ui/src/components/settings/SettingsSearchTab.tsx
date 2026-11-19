@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 interface EngineDef {
   id: string;
@@ -200,13 +201,11 @@ export function SettingsSearchTab() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-sm font-semibold text-on-surface">{t("settings.search.title")}</h2>
-        <p className="mt-1 text-xs text-on-surface-variant">
-          {t("settings.search.subtitle")}
-        </p>
-      </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.search.title")}
+        description={t("settings.search.subtitle")}
+      />
 
       <div className="space-y-2">
         <label className="text-xs font-medium text-on-surface-variant">{t("settings.search.select_label")}</label>
@@ -261,7 +260,7 @@ export function SettingsSearchTab() {
 
       <div className="space-y-4 pt-2 border-t border-outline-variant">
         <div>
-          <h3 className="text-xs font-semibold text-on-surface">{t("settings.search.key_section_title")}</h3>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.search.key_section_title")}</h3>
           <p className="mt-0.5 text-[11px] text-on-surface-variant">
             {t("settings.search.key_section_desc")}
           </p>
@@ -340,7 +339,7 @@ export function SettingsSearchTab() {
         <div>
           <div className="flex items-center gap-1.5">
             <Image size={13} className="text-on-surface-variant" />
-            <h3 className="text-xs font-semibold text-on-surface">{t("settings.search.image_section_title")}</h3>
+            <h3 className="text-sm font-semibold text-on-surface">{t("settings.search.image_section_title")}</h3>
           </div>
           <p className="mt-0.5 text-[11px] text-on-surface-variant">
             {t("settings.search.image_section_desc")}
@@ -390,6 +389,6 @@ export function SettingsSearchTab() {
           </div>
         ))}
       </div>
-    </div>
+    </SettingsTabShell>
   );
 }

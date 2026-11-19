@@ -2,7 +2,7 @@
 // 返回的数据不含密钥明文，界面只展示变量名与「已保存」状态。
 
 import { useEffect, useState } from "react";
-import { Plug, Plus, RefreshCw, Search, Trash2, ShieldAlert, Power, PowerOff, Link as LinkIcon } from "lucide-react";
+import { Plus, RefreshCw, Search, Trash2, ShieldAlert, Power, PowerOff, Link as LinkIcon } from "lucide-react";
 import { useT, type I18nKey } from "../../i18n";
 import {
   connectMcpServer,
@@ -24,6 +24,7 @@ import {
   type McpTier,
   type McpTransport,
 } from "../../lib/mcp/api";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 const STATUS_KEY: Record<McpStatus, I18nKey> = {
   draft: "mcp.settings.status.draft",
@@ -206,14 +207,12 @@ export function SettingsMcpTab() {
     "rounded-lg border border-outline-variant/30 px-3 py-1.5 text-xs text-on-surface-variant transition-colors hover:bg-surface-container-high disabled:opacity-40";
 
   return (
-    <section className="space-y-8">
-      <header className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-on-surface">
-            <Plug size={15} className="text-primary" />
-            {t("mcp.settings.title")}
-          </h3>
-          <div className="flex gap-2">
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("mcp.settings.title")}
+        description={t("mcp.settings.intro")}
+        actions={
+          <>
             <button type="button" onClick={() => void reload()} className={btnGhost}>
               <RefreshCw size={12} className="mr-1 inline" />
               {t("mcp.settings.refresh")}
@@ -222,10 +221,9 @@ export function SettingsMcpTab() {
               <Plus size={12} className="mr-1 inline" />
               {t("mcp.settings.add")}
             </button>
-          </div>
-        </div>
-        <p className="text-xs leading-relaxed text-on-surface-variant/70">{t("mcp.settings.intro")}</p>
-      </header>
+          </>
+        }
+      />
 
       {notice && (
         <p
@@ -364,7 +362,6 @@ export function SettingsMcpTab() {
 
 
       <section className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/50">{t("mcp.settings.title")}</h4>
         {loading && <p className="text-xs text-on-surface-variant/60">…</p>}
         {!loading && servers.length === 0 && (
           <p className="text-xs text-on-surface-variant/60">{t("mcp.settings.empty")}</p>
@@ -534,8 +531,8 @@ export function SettingsMcpTab() {
 
       <section className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface p-4">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="flex items-center gap-2 text-xs font-semibold text-on-surface">
-            <Search size={13} className="text-primary" />
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+            <Search size={13} className="text-primary/70" />
             {t("mcp.settings.catalog_title")}
           </h4>
         </div>
@@ -587,7 +584,7 @@ export function SettingsMcpTab() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/50">{t("mcp.settings.audit_title")}</h4>
+          <h4 className="text-sm font-semibold text-on-surface">{t("mcp.settings.audit_title")}</h4>
           <select
             className="rounded-md border border-outline-variant/20 bg-surface-container px-2 py-1 text-2xs"
             value={auditFilter}
@@ -618,6 +615,6 @@ export function SettingsMcpTab() {
           </ul>
         )}
       </section>
-    </section>
+    </SettingsTabShell>
   );
 }

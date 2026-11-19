@@ -26,6 +26,7 @@ import { fetchSkillContent } from "../../lib/skill/settings";
 import type { SkillInfo, SkillContent } from "../../lib/skill/types";
 import { api } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 const SOURCE_KEYS: Record<string, I18nKey> = {
   builtin: "settings.skills.source_builtin",
@@ -218,7 +219,7 @@ export function SettingsSkillsTab() {
   const vaultSkills = skills.filter((s) => s.source === "vault");
 
   return (
-    <div className="space-y-6">
+    <SettingsTabShell>
       {/* 预览弹窗 Modal */}
       {preview && (
         <div
@@ -332,13 +333,10 @@ export function SettingsSkillsTab() {
         </div>
       )}
 
-      <section>
-        <h2 className="text-xl font-semibold text-on-surface">{t("settings.skills.title")}</h2>
-        <p className="mt-1 text-sm text-on-surface-variant">
-          {t("settings.skills.subtitle")}
-        </p>
-      </section>
-
+      <SettingsTabHeader
+        title={t("settings.skills.title")}
+        description={t("settings.skills.subtitle")}
+      />
       {/* 推荐技能仓库 */}
       <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
         <div>
@@ -577,7 +575,7 @@ export function SettingsSkillsTab() {
           </div>
         </div>
       </div>
-    </div>
+    </SettingsTabShell>
   );
 
   function renderSkillRow(skill: SkillInfo) {

@@ -10,6 +10,7 @@ import {
   type Locale,
 } from "../../i18n";
 import { PRESET_CORE_COLORS } from "../../lib/customAppearance";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 import {
   disableOptionalFont,
   enableOptionalFont,
@@ -493,7 +494,7 @@ export function SettingsAppearanceTab() {
   }));
 
   return (
-    <section className="space-y-5">
+    <SettingsTabShell>
       <datalist id="typography-font-presets">
         {FONT_PRESETS.map((font) => (
           <option key={font.label} value={font.value}>
@@ -502,14 +503,10 @@ export function SettingsAppearanceTab() {
         ))}
       </datalist>
 
-      <header>
-        <h3 className="text-sm font-semibold text-on-surface">
-          {t("settings.appearance.section_title")}
-        </h3>
-        <p className="mt-1 max-w-2xl text-2xs leading-5 text-on-surface-variant/55">
-          {t("settings.appearance.section_hint")}
-        </p>
-      </header>
+      <SettingsTabHeader
+        title={t("settings.appearance.section_title")}
+        description={t("settings.appearance.section_hint")}
+      />
 
       <SectionCard
         icon={<Palette size={16} />}
@@ -642,6 +639,6 @@ export function SettingsAppearanceTab() {
       </SectionCard>
 
       <DiagramStyleSettings />
-    </section>
+    </SettingsTabShell>
   );
 }

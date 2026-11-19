@@ -14,6 +14,7 @@ import { useT } from "../../i18n";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceProjectId } from "../../lib/workspaceProject";
 import { ProjectSwitcher } from "../sidebar/ProjectSwitcher";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 type CredKind = "https_token" | "https_userpass" | "ssh_key" | "ssh_agent" | "";
 
@@ -38,13 +39,16 @@ export function SettingsGitTab() {
   const t = useT();
   const projectId = useWorkspaceProjectId();
   return (
-    <section className="space-y-6">
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.git_section.section_title")}
+        description={t("settings.git_section.project_scope_hint")}
+      />
       <div className="relative z-10 max-w-sm"><ProjectSwitcher /></div>
-      <p className="text-xs text-on-surface-variant">{t("settings.git_section.project_scope_hint")}</p>
       {projectId ? <ProjectGitSettings key={projectId} projectId={projectId} /> : (
         <p className="text-sm text-on-surface-variant">{t("workspace_fs.unbound_title")}</p>
       )}
-    </section>
+    </SettingsTabShell>
   );
 }
 
@@ -205,13 +209,7 @@ function ProjectGitSettings({ projectId }: { projectId: string }) {
   if (loadError) return <p role="alert" className="text-sm text-error">{loadError}</p>;
 
   return (
-    <section className="space-y-8">
-      <div>
-        <h3 className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/50 border-b border-outline-variant/20 pb-3">
-          {t("settings.git_section.section_title")}
-        </h3>
-      </div>
-
+    <section className="space-y-6">
       {gitStatus && (
         <div className="grid grid-cols-3 gap-3">
           <Stat label={t("git.branch")} value={gitStatus.branch} icon={<GitBranch size={12} />} />
@@ -251,10 +249,10 @@ function ProjectGitSettings({ projectId }: { projectId: string }) {
       </div>
 
       <div className="space-y-3">
-        <label className="text-2xs text-on-surface-variant/50 uppercase tracking-wider flex items-center gap-1.5">
-          <Shield size={11} />
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-on-surface">
+          <Shield size={13} className="text-primary/70" />
           {t("settings.git_section.cred_title")}
-        </label>
+        </h3>
         <div className="grid grid-cols-2 gap-2">
           {CRED_KINDS.map(([k, label]) => (
             <button

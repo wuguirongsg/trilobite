@@ -34,6 +34,7 @@ import { useT, type I18nKey } from "../../i18n";
 import { AgentAudioToggle } from "./AgentAudioToggle";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 import { VoiceReplyGateToggle } from "./VoiceReplyGateToggle";
 
 /** 平台编辑表单的草稿（id 为空表示新增）。 */
@@ -1032,22 +1033,17 @@ export function SettingsLlmTab() {
     : selected.keyPlaceholder;
 
   return (
-    <section className="space-y-5">
-      <header className="flex items-end justify-between gap-6">
-        <div>
-          <h3 className="text-lg font-semibold text-on-surface">{t("settings.llm.title")}</h3>
-          <p className="mt-1 text-xs leading-relaxed text-on-surface-variant/55">
-            {t("settings.llm.subtitle")}
-          </p>
-        </div>
-        <button
-          onClick={refreshAgentStatus}
-          className="flex items-center gap-1.5 text-2xs text-on-surface-variant/50 hover:text-primary transition-colors"
-        >
-          <RefreshCw size={11} />
-          {t("settings.llm.refresh_status")}
-        </button>
-      </header>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.llm.title")}
+        description={t("settings.llm.subtitle")}
+        actions={
+          <button onClick={refreshAgentStatus} className={settingsHeaderActionClass}>
+            <RefreshCw size={12} />
+            {t("settings.llm.refresh_status")}
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-3 border border-outline-variant/20 rounded-lg bg-surface-container-lowest overflow-hidden">
         <StatusCell
@@ -1775,7 +1771,7 @@ export function SettingsLlmTab() {
       <JudgmentModelSettings />
       <VoiceReplyGateToggle />
       <CompanionConcurrencySettings />
-    </section>
+    </SettingsTabShell>
   );
 }
 

@@ -3,6 +3,7 @@ import { Archive, FolderKanban, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 import {
   archivedConvs,
   deleteConv,
@@ -81,23 +82,21 @@ export function SettingsArchivedTab() {
   }
 
   return (
-    <div className="space-y-6">
-      <section>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-semibold text-on-surface">{t("settings.archived.title")}</h2>
-            <p className="mt-1 text-sm text-on-surface-variant">{t("settings.archived.subtitle")}</p>
-          </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.archived.title")}
+        description={t("settings.archived.subtitle")}
+        actions={
           <button
             type="button"
             onClick={() => void refreshConvIndex().then((list) => setIndex([...list]))}
-            className="flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high"
+            className={settingsHeaderActionClass}
           >
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
             {t("common.retry")}
           </button>
-        </div>
-      </section>
+        }
+      />
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-on-surface-variant">
@@ -178,6 +177,6 @@ export function SettingsArchivedTab() {
           onCancel={() => setPendingDelete(null)}
         />
       )}
-    </div>
+    </SettingsTabShell>
   );
 }

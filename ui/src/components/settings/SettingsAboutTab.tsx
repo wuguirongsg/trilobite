@@ -18,6 +18,7 @@ import {
   APP_VERSION_PARTS,
   APP_VERSION_STRING,
 } from "../../lib/branding";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 type CopyState = "idle" | "copied" | "error";
 
@@ -56,7 +57,12 @@ export function SettingsAboutTab() {
   const copyrightYear = new Date().getFullYear();
 
   return (
-    <section className="space-y-6">
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.about.section_title")}
+        description={t("settings.about.tagline")}
+      />
+
       <div className="relative overflow-hidden rounded-3xl border border-primary/15 bg-gradient-to-br from-primary-container/70 via-surface-container-lowest to-secondary-container/35 px-6 py-7 shadow-sm sm:px-8">
         <div className="pointer-events-none absolute -right-12 -top-20 h-52 w-52 rounded-full border border-primary/10" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
@@ -68,14 +74,11 @@ export function SettingsAboutTab() {
               <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
                 {t("settings.about.eyebrow")}
               </div>
-              <h2 className="mt-1 text-3xl font-semibold tracking-tight text-on-surface">
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-on-surface">
                 {APP_NAME}
               </h2>
               <p className="mt-1 text-xs font-medium tracking-wide text-primary/80">
                 {APP_FULL_NAME}
-              </p>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-on-surface-variant/70">
-                {t("settings.about.tagline")}
               </p>
             </div>
           </div>
@@ -165,7 +168,7 @@ export function SettingsAboutTab() {
       <p className="pb-2 text-center text-[11px] text-on-surface-variant/45">
         {t("settings.about.copyright_value", { year: copyrightYear })}
       </p>
-    </section>
+    </SettingsTabShell>
   );
 }
 

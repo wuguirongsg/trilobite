@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { installSciencePackages } from "../../lib/science";
 import { SidecarNotReadyError } from "../../lib/sidecar";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 type InstallStatus = "idle" | "checking" | "installing" | "done" | "error";
 
@@ -121,21 +122,22 @@ export function SettingsScienceTab() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-on-surface-variant/50 py-8">
-        <Loader2 size={14} className="animate-spin" />
-        {t("settings.science.loading")}
-      </div>
+      <SettingsTabShell>
+        <SettingsTabHeader title={t("settings.science.title")} description={t("settings.science.subtitle")} />
+        <div className="flex items-center gap-2 py-8 text-xs text-on-surface-variant/60">
+          <Loader2 size={14} className="animate-spin" />
+          {t("settings.science.loading")}
+        </div>
+      </SettingsTabShell>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-sm font-bold text-on-surface">{t("settings.science.title")}</h3>
-        <p className="text-xs text-on-surface-variant/50 mt-1">
-          {t("settings.science.subtitle")}
-        </p>
-      </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.science.title")}
+        description={t("settings.science.subtitle")}
+      />
 
       {/* Toggle */}
       <label className="flex items-center justify-between gap-4 rounded-xl border border-outline-variant/20 bg-surface-container/40 px-4 py-3 cursor-pointer">
@@ -167,7 +169,7 @@ export function SettingsScienceTab() {
       <div className="rounded-xl border border-outline-variant/20 bg-surface-container/20 px-4 py-3">
         <div className="flex items-center gap-2 mb-3">
           <Beaker size={14} className="text-primary/70" />
-          <span className="text-xs font-medium text-on-surface">
+          <span className="text-sm font-semibold text-on-surface">
             {t("settings.science.packages_title")}
           </span>
         </div>
@@ -245,6 +247,6 @@ export function SettingsScienceTab() {
           {t("settings.science.restart_btn")}
         </button>
       </div>
-    </div>
+    </SettingsTabShell>
   );
 }

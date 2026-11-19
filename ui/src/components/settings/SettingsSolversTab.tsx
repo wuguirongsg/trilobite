@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { getSolverStatus, installSolverPackages } from "../../lib/solvers";
 import { SidecarNotReadyError } from "../../lib/sidecar";
+import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
 
 type InstallStatus = "idle" | "checking" | "installing" | "done" | "error";
 
@@ -123,21 +124,22 @@ export function SettingsSolversTab() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-on-surface-variant/50 py-8">
-        <Loader2 size={14} className="animate-spin" />
-        {t("settings.solvers.loading")}
-      </div>
+      <SettingsTabShell>
+        <SettingsTabHeader title={t("settings.solvers.title")} description={t("settings.solvers.subtitle")} />
+        <div className="flex items-center gap-2 py-8 text-xs text-on-surface-variant/60">
+          <Loader2 size={14} className="animate-spin" />
+          {t("settings.solvers.loading")}
+        </div>
+      </SettingsTabShell>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-sm font-bold text-on-surface">{t("settings.solvers.title")}</h3>
-        <p className="text-xs text-on-surface-variant/50 mt-1">
-          {t("settings.solvers.subtitle")}
-        </p>
-      </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.solvers.title")}
+        description={t("settings.solvers.subtitle")}
+      />
 
       {/* Toggle */}
       <label className="flex items-center justify-between gap-4 rounded-xl border border-outline-variant/20 bg-surface-container/40 px-4 py-3 cursor-pointer">
@@ -169,7 +171,7 @@ export function SettingsSolversTab() {
       <div className="rounded-xl border border-outline-variant/20 bg-surface-container/20 px-4 py-3">
         <div className="flex items-center gap-2 mb-3">
           <BrainCircuit size={14} className="text-primary/70" />
-          <span className="text-xs font-medium text-on-surface">
+          <span className="text-sm font-semibold text-on-surface">
             {t("settings.solvers.packages_title")}
           </span>
         </div>
@@ -249,6 +251,6 @@ export function SettingsSolversTab() {
           {t("settings.solvers.restart_btn")}
         </button>
       </div>
-    </div>
+    </SettingsTabShell>
   );
 }

@@ -3,11 +3,11 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  FileText,
   RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 import {
   deleteEventMemory,
   fetchEventMemoryEvents,
@@ -172,38 +172,35 @@ export function EventMemorySection() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-on-surface">
-            <FileText size={16} />
-            {t("settings.memory.events.title")}
-          </h2>
-          <p className="mt-1 text-sm text-on-surface-variant">{t("settings.memory.events.subtitle")}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void loadStatus();
-              void loadPage(true);
-            }}
-            className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high"
-          >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-            {t("common.retry")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void retryFailed()}
-            disabled={!failedCount || busy === "retry"}
-            className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
-          >
-            <AlertTriangle size={12} />
-            {t("settings.memory.events.retry")}
-          </button>
-        </div>
-      </div>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.memory.events.title")}
+        description={t("settings.memory.events.subtitle")}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                void loadStatus();
+                void loadPage(true);
+              }}
+              className={settingsHeaderActionClass}
+            >
+              <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void retryFailed()}
+              disabled={!failedCount || busy === "retry"}
+              className={settingsHeaderActionClass}
+            >
+              <AlertTriangle size={12} />
+              {t("settings.memory.events.retry")}
+            </button>
+          </>
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
@@ -230,7 +227,7 @@ export function EventMemorySection() {
       </div>
 
       <section>
-        <h3 className="mb-2 text-sm font-medium text-on-surface">{t("settings.memory.events.detail_title")}</h3>
+        <h3 className="mb-2 text-sm font-semibold text-on-surface">{t("settings.memory.events.detail_title")}</h3>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-[220px] flex-1 items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5">
             <Search size={12} className="text-on-surface-variant" />
@@ -377,6 +374,6 @@ export function EventMemorySection() {
           onConfirm={() => void confirmDelete()}
         />
       )}
-    </div>
+    </SettingsTabShell>
   );
 }

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { type TFunction, useT } from "../../i18n";
 import { api, type LocalAiStatus, type RuntimeArtifactStatus } from "../../lib/tauri";
+import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
 
 type DownloadPhase = "queued" | "downloading" | "verifying" | "completed" | "paused" | "failed";
 
@@ -207,17 +208,22 @@ export function SettingsRuntimeTab() {
   const runningModelId = localAiStatus?.state === "ready" ? localAiStatus.model_id : undefined;
 
   return (
-    <div className="space-y-6">
-      <section className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold text-on-surface">{t("settings.runtime.title")}</h2>
-          <p className="mt-1 text-xs text-on-surface-variant/60">{t("settings.runtime.subtitle")}</p>
-        </div>
-        <button type="button" onClick={() => { void load(true); void api.getLocalAiStatus().then(setLocalAiStatus).catch((error) => setLocalAiError(String(error))); }} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/30 px-3 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container disabled:opacity-50">
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          {t("settings.runtime.refresh")}
-        </button>
-      </section>
+    <SettingsTabShell>
+      <SettingsTabHeader
+        title={t("settings.runtime.title")}
+        description={t("settings.runtime.subtitle")}
+        actions={
+          <button
+            type="button"
+            onClick={() => { void load(true); void api.getLocalAiStatus().then(setLocalAiStatus).catch((error) => setLocalAiError(String(error))); }}
+            disabled={loading}
+            className={settingsHeaderActionClass}
+          >
+            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            {t("settings.runtime.refresh")}
+          </button>
+        }
+      />
 
       <div className="flex items-center gap-2 rounded-xl border border-primary/15 bg-primary/5 px-4 py-3 text-xs text-on-surface-variant">
         <ShieldCheck size={16} className="shrink-0 text-primary" />
@@ -318,6 +324,6 @@ export function SettingsRuntimeTab() {
           })}
         </section>
       )}
-    </div>
+    </SettingsTabShell>
   );
 }
