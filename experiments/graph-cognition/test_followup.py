@@ -8,9 +8,18 @@ from followup_models import ControlledGraph, FACTORS, MatchedActivity, MemoryGra
 from models import collate, GraphNetwork
 import temporal_worlds as temporal
 import worlds
+from memory_stress import make_stress
 
 
 class FollowupTests(unittest.TestCase):
+    def test_late_revision_prefix_and_truth(self):
+        before, after = make_stress(124, 30)
+        self.assertTrue(any(a.label != b.label for a, b in zip(before, after)))
+        for a, b in zip(before, after):
+            self.assertEqual(a.events, b.events[:len(a.events)])
+            self.assertEqual(temporal.oracle(a), a.label)
+            self.assertEqual(temporal.oracle(b), b.label)
+
     def test_same_backward_different_forward(self):
         a = torch.tensor([-.3, .1], requires_grad=True)
         b = a.detach().clone().requires_grad_()
