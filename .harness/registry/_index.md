@@ -1,3 +1,5 @@
+[2026-11-20 19:48] DECISION 核查GGNN/GraphSAGE/TGN/NBFNet及2022脉冲图推理、GRSNN和CLRS原始研究，明确宽泛方向非首创，具体新颖性仍需系统比较。手册将LLM协作由最终方向更正为候选路线，图核心可独立接受结构化输入；未证全面替代LLM，也不限定只能作插件。无新训练，features及版本不变。 用户续问达标后的实际用途，补充四类候选场景及任务准备状态的事件更新流程；均为planned应用设计。 → decisions/2026-11-20-graph-cognition-positioning.md
+
 [2026-11-20 19:39] RETRO/DESIGN 整理神经式图计算研究与训练手册，覆盖初始图/LLM/SNN目标、E1a/E1b/E2a及J1–J6方法结果、经验教训、下一轮planned设计、复现命令和R/E/S/V应用门槛。核对40链接、10冻结提交、J6全部28主要均值、8归档131文件hash及CLI/命令语法；不重训、不改features/协议/权重，纯文档不升版本。 → decisions/retro-2026-11-20-graph-cognition.md；docs/research/graph-cognition-lab-handbook.md
 
 [2026-11-20 19:11] DONE BUILD/VERIFY experimental 0.4.108→0.4.109。J6训练覆盖×sum/max四条件五种子20模型完成：未见五输入六题全对29.53%/43.28%/71.72%/91.25%，max混合最难组合49.69%；普通中性一条变化0.94%，未见组合/深层约3.5%–4.0%，四候选均未过整体门槛。81检查、20检查点500组9216000输出回放一致，seed0开发四检查点一致；J6/J4/J5/完整E1/E2保持false，J3历史窄受控通过保留。明确R/E/S/V应用关口，尚未接真实应用。 → docs/testing/2026-11-20-graph-cognition-arity.md；sessions/2026-11-20-1911.md
