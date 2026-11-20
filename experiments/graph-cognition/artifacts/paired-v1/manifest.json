@@ -1,0 +1,19 @@
+{
+  "files": {
+    "summary.json": "79cb41637d542850b7cc5209afb14994c819f816b4ff2a2a25d4c9a8b0585bf8",
+    "data.json.gz": "d68ec66ccea31989635f66da037b28f1c0dcb66cbfed232854cd78c2ffecbeee",
+    "results.png": "c516c3994b66c43e2ec74c81204abfc145a130cbfe1f6265c257e0525bbeec2b",
+    "metadata.json": "2ef3469a9a539827a71a727ff1d236d174439985ae3510ed3e8b971cb93c4d87",
+    "diagnostics.json": "34a0f87b665e3528288f2e3d3362b7349a64bf350045ea31c0b9d4dadef85ff4",
+    "results.json.gz": "c0dbe9405b943db12a33b3cea776524f0a217f72e6c3725cbd73eb3bc75fea9c",
+    "scores.csv": "69bcbbf4b6d8e469be486bf741be29911d360dffc0c106c7f63434fda0b18e13",
+    "gates.json": "0a59470f8abe2a2805c28cb4f37659b063a18878995b4b54da31e6f6b24bb532",
+    "verification.json": "623b01999d13c50b0af7efa95ecda4809b14b36a20631b7c84ccab7a8b06c4ac",
+    "preregistration.json": "1924768770ab0b2142b83949870718cdce2b2200c636d33a51b00228e1f25af2"
+  },
+  "analysis_script_sha256": "4828cf43d696090a55a64770e132c690e12baf5f5223454cf252861b845ae38e",
+  "checkpoint_dependency": {
+    "path": "../evidence-v1/checkpoints.tar.gz",
+    "sha256": "3bc512732a8738f8da1697f2b3b939ff86822b91feaf58dca8714584674fd182"
+  }
+}

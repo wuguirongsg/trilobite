@@ -1,3 +1,5 @@
+[2026-11-20 18:06] DONE VERIFY experimental 0.4.107→0.4.108。J5固定五个J4检查点，三组576基础世界/2880图、五探针成对测试完成。普通组中性一条目标变化20.97%→消息缩放3.23%，仍高于1%；仅入度21.18%，精确重复边去重变化0但不解决中性输入。五方案均未过全部冻结门槛；72检查及375组6912000输出回放一致，J5/J4/完整E1/E2仍false，J3既有通过保留，未接应用。 → docs/testing/2026-11-20-graph-cognition-paired.md；sessions/2026-11-20-1806.md
+
 [2026-11-20 17:43] DONE BUILD/VERIFY experimental 0.4.106→0.4.107。J4四条件五种子20模型完成：入边缓存＋转发撤销普通双输入六题全对98.54%、冗余撤销正确99.31%；三输入六题35.83%、unknown误报21.40%，组合外推34.90%。四方案均未过J4门槛；65检查、20检查点220组3709440输出回放一致，J4仍false，J3既有通过保留，未接应用。 → docs/testing/2026-11-20-graph-cognition-evidence.md；sessions/2026-11-20-1743.md
 
 [2026-11-20 16:49] DONE BUILD/experimental 0.4.105→0.4.106。机器人表情改由内在情绪驱动：四维情绪状态(energy/tension/warmth/focus)+14种真实事件刺激+指数衰减回基线+情绪→眼型映射，删除 60 秒相位轮播；新增 attentive 倾听眼型，眼睛呼吸幅度随情绪强度变化。companion 296 项 vitest、tsc、UI 生产构建通过；真实桌面观感待验，feat-companion-emotion-expression 保持 false。 → sessions/2026-11-20-1649.md

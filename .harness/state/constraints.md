@@ -194,3 +194,5 @@
 - [2026-11-16] 展示运行时v1采用Blob+父CSP和资源lease；CSP/SDK非CPU硬沙箱。无在线服务/SharedArrayBuffer；WASM仅显式启用。受管Node独立固定SHA下载，不依赖UI node_modules/用户npmrc。隔离Mac探针不替代完整App/Windows/模型/麦克风验收，工程JSXGraph adapter不算Agent自主生成。见 `docs/testing/2026-11-16-presentation-runtime.md`。
 
 - [2026-11-17] 传输heartbeat不是用户进度。长语音工具进度应来自当前执行阶段并经同一播放回执；插话/取消不留旧事件，未知播放不叠加重试。SVG文字断言不能用HTMLElement.innerText，渲染ready也不证明几何约束正确。真实会话中截图可能截到自己的讲解页，不能将其当原题证据。见 `docs/testing/2026-11-17-voice-presentation-progress.md`。
+
+- [2026-11-20] J5固定权重成对图证明中性/重复前提可引起神经答案变化；消息缩放显著缓解但未达不变性门槛。精确边去重是工程正控制，不能计作神经学习成功；推理干预结果不能替代重训对照。 — 全图真值、非目标节点预测及base各探针输出均保持一致。

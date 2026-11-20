@@ -3090,7 +3090,9 @@
       "depends_on": [],
       "passes": false,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-20-graph-cognition-paired.md"
+      "plan": "docs/design/2026-11-20-graph-cognition-paired.md",
+      "evidence": "docs/testing/2026-11-20-graph-cognition-paired.md",
+      "note": "J5固定五个J4检查点，三组576基础世界/2880图、五探针成对测试完成。普通组中性一条目标变化20.97%→消息缩放3.23%，仍高于1%；仅入度21.18%，精确重复边去重变化0但不解决中性输入。五方案均未过全部冻结门槛；72检查及375组6912000输出回放一致，J5/J4/完整E1/E2仍false，J3既有通过保留，未接应用。"
     }
   ]
 }

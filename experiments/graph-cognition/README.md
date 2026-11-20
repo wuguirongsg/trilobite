@@ -100,3 +100,7 @@ worlds can instantiate the same short relation program.
 Research context and proposed later work:
 [experiment design](../../docs/design/2026-11-19-graph-neural-cognition-experiments.md),
 [GRSNN research code](https://github.com/pkuxmq/GRSNN).
+
+## J5 paired semantic invariance diagnosis (experimental)
+
+Fixed J4 cache-forward checkpoints; no retraining. Compare duplicate and neutral premises at the terminal gate with message-scale/degree-channel controls. Freeze protocol: `protocol-paired.json`; design: [J5](../../docs/design/2026-11-20-graph-cognition-paired.md). Run `paired_run.py --output /ABS/NEW_RUN`, verify `paired_review.py --run /ABS/RUN`, then archive `paired_analyze.py --run /ABS/RUN --output /ABS/NEW_ARCHIVE`. Use the experiment PyTorch environment. Frozen checkpoints remain in `artifacts/evidence-v1/checkpoints.tar.gz`; their hash is in the protocol.
