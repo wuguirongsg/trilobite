@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**持续学习目标澄清（2026-11-20 DESIGN·planned）**：用户优先期望部署后持续学习与记忆，并利用预训练未覆盖的新知识分析推理。将原E3反馈学习与迁移作为近期研究主线；J系列稳定性保留基础回归，不能代表已实现新规则学习。新增分阶段知识族/正反例反馈、未见实体、旧任务遗忘、纠正及持久化实验候选，正式预算与门槛待冻结。本轮仅文档，无新训练、feature或版本变化。见`docs/design/2026-11-20-graph-cognition-continual-learning.md`。
+
 **研究定位澄清（2026-11-20 DESIGN·documented）**：相关原始研究已存在，当前为探索原型而非已证首创。手册补充前作和新颖性边界；LLM协作为候选应用路线，图核心可独立运行。补充任务依赖、故障诊断等候选应用与具体事件链，均未实现。下一轮先匹配已有方法，具体方案仍planned；无新训练或feature状态变化。见`.harness/registry/decisions/2026-11-20-graph-cognition-positioning.md`。
 
 **研究手册交付（2026-11-20 RETRO/DESIGN·documented）**：用户要求汇总完整方案、训练经验和预期目标，已整理`docs/research/graph-cognition-lab-handbook.md`，并增加实验README入口。包含E1a至J6方法/结果/边界、下一轮待冻结候选、复现流程、证据索引及应用关口；未启动新实验，features与版本保持。
