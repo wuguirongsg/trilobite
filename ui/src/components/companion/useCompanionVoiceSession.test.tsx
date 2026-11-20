@@ -75,7 +75,8 @@ describe("window-owned voice session", () => {
     expect(result.current.error).toContain("合成超时");
     expect(loops[0].stop).not.toHaveBeenCalled();
     act(() => result.current.sendText("再讲这一步"));
-    expect(dialogues[0].reply).toHaveBeenCalledWith("再讲这一步");
+    // 不带附件：第二个参数是空的附件名单，第三、四个是「不指定通知、不是续说」。
+    expect(dialogues[0].reply).toHaveBeenCalledWith("再讲这一步", undefined, false, []);
   });
   it("exposes live steps and clears them when the voice session stops", async () => {
     const { result } = renderHook(() => useCompanionVoiceSession());
@@ -158,7 +159,7 @@ describe("window-owned voice session", () => {
     act(() => result.current.toggle());
     await waitFor(() => expect(dialogues).toHaveLength(1));
     act(() => result.current.sendText("  在吗  "));
-    expect(dialogues[0].reply).toHaveBeenCalledWith("在吗");
+    expect(dialogues[0].reply).toHaveBeenCalledWith("在吗", undefined, false, []);
     expect(result.current.messages).toEqual([{ role: "user", text: "在吗" }]);
     // 会话结束就清空：再开一次是从零开始的一段对话。
     act(() => result.current.toggle());
@@ -181,5 +182,56 @@ describe("window-owned voice session", () => {
     act(() => result.current.toggle());
     await waitFor(() => expect(dialogues).toHaveLength(2));
     expect(result.current.error).toBe("");
+  });
+
+  it("系统文件面板开着时窗口被判不可见也不收会话", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+
+    // 面板盖上来：WebView 把自己报成 hidden。照原样收，用户点个加号就白聊一轮。
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => result.current.beginFilePicker());
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(loops[0].stop).not.toHaveBeenCalled();
+    expect(result.current.active).toBe(true);
+
+    // 取消掉面板、窗口回来：这一轮要原样继续。
+    hidden.mockReturnValue(false);
+    act(() => result.current.endFilePicker());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1400)); });
+    expect(loops[0].stop).not.toHaveBeenCalled();
+    expect(result.current.active).toBe(true);
+    hidden.mockRestore();
+  });
+
+  it("面板关掉后窗口确实不可见，仍然按原语义收掉会话", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => result.current.beginFilePicker());
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => result.current.endFilePicker());
+    // 豁免只覆盖面板存在的那一段，不是「打开过面板就永远不因隐藏而收」。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1400)); });
+    expect(loops[0].stop).toHaveBeenCalledOnce();
+    expect(result.current.active).toBe(false);
+    hidden.mockRestore();
+  });
+
+  it("面板期间窗口从未被判不可见时不做任何补判", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+
+    // 没有 hidden 事件的平台：关掉面板后窗口哪怕不可见，也不该由这次补判去收。
+    act(() => result.current.beginFilePicker());
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => result.current.endFilePicker());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1400)); });
+    expect(loops[0].stop).not.toHaveBeenCalled();
+    hidden.mockRestore();
   });
 });

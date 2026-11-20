@@ -379,6 +379,8 @@ export default function CompanionWindow() {
               }}
               onClose={() => void closeBubble()}
               onSend={voice.sendText}
+              onFilePickerStart={voice.beginFilePicker}
+              onFilePickerEnd={voice.endFilePicker}
               onActivity={voice.touch}
               hasPrevious={voice.hasPrevious}
               onResumePrevious={voice.resumePrevious}

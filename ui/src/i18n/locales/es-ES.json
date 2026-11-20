@@ -2778,7 +2778,13 @@
       "placeholder_idle": "Tap the robot to start voice chat",
       "input_label": "Message",
       "send": "Send",
-      "empty_text": "…"
+      "empty_text": "…",
+      "attach": "Añadir imágenes o archivos",
+      "attach_title": "Elegir imágenes o archivos",
+      "attach_disabled": "Inicia el chat de voz para adjuntar archivos",
+      "attach_limit": "Máximo {{count}} adjuntos por mensaje",
+      "attachment_only": "Mira este adjunto",
+      "drop_hint": "Suelta para añadirlo a este mensaje"
     },
     "handle": {
       "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",

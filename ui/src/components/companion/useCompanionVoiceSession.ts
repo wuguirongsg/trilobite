@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
-import { VoiceDialogue, type VoiceAuthRequest, type VoiceToolProgress } from "../../lib/voice/dialogue";
+import { VoiceDialogue, type VoiceAttachment, type VoiceAuthRequest, type VoiceToolProgress } from "../../lib/voice/dialogue";
 import { requestIdentity, voiceFetch, type VoiceConnection } from "../../lib/voice/client";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
@@ -25,6 +25,8 @@ export interface CompanionVoiceMessage {
   role: "user" | "assistant";
   text: string;
   results?: VoiceResultRef[];
+  /** 这一轮用户附带了哪些文件（REQ-COMP-ATTACH）：气泡只显示名单，内容在后端。 */
+  attachments?: { name: string; mimeType: string }[];
   /** 只在接话开关打开时存在；关掉开关就没有标记，行为回到「每句都答」。 */
   judgment?: VoiceJudgment;
 }
@@ -43,9 +45,17 @@ export interface CompanionVoiceSession {
   lastActivityAt: number;
   toggle(): void;
   /** 气泡输入框发一句话；会话尚未开始时静默忽略（提示由气泡自己给）。 */
-  sendText(text: string): void;
+  sendText(text: string, attachments?: readonly VoiceAttachment[]): void;
   /** 用户正在输入：只刷新活动时间，让自动收起不要打断打字。 */
   touch(): void;
+  /**
+   * 系统文件面板要打开的这段时间先别因为「窗口不可见」结束会话（REQ-COMP-ATTACH）。
+   * 面板是独立的系统窗口，盖上来时 WebView 会把自己判成 hidden——照原样收，
+   * 用户点一下加号就把这一轮聊没了。
+   */
+  beginFilePicker(): void;
+  /** 面板关掉：若此刻窗口确实不可见（用户真的藏了窗口），再按原语义收会话。 */
+  endFilePicker(): void;
   /** 是否还有更早的一段可以接着聊（REQ-196）。 */
   hasPrevious: boolean;
   /** 接着上一段说：把更早那段的最近轮次接回当前对话。 */
@@ -61,6 +71,12 @@ const MAX_MESSAGES = 40;
 
 /** 恢复时回填的轮次：够让人看见上次聊到哪，又不把气泡塞满。 */
 const RESTORED_MESSAGES = 6;
+
+/**
+ * 关闭系统文件面板后等多久再判「窗口是不是真的不可见」。
+ * 面板收起与 WebView 恢复可见不是同一瞬间，立刻判会把正常回来的窗口误当成藏起来的。
+ */
+const FILE_PICKER_HIDE_GRACE_MS = 1200;
 
 /** /voice/thread/resume 与 /voice/thread/previous 的应答（REQ-196）。 */
 interface VoiceThreadPayload {
@@ -98,6 +114,15 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const pendingAuthRef = useRef<VoiceAuthRequest | null>(null);
   pendingAuthRef.current = pendingAuth;
   const session = useRef<{ loop?: VoiceLoop; dialogue?: VoiceDialogue } | null>(null);
+  /**
+   * 当前有几个系统文件面板开着（REQ-COMP-ATTACH）。打开期间「窗口不可见」不算用户离开：
+   * macOS 的 NSOpenPanel 一盖上来，WebView 就把自己报成 hidden。
+   */
+  const filePickerDepth = useRef(0);
+  /** 面板期间是否真的观察到「窗口被判不可见」：没有就不需要在关闭后补判，减少误收。 */
+  const filePickerSawHidden = useRef(false);
+  /** 面板关闭后那次补判的句柄；期间重新开面板要取消它，否则会误收新的一轮。 */
+  const filePickerTimer = useRef<number | undefined>(undefined);
   /** 连续被打断且判为旁听的次数（REQ-194）；一轮播完、针对本人插话或叫名字时归零。 */
   const continueCount = useRef(0);
   /** 当前是否在播报——只有播报期间被打断才可能需要续说。 */
@@ -184,6 +209,13 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
       tailWaiter.current.resolve(tailWaiter.current.text);
       tailWaiter.current = null;
     }
+    // 面板补判也不能留到会话结束之后：那时 stop 一遍就够了，别再触发一次。
+    if (filePickerTimer.current) {
+      window.clearTimeout(filePickerTimer.current);
+      filePickerTimer.current = undefined;
+    }
+    filePickerDepth.current = 0;
+    filePickerSawHidden.current = false;
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
@@ -198,6 +230,29 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     setLastActivityAt(0);
     setState("idle");
   }, []);
+
+  const beginFilePicker = useCallback(() => {
+    filePickerDepth.current += 1;
+    // 又开了一个面板：上一次关闭时挂的补判作废，否则它会在面板开着时把会话收掉。
+    if (filePickerTimer.current) {
+      window.clearTimeout(filePickerTimer.current);
+      filePickerTimer.current = undefined;
+    }
+  }, []);
+
+  const endFilePicker = useCallback(() => {
+    filePickerDepth.current = Math.max(0, filePickerDepth.current - 1);
+    if (filePickerDepth.current > 0) return;
+    // 面板期间窗口一直没被判过不可见：这台机器上就不存在这个误伤，什么都不用补。
+    if (!filePickerSawHidden.current) return;
+    filePickerSawHidden.current = false;
+    console.debug("[voice] file_picker_closed", { hidden: document.hidden });
+    filePickerTimer.current = window.setTimeout(() => {
+      filePickerTimer.current = undefined;
+      // 面板这次造成的 hidden 不该陪葬这一轮；真的把窗口藏了才照原语义收。
+      if (filePickerDepth.current === 0 && document.hidden) stop();
+    }, FILE_PICKER_HIDE_GRACE_MS);
+  }, [stop]);
 
   const toggle = useCallback(() => {
     if (session.current) { stop(); setError(""); return; }
@@ -445,17 +500,27 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     })();
   }, [appendMessage, mergeUserTail, stop, t]);
 
-  const sendText = useCallback((text: string) => {
+  const sendText = useCallback((text: string, attachments: readonly VoiceAttachment[] = []) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    // 只发附件、不写字是常见用法：给一句占位的正文，历史里才看得出这轮发了什么。
+    const body = trimmed || (attachments.length > 0 ? t("companion.bubble.attachment_only") : "");
+    if (!body) return;
     const dialogue = session.current?.dialogue;
     if (!dialogue) return;
-    appendMessage({ role: "user", text: trimmed });
+    appendMessage({
+      role: "user",
+      text: body,
+      ...(attachments.length > 0
+        ? { attachments: attachments.map((item) => ({ name: item.name, mimeType: item.mimeType })) }
+        : {}),
+    });
     setLastActivityAt(Date.now());
-    const waitId = dialogue.responseWaitId;
-    if (waitId) void dialogue.respondToWait(trimmed, waitId);
-    else void dialogue.reply(trimmed);
-  }, [appendMessage]);
+    const waitId = attachments.length > 0 ? undefined : dialogue.responseWaitId;
+    // 带附件时不走「回应等待中的一步」：那条通道只送一句话，附件会静默丢掉。
+    // 用户这时发文件，本来也等于换了话题，按新的一轮处理。
+    if (waitId) void dialogue.respondToWait(body, waitId);
+    else void dialogue.reply(body, undefined, false, attachments);
+  }, [appendMessage, t]);
 
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
 
@@ -511,15 +576,33 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     const unlisteners: (() => void)[] = [];
     const register = async () => {
       const events = await Promise.all([
-        listen<string>("voice-owner-changed", ({ payload }) => { if (payload !== "companion-control") stop(); }),
-        listen("voice-config-changed", () => stop()),
-        listen<string>("voice-window-hidden", ({ payload }) => { if (payload === "companion-control") stop(); }),
+        listen<string>("voice-owner-changed", ({ payload }) => {
+          if (payload === "companion-control") return;
+          console.debug("[voice] session_stop", { reason: "owner_changed", payload });
+          stop();
+        }),
+        listen("voice-config-changed", () => { console.debug("[voice] session_stop", { reason: "config_changed" }); stop(); }),
+        listen<string>("voice-window-hidden", ({ payload }) => {
+          if (payload !== "companion-control") return;
+          console.debug("[voice] session_stop", { reason: "window_hidden_command" });
+          stop();
+        }),
       ]);
       if (disposed) events.forEach((unlisten) => unlisten());
       else unlisteners.push(...events);
     };
     void register().catch(() => undefined);
-    const onHide = () => { if (document.hidden) stop(); };
+    const onHide = () => {
+      if (!document.hidden) return;
+      // 文件面板盖上来也算一次 hidden（REQ-COMP-ATTACH）：那时收会话，用户点个加号就白聊一轮。
+      if (filePickerDepth.current > 0) {
+        filePickerSawHidden.current = true;
+        console.debug("[voice] session_stop_skipped", { reason: "file_picker_open" });
+        return;
+      }
+      console.debug("[voice] session_stop", { reason: "window_hidden" });
+      stop();
+    };
     window.addEventListener("pagehide", stop);
     document.addEventListener("visibilitychange", onHide);
     return () => {
@@ -532,5 +615,6 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   }, [stop]);
 
   return { state, error, active: isVoiceSessionActive(state), toolProgress, messages, lastActivityAt, toggle, sendText, touch,
+    beginFilePicker, endFilePicker,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }

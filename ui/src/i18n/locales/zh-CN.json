@@ -2778,7 +2778,13 @@
       "placeholder_idle": "轻点机器人开始语音对话",
       "input_label": "输入消息",
       "send": "发送",
-      "empty_text": "……"
+      "empty_text": "……",
+      "attach": "添加图片或文件",
+      "attach_title": "选择图片或文件",
+      "attach_disabled": "先开始语音对话，才能带附件",
+      "attach_limit": "一次最多 {{count}} 份附件",
+      "attachment_only": "看看这个附件",
+      "drop_hint": "松开就放进这一轮"
     },
     "handle": {
       "menu_page_title": "菜单第 {{page}}/{{count}} 页 {{label}}",

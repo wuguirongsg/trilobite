@@ -3,6 +3,16 @@ import { PcmPlayer } from "./pcmPlayer";
 import type { VoiceResultRef } from "./results";
 
 export interface DialogueMessage { role: "user" | "assistant"; content: string }
+
+/** 用户本轮附加的文件（REQ-COMP-ATTACH）：只带路径与身份，内容由后端自己读。 */
+export interface VoiceAttachment {
+  path: string;
+  name: string;
+  mimeType: string;
+}
+
+/** 请求体里的附件字段名由后端定（snake_case），这里只在发请求时转换。 */
+interface DialogueAttachmentWire { path: string; name: string; mime_type: string }
 export interface VoiceToolProgress {
   step_id: string;
   step: number;
@@ -402,7 +412,29 @@ export class VoiceDialogue {
     this.lastActivity = Date.now();
   }
 
-  async reply(text: string, notificationId?: string, continuation = false) {
+  /**
+   * 本轮请求的轮次：把附件挂到最后一条用户消息上（REQ-COMP-ATTACH）。
+   *
+   * 只挂最后一条：历史里的附件早处理过了，再带上就是让后端把旧图重读一遍。
+   * 发出去的是副本——history 只保存文本，附件不留在会话记录里。
+   */
+  private turnsWithAttachments(
+    attachments: readonly VoiceAttachment[],
+  ): (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] {
+    const turns: (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] =
+      this.history.slice(-20).map((message) => ({ role: message.role, content: message.content }));
+    if (attachments.length === 0) return turns;
+    const last = turns[turns.length - 1];
+    if (!last || last.role !== "user") return turns;
+    const wire: DialogueAttachmentWire[] = attachments.map((item) => ({
+      path: item.path,
+      name: item.name,
+      mime_type: item.mimeType,
+    }));
+    return [...turns.slice(0, -1), { ...last, attachments: wire }];
+  }
+
+  async reply(text: string, notificationId?: string, continuation = false, attachments: readonly VoiceAttachment[] = []) {
     if (this.stopped || (!text.trim() && !notificationId)) return;
     this.lastActivity = Date.now();
     this.interrupt();
@@ -435,7 +467,7 @@ export class VoiceDialogue {
       stage = "request";
       const response = await voiceFetch(this.connection, "/dialogue", {
         ...requestIdentity(this.connection, turn.id),
-        messages: notificationId ? [{ role: "user", content: "播报B的公开进展" }] : this.history.slice(-20),
+        messages: notificationId ? [{ role: "user", content: "播报B的公开进展" }] : this.turnsWithAttachments(attachments),
         ...(notificationId ? { notification_id: notificationId } : {}),
         ...(this.threadId ? { thread_id: this.threadId } : {}),
         ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: turn.revision } : {}),

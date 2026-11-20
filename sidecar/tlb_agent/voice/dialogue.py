@@ -169,6 +169,16 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     ]
     if req.messages[-1].role != "user":
         raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
+    # 本轮附件（REQ-COMP-ATTACH）：内容在这里就读好，两条链路的模型输入都能看见。
+    # 只认最后一条用户消息里的附件——历史轮次再带附件会让上一轮的图反复重读。
+    if notification_text is None:
+        from .attachments import build_attachment_context
+
+        attachment_block = await build_attachment_context(req.messages)
+        if attachment_block:
+            # 插在这句话前面而不是追加到末尾：附件是这句的上下文，
+            # 让模型先读到「用户带了什么」再读用户说了什么，顺序上不会错位。
+            messages.insert(len(messages) - 1, SystemMessage(content=attachment_block))
     llm = None if notification_text is not None else get_llm(
         service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=4096 if req.session_id else 512),
         session_id=f"voice:{req.window_id}")

@@ -2778,7 +2778,13 @@
       "placeholder_idle": "Tap the robot to start voice chat",
       "input_label": "Message",
       "send": "Send",
-      "empty_text": "…"
+      "empty_text": "…",
+      "attach": "Добавить изображения или файлы",
+      "attach_title": "Выбрать изображения или файлы",
+      "attach_disabled": "Сначала начните голосовой чат, чтобы прикреплять файлы",
+      "attach_limit": "Не более {{count}} вложений в сообщении",
+      "attachment_only": "Посмотри на это вложение",
+      "drop_hint": "Отпустите, чтобы добавить к сообщению"
     },
     "handle": {
       "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",

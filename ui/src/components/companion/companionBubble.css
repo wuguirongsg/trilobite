@@ -191,6 +191,75 @@
   border-bottom-left-radius: 4px;
 }
 
+.companion-bubble__attach {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 6%);
+  color: rgb(243 241 248 / 72%);
+  cursor: pointer;
+  flex: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.companion-bubble__attach:hover:not(:disabled) {
+  background: rgb(255 255 255 / 14%);
+  color: #f3f1f8;
+}
+
+.companion-bubble__attach:disabled {
+  color: rgb(243 241 248 / 28%);
+  cursor: not-allowed;
+}
+
+/* 待发送的附件：横排、可换行，图片缩略图会自己撑高这一行。 */
+.companion-bubble__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+
+.companion-bubble__attach-notice {
+  margin: 4px 10px 0;
+  color: rgb(243 241 248 / 58%);
+  font-size: 10px;
+}
+
+/* 拖拽悬停：整条输入区亮一下，说明文件会落在这一轮里。 */
+.companion-bubble__composer[data-drop="active"] {
+  border-top-color: rgb(160 140 255 / 62%);
+  background: rgb(122 92 255 / 14%);
+}
+
+.companion-bubble__composer[data-drop="active"] .companion-bubble__input {
+  border-color: rgb(160 140 255 / 62%);
+}
+
+/* 已发出的附件：只留名字，跟正文同一行末尾。 */
+.companion-bubble__row-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.companion-bubble__row-file {
+  max-width: 150px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 14%);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .companion-bubble__composer {
   display: flex;
   align-items: center;

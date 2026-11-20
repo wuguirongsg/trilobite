@@ -85,9 +85,23 @@ class CaptureStart(BaseModel):
     continuous: bool = False
 
 
+class DialogueAttachment(BaseModel):
+    """本轮用户显式附加的一个文件（REQ-COMP-ATTACH）。
+
+    只带路径和身份：内容由主进程按用户点名的这一份去读，前端不搬运字节，
+    也就没有「界面上传了一份、后端读的是另一份」的空间。
+    """
+
+    path: str = Field(min_length=1, max_length=1024)
+    name: str = Field(default="", max_length=256)
+    mime_type: str = Field(default="", max_length=128)
+
+
 class DialogueMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=2000)
+    # 只有用户消息会带附件；历史回放时它不再有效（后端只读最后一条用户消息）。
+    attachments: list[DialogueAttachment] = Field(default_factory=list, max_length=5)
 
 
 class DialogueRequest(VoiceRequest):

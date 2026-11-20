@@ -2778,7 +2778,13 @@
       "placeholder_idle": "輕點機器人開始語音對話",
       "input_label": "輸入訊息",
       "send": "發送",
-      "empty_text": "……"
+      "empty_text": "……",
+      "attach": "加入圖片或檔案",
+      "attach_title": "選擇圖片或檔案",
+      "attach_disabled": "先開始語音對話，才能帶附件",
+      "attach_limit": "一次最多 {{count}} 份附件",
+      "attachment_only": "看看這個附件",
+      "drop_hint": "放開就放進這一輪"
     },
     "handle": {
       "menu_page_title": "菜單第 {{page}}/{{count}} 頁 {{label}}",

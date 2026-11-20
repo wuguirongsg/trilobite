@@ -514,3 +514,44 @@ def test_b_notification_uses_server_evidence_without_react_or_model(service, mon
         assert not bridge.events("b-session")
         await service.close_session("b-session", "companion-control")
     asyncio.run(exercise())
+
+
+def test_user_attachment_is_injected_once_for_the_current_turn(service, monkeypatch, tmp_path):
+    """用户发来的文件要在这一轮的模型输入里（REQ-COMP-ATTACH），而不是界面上加了个图标。"""
+    note = tmp_path / "预算.txt"
+    note.write_text("预算 120 万", encoding="utf-8")
+    seen = []
+
+    async def astream(messages):
+        seen.append(list(messages))
+        yield SimpleNamespace(content="预算是一百二十万。")
+
+    async def audio(_key, _config, _text, **_kwargs):
+        yield b"\x01\x00"
+
+    monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+    monkeypatch.setattr(module, "synthesize_stream", audio)
+    req = DialogueRequest(
+        request_id="attach-turn", window_id="companion-control",
+        messages=[{"role": "user", "content": "预算多少", "attachments": [
+            {"path": str(note), "name": "预算.txt", "mime_type": "text/plain"}]}],
+    )
+
+    async def exercise():
+        async with asyncio.timeout(3):
+            events = [json.loads(event) async for event in module.encoded_reply(req, service)]
+        assert events[-1]["type"] == "done"
+        await service.shutdown()
+
+    asyncio.run(exercise())
+    assert seen, "本轮没有发起模型调用"
+    turn = seen[0]
+    # 附件内容只出现一次（历史轮次不再重读），进的是系统消息，
+    # 并且贴在用户这句话前面——它是这句的上下文，不是追加在末尾的一页附录。
+    carrier = [index for index, message in enumerate(turn) if "预算 120 万" in str(message.content)]
+    assert len(carrier) == 1
+    assert turn[carrier[0]].type == "system"
+    assert carrier[0] == len(turn) - 2
+    # 用户原话一字不改地留在最后一条：附件不该把提问本身改写掉。
+    assert turn[-1].type == "human"
+    assert turn[-1].content == "预算多少"

@@ -2778,7 +2778,13 @@
       "placeholder_idle": "Tap the robot to start voice chat",
       "input_label": "Message",
       "send": "Send",
-      "empty_text": "…"
+      "empty_text": "…",
+      "attach": "画像やファイルを追加",
+      "attach_title": "画像またはファイルを選択",
+      "attach_disabled": "先に音声会話を開始してください",
+      "attach_limit": "添付は1回{{count}}件まで",
+      "attachment_only": "この添付を見て",
+      "drop_hint": "離すとこの発話に追加"
     },
     "handle": {
       "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",

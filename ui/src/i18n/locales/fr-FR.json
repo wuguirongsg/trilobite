@@ -2778,7 +2778,13 @@
       "placeholder_idle": "Tap the robot to start voice chat",
       "input_label": "Message",
       "send": "Send",
-      "empty_text": "…"
+      "empty_text": "…",
+      "attach": "Ajouter des images ou des fichiers",
+      "attach_title": "Choisir des images ou des fichiers",
+      "attach_disabled": "Démarrez d'abord le chat vocal pour joindre des fichiers",
+      "attach_limit": "{{count}} pièces jointes maximum par message",
+      "attachment_only": "Regarde cette pièce jointe",
+      "drop_hint": "Relâchez pour joindre à ce message"
     },
     "handle": {
       "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",

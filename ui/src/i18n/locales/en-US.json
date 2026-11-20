@@ -2778,7 +2778,13 @@
       "placeholder_idle": "Tap the robot to start voice chat",
       "input_label": "Message",
       "send": "Send",
-      "empty_text": "…"
+      "empty_text": "…",
+      "attach": "Add images or files",
+      "attach_title": "Choose images or files",
+      "attach_disabled": "Start the voice chat first to attach files",
+      "attach_limit": "Up to {{count}} attachments per message",
+      "attachment_only": "Take a look at this attachment",
+      "drop_hint": "Drop to add to this message"
     },
     "handle": {
       "menu_page_title": "Menu {{page}}/{{count}} · {{label}}",

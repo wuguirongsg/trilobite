@@ -1,12 +1,19 @@
-import { Send, X } from "lucide-react";
+import { Plus, Send, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import type { BubbleSide } from "./companionBubbleLayout";
 import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
-import type { VoiceAuthRequest } from "../../lib/voice/dialogue";
+import type { VoiceAttachment, VoiceAuthRequest } from "../../lib/voice/dialogue";
+import { AttachmentChip } from "../agent/AttachmentChip";
+import { describePaths, mergeAttachments, type PickedAttachment } from "../../lib/fileAttachments";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import { useT } from "../../i18n";
 import "./companionBubble.css";
 import { openVoiceResult } from "../../lib/voice/results";
+
+/** 一轮最多带几份附件：再多模型也读不完，界面也不该变成文件管理器。 */
+const MAX_ATTACHMENTS = 5;
 
 /** 授权卡片上的按钮：气泡配色随表情变化，内联样式比新增一份样式表更不容易撞色。 */
 const authButtonStyle: CSSProperties = {
@@ -35,7 +42,14 @@ export interface CompanionBubbleProps {
    */
   tailStyle?: CSSProperties;
   onClose(): void;
-  onSend(text: string): void;
+  /** 发一句话；第二参数是本轮附件（REQ-COMP-ATTACH），可以为空。 */
+  onSend(text: string, attachments?: VoiceAttachment[]): void;
+  /**
+   * 系统文件面板要开/关了。面板是独立系统窗口，盖上来时 WebView 会把自己判成
+   * 「窗口不可见」，会话层据此会收掉语音——所以进出面板都要告诉它一声。
+   */
+  onFilePickerStart?(): void;
+  onFilePickerEnd?(): void;
   onActivity(): void;
   /** 是否还有更早的一段可以接着聊（REQ-196）。 */
   hasPrevious: boolean;
@@ -62,6 +76,8 @@ export default function CompanionBubble({
   tailStyle,
   onClose,
   onSend,
+  onFilePickerStart,
+  onFilePickerEnd,
   onActivity,
   hasPrevious,
   onResumePrevious,
@@ -70,7 +86,13 @@ export default function CompanionBubble({
 }: CompanionBubbleProps) {
   const t = useT();
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
+  const [attachNotice, setAttachNotice] = useState("");
+  const [dragOver, setDragOver] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+
+  // 未开语音会话时附件入口也一起关掉：后端那时没有可用的回合，收下文件也没处送。
+  const canAttach = voiceActive;
 
   // 新内容进来就贴底：聊天窗口停在中间是最容易看漏一句的位置。
   useEffect(() => {
@@ -81,13 +103,97 @@ export default function CompanionBubble({
   // 气泡只由用户自己收（X / Esc / 切到工作台）：语音对话本来就是长间隔的，
   // 隔一阵没人说话就把记录收走，用户会以为内容丢了。
 
+  /** 收下一批路径（选择器与拖拽共用）。超量只提示、不假装收下。 */
+  const addPaths = (paths: readonly string[]) => {
+    if (!canAttach || paths.length === 0) return;
+    const incoming = describePaths(paths);
+    if (incoming.length === 0) return;
+    const next = mergeAttachments(attachments, incoming, MAX_ATTACHMENTS);
+    setAttachments(next);
+    setAttachNotice(
+      next.length < attachments.length + incoming.length
+        ? t("companion.bubble.attach_limit", { count: MAX_ATTACHMENTS })
+        : "",
+    );
+    onActivity();
+  };
+
+  const pickAttachments = async () => {
+    if (!canAttach) return;
+    // 面板一盖上来窗口就会被判成不可见（REQ-COMP-ATTACH）：
+    // 会话层要在面板存在的这段时间里豁免「不可见就收会话」，退出前一定还回去。
+    onFilePickerStart?.();
+    try {
+      const selected = await openFileDialog({ multiple: true });
+      // 取消时这里是 null：只在真的选了东西时才往气泡里加，
+      // 不能因为「打开过面板」就留下空附件位。
+      if (selected) addPaths(Array.isArray(selected) ? selected : [selected]);
+    } catch {
+      // 没有系统文件选择（浏览器预览）时静默收场：绝不能提示「已添加」而其实没加。
+    } finally {
+      onFilePickerEnd?.();
+    }
+  };
+
+  const removeAttachment = (index: number) => {
+    setAttachments((current) => current.filter((_, position) => position !== index));
+    setAttachNotice("");
+  };
+
+  // 原生拖拽事件按窗口派发，只有拿到真实文件路径才知道该读哪份文件；
+  // DOM 的 drop 事件里没有路径。回调通过 ref 取最新的开关，避免反复重订阅。
+  const dragHandlers = useRef({ canAttach, addPaths });
+  dragHandlers.current = { canAttach, addPaths };
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    try {
+      getCurrentWindow()
+        .onDragDropEvent((event) => {
+          const payload = event.payload;
+          if (payload.type === "enter") {
+            if (dragHandlers.current.canAttach) setDragOver(true);
+            return;
+          }
+          if (payload.type === "leave") {
+            setDragOver(false);
+            return;
+          }
+          if (payload.type === "drop") {
+            setDragOver(false);
+            dragHandlers.current.addPaths((payload as { paths?: string[] }).paths ?? []);
+          }
+        })
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        })
+        .catch(() => undefined);
+    } catch {
+      // 非 Tauri 宿主（浏览器预览、测试环境）没有窗口对象：拖拽入口整体不存在，
+      // 加号选择仍然可用。这里不能抛，否则整个气泡挂不上去。
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!voiceActive) return;
     const text = draft.trim();
-    if (!text || !voiceActive) return;
+    if (!text && attachments.length === 0) return;
+    const outgoing: VoiceAttachment[] = attachments.map((item) => ({
+      path: item.path,
+      name: item.name,
+      mimeType: item.mimeType,
+    }));
     setDraft("");
+    setAttachments([]);
+    setAttachNotice("");
     onActivity();
-    onSend(text);
+    onSend(text, outgoing);
   };
 
   const status = voiceStateMeta(voiceState, t);
@@ -205,6 +311,16 @@ export default function CompanionBubble({
                 className={`companion-bubble__row companion-bubble__row--${message.role}`}
               >
                 {message.text.trim() || t("companion.bubble.empty_text")}
+                {message.attachments?.length ? (
+                  // 已发出的附件只留名字：内容已经交给后端读过，气泡不用再预览一份。
+                  <span className="companion-bubble__row-files">
+                    {message.attachments.map((file, fileIndex) => (
+                      <span key={`${file.name}-${fileIndex}`} className="companion-bubble__row-file" title={file.name}>
+                        {file.name}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
                 {message.results?.map((result) => <button key={result.result_id} type="button"
                   onClick={() => void openVoiceResult({ result_id: result.result_id, revision: result.revision }).catch(console.error)}
                   className="companion-bubble__result">{t("companion.bubble.view_result", { title: result.title })}</button>)}
@@ -238,7 +354,42 @@ export default function CompanionBubble({
           )}
         </div>
 
-        <form className="companion-bubble__composer" onSubmit={submit}>
+        {/* 本轮要发出去的附件（REQ-COMP-ATTACH）：留在发送前，可以逐个撤掉。
+            图片直接给缩略图——文件名认不出是哪张截图。 */}
+        {attachments.length > 0 ? (
+          <div className="companion-bubble__attachments">
+            {attachments.map((item, index) => (
+              <AttachmentChip
+                key={item.path}
+                attachment={item}
+                removable
+                disabled={!canAttach}
+                maxNameWidth="120px"
+                onRemove={() => removeAttachment(index)}
+              />
+            ))}
+          </div>
+        ) : null}
+        {attachNotice ? <p className="companion-bubble__attach-notice">{attachNotice}</p> : null}
+
+        <form
+          className="companion-bubble__composer"
+          data-drop={dragOver ? "active" : "off"}
+          onSubmit={submit}
+          // 拖进来的文件由原生事件处理；这里只挡掉浏览器默认的「打开这个文件」。
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            className="companion-bubble__attach"
+            onClick={() => void pickAttachments()}
+            disabled={!canAttach}
+            aria-label={t("companion.bubble.attach")}
+            title={canAttach ? t("companion.bubble.attach_title") : t("companion.bubble.attach_disabled")}
+          >
+            <Plus size={15} />
+          </button>
           <input
             className="companion-bubble__input"
             value={draft}
@@ -249,7 +400,11 @@ export default function CompanionBubble({
             onFocus={onActivity}
             disabled={!voiceActive}
             placeholder={
-              voiceActive ? t("companion.bubble.placeholder_active") : t("companion.bubble.placeholder_idle")
+              dragOver
+                ? t("companion.bubble.drop_hint")
+                : voiceActive
+                  ? t("companion.bubble.placeholder_active")
+                  : t("companion.bubble.placeholder_idle")
             }
             aria-label={t("companion.bubble.input_label")}
             maxLength={2000}
@@ -257,7 +412,7 @@ export default function CompanionBubble({
           <button
             type="submit"
             className="companion-bubble__send"
-            disabled={!voiceActive || draft.trim().length === 0}
+            disabled={!voiceActive || (draft.trim().length === 0 && attachments.length === 0)}
             aria-label={t("companion.bubble.send")}
             title={t("companion.bubble.send")}
           >
