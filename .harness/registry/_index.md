@@ -1,3 +1,5 @@
+[2026-11-20 22:58] DECISION 用户明确LLM写图并调用图推理辅助分析为近期应用优先定位；持续学习与记忆保留在图模块。记录写入/推理/修订契约、事实/假设与演绎/预测边界、独立反馈及分层对照；核查PAL/ToG相关研究。纯planned设计，无实现/训练，features/版本不变。 → decisions/2026-11-20-llm-graph-reasoning-tools.md
+
 [2026-11-20 22:45] DECISION 核查Transformer用于图计算的GAT/HGT/Graphormer/Relphormer原始研究，提出关系感知注意力候选与同预算对照；区分新增知识使用、上下文适应与反馈学习，保留旧知识/纠正及中性输入回归，不预设softmax保证逻辑。仅planned文档，无新实现或训练，features/版本不变。 → decisions/2026-11-20-graph-cognition-transformer.md
 
 [2026-11-20 22:41] DECISION 用户明确图认知核心目标为部署后持续学习、记忆与基于新知识推理。原E3反馈学习优先，分别验收新事实、组合推断、新规则归纳及旧有效知识保持；更新候选实验与手册，基础稳定性作回归。仅planned文档，无新训练或features/版本变化。 → decisions/2026-11-20-graph-cognition-continual-learning.md
