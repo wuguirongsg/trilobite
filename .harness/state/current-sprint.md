@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**J4本轮交付（2026-11-20 BUILD/VERIFY·experimental，0.4.106→0.4.107）**：J4四条件五种子20模型完成：入边缓存＋转发撤销普通双输入六题全对98.54%、冗余撤销正确99.31%；三输入六题35.83%、unknown误报21.40%，组合外推34.90%。四方案均未过J4门槛；65检查、20检查点220组3709440输出回放一致，J4仍false，J3既有通过保留，未接应用。 下一步可变入度的成对语义不变性测试仍planned；持久化/真实旁路未开始。见`docs/testing/2026-11-20-graph-cognition-evidence.md`。
+
 **当前用户授权J4（2026-11-20 BUILD/VERIFY）**：继续多证据汇合、四态冲突与撤销/恢复验证；事件pool/入边cache×转发/丢弃撤销四条件，五种子、七组新隐藏图；冻结后评测。J3历史通过保留，真实应用尚未接入。见`docs/design/2026-11-20-graph-cognition-evidence.md`。
 **本轮交付（2026-11-20 BUILD/experimental，0.4.105→0.4.106）**：用户反馈机器人表情是随机变化的，要求改成内在情绪驱动并评估表情类型是否够用。已删除安静态 `elapsed % 60` 相位轮播，改为四维情绪状态（energy/tension/warmth/focus）+ 14 种真实事件刺激（语音阶段、工具步骤结局、desire 状态、指针靠过来）+ 指数衰减回基线 + 情绪→眼型映射；新增 attentive（专注倾听）眼型，眼睛呼吸幅度随情绪强度变化。companion 目录 296 项 vitest、tsc、UI 生产构建通过；真实桌面观感未验收，`feat-companion-emotion-expression` 保持 false。见 `.harness/registry/sessions/2026-11-20-1649.md`。
 

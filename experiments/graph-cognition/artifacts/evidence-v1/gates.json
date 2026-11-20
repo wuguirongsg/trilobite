@@ -1,0 +1,50 @@
+{
+  "pool_forward": {
+    "memory_f1": true,
+    "target_f1": false,
+    "six_correct": false,
+    "withdraw_changed_accuracy": false,
+    "restore_accuracy": false,
+    "redundant_accuracy": true,
+    "conflict_recall": false,
+    "unknown": false,
+    "seed_floor": false,
+    "passes": false
+  },
+  "pool_drop": {
+    "memory_f1": true,
+    "target_f1": false,
+    "six_correct": false,
+    "withdraw_changed_accuracy": false,
+    "restore_accuracy": false,
+    "redundant_accuracy": false,
+    "conflict_recall": false,
+    "unknown": false,
+    "seed_floor": false,
+    "passes": false
+  },
+  "cache_forward": {
+    "memory_f1": true,
+    "target_f1": false,
+    "six_correct": false,
+    "withdraw_changed_accuracy": false,
+    "restore_accuracy": false,
+    "redundant_accuracy": true,
+    "conflict_recall": false,
+    "unknown": false,
+    "seed_floor": false,
+    "passes": false
+  },
+  "cache_drop": {
+    "memory_f1": true,
+    "target_f1": false,
+    "six_correct": false,
+    "withdraw_changed_accuracy": false,
+    "restore_accuracy": false,
+    "redundant_accuracy": false,
+    "conflict_recall": false,
+    "unknown": false,
+    "seed_floor": false,
+    "passes": false
+  }
+}
