@@ -1,0 +1,106 @@
+{
+  "sum_binary": {
+    "basic": {
+      "memory_f1": true,
+      "target_f1": false,
+      "six_correct": false,
+      "withdraw_changed_accuracy": false,
+      "restore_accuracy": false,
+      "redundant_accuracy": false,
+      "conflict_recall": false,
+      "unknown": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "paired": {
+      "target_f1": false,
+      "memory_f1": true,
+      "pair_six_correct": false,
+      "conflict_recall": false,
+      "flip_rate": false,
+      "spoiled_given_base_correct": false,
+      "unknown_false_support": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "passes": false
+  },
+  "sum_mixed": {
+    "basic": {
+      "memory_f1": true,
+      "target_f1": false,
+      "six_correct": false,
+      "withdraw_changed_accuracy": false,
+      "restore_accuracy": false,
+      "redundant_accuracy": false,
+      "conflict_recall": false,
+      "unknown": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "paired": {
+      "target_f1": false,
+      "memory_f1": true,
+      "pair_six_correct": false,
+      "conflict_recall": false,
+      "flip_rate": false,
+      "spoiled_given_base_correct": false,
+      "unknown_false_support": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "passes": false
+  },
+  "max_binary": {
+    "basic": {
+      "memory_f1": true,
+      "target_f1": false,
+      "six_correct": false,
+      "withdraw_changed_accuracy": false,
+      "restore_accuracy": false,
+      "redundant_accuracy": false,
+      "conflict_recall": true,
+      "unknown": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "paired": {
+      "target_f1": true,
+      "memory_f1": true,
+      "pair_six_correct": true,
+      "conflict_recall": true,
+      "flip_rate": false,
+      "spoiled_given_base_correct": false,
+      "unknown_false_support": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "passes": false
+  },
+  "max_mixed": {
+    "basic": {
+      "memory_f1": true,
+      "target_f1": false,
+      "six_correct": false,
+      "withdraw_changed_accuracy": false,
+      "restore_accuracy": false,
+      "redundant_accuracy": false,
+      "conflict_recall": true,
+      "unknown": false,
+      "seed_floor": false,
+      "passes": false
+    },
+    "paired": {
+      "target_f1": true,
+      "memory_f1": true,
+      "pair_six_correct": true,
+      "conflict_recall": false,
+      "flip_rate": false,
+      "spoiled_given_base_correct": false,
+      "unknown_false_support": false,
+      "seed_floor": true,
+      "passes": false
+    },
+    "passes": false
+  }
+}

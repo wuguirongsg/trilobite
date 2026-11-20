@@ -1,0 +1,512 @@
+{
+  "train_binary": {
+    "worlds": 512,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "target_ops": {
+      "1": 229,
+      "2": 69,
+      "3": 214
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 192
+  },
+  "dev_binary": {
+    "worlds": 160,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      40,
+      40,
+      40,
+      40
+    ],
+    "target_ops": {
+      "1": 79,
+      "2": 21,
+      "3": 60
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 60
+  },
+  "train_mixed": {
+    "worlds": 512,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "target_ops": {
+      "1": 251,
+      "2": 71,
+      "3": 190
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 192
+  },
+  "dev_mixed": {
+    "worlds": 160,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      40,
+      40,
+      40,
+      40
+    ],
+    "target_ops": {
+      "1": 84,
+      "2": 20,
+      "3": 56
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 60
+  },
+  "iid2": {
+    "worlds": 128,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 54,
+      "2": 20,
+      "3": 54
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 48
+  },
+  "seen3": {
+    "worlds": 128,
+    "indegrees": [
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 74,
+      "2": 14,
+      "3": 40
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 48
+  },
+  "novel": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 14,
+      "2": 99,
+      "3": 15
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 48
+  },
+  "deep": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 72,
+      "2": 13,
+      "3": 43
+    },
+    "maximum_ticks": 37,
+    "withdrawal_changes_target": 48
+  },
+  "arity4": {
+    "worlds": 128,
+    "indegrees": [
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 75,
+      "2": 12,
+      "3": 41
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 48
+  },
+  "arity5": {
+    "worlds": 128,
+    "indegrees": [
+      5
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 77,
+      "2": 21,
+      "3": 30
+    },
+    "maximum_ticks": 31,
+    "withdrawal_changes_target": 48
+  },
+  "combined": {
+    "worlds": 128,
+    "indegrees": [
+      5
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 54,
+      "2": 52,
+      "3": 22
+    },
+    "maximum_ticks": 121,
+    "withdrawal_changes_target": 48
+  },
+  "pair_iid/base": {
+    "worlds": 128,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 57,
+      "2": 21,
+      "3": 50
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_iid/duplicate1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 57,
+      "2": 21,
+      "3": 50
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_iid/duplicate2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 57,
+      "2": 21,
+      "3": 50
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_iid/neutral1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 57,
+      "2": 21,
+      "3": 50
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_iid/neutral2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 57,
+      "2": 21,
+      "3": 50
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_novel/base": {
+    "worlds": 128,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 13,
+      "2": 96,
+      "3": 19
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_novel/duplicate1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 13,
+      "2": 96,
+      "3": 19
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_novel/duplicate2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 13,
+      "2": 96,
+      "3": 19
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_novel/neutral1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 13,
+      "2": 96,
+      "3": 19
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_novel/neutral2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 13,
+      "2": 96,
+      "3": 19
+    },
+    "maximum_ticks": 33,
+    "withdrawal_changes_target": 48
+  },
+  "pair_deep/base": {
+    "worlds": 128,
+    "indegrees": [
+      2
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 69,
+      "2": 20,
+      "3": 39
+    },
+    "maximum_ticks": 39,
+    "withdrawal_changes_target": 48
+  },
+  "pair_deep/duplicate1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 69,
+      "2": 20,
+      "3": 39
+    },
+    "maximum_ticks": 39,
+    "withdrawal_changes_target": 48
+  },
+  "pair_deep/duplicate2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 69,
+      "2": 20,
+      "3": 39
+    },
+    "maximum_ticks": 39,
+    "withdrawal_changes_target": 48
+  },
+  "pair_deep/neutral1": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      3
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 69,
+      "2": 20,
+      "3": 39
+    },
+    "maximum_ticks": 39,
+    "withdrawal_changes_target": 48
+  },
+  "pair_deep/neutral2": {
+    "worlds": 128,
+    "indegrees": [
+      2,
+      4
+    ],
+    "initial_targets": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "target_ops": {
+      "1": 69,
+      "2": 20,
+      "3": 39
+    },
+    "maximum_ticks": 39,
+    "withdrawal_changes_target": 48
+  }
+}

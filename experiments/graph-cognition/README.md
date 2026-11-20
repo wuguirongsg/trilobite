@@ -104,3 +104,7 @@ Research context and proposed later work:
 ## J5 paired semantic invariance diagnosis (experimental)
 
 Fixed J4 cache-forward checkpoints; no retraining. Compare duplicate and neutral premises at the terminal gate with message-scale/degree-channel controls. Freeze protocol: `protocol-paired.json`; design: [J5](../../docs/design/2026-11-20-graph-cognition-paired.md). Run `paired_run.py --output /ABS/NEW_RUN`, verify `paired_review.py --run /ABS/RUN`, then archive `paired_analyze.py --run /ABS/RUN --output /ABS/NEW_ARCHIVE`. Use the experiment PyTorch environment. Frozen checkpoints remain in `artifacts/evidence-v1/checkpoints.tar.gz`; their hash is in the protocol.
+
+## J6 arity coverage x aggregation (experimental)
+
+Four retrained conditions compare binary/mixed fan-in and sum/max. See [J6 protocol](../../docs/design/2026-11-20-graph-cognition-arity.md) and [application gates](../../docs/design/2026-11-19-graph-cognition-stage-gates.md). Run `arity_run.py --phase development --output /ABS/DEV` before `--phase confirm --output /ABS/RUN`; verify using `arity_review.py --run /ABS/RUN --development /ABS/DEV`. Archive using `arity_analyze.py --run /ABS/RUN --development /ABS/DEV --output /ABS/NEW_ARCHIVE`. Full checkpoints remain directly available for replay; no product integration.
