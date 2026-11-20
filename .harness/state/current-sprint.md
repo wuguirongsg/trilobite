@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前用户授权J7（2026-11-20 BUILD/VERIFY·experimental）**：回到图核心验证Transformer注意力。原max16/近容量max18/两头softmax/独立sigmoid门控四组五种子，新的七组隐藏图和三组成对图，正式前冻结；先验/事件缓存不变，不接LLM、不启动E3或真实应用。J7暂false，历史状态保持。见`docs/design/2026-11-20-graph-cognition-attention-j7.md`。
+
 **应用分工澄清（2026-11-20 DESIGN·planned）**：用户倾向LLM写入结构化知识并调用图计算辅助分析，作为近期应用优先定位。图模块继续研究持续学习/记忆；最小写入、推理、修订接口区分来源陈述、假设分支、规则推导与神经预测。补充解析/写入/调用/图计算/最终表达分层对照；无实现或训练，features/版本不变。见`docs/design/2026-11-20-llm-graph-reasoning-tools.md`。
 
 **Transformer候选（2026-11-20 DESIGN·planned）**：核查GAT/HGT/Graphormer/Relphormer，关系感知局部注意力可作为持续学习图核心候选；注意力选择、上下文适应和反馈参数学习分开验证。保留数量/中性前提、撤销、旧知识及恢复回归；不预设注意力解决逻辑或抗遗忘。无实现/训练，features及版本不变。见`docs/design/2026-11-20-graph-cognition-transformer.md`。

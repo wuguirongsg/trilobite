@@ -1,3 +1,5 @@
+[2026-11-20 23:22] PLAN/BUILD 用户授权J7回到图核心验证Transformer思想；最小关系感知两头注意力softmax/独立sigmoid与max16/近容量max18对照，五种子新世界，J6可靠性门槛保留。92检查通过，先冻结源码和协议再开发/确认，feat-graph-cognition-j7暂false，不接LLM/E3或应用。 → ../../docs/design/2026-11-20-graph-cognition-attention-j7.md
+
 [2026-11-20 22:58] DECISION 用户明确LLM写图并调用图推理辅助分析为近期应用优先定位；持续学习与记忆保留在图模块。记录写入/推理/修订契约、事实/假设与演绎/预测边界、独立反馈及分层对照；核查PAL/ToG相关研究。纯planned设计，无实现/训练，features/版本不变。 → decisions/2026-11-20-llm-graph-reasoning-tools.md
 
 [2026-11-20 22:45] DECISION 核查Transformer用于图计算的GAT/HGT/Graphormer/Relphormer原始研究，提出关系感知注意力候选与同预算对照；区分新增知识使用、上下文适应与反馈学习，保留旧知识/纠正及中性输入回归，不预设softmax保证逻辑。仅planned文档，无新实现或训练，features/版本不变。 → decisions/2026-11-20-graph-cognition-transformer.md

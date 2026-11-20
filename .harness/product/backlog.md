@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-20] [用户授权·BUILD/VERIFY·experimental] 暂回图核心，实施J7关系感知注意力与原/近容量max对照，四组五种子、全新隐藏和成对语义测试；持续学习与LLM接入另验。先冻结后正式评测，见 `docs/design/2026-11-20-graph-cognition-attention-j7.md`。
+
 - [2026-11-20] [用户·DESIGN·planned] 明确近期应用优先由LLM写入有来源陈述、调用图记忆/推理/修订工具辅助分析；持续学习目标保留在图模块。新增工具契约、事实/假设隔离和分层验收候选，未实现、未训练，见 `docs/design/2026-11-20-llm-graph-reasoning-tools.md`。
 
 - [2026-11-20] [用户·DESIGN·planned] 评估Transformer注意力用于图推理与持续学习。核查GAT/HGT/Graphormer/Relphormer，提出关系感知局部注意力与循环图核心对照；固定参数使用新知识、上下文适应和反馈学习分别评价。无新训练，见 `docs/design/2026-11-20-graph-cognition-transformer.md`。

@@ -3105,6 +3105,16 @@
       "plan": "docs/design/2026-11-20-graph-cognition-arity.md",
       "evidence": "docs/testing/2026-11-20-graph-cognition-arity.md",
       "note": "J6训练覆盖×sum/max四条件五种子20模型完成：未见五输入六题全对29.53%/43.28%/71.72%/91.25%，max混合最难组合49.69%；普通中性一条变化0.94%，未见组合/深层约3.5%–4.0%，四候选均未过整体门槛。81检查、20检查点500组9216000输出回放一致，seed0开发四检查点一致；J6/J4/J5/完整E1/E2保持false，J3历史窄受控通过保留。明确R/E/S/V应用关口，尚未接真实应用。"
+    },
+    {
+      "id": "feat-graph-cognition-j7",
+      "priority": "P2",
+      "description": "验证关系感知两头注意力对多证据图组合和语义不变性的帮助",
+      "acceptance": "按J7预先冻结协议四条件五种子新隐藏图；七组基础及三组成对图全部满足J6原门槛，完成独立双oracle、开发一致性、20检查点全输出与置换回放。先导帮助另按困难组合增益、普通保持和中性变化率判定，不代替整体验收或E3持续学习。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-20-graph-cognition-attention-j7.md"
     }
   ]
 }
