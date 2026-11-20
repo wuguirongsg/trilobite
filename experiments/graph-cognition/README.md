@@ -9,6 +9,10 @@ episodic-memory, or active-investigation experiments. States 0/1/2 are abstract
 symbols, not truth/confidence values. Passing this pilot would support only a
 restricted computation claim, not general thought or biological equivalence.
 
+## Research handbook
+
+The Chinese [graph cognition lab handbook](../../docs/research/graph-cognition-lab-handbook.md) covers the full research goals, E1a/E1b/E2a and J1–J6 results, training lessons, planned next experiments, reproducibility commands and application gates. Start there for continued work; the sections below retain the original E1a pilot instructions and later additions.
+
 ## Task and controls
 
 Each independent world has 64 anonymous nodes, six fixed relation types, a

@@ -1,3 +1,5 @@
+[2026-11-20 19:39] RETRO/DESIGN 整理神经式图计算研究与训练手册，覆盖初始图/LLM/SNN目标、E1a/E1b/E2a及J1–J6方法结果、经验教训、下一轮planned设计、复现命令和R/E/S/V应用门槛。核对40链接、10冻结提交、J6全部28主要均值、8归档131文件hash及CLI/命令语法；不重训、不改features/协议/权重，纯文档不升版本。 → decisions/retro-2026-11-20-graph-cognition.md；docs/research/graph-cognition-lab-handbook.md
+
 [2026-11-20 19:11] DONE BUILD/VERIFY experimental 0.4.108→0.4.109。J6训练覆盖×sum/max四条件五种子20模型完成：未见五输入六题全对29.53%/43.28%/71.72%/91.25%，max混合最难组合49.69%；普通中性一条变化0.94%，未见组合/深层约3.5%–4.0%，四候选均未过整体门槛。81检查、20检查点500组9216000输出回放一致，seed0开发四检查点一致；J6/J4/J5/完整E1/E2保持false，J3历史窄受控通过保留。明确R/E/S/V应用关口，尚未接真实应用。 → docs/testing/2026-11-20-graph-cognition-arity.md；sessions/2026-11-20-1911.md
 
 [2026-11-20 18:06] DONE VERIFY experimental 0.4.107→0.4.108。J5固定五个J4检查点，三组576基础世界/2880图、五探针成对测试完成。普通组中性一条目标变化20.97%→消息缩放3.23%，仍高于1%；仅入度21.18%，精确重复边去重变化0但不解决中性输入。五方案均未过全部冻结门槛；72检查及375组6912000输出回放一致，J5/J4/完整E1/E2仍false，J3既有通过保留，未接应用。 → docs/testing/2026-11-20-graph-cognition-paired.md；sessions/2026-11-20-1806.md
