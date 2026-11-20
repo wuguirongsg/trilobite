@@ -1,0 +1,42 @@
+{
+  "checkpoint_count": 20,
+  "replayed_groups": 510,
+  "scalar_node_outputs": 9400320,
+  "permuted_node_outputs": 46080,
+  "permutation_checks": {
+    "max16_mixed-0": 2304,
+    "max18_mixed-0": 2304,
+    "softmax_mixed-0": 2304,
+    "sigmoid_mixed-0": 2304,
+    "max16_mixed-1": 2304,
+    "max18_mixed-1": 2304,
+    "softmax_mixed-1": 2304,
+    "sigmoid_mixed-1": 2304,
+    "max16_mixed-2": 2304,
+    "max18_mixed-2": 2304,
+    "softmax_mixed-2": 2304,
+    "sigmoid_mixed-2": 2304,
+    "max16_mixed-3": 2304,
+    "max18_mixed-3": 2304,
+    "softmax_mixed-3": 2304,
+    "sigmoid_mixed-3": 2304,
+    "max16_mixed-4": 2304,
+    "max18_mixed-4": 2304,
+    "softmax_mixed-4": 2304,
+    "sigmoid_mixed-4": 2304
+  },
+  "independent_truth_and_pairs": true,
+  "frozen_git_sources": true,
+  "deterministic_regeneration": true,
+  "seed0_development_equal": {
+    "max16_mixed": true,
+    "max18_mixed": true,
+    "softmax_mixed": true,
+    "sigmoid_mixed": true
+  },
+  "integrity_negative_controls": {
+    "actual_event": true,
+    "missing_key": true,
+    "source": true
+  }
+}

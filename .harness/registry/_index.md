@@ -1,3 +1,5 @@
+[2026-11-21 00:23] DONE BUILD/VERIFY experimental 0.4.109→0.4.110。J7四条件五种子20模型完成，softmax最难组合六题96.09%（92.19%–98.44%），近容量max18为50.31%，原max16为45.62%，sigmoid为50.16%；softmax通过全部冻结基础/成对门槛和联合先导帮助，其余三组未整体通过。93检查、20检查点510组9400320节点输出及46080重命名输出核验一致。仅J7受控true，完整E1/E2/J4/J5/J6保持，J3历史通过保留。生成上限修订及失败日志/采样审计入档；未验持续学习、运行持久化或真实应用。 → sessions/2026-11-21-0023.md；../../docs/testing/2026-11-21-graph-cognition-attention.md
+
 [2026-11-20] VERIFY J7首次确认在数据生成combined/24耗尽20000采样次数，无正式模型训练/预测；保留种子/难度/门槛，仅J7采样上限扩至200000，旧J6源码保持。修订后重新冻结和全新开发/正式运行，失败日志保留。 → ../../docs/design/2026-11-20-graph-cognition-attention-j7.md
 
 [2026-11-20 23:22] PLAN/BUILD 用户授权J7回到图核心验证Transformer思想；最小关系感知两头注意力softmax/独立sigmoid与max16/近容量max18对照，五种子新世界，J6可靠性门槛保留。92检查通过，先冻结源码和协议再开发/确认，feat-graph-cognition-j7暂false，不接LLM/E3或应用。 → ../../docs/design/2026-11-20-graph-cognition-attention-j7.md

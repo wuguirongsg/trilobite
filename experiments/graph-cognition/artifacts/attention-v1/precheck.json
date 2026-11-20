@@ -1,0 +1,11 @@
+{
+  "datasets": 24,
+  "worlds": 3488,
+  "dual_truth_and_pairs": true,
+  "combined_initial_targets": [
+    32,
+    32,
+    32,
+    32
+  ]
+}

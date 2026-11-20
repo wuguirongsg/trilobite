@@ -1,6 +1,8 @@
 # Transformer 思想用于持续学习图认知
 
-日期：2026-11-20。阶段：DESIGN。状态：planned候选，未实现、未训练，不改变历史验收。
+初稿：2026-11-20；进展更新：2026-11-21。阶段：DESIGN/VERIFY。状态：J7局部注意力已experimental验证；完整持续学习候选仍planned，既有历史轮次验收不改。
+
+后续进展：用户已授权先回图核心线，[J7注意力对照](2026-11-20-graph-cognition-attention-j7.md)已于2026-11-21完成experimental验证，softmax通过本轮限定门槛，见[J7报告](../testing/2026-11-21-graph-cognition-attention.md)。下文保留最初候选设计及其边界，具体本轮结构/预算/门槛以J7冻结协议为准；E3持续学习未因本轮自动启动。
 
 ## 判断与研究位置
 

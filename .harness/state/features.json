@@ -3112,9 +3112,11 @@
       "description": "验证关系感知两头注意力对多证据图组合和语义不变性的帮助",
       "acceptance": "按J7预先冻结协议四条件五种子新隐藏图；七组基础及三组成对图全部满足J6原门槛，完成独立双oracle、开发一致性、20检查点全输出与置换回放。先导帮助另按困难组合增益、普通保持和中性变化率判定，不代替整体验收或E3持续学习。",
       "depends_on": [],
-      "passes": false,
+      "passes": true,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-20-graph-cognition-attention-j7.md"
+      "plan": "docs/design/2026-11-20-graph-cognition-attention-j7.md",
+      "evidence": "docs/testing/2026-11-21-graph-cognition-attention.md",
+      "note": "四条件五种子20模型完成；softmax最难组合六题96.09%（92.19%–98.44%），近容量max18为50.31%。全部J7冻结正确性/成对门槛和联合先导帮助通过；93检查、20检查点510组9400320输出及46080重命名输出回放核验。仅受控四态DAG，E3/长期持久化/应用未验，历史完整E1/E2及J4/J5/J6保持。"
     }
   ]
 }

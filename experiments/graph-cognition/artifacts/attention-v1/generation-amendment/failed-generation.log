@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/attention_run.py", line 144, in <module>
+    main()
+  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/attention_run.py", line 113, in main
+    data = attention_worlds.data(config, args.phase == 'confirm')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/attention_worlds.py", line 24, in data
+    result[name] = split(config['test_seed'] + i, config['test_count'], depths, idles,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/arity_worlds.py", line 59, in split
+    raise RuntimeError(f'No valid world: {name}/{i}')
+RuntimeError: No valid world: combined/24

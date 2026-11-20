@@ -11,7 +11,7 @@ restricted computation claim, not general thought or biological equivalence.
 
 ## Research handbook
 
-The Chinese [graph cognition lab handbook](../../docs/research/graph-cognition-lab-handbook.md) covers the full research goals, E1a/E1b/E2a and J1–J6 results, training lessons, planned next experiments, reproducibility commands and application gates. Start there for continued work; the sections below retain the original E1a pilot instructions and later additions.
+The Chinese [graph cognition lab handbook](../../docs/research/graph-cognition-lab-handbook.md) covers the full research goals, E1a/E1b/E2a and J1–J7 results, training lessons, planned next experiments, reproducibility commands and application gates. Start there for continued work; the sections below retain the original E1a pilot instructions and later additions.
 
 ## Task and controls
 
@@ -112,3 +112,11 @@ Fixed J4 cache-forward checkpoints; no retraining. Compare duplicate and neutral
 ## J6 arity coverage x aggregation (experimental)
 
 Four retrained conditions compare binary/mixed fan-in and sum/max. See [J6 protocol](../../docs/design/2026-11-20-graph-cognition-arity.md) and [application gates](../../docs/design/2026-11-19-graph-cognition-stage-gates.md). Run `arity_run.py --phase development --output /ABS/DEV` before `--phase confirm --output /ABS/RUN`; verify using `arity_review.py --run /ABS/RUN --development /ABS/DEV`. Archive using `arity_analyze.py --run /ABS/RUN --development /ABS/DEV --output /ABS/NEW_ARCHIVE`. Full checkpoints remain directly available for replay; no product integration.
+
+## J7 relation-aware attention (experimental)
+
+Compare the original max/16 core, near-capacity max/18, two-head softmax attention and independent sigmoid gating. All use the same new mixed-fan-in training/dev data, fixed update budget and five seeds. The GRU/event/cache mechanism is retained: this borrows local Q/K/V attention, not the full Transformer architecture. No LLM, online adaptation or product integration. See [J7 frozen protocol](../../docs/design/2026-11-20-graph-cognition-attention-j7.md).
+
+After committing all sources/config, run `attention_run.py --phase development --output /ABS/DEV`, then `attention_run.py --phase confirm --output /ABS/RUN`. Each output must be absolute and unused. Replay with `attention_review.py --run /ABS/RUN --development /ABS/DEV`; archive with `attention_analyze.py --run /ABS/RUN --development /ABS/DEV --output /ABS/NEW_ARCHIVE`. Use the existing standalone experiment environment; set a writable `MPLCONFIGDIR` for plotting. Both the full reliability gates and the separately frozen pilot-help criteria must be reported, including all failures.
+
+J7 completed 2026-11-21: softmax passed all frozen controlled reliability gates and the separate pilot-help criteria; other candidates failed the joint reliability gates. Hardest six-answer accuracy: max16 45.62%, near-capacity max18 50.31%, softmax 96.09%, sigmoid 50.16%. Full replay: 20 checkpoints, 510 groups, 9,400,320 node outputs plus 46,080 permutation outputs. See the [report](../../docs/testing/2026-11-21-graph-cognition-attention.md) and [archive manifest](artifacts/attention-v1/manifest.json). This does not pass full E1/E2, continual learning, persistent runtime memory or application gates.

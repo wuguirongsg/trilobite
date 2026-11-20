@@ -1,0 +1,306 @@
+{
+  "train_mixed": {
+    "worlds": 512,
+    "initial_target_counts": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "dev_mixed": {
+    "worlds": 160,
+    "initial_target_counts": [
+      40,
+      40,
+      40,
+      40
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "iid2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2
+    ]
+  },
+  "seen3": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      3
+    ]
+  },
+  "novel": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "deep": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "arity4": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      4
+    ]
+  },
+  "arity5": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      5
+    ]
+  },
+  "combined": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      5
+    ]
+  },
+  "pair_iid/base": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2
+    ]
+  },
+  "pair_iid/duplicate1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_iid/duplicate2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  },
+  "pair_iid/neutral1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_iid/neutral2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  },
+  "pair_novel/base": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2
+    ]
+  },
+  "pair_novel/duplicate1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_novel/duplicate2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  },
+  "pair_novel/neutral1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_novel/neutral2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  },
+  "pair_deep/base": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2
+    ]
+  },
+  "pair_deep/duplicate1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_deep/duplicate2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  },
+  "pair_deep/neutral1": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      3
+    ]
+  },
+  "pair_deep/neutral2": {
+    "worlds": 128,
+    "initial_target_counts": [
+      32,
+      32,
+      32,
+      32
+    ],
+    "indegrees": [
+      2,
+      4
+    ]
+  }
+}
