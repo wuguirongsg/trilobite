@@ -1,3 +1,5 @@
+[2026-11-20 22:45] DECISION 核查Transformer用于图计算的GAT/HGT/Graphormer/Relphormer原始研究，提出关系感知注意力候选与同预算对照；区分新增知识使用、上下文适应与反馈学习，保留旧知识/纠正及中性输入回归，不预设softmax保证逻辑。仅planned文档，无新实现或训练，features/版本不变。 → decisions/2026-11-20-graph-cognition-transformer.md
+
 [2026-11-20 22:41] DECISION 用户明确图认知核心目标为部署后持续学习、记忆与基于新知识推理。原E3反馈学习优先，分别验收新事实、组合推断、新规则归纳及旧有效知识保持；更新候选实验与手册，基础稳定性作回归。仅planned文档，无新训练或features/版本变化。 → decisions/2026-11-20-graph-cognition-continual-learning.md
 
 [2026-11-20 19:48] DECISION 核查GGNN/GraphSAGE/TGN/NBFNet及2022脉冲图推理、GRSNN和CLRS原始研究，明确宽泛方向非首创，具体新颖性仍需系统比较。手册将LLM协作由最终方向更正为候选路线，图核心可独立接受结构化输入；未证全面替代LLM，也不限定只能作插件。无新训练，features及版本不变。 用户续问达标后的实际用途，补充四类候选场景及任务准备状态的事件更新流程；均为planned应用设计。 → decisions/2026-11-20-graph-cognition-positioning.md

@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-20] [用户·DESIGN·planned] 评估Transformer注意力用于图推理与持续学习。核查GAT/HGT/Graphormer/Relphormer，提出关系感知局部注意力与循环图核心对照；固定参数使用新知识、上下文适应和反馈学习分别评价。无新训练，见 `docs/design/2026-11-20-graph-cognition-transformer.md`。
+
 - [2026-11-20] [用户·研究目标澄清] 图神经计算优先验证部署后新事实记忆、新规则学习与未见问题推理；原E3反馈学习提前为近期主线，同时保留旧有效知识、纠正和重启测试。方案planned，未启动训练，见 `docs/design/2026-11-20-graph-cognition-continual-learning.md`。
 
 - [2026-11-20] [用户追问·DESIGN·documented] 核查GGNN/GraphSAGE/TGN/NBFNet及2022脉冲图推理、GRSNN和CLRS原始研究，明确宽泛方向非首创，具体新颖性仍需系统比较。手册将LLM协作由最终方向更正为候选路线，图核心可独立接受结构化输入；未证全面替代LLM，也不限定只能作插件。无新训练，features及版本不变。 用户续问达标后的实际用途，补充四类候选场景及任务准备状态的事件更新流程；均为planned应用设计。 → `.harness/registry/decisions/2026-11-20-graph-cognition-positioning.md`。
@@ -853,6 +855,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-11-20] softmax注意力共同归一化不保证重复/零值/语义中性输入不变；注意力权重不是可信度或证明。关系注意力仍须测合取前提覆盖、撤销、旧有效知识保持，以及参数更新后的隐藏状态/KV缓存版本一致性。— Transformer图认知候选设计，尚无新实验结果。
 
 - [2026-11-20] 若下一轮仍声称仅二/三输入训练，成对增强后实际入度也须≤3，不能二输入加两条或三输入再加边后仍把四输入算作未见；早期归档清单键为files_sha256，J5/J6为files，按实际结构验证。— 研究手册方法整理。
 
