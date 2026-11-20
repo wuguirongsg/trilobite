@@ -1,3 +1,5 @@
+[2026-11-20] VERIFY J7首次确认在数据生成combined/24耗尽20000采样次数，无正式模型训练/预测；保留种子/难度/门槛，仅J7采样上限扩至200000，旧J6源码保持。修订后重新冻结和全新开发/正式运行，失败日志保留。 → ../../docs/design/2026-11-20-graph-cognition-attention-j7.md
+
 [2026-11-20 23:22] PLAN/BUILD 用户授权J7回到图核心验证Transformer思想；最小关系感知两头注意力softmax/独立sigmoid与max16/近容量max18对照，五种子新世界，J6可靠性门槛保留。92检查通过，先冻结源码和协议再开发/确认，feat-graph-cognition-j7暂false，不接LLM/E3或应用。 → ../../docs/design/2026-11-20-graph-cognition-attention-j7.md
 
 [2026-11-20 22:58] DECISION 用户明确LLM写图并调用图推理辅助分析为近期应用优先定位；持续学习与记忆保留在图模块。记录写入/推理/修订契约、事实/假设与演绎/预测边界、独立反馈及分层对照；核查PAL/ToG相关研究。纯planned设计，无实现/训练，features/版本不变。 → decisions/2026-11-20-llm-graph-reasoning-tools.md

@@ -116,7 +116,7 @@ class AttentionTests(unittest.TestCase):
 
     def test_development_generates_only_train_dev_with_mixed_coverage(self):
         cfg = {'train_seed': 710033, 'dev_seed': 710034, 'train_count': 8, 'dev_count': 8}
-        with patch.object(attention_worlds, 'split', wraps=arity_worlds.split) as tracked:
+        with patch.object(attention_worlds, 'split', wraps=attention_worlds.split) as tracked:
             groups = attention_worlds.data(cfg, False)
             self.assertEqual(tracked.call_count, 2)
         self.assertEqual(set(groups), {'train_mixed', 'dev_mixed'})
@@ -127,6 +127,12 @@ class AttentionTests(unittest.TestCase):
                 self.assertFalse(worlds.held(w))
                 for phase, tick in enumerate(w.query_times):
                     self.assertEqual(reference(w, tick), w.labels[phase])
+
+    def test_larger_sampling_cap_preserves_j6_worlds_when_old_sampler_succeeds(self):
+        arguments = (710035, 8, [2, 3], [2, 4], [2, 3], False, 'cap_check')
+        old = arity_worlds.split(*arguments)
+        new = attention_worlds.split(*arguments)
+        self.assertEqual(worlds.fingerprint(old), worlds.fingerprint(new))
 
     def test_integrity_rejects_source_and_actual_event_changes(self):
         with self.assertRaises(ValueError):
