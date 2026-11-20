@@ -344,8 +344,10 @@ WEB_READ_TOOLS = {"fetch_webpage", "playwright_browse", "fetch_json"}
 
 
 def tool_schemas(include_presentation: bool = False, *, names: frozenset[str] | None = None) -> list[dict]:
+    # 按工具名排序输出：schema 顺序只取决于「这轮可见哪些工具」，不再跟着 ARGUMENTS 的
+    # 插入序或集合迭代序走，同一组工具在重启后仍给出逐字相同的前缀，不会白扔掉缓存。
     return [{"type": "function", "function": {"name": name, "description": DESCRIPTIONS[name],
-            "parameters": schema.model_json_schema()}} for name, schema in ARGUMENTS.items()
+            "parameters": schema.model_json_schema()}} for name, schema in sorted(ARGUMENTS.items())
             if (name in names if names is not None else name != "presentation" or include_presentation)]
 
 

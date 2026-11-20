@@ -240,13 +240,17 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     mcp_tools = VoiceMcpTools(tools, emit_event)
     progress = progress or VoiceProgress(req, emit_event)
     system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
-    history = await asyncio.to_thread(_history_block)
-    if history:
-        system = system + "\n\n" + history
+    # 按变化度递增拼接，保住前缀缓存：静态提示词 → 项目上下文 → 会话交接 → 历史概览。
+    # 历史概览每轮都可能变，必须留在最后，否则它后面的一切都无法复用上一轮的 prefill。
+    session = service.tool_tasks.session(req.session_id, req.window_id)
+    if session.project_context.strip():
+        system += "\n\n" + session.project_context
     if carry_over.strip():
         system += "\n\n【上一段语音对话交接，仅供参考】\n" + carry_over.strip()
-    session = service.tool_tasks.session(req.session_id, req.window_id)
-    messages[0] = SystemMessage(content=system + "\n\n" + session.project_context)
+    history = await asyncio.to_thread(_history_block)
+    if history:
+        system += "\n\n" + history
+    messages[0] = SystemMessage(content=system)
     user_messages = [str(message.content or "")[:1500] for message in messages
                      if getattr(message, "type", "") == "human"]
     # Historical intent may help with discovery. Approval sees only current intent.

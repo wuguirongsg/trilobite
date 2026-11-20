@@ -25,7 +25,21 @@ _RECEIPT_FIELDS = (
     "partial", "index_ready", "exit_code", "requires_followup", "expected_revision", "next_task_offset",
     "next_reply_offset", "scope_revision", "skipped", "failed_checks", "url", "tool_ref",
 )
-_ARG_FIELDS = ("action", "draft_id", "result_id", "revision", "title", "project_id", "segment_id", "view")
+_ARG_FIELDS = (
+    "action", "draft_id", "result_id", "revision", "title", "project_id", "segment_id", "view",
+    # 检索与读取类参数。索引里没有它们，模型就看不出「上次查的是什么」，
+    # 只能把同一次检索重做一遍——这是重复工具调用最直接的来源。
+    "query", "query_text", "path", "file_path", "url", "prompt", "expression", "speaker",
+)
+_EXCERPT_KEYS = {
+    "message", "response_text", "title", "query", "query_text", "path", "file_path", "url",
+    "prompt", "expression",
+}
+# 折叠进索引后仍保留的结果标题预览：模型看到标题就知道够不够，不必重新检索。
+_PREVIEW_COLLECTIONS = ("hits", "matches", "results", "items", "entries", "records", "articles", "pages")
+_PREVIEW_TITLE_KEYS = ("title", "headline", "name", "path", "subject")
+PREVIEW_ITEMS = 3
+PREVIEW_CHARS = 60
 
 
 def _metadata(value: dict, keys: tuple[str, ...]) -> dict:
@@ -36,11 +50,34 @@ def _metadata(value: dict, keys: tuple[str, ...]) -> dict:
             result[key] = item
         elif isinstance(item, str):
             # Mark previews explicitly. Do not manufacture shortened handles.
-            if key in {"message", "response_text", "title"} and len(item) > 240:
+            if key in _EXCERPT_KEYS and len(item) > 240:
                 result[f"{key}_excerpt"] = item[:240]
             elif len(item) <= 512:
                 result[key] = item
     return result
+
+
+def _preview(payload: dict) -> tuple[str, ...]:
+    """Collect a few result titles so a folded batch still shows what came back."""
+    for key in _PREVIEW_COLLECTIONS:
+        values = payload.get(key)
+        if not isinstance(values, list):
+            continue
+        titles: list[str] = []
+        for item in values:
+            if isinstance(item, dict):
+                for title_key in _PREVIEW_TITLE_KEYS:
+                    text = item.get(title_key)
+                    if isinstance(text, str) and text.strip():
+                        titles.append(text.strip()[:PREVIEW_CHARS])
+                        break
+            elif isinstance(item, str) and item.strip():
+                titles.append(item.strip()[:PREVIEW_CHARS])
+            if len(titles) >= PREVIEW_ITEMS:
+                break
+        if titles:
+            return tuple(titles)
+    return ()
 
 
 @dataclass
@@ -53,14 +90,19 @@ class _Record:
     result: str
     receipt: dict
     scoped: bool
+    preview: tuple[str, ...] = ()
 
     @property
     def size(self) -> int:
-        return len(self.arguments) + len(self.result) + len(self.name) + len(self.call_id) + 100
+        return (len(self.arguments) + len(self.result) + len(self.name) + len(self.call_id) + 100
+                + sum(len(item) for item in self.preview))
 
     def index_entry(self) -> dict:
-        return {"record_id": self.record_id, "tool": self.name,
-                **self.receipt, **({"scope_recheck_required": True} if self.scoped else {})}
+        entry = {"record_id": self.record_id, "tool": self.name,
+                 **self.receipt, **({"scope_recheck_required": True} if self.scoped else {})}
+        if self.preview:
+            entry["result_preview"] = list(self.preview)
+        return entry
 
 
 class VoiceToolContext:
@@ -95,9 +137,12 @@ class VoiceToolContext:
                     receipt["result_ref"] = reference
             receipt.update({key: value for key, value in _metadata(call["args"], _ARG_FIELDS).items()
                             if key not in receipt})
+            # 有的工具把命中直接放在顶层（hits/matches），有的包在 result 里，两种都要能取到。
+            preview_source = payload if isinstance(payload, dict) else result
+            preview = _preview(preview_source) if isinstance(preview_source, dict) and not scoped else ()
             record = _Record(f"{self.namespace}-{self.next_number}", self.batch, call["name"], call["id"],
                              json.dumps(call["args"], ensure_ascii=False),
-                             json.dumps(result, ensure_ascii=False), receipt, bool(scoped))
+                             json.dumps(result, ensure_ascii=False), receipt, bool(scoped), preview)
             self.next_number += 1
             self.records.append(record)
             self.size += record.size
