@@ -23,6 +23,12 @@ from tlb_agent.core.context_usage import cache_usage_metadata, usage_metadata
 
 logger = logging.getLogger(__name__)
 
+# 临时工具：只在当轮有意义，不跨轮保留，否则下次用户没要求逐步确认也会挂着它。
+_TEMPORARY_TOOLS = frozenset({"wait_for_user_response"})
+# 可见工具上限。工具越多模型越容易选错，schema 也让每轮 prefill 更贵；
+# 超限时如实告知模型哪些没加载，而不是假装全部可用。
+_MAX_LOADED_TOOLS = 28
+
 # These are hints for clear requests. The model can discover all other packs.
 _PACK_HINTS = {
     "mcp": re.compile(r"(?<![a-zA-Z0-9_])mcp(?![a-zA-Z0-9_])|翻页|放映|操作.{0,10}(?:桌面|窗口|外部应用)"
@@ -257,18 +263,36 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     user_intent = user_messages[-1] if user_messages else ""
     context = VoiceToolContext(_SCOPED_EVIDENCE)
     context.receipts(await tools.receipts(), "initial")
-    loaded = set(VOICE_CORE_TOOLS)
+    # 工具列表的顺序就是缓存前缀：核心工具在最前，本轮加载的包按首次加载顺序往尾部追加，
+    # 不重排、不插队。以前用 sorted(ARGUMENTS) 生成 schema，一旦新包进来会插到中间，
+    # tool schema 段整体位移，前缀缓存全部作废。
+    loaded_order: list[str] = []
+    loaded_seen: set[str] = set()
+
+    def _attach(names) -> list[str]:
+        added = []
+        for name in names:
+            if name in loaded_seen or name not in ARGUMENTS:
+                continue
+            if len(loaded_order) >= _MAX_LOADED_TOOLS:
+                break
+            loaded_order.append(name)
+            loaded_seen.add(name)
+            added.append(name)
+        return added
+
+    _attach(VOICE_CORE_TOOLS)
     for pack, pattern in _PACK_HINTS.items():
         if pattern.search(user_intent):
-            loaded.update(VOICE_TOOL_PACKS[pack][1])
+            _attach(VOICE_TOOL_PACKS[pack][1])
     if (_SHORT_CONTINUATION.fullmatch(user_intent.strip()) or _WAIT_OPT_OUT.search(user_intent)) and any(
         _PACK_HINTS["mcp"].search(text) for text in user_messages[-8:-1]
     ):
-        loaded.update(MCP_TOOLS)
+        _attach(MCP_TOOLS)
     if _WAIT_OPT_IN.search(user_intent) and not _WAIT_OPT_OUT.search(user_intent):
-        loaded.add("wait_for_user_response")
-    bound_names = frozenset(loaded)
-    schemas = tool_schemas(names=bound_names)
+        _attach(("wait_for_user_response",))
+    bound_names = tuple(loaded_order)
+    schemas = tool_schemas(names=loaded_order)
     try:
         bound = llm.bind_tools(schemas, tool_choice="auto")
     except (NotImplementedError, AttributeError):
@@ -299,12 +323,12 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         generating = None
         tool_messages, has_context_index, context_chars = context.model_messages()
         if has_context_index:
-            loaded.add("read_voice_tool_context")
+            _attach(("read_voice_tool_context",))
         if tools.presentation_loaded:
-            loaded.add("presentation")
-        if loaded != bound_names:
-            bound_names = frozenset(loaded)
-            schemas = tool_schemas(names=bound_names)
+            _attach(("presentation",))
+        if tuple(loaded_order) != bound_names:
+            bound_names = tuple(loaded_order)
+            schemas = tool_schemas(names=loaded_order)
             bound = llm.bind_tools(schemas, tool_choice="auto")
         aggregate = None
         public_buffer = ""
@@ -373,7 +397,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         calls = aggregate.tool_calls
         if calls:
             public_buffer = ""
-            speech_requested |= any(call["name"] in bound_names & {"speak_text", "wait_for_user_response"}
+            speech_requested |= any(call["name"] in bound_names
+                                    and call["name"] in {"speak_text", "wait_for_user_response"}
                                     or call["name"] == "presentation" and call["args"].get("action") == "whiteboard_step"
                                     for call in calls)
             # 参数不完整时停止，不执行部分生成的调用。
@@ -413,8 +438,15 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     elif call["name"] == "load_tool_pack":
                         pack = call["args"]["pack"]
                         names = VOICE_TOOL_PACKS[pack][1]
-                        loaded.update(names)
-                        result = {"ok": True, "pack": pack, "tools": sorted(names)}
+                        _attach(names)
+                        result = {"ok": True, "pack": pack,
+                                  "tools": sorted(name for name in names if name in loaded_seen)}
+                        if len(result["tools"]) < len(names):
+                            # 超上限的工具确实没进 schema，不能谎称全部可用。
+                            result["skipped_tools"] = sorted(name for name in names
+                                                             if name not in loaded_seen)
+                            result["message"] = (f"本轮可见工具已达上限 {_MAX_LOADED_TOOLS} 个，"
+                                                 f"skipped_tools 未加载；先完成当前调用，需要时再加载。")
                     elif call["name"] == "read_voice_tool_context":
                         result = context.read(**ARGUMENTS[call["name"]].model_validate(call["args"]).model_dump())
                     elif call["name"] in MCP_TOOLS:
@@ -451,7 +483,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                             else:
                                 result = await tools.invoke(call["name"], call["args"], call["id"])
                             for pack in _AFTER_TOOL_PACKS.get(call["name"], ()):
-                                loaded.update(VOICE_TOOL_PACKS[pack][1])
+                                _attach(VOICE_TOOL_PACKS[pack][1])
                 except VoiceError as error:
                     if error.code in {"stale_turn", "session_inactive"}:
                         raise
@@ -496,7 +528,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     speech_incomplete = result.get("ok") is not True
                     response_incomplete = result.get("error") == "response_incomplete"
                     if _WAIT_OPT_OUT.search(result.get("response_text") or ""):
-                        loaded.discard("wait_for_user_response")
+                        loaded_seen.discard("wait_for_user_response")
+                        if "wait_for_user_response" in loaded_order:
+                            loaded_order.remove("wait_for_user_response")
                 if call["name"] == "call_mcp_tool" and not result.get("skipped"):
                     mcp_failed = not result.get("ok")
                 # 只记模型主动发起的调用：后面那批 query_status 是给已完成任务收尾的

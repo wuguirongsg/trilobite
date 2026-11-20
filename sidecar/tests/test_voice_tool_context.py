@@ -63,3 +63,23 @@ def test_tool_schemas_are_sorted_by_name():
     names = frozenset({"web_search", "calculator", "list_dir"})
     ordered = [entry["function"]["name"] for entry in read_tools.tool_schemas(names=names)]
     assert ordered == sorted(ordered)
+
+
+def test_ordered_schemas_keep_exact_order():
+    order = ["current_time", "calculator", "list_dir"]
+    assert [s["function"]["name"] for s in read_tools.tool_schemas(names=order)] == order
+
+
+def test_unordered_schemas_are_sorted():
+    names = frozenset({"current_time", "calculator", "list_dir"})
+    ordered = [s["function"]["name"] for s in read_tools.tool_schemas(names=names)]
+    assert ordered == sorted(ordered)
+
+
+def test_appending_a_tool_keeps_the_existing_prefix():
+    """新包只能追加到尾部：既有工具的位置一动，tool schema 段就整段换掉，前缀缓存全废。"""
+    core = ["load_tool_pack", "current_time", "calculator"]
+    before = [s["function"]["name"] for s in read_tools.tool_schemas(names=core)]
+    after = [s["function"]["name"]
+             for s in read_tools.tool_schemas(names=core + ["list_dir", "read_file"])]
+    assert after[:len(before)] == before
