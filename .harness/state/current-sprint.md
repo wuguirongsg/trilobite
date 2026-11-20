@@ -1,4 +1,6 @@
 # 当前阶段目标
+**本轮交付（2026-11-20 BUILD/experimental，0.4.105→0.4.106）**：用户反馈机器人表情是随机变化的，要求改成内在情绪驱动并评估表情类型是否够用。已删除安静态 `elapsed % 60` 相位轮播，改为四维情绪状态（energy/tension/warmth/focus）+ 14 种真实事件刺激（语音阶段、工具步骤结局、desire 状态、指针靠过来）+ 指数衰减回基线 + 情绪→眼型映射；新增 attentive（专注倾听）眼型，眼睛呼吸幅度随情绪强度变化。companion 目录 296 项 vitest、tsc、UI 生产构建通过；真实桌面观感未验收，`feat-companion-emotion-expression` 保持 false。见 `.harness/registry/sessions/2026-11-20-1649.md`。
+
 
 **J3本轮交付（2026-11-19 BUILD/VERIFY·experimental，0.4.104→0.4.105）**：J3四条件五种子20模型完成，事件短/宽方案通过九组全部冻结门槛；极长组合六题平均96.41%、最差种子/组91.02%，静默变化0。宽延迟持续方案准确率高但最大静默变化6.25%未过。51检查通过，270组414720答案回放一致；J3受控条目true，完整E1/E2及J1/J2仍false，未进入应用。 应用旁路尚未开始；下一步扩展语义/拓扑及撤销与持久化。见`docs/testing/2026-11-19-graph-cognition-holding.md`。
 

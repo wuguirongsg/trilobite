@@ -1,3 +1,5 @@
+[2026-11-20 16:49] DONE BUILD/experimental 0.4.105→0.4.106。机器人表情改由内在情绪驱动：四维情绪状态(energy/tension/warmth/focus)+14种真实事件刺激+指数衰减回基线+情绪→眼型映射，删除 60 秒相位轮播；新增 attentive 倾听眼型，眼睛呼吸幅度随情绪强度变化。companion 296 项 vitest、tsc、UI 生产构建通过；真实桌面观感待验，feat-companion-emotion-expression 保持 false。 → sessions/2026-11-20-1649.md
+
 [2026-11-19 23:18] DONE BUILD/VERIFY experimental 0.4.104→0.4.105。J3四条件五种子20模型完成，事件短/宽方案通过九组全部冻结门槛；极长组合六题平均96.41%、最差种子/组91.02%，静默变化0。宽延迟持续方案准确率高但最大静默变化6.25%未过。51检查通过，270组414720答案回放一致；J3受控条目true，完整E1/E2及J1/J2仍false，未进入应用。 → docs/testing/2026-11-19-graph-cognition-holding.md；sessions/2026-11-19-2318.md
 
 [2026-11-19 22:14] DONE BUILD/VERIFY experimental 0.4.102→0.4.104（共享工作区最终冻结版本）。J2四条件五种子20模型完成：普通首次晚到写入两题正确0.625%→100%；显式支撑约束最难组修订四题52.40%，最差种子11.72%，仍未过门槛。39检查通过，210组345600答案回放一致；四候选均失败，E1/E2/J1/J2保持false，未接Agent。 → docs/testing/2026-11-19-graph-cognition-revision.md；sessions/2026-11-19-2214.md

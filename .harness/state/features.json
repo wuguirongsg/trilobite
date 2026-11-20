@@ -2,8 +2,19 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-19",
+  "_updated": "2026-11-20",
   "features": [
+    {
+      "id": "feat-companion-emotion-expression",
+      "priority": "P1",
+      "description": "伙伴机器人表情由内在情绪状态驱动，取代 60 秒相位轮播：对话与任务执行过程的表情可追溯到真实事件",
+      "acceptance": "安静态表情不再由 elapsed 相位轮播决定；情绪由语音阶段、工具步骤结局、desire 状态与用户交互刺激更新并按真实时钟衰减回基线；对话中聆听/思考/播报有不同眼神，工具失败叠加到冷脸与到顶、成功松一口气；需介入/被阻塞的紧急状态仍优先；prefers-reduced-motion 下不额外轮换；情绪强度影响眼睛呼吸幅度；真实桌面挂件与工作台标题栏观感确认。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "ui/src/components/companion/companionEmotion.test.ts",
+      "note": "代码已交付（0.4.105→0.4.106，d15d7d1c）：四维情绪模型+事件刺激+衰减+眼型映射，新增 attentive 倾听眼型；companion 目录 296 项 vitest、tsc、UI 生产构建通过。真实桌面观感（挂件与标题栏）未验收，passes=false。"
+    },
     {
       "id": "feat-voice-project-selection",
       "priority": "P0",
