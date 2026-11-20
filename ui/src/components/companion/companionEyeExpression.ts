@@ -1,16 +1,33 @@
+import { emotionExpression, neutralEmotion, type EmotionState, type EmotionVoicePhase } from "./companionEmotion";
 import type { RobotEmotion, RobotMood } from "./companionStatusText";
 
-/** 展示眼神和真实运行状态分开，普通眨眼由绘制层叠加。 */
+/**
+ * 展示眼神和真实运行状态分开，普通眨眼由绘制层叠加。
+ *
+ * `attentive` 是 2026-11 为内在情绪补的（REQ-EMO-1）：其余眼型都能对应到一种情绪，
+ * 唯独「正在听你说话」没有——curious 是一只眼放大，focused 是眯起来较劲，都不像在听。
+ */
 export type EyeExpression = RobotEmotion
   | "wink" | "curious" | "focused" | "drowsy" | "sparkle"
-  | "dizzy" | "unimpressed" | "glare" | "pleading" | "puzzled" | "furious";
+  | "dizzy" | "unimpressed" | "glare" | "pleading" | "puzzled" | "furious" | "attentive";
 
-export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reducedMotion }: {
+/**
+ * 屏幕此刻该用哪种眼神。优先级：真实紧急状态 > 悬停回应 > 生理节律（困倦/睡眠）
+ * > 语音阶段与内在情绪。
+ *
+ * 这里不再用 elapsed 的相位轮播「换表情」（那是改前的实现，用户看到的是无因的随机变化）：
+ * 安静态的表情现在只来自 companionEmotion 的情绪状态，事件驱动、随时间衰减。
+ */
+export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reducedMotion, emotion, voice }: {
   mood: RobotMood;
   elapsed: number;
   idleSeconds: number;
   hovered: boolean;
   reducedMotion: boolean;
+  /** 内在情绪；未接入的调用方缺省为基线，等价于「没有情绪输入」。 */
+  emotion?: EmotionState;
+  /** 语音阶段：聆听/思考/播报压过平静情绪，但压不过紧急状态。 */
+  voice?: EmotionVoicePhase;
 }): EyeExpression {
   const quiet = !mood.attention && ["idle", "sleep", "happy"].includes(mood.emotion);
   if (!quiet) {
@@ -18,22 +35,13 @@ export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reduc
       ? "focused" : mood.emotion;
   }
   if (hovered) return !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
+  // 睡眠与困倦只由无交互时长决定：情绪不该让盯着屏幕发呆的机器人突然睡着或突然清醒。
   if (idleSeconds >= 180) return "sleep";
   if (idleSeconds >= 90) return "drowsy";
 
-  // 旧sleep映射也先保持清醒；睡眠只由无交互时长决定。
-  const awake = mood.emotion === "happy" ? "happy" : "idle";
-  if (reducedMotion) return awake;
-  const phase = elapsed % 60;
-  if (phase >= 54 && phase < 56) return "furious";
-  if (phase >= 48 && phase < 50) return "puzzled";
-  if (phase >= 42 && phase < 44) return "pleading";
-  if (phase >= 36 && phase < 38) return "glare";
-  if (phase >= 30 && phase < 32) return "unimpressed";
-  if (phase >= 24 && phase < 26) return "dizzy";
-  if (phase > 20 && phase < 21.5) return "sparkle";
-  if (phase > 16 && phase < 18) return "happy";
-  if (phase > 12 && phase < 12.8) return "wink";
-  if (phase > 6 && phase < 8.5) return "curious";
-  return awake;
+  const state = emotion ?? neutralEmotion();
+  const { expression } = emotionExpression(state, { voice });
+  // desire 说「在等你」时给的 happy 是下限：情绪平静时它是唯一的表情依据。
+  if (expression === "idle" && mood.emotion === "happy") return "happy";
+  return expression;
 }

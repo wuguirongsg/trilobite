@@ -14,6 +14,9 @@ import {
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
+import {
+  applyEmotionEvent, decayEmotion, emotionIntensity, neutralEmotion, type EmotionEvent, type EmotionState,
+} from "./companionEmotion";
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
 import { paintGlassSheen, paintToolProgress, paintVoiceStatus, VOICE_INSET } from "./companionVoiceScreen";
 import type { VoiceToolProgress } from "../../lib/voice/dialogue";
@@ -593,6 +596,14 @@ function paintEye(
       ctx.fill();
       break;
     }
+    case "attentive": {
+      // 倾听（REQ-EMO-1）：比 idle 更圆更亮、眼位微微上抬——睁着在听，
+      // 既不是 curious 的「一只眼放大」（好奇），也不是 focused 的「眯起来」（较劲）。
+      ctx.beginPath();
+      ctx.ellipse(0, -3, r * 0.78, r * 0.88, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
     case "focused": {
       ctx.rotate(side === "left" ? -0.1 : 0.1);
       ctx.beginPath();
@@ -856,7 +867,7 @@ function paintScreenMedia(
 }
 
 function paintScreen(
-  surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression,
+  surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression, intensity: number,
   elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
   screen: ScreenFrameState, video: HTMLVideoElement | null,
 ): void {
@@ -925,7 +936,9 @@ function paintScreen(
   // 视线轻轻跟随光标；睡眠时不漂移，避免闭眼仍在追人的违和感。
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
-  const breath = Math.sin(elapsed * 1.5) * 1.8;
+  // 情绪强度带进呼吸幅度（REQ-EMO-1）：情绪高时眼睛明显更「活」，
+  // 不然内在情绪只表现为「换了个眼型」，看不出程度差别。静息时回到原来的 1.4。
+  const breath = Math.sin(elapsed * 1.5) * (1.4 + intensity * 2);
   paintEye(ctx, width / 2 - EYE_CENTER_X + gazeX, EYE_CENTER_Y + gazeY + breath, emotion, "left", eyeTone, elapsed);
   paintEye(ctx, width / 2 + EYE_CENTER_X + gazeX, EYE_CENTER_Y + gazeY + breath, emotion, "right", eyeTone, elapsed);
   // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
@@ -955,7 +968,7 @@ function paintScreen(
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, sleepingRef, reducedMotion, videoRef }: {
+function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, sleepingRef, reducedMotion, videoRef, emotionRef }: {
   mood: RobotMood;
   /** 菜单态与翻页位置走 ref：翻页和按下不该让 3D 场景重建。 */
   screenRef: MutableRefObject<ScreenState>;
@@ -966,6 +979,8 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
   sleepingRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
   /** 屏内影片的播放器实例：只在绘制层读取当前帧，DOM 上不可见。 */
+  /** 内在情绪（REQ-EMO-1）：组件层按真实事件写，绘制层每帧推进衰减后读。 */
+  emotionRef: MutableRefObject<EmotionState>;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
 }) {
   const surface = useMemo(createScreenSurface, []);
@@ -995,11 +1010,6 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     // 30fps 足够表达眨眼与通知，不必每帧上传纹理。
     if (elapsed - paintedAtRef.current < 1 / 30) return;
     paintedAtRef.current = elapsed;
-    const emotion = selectEyeExpression({
-      mood: current, elapsed,
-      idleSeconds: Math.max(0, performance.now() - activityRef.current) / 1000,
-      hovered: hoveredRef.current, reducedMotion,
-    });
     // 过渡进度按真实时钟算：翻页动画不该被 Canvas 帧率或场景暂停拖慢。
     const base = screenRef.current;
     const started = base.transition;
@@ -1007,7 +1017,17 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     // 语音形态一变就记起点：入场只跟「进入这个形态」有关，与情绪变化无关。
     const voiceMode = voiceScreenMode(base.voice);
     if (voiceRef.current.mode !== voiceMode) voiceRef.current = { mode: voiceMode, since: elapsed };
-    paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
+    // 情绪按真实时钟衰减（REQ-EMO-1）：页面隐藏再回来会一次性散掉，不在帧率里累积。
+    const emotionState = decayEmotion(emotionRef.current, performance.now());
+    emotionRef.current = emotionState;
+    const expression = selectEyeExpression({
+      mood: current, elapsed,
+      idleSeconds: Math.max(0, performance.now() - activityRef.current) / 1000,
+      hovered: hoveredRef.current, reducedMotion,
+      emotion: emotionState,
+      voice: voiceMode,
+    });
+    paintScreen(surface, current, expression, emotionIntensity(emotionState), reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
         ...base,
         pressed: pressedRef.current,
@@ -1017,7 +1037,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
         voiceAge: elapsed - voiceRef.current.since,
       }, videoRef.current);
     // 语音进行中不算睡眠：眼睛已经不画了，别让灯带同时按「睡着」降亮度。
-    sleepingRef.current = emotion === "sleep" && !base.menuOpen && progress >= 1 && voiceMode === "idle";
+    sleepingRef.current = expression === "sleep" && !base.menuOpen && progress >= 1 && voiceMode === "idle";
   }, -1); // 先绘制眼睛，再让同帧灯带读取实际显示的睡眠状态。
 
   return (
@@ -1094,6 +1114,7 @@ function RobotShell({
   activityRef,
   reducedMotion,
   videoRef,
+  emotionRef,
   head,
 }: {
   mood: RobotMood;
@@ -1104,6 +1125,8 @@ function RobotShell({
   activityRef: MutableRefObject<number>;
   reducedMotion: boolean;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
+  /** 内在情绪（REQ-EMO-1）：屏幕表情的唯一来源，由组件层的事件刺激更新。 */
+  emotionRef: MutableRefObject<EmotionState>;
   /** 只露屏幕（REQ-ROBOT-HEADER）：不画手脚，机身也不带展示倾角。 */
   head: boolean;
 }) {
@@ -1223,7 +1246,8 @@ function RobotShell({
 
         <ScreenFace mood={mood} screenRef={screenRef} pressedRef={pressedRef}
           pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef}
-          sleepingRef={sleepingRef} reducedMotion={reducedMotion} videoRef={videoRef} />
+          sleepingRef={sleepingRef} reducedMotion={reducedMotion} videoRef={videoRef}
+          emotionRef={emotionRef} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
@@ -1319,6 +1343,73 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
 
   // 真实状态变化会唤醒；相同状态的三秒轮询不会重置休息计时。
   useEffect(wake, [wake, mood.state, mood.emotion, mood.attention]);
+
+  /**
+   * 内在情绪（REQ-EMO-1）：屏上的表情从这份状态来，不再是 60 秒相位轮播。
+   * 只有真实发生的事能推动它——语音阶段、工具步骤结局、目标状态、用户靠过来。
+   */
+  const emotionRef = useRef<EmotionState>(neutralEmotion(performance.now()));
+  /** 同一种刺激 1.5 秒内不重复施加：三秒一轮的 desire 轮询不该把情绪顶到饱和。 */
+  const lastStimulusRef = useRef<{ event: EmotionEvent | null; at: number }>({ event: null, at: 0 });
+  const stimulate = useCallback((event: EmotionEvent) => {
+    const now = performance.now();
+    if (lastStimulusRef.current.event === event && now - lastStimulusRef.current.at < 1500) return;
+    lastStimulusRef.current = { event, at: now };
+    emotionRef.current = applyEmotionEvent(emotionRef.current, event, now);
+  }, []);
+
+  /** 语音阶段 → 情绪：进入聆听是被搭话；从播报切回聆听是被打断。 */
+  const prevVoiceRef = useRef(voiceState);
+  useEffect(() => {
+    const previous = prevVoiceRef.current;
+    prevVoiceRef.current = voiceState;
+    if (voiceState === previous) return;
+    switch (voiceState) {
+      case "listening":
+        if (previous === "speaking") stimulate("interrupted");
+        stimulate("user_spoke");
+        break;
+      case "thinking":
+        stimulate("thinking");
+        break;
+      case "speaking":
+        stimulate("speaking");
+        break;
+      case "task":
+        stimulate("task_running");
+        break;
+      default:
+        break;
+    }
+  }, [voiceState, stimulate]);
+
+  /**
+   * 工具步骤的结局 → 情绪：失败叠加成不满，成功松一口气。按「步骤 + 状态」去重，
+   * 同一步的 running 刷新不该被读成新事件。
+   */
+  const prevStepRef = useRef("");
+  useEffect(() => {
+    const key = voiceProgress ? `${voiceProgress.step_id}:${voiceProgress.status}` : "";
+    if (key === prevStepRef.current) return;
+    prevStepRef.current = key;
+    if (!voiceProgress) return;
+    if (voiceProgress.status === "failed") stimulate("tool_failed");
+    else if (voiceProgress.status === "completed") stimulate("tool_completed");
+    else if (voiceProgress.status === "waiting") stimulate("waiting_user");
+  }, [voiceProgress, stimulate]);
+
+  /** desire 状态 → 情绪：只有状态词真的换了才施加，情绪随后自行衰减平复。 */
+  useEffect(() => {
+    switch (mood.emotion) {
+      case "burning": stimulate("goal_running"); break;
+      case "loading": stimulate("task_running"); break;
+      case "jiong":
+      case "angry": stimulate("blocked"); break;
+      case "surprised": stimulate("need_user"); break;
+      case "happy": stimulate("goal_satisfied"); break;
+      default: break;
+    }
+  }, [mood.emotion, stimulate]);
   /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
   const pages = useMemo(() => buildScreenPages(pending, t), [pending, t]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1501,7 +1592,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
 
   return (
     <div className={head ? "companion-robot companion-robot--head" : "companion-robot"}
-      onPointerEnter={() => { hoveredRef.current = true; if (head) setHeadAwake(true); wake(); }}
+      onPointerEnter={() => { hoveredRef.current = true; if (head) setHeadAwake(true); wake(); stimulate("petted"); }}
       onPointerMove={wake}
       onPointerDownCapture={wake}
       onKeyDownCapture={wake}
@@ -1527,7 +1618,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
         <group position={[0, 0.35, 0]}>
           <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
             pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion}
-            videoRef={videoRef} head={head} />
+            videoRef={videoRef} emotionRef={emotionRef} head={head} />
         </group>
       </Canvas>
 
