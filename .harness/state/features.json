@@ -3081,6 +3081,16 @@
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-11-20-graph-cognition-evidence.md"
+    },
+    {
+      "id": "feat-graph-cognition-j5",
+      "priority": "P2",
+      "description": "受控图网络在增加重复或中性前提后保持结论正确和语义不变",
+      "acceptance": "按J5冻结协议：固定J4缓存转发五种子检查点，三组全新图、原图及重复/中性前提增加一或两条；每组每变换平均记忆/目标F1≥0.80、成对六题全对≥0.70、冲突召回≥0.80、答案变化/原正确被破坏≤1%、unknown误报≤5%，每种子成对六题≥0.70；独立双oracle、全图真值不变及完整预测回放。推理时缩放/入度/精确重复边去重为诊断干预，不构成重新训练或完整E1/E2验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-20-graph-cognition-paired.md"
     }
   ]
 }

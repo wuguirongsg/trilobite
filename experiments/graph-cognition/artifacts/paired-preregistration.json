@@ -1,0 +1,44 @@
+{
+  "experiment": "graph-paired-j5-v1",
+  "status": "frozen_before_formal_predictions",
+  "checkpoint_source": "artifacts/evidence-v1/checkpoints.tar.gz",
+  "config": {
+    "experiment": "graph-paired-j5-v1",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "test_seed": 5830001,
+    "pair_seed": 5840001,
+    "count": 192,
+    "batch_size": 48,
+    "checkpoint_archive_sha256": "3bc512732a8738f8da1697f2b3b939ff86822b91feaf58dca8714584674fd182",
+    "gates": {
+      "target_f1": 0.8,
+      "memory_f1": 0.8,
+      "pair_six_correct": 0.7,
+      "conflict_recall": 0.8,
+      "flip_rate": 0.01,
+      "spoiled_given_base_correct": 0.01,
+      "unknown_false_support": 0.05,
+      "seed_floor": 0.7
+    }
+  },
+  "source_sha256": {
+    "paired_worlds.py": "6716f4a00b66a95bfb04b2f30711e068fe4a374af3481092443a30757e704137",
+    "paired_run.py": "f602a266eb01388670497be6d121cf1afbb3646e28140a9d0957df9769ea1f88",
+    "paired_review.py": "fde3ad7b8ffb2c642e1d6c0e6b0d0047d2ab500afbb44abc7eb5811ce26c56e1",
+    "test_paired.py": "b3f0fec0f632c4cc31ca6a0a50a33f50bba9b3259ff607c219e03d68eeb48e9f",
+    "protocol-paired.json": "e25600d56f2e013b05e03d8c89d01d968b698d89ac177dbf960cc7829a64d643",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "evidence_models.py": "0bdf8b428f0404dda4afae7eb1e5afd81c279a628857f01070b5aa3d513076f7",
+    "evidence_run.py": "6625fb98190f70a5c94b418b59580c689426728c35655db5b25ebeed30ac957c",
+    "evidence_review.py": "87462e98569c09afdea60347b8400c2361fb7c8737b0780722d765bf7b261831"
+  },
+  "new_formal_model_predictions_seen": false,
+  "training_performed": false,
+  "development": "7 unit checks with seed203 and random weights; no formal checkpoint predictions"
+}
