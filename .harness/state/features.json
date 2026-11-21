@@ -3117,6 +3117,18 @@
       "plan": "docs/design/2026-11-20-graph-cognition-attention-j7.md",
       "evidence": "docs/testing/2026-11-21-graph-cognition-attention.md",
       "note": "四条件五种子20模型完成；softmax最难组合六题96.09%（92.19%–98.44%），近容量max18为50.31%。全部J7冻结正确性/成对门槛和联合先导帮助通过；93检查、20检查点510组9400320输出及46080重命名输出回放核验。仅受控四态DAG，E3/长期持久化/应用未验，历史完整E1/E2及J4/J5/J6保持。"
+    },
+    {
+      "id": "feat-graph-cognition-e3a",
+      "priority": "P2",
+      "description": "J7图核心从顺序查询反馈学习新关系、保留有效旧知识并接受规则纠正",
+      "acceptance": "按E3a冻结协议，四方式五种子新图完成A/B/C/A2学习、长图/未共同训练关系组合、旧任务保持、同事实纠正及完整J7回归；至少一个可学习神经候选全部满足预设平均/种子底线，全部阶段检查点/开发一致性及20个选定切点学习接续复核。只指规定三种新关系及显式修订先导，不代替完整E3、驻留记忆或应用准入。",
+      "depends_on": [
+        "feat-graph-cognition-j7"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-21-graph-cognition-continual-e3a.md"
     }
   ]
 }

@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-21] [用户授权·BUILD/VERIFY·experimental] 继续E3a图核心新规律反馈学习、有效旧知识保持与显式纠正；四方式五种子、有界64反馈记忆，新的IID/长图/关系组合及既有J7回归，先冻结后正式评测。见 `docs/design/2026-11-21-graph-cognition-continual-e3a.md`。
+
 - [2026-11-21] [BUILD/VERIFY·experimental] J7四条件五种子20模型完成，softmax最难组合六题96.09%（92.19%–98.44%），近容量max18为50.31%，原max16为45.62%，sigmoid为50.16%；softmax通过全部冻结基础/成对门槛和联合先导帮助，其余三组未整体通过。93检查、20检查点510组9400320节点输出及46080重命名输出核验一致。仅J7受控通过，下一轮可验证新规则反馈/旧知识保持、重训均匀注意力对照或运行状态恢复；均尚未启动。见 `docs/testing/2026-11-21-graph-cognition-attention.md`。
 
 - [2026-11-20] [用户授权·BUILD/VERIFY·experimental] 暂回图核心，实施J7关系感知注意力与原/近容量max对照，四组五种子、全新隐藏和成对语义测试；持续学习与LLM接入另验。先冻结后正式评测，见 `docs/design/2026-11-20-graph-cognition-attention-j7.md`。

@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前授权E3a（2026-11-21 BUILD/VERIFY·experimental）**：用户要求继续验证新规律学习与旧知识保持。复用J7五个softmax核心，frozen/直接微调/有界回放/关系模块隔离四方式，A→B→C→A2顺序反馈、未见实体/长图/新关系同图、同事实纠正及旧J7回归；先冻结后确认，E3a暂false。不接LLM/产品，不声称完整持续学习或运行中状态恢复。见`docs/design/2026-11-21-graph-cognition-continual-e3a.md`。
+
 **J7本轮交付（2026-11-21 BUILD/VERIFY·experimental，0.4.109→0.4.110）**：J7四条件五种子20模型完成，softmax最难组合六题96.09%（92.19%–98.44%），近容量max18为50.31%，原max16为45.62%，sigmoid为50.16%；softmax通过全部冻结基础/成对门槛和联合先导帮助，其余三组未整体通过。93检查、20检查点510组9400320节点输出及46080重命名输出核验一致。生成上限修订保留原种子/任务/门槛，失败日志、采样AST审计和旧/新开发一致性入档；仅J7受控条目true，J3历史通过及完整E1/E2/J4/J5/J6原状态保持。未接LLM、未验证持续学习/运行持久化/真实应用，下一轮须新冻结。见`docs/testing/2026-11-21-graph-cognition-attention.md`。
 
 **当前用户授权J7（2026-11-20 BUILD/VERIFY·experimental）**：回到图核心验证Transformer注意力。原max16/近容量max18/两头softmax/独立sigmoid门控四组五种子，新的七组隐藏图和三组成对图，正式前冻结；先验/事件缓存不变，不接LLM、不启动E3或真实应用。J7暂false，历史状态保持。见`docs/design/2026-11-20-graph-cognition-attention-j7.md`。
