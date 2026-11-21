@@ -63,6 +63,25 @@ select.border:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-primary) 10%, transparent);
 }
 
+/* A native <select> keeps the OS menulist appearance, which ignores vertical
+   padding in WebKit — a dropdown using the same px/py utilities as the input
+   next to it therefore rendered several pixels shorter. Dropping the native
+   appearance makes select honour the same padding/height utilities as inputs,
+   so the chevron is drawn here instead of by the OS. */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%236b7280' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.4rem center;
+  background-size: 0.625rem 0.375rem;
+  padding-right: 1.25rem;
+}
+
+.dark select:not([multiple]):not([size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%23a1a1aa' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+}
+
 /* ── App title bar ───────────────────────────────────────────── */
 .app-titlebar {
   position: relative;
