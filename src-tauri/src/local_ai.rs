@@ -1,8 +1,9 @@
 //! llama.cpp 本地服务的唯一生命周期 owner。
 //!
-//! 这里只启动已经通过签名 manifest 与 SHA-256 复核的 llama.cpp / GGUF；不接受
-//! UI 提供的可执行路径、模型路径、host 或端口。Python sidecar 只在服务探活成功
-//! 后才应被切换到本 endpoint（切换事务由后续 Settings 流程负责）。
+//! llama.cpp 运行器只从签名清单解析并复核 SHA-256；GGUF 模型来自签名清单或
+//! 用户自添加的模型注册表，模型文件不做内容校验。这里不接受 UI 提供的可执行
+//! 路径、host 或端口。Python sidecar 只在服务探活成功后才应被切换到本 endpoint
+//! （切换事务由后续 Settings 流程负责）。
 
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -15,7 +16,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
 use crate::runtime::RuntimeInstanceManager;
-use crate::runtime_install::{resolve_installed_artifact, runtime_executable_path};
+use crate::runtime_install::{resolve_installed_artifact, resolve_installed_model, runtime_executable_path};
 use crate::runtime_manifest::ArtifactKind;
 use crate::runtime_hardware::{probe_hardware, recommended_context_tokens};
 
@@ -171,7 +172,7 @@ impl LocalAiSupervisor {
             resolve_installed_artifact_by_kind(app_data_dir, ArtifactKind::LlamaCpp).await?;
         let runtime = runtime_executable_path(&runtime_artifact, &runtime_archive)?;
         self.append_log("正在验证本地模型文件…").await;
-        let (model, model_path) = resolve_installed_artifact(app_data_dir, model_id).await?;
+        let (model, model_path) = resolve_installed_model(app_data_dir, model_id).await?;
         if model.kind != ArtifactKind::Model {
             return Err(format!("artifact {model_id} 不是本地 GGUF 模型"));
         }

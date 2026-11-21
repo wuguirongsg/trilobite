@@ -853,3 +853,20 @@ def write_companion_goal_file(action_id: str, content: str) -> dict:
 def companion_source_variant(payload: dict) -> dict:
     # prepare only starts a Host-owned background worker; read polls progress.
     return _post('/companion/source-variants', payload, label='隔离源码候选')
+
+def list_local_models() -> dict[str, Any]:
+    """列出签名清单里的推荐模型与用户自添加的模型（含是否已安装）。"""
+    return _get("/local-ai/models")
+
+
+def install_local_model(url: str, display_name: str = "") -> dict[str, Any]:
+    """按 GGUF 地址开始下载模型；Host 在后台继续下载，返回 model_id 供轮询。"""
+    return _post(
+        "/local-ai/models/install",
+        {"url": url, "display_name": display_name or None},
+    )
+
+
+def remove_local_model(model_id: str) -> dict[str, Any]:
+    """删除用户自添加的模型文件与注册表条目。"""
+    return _post("/local-ai/models/remove", {"model_id": model_id})

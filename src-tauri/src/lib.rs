@@ -25,6 +25,7 @@ pub mod sidecar;
 pub mod state;
 pub mod status_telemetry;
 pub mod ui_serving;
+pub mod user_models;
 
 use std::sync::Arc;
 
@@ -1641,6 +1642,8 @@ pub fn run() {
             commands::runtime::start_bundled_sidecar,
             commands::runtime::refresh_runtime_manifest,
             commands::runtime::install_runtime_artifact,
+            commands::runtime::install_user_model,
+            commands::runtime::remove_user_model,
             commands::runtime::cancel_runtime_artifact_download,
             commands::runtime::get_local_hardware_profile,
             commands::runtime::get_runtime_instance_receipt,

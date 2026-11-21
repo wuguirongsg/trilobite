@@ -2,6 +2,10 @@
 //!
 //! 调用方只能把已经 `parse_verified_manifest` 验证的 `RuntimeArtifact` 传入；
 //! 本模块不接受 UI 给出的 URL。下载完成前文件始终以 `.part` 存在。
+//!
+//! 模型（`kind = model`）是交给推理引擎解析的数据而不是会被执行的程序，因此
+//! 不做 SHA-256 内容校验，也允许清单外的用户模型把 `size_bytes` 记为 0（未知）。
+//! 可执行运行时制品仍保持哈希校验与严格大小比对。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -64,8 +68,19 @@ pub async fn download_artifact(
     validate_download_request(artifact, source, final_path)?;
     ensure_not_cancelled(&cancel)?;
     if final_path.exists() {
-        if sha256_matches(final_path, &artifact.sha256).await? {
-            cache_verified_artifact(final_path, &artifact.sha256).await?;
+        let reusable = if artifact.requires_digest() {
+            sha256_matches(final_path, &artifact.sha256).await?
+        } else {
+            // 模型不做内容校验：文件非空即视为已安装。
+            tokio::fs::metadata(final_path)
+                .await
+                .map(|metadata| metadata.len() > 0)
+                .unwrap_or(false)
+        };
+        if reusable {
+            if artifact.requires_digest() {
+                cache_verified_artifact(final_path, &artifact.sha256).await?;
+            }
             on_progress(progress(artifact, artifact.size_bytes, false));
             return Ok(false);
         }
@@ -87,7 +102,7 @@ pub async fn download_artifact(
     let part_path = parent.join(format!("{file_name}.part"));
 
     let mut resumed_bytes = file_len(&part_path).await?;
-    if resumed_bytes > artifact.size_bytes {
+    if artifact.size_bytes > 0 && resumed_bytes > artifact.size_bytes {
         remove_part(&part_path).await?;
         resumed_bytes = 0;
     }
@@ -128,7 +143,7 @@ pub async fn download_artifact(
             .await
             .map_err(|error| format!("写入 artifact 临时文件失败: {error}"))?;
         written += chunk.len() as u64;
-        if written > artifact.size_bytes {
+        if artifact.size_bytes > 0 && written > artifact.size_bytes {
             drop(file);
             remove_part(&part_path).await?;
             return Err(format!(
@@ -146,29 +161,33 @@ pub async fn download_artifact(
         .map_err(|error| format!("同步 artifact 临时文件失败: {error}"))?;
     drop(file);
 
-    if written != artifact.size_bytes {
+    if artifact.size_bytes > 0 && written != artifact.size_bytes {
         return Err(format!(
             "artifact {} 下载不完整：得到 {written} 字节，预期 {} 字节；可继续下载",
             artifact.id, artifact.size_bytes
         ));
     }
     ensure_not_cancelled(&cancel)?;
-    on_progress(DownloadProgress {
-        artifact_id: artifact.id.clone(),
-        stage: DownloadStage::Verifying,
-        downloaded_bytes: written,
-        total_bytes: artifact.size_bytes,
-        resumed,
-    });
-    if !sha256_matches(&part_path, &artifact.sha256).await? {
-        remove_part(&part_path).await?;
-        return Err(format!("artifact {} 的 SHA-256 校验失败", artifact.id));
+    if artifact.requires_digest() {
+        on_progress(DownloadProgress {
+            artifact_id: artifact.id.clone(),
+            stage: DownloadStage::Verifying,
+            downloaded_bytes: written,
+            total_bytes: artifact.size_bytes,
+            resumed,
+        });
+        if !sha256_matches(&part_path, &artifact.sha256).await? {
+            remove_part(&part_path).await?;
+            return Err(format!("artifact {} 的 SHA-256 校验失败", artifact.id));
+        }
     }
     tokio::fs::rename(&part_path, final_path)
         .await
         .map_err(|error| format!("原子安装 artifact 失败: {error}"))?;
-    cache_verified_artifact(final_path, &artifact.sha256).await?;
-    on_progress(progress(artifact, artifact.size_bytes, resumed));
+    if artifact.requires_digest() {
+        cache_verified_artifact(final_path, &artifact.sha256).await?;
+    }
+    on_progress(progress(artifact, artifact.size_bytes.max(written), resumed));
     Ok(true)
 }
 
@@ -219,7 +238,7 @@ fn validate_download_request(
     source: &ArtifactSource,
     final_path: &Path,
 ) -> Result<(), String> {
-    if artifact.size_bytes == 0 || artifact.sha256.len() != 64 {
+    if artifact.requires_digest() && (artifact.size_bytes == 0 || artifact.sha256.len() != 64) {
         return Err("artifact 未通过完整 manifest 校验".to_string());
     }
     let url =

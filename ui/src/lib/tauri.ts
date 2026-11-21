@@ -176,6 +176,8 @@ export interface RuntimeArtifactStatus {
   sources: ("tlb" | "hugging_face" | "model_scope" | "mirror")[];
   license_url: string;
   license_acceptance_required: boolean;
+  /** 用户自添加的模型：可以删除，且不做 SHA-256 校验。 */
+  user_defined: boolean;
   model?: {
     display_name: string;
     parameter_count_billions: number;
@@ -543,6 +545,11 @@ export const api = {
   stopLocalAi: () => invoke<LocalAiStatus>("stop_local_ai"),
   cancelRuntimeArtifactDownload: (artifactId: string) =>
     invoke<void>("cancel_runtime_artifact_download", { artifactId }),
+  /** 按用户给出的 GGUF 地址安装模型；地址由后端规范化，模型不做内容校验。 */
+  installUserModel: (url: string, displayName?: string) =>
+    invoke<RuntimeArtifactStatus>("install_user_model", { url, displayName }),
+  removeUserModel: (artifactId: string) =>
+    invoke<void>("remove_user_model", { artifactId }),
 
   getSearchConfig: () => invoke<SearchConfig>("get_search_config"),
   setSearchConfig: (engine: string, googleCseId?: string) =>

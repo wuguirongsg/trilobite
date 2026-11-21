@@ -133,8 +133,9 @@ async fn resolve_installed_artifact_by_kind(
     resolve_installed_artifact(app_data_dir, &artifact.id).await
 }
 
-/// 只返回已通过当前签名 manifest 和 SHA-256 复核的 artifact。调用方永远不能用
-/// UI 传入的磁盘路径启动模型或 runtime。
+/// 只返回已通过当前签名 manifest 复核的 artifact。模型不再要求 SHA-256（不是
+/// 可执行文件），可执行运行时仍是“清单 + 哈希 + 可执行位”三重复核。调用方永远
+/// 不能用 UI 传入的磁盘路径启动模型或 runtime。
 pub async fn resolve_installed_artifact(
     app_data_dir: &Path,
     artifact_id: &str,
@@ -159,15 +160,37 @@ pub async fn resolve_installed_artifact(
         .first()
         .ok_or_else(|| format!("artifact {} 没有受信下载源", artifact.id))?;
     let path = managed_artifact_path(app_data_dir, &artifact, &source.url)?;
-    if !sha256_matches(&path, &artifact.sha256).await?
-        || !is_runtime_artifact_ready(&artifact, &path)
-    {
+    let digest_ok = if artifact.requires_digest() {
+        sha256_matches(&path, &artifact.sha256).await?
+    } else {
+        true
+    };
+    if !digest_ok || !is_runtime_artifact_ready(&artifact, &path) {
         return Err(format!("受管 artifact {} 未安装或校验失败", artifact.id));
     }
     Ok((artifact, path))
 }
 
-/// 让已验 SHA-256 的 artifact 变为可使用状态。
+/// 解析可启动的本地模型：先查签名运行时清单，再回退到用户自添加的模型注册表。
+pub async fn resolve_installed_model(
+    app_data_dir: &Path,
+    model_id: &str,
+) -> Result<(RuntimeArtifact, PathBuf), String> {
+    if let Ok((artifact, path)) = resolve_installed_artifact(app_data_dir, model_id).await {
+        if artifact.kind == ArtifactKind::Model {
+            return Ok((artifact, path));
+        }
+    }
+    let model = crate::user_models::find(app_data_dir, model_id)?
+        .ok_or_else(|| format!("受信运行时清单和用户模型里都不存在 {model_id}"))?;
+    let path = crate::user_models::model_path(app_data_dir, &model);
+    if !path.is_file() {
+        return Err(format!("模型 {model_id} 尚未下载完成"));
+    }
+    Ok((crate::user_models::to_artifact(&model), path))
+}
+
+/// 让已安装的 artifact 变为可使用状态。
 pub fn prepare_runtime_artifact(artifact: &RuntimeArtifact, path: &Path) -> Result<(), String> {
     let executable = if let Some(archive) = &artifact.archive {
         unpack_runtime_archive(artifact, archive.format.clone(), &archive.entrypoint, path)?

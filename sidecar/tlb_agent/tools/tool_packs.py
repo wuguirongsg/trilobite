@@ -25,6 +25,7 @@ from tlb_agent.tools.database import DATABASE_TOOLS
 from tlb_agent.tools.image_generation import generate_image
 from tlb_agent.tools.image_search import search_image
 from tlb_agent.tools.logic import LOGIC_TOOLS
+from tlb_agent.tools.local_models import manage_local_models
 from tlb_agent.tools.async_exec import start_z3_job, start_ortools_job, start_openspiel_job
 from tlb_agent.tools.operations_research import OR_TOOLS
 from tlb_agent.tools.game_theory import GAME_THEORY_TOOLS
@@ -42,6 +43,18 @@ ACADEMIC_TOOLS = (
     save_data_file,
     get_world_bank_indicator,
 )
+
+LOCAL_MODEL_TOOLS = (manage_local_models,)
+
+LOCAL_MODEL_PACK_PROMPT = (
+    "## 本地模型（本对话已加载）\n"
+    "manage_local_models(action='list') 查看推荐模型与用户模型及其安装状态；\n"
+    "用户给出 GGUF 地址或说“帮我下载某个模型”时，用 action='install' + url 开始下载"
+    "（支持 HuggingFace 直链、blob 链接或 owner/repo/文件名 简写），下载在后台进行，"
+    "随后用 list 确认 installed 是否变为 true；删除用户添加的模型用 action='remove' + model_id。\n"
+    "模型文件不做内容校验，但只接受 HTTPS 单文件 .gguf。"
+)
+
 
 MEDIA_TOOLS = (
     generate_image,
@@ -282,6 +295,17 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "两种草稿都不会连接或启用，也不执行任何命令；必须告诉用户还需到设置 → MCP 服务"
             "填写密钥值并确认连接。不要编造服务，也不要声称已经连接成功。"
         ),
+    ),
+    "local_model": ToolPack(
+        id="local_model",
+        name="本地 AI 模型",
+        description="列出、下载、删除本机本地 AI 模型（GGUF）",
+        tools=LOCAL_MODEL_TOOLS,
+        keywords=(
+            "下载模型", "本地模型", "本地 ai 模型", "本地ai模型", "安装模型", "模型地址",
+            "gguf", "local model", "local ai model", "download model",
+        ),
+        prompt=LOCAL_MODEL_PACK_PROMPT,
     ),
     "academic": ToolPack(
         id="academic",

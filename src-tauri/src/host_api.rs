@@ -361,6 +361,58 @@ fn internal_err(message: String) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, message)
 }
 
+#[derive(Debug, Deserialize)]
+struct InstallLocalModelRequest {
+    url: String,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LocalModelIdRequest {
+    model_id: String,
+}
+
+/// 列出签名清单里的推荐模型与用户自添加的模型（含安装状态）。
+async fn local_models_list(
+    State(host): State<HostState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let models = crate::commands::runtime::local_model_overview(&state.app_data_dir)
+        .await
+        .map_err(bad_request)?;
+    Ok(Json(serde_json::json!({ "models": models })))
+}
+
+/// 按用户/agent 给出的 GGUF 地址开始下载；下载在后台继续，模型不做内容校验。
+async fn local_models_install(
+    State(host): State<HostState>,
+    Json(req): Json<InstallLocalModelRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let model_id = crate::commands::runtime::spawn_user_model_install(
+        host.app.clone(),
+        &req.url,
+        req.display_name,
+    )
+    .map_err(bad_request)?;
+    Ok(Json(serde_json::json!({
+        "model_id": model_id,
+        "status": "downloading",
+    })))
+}
+
+/// 删除用户自添加的模型。
+async fn local_models_remove(
+    State(host): State<HostState>,
+    Json(req): Json<LocalModelIdRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let app_data_dir = state.app_data_dir.clone();
+    crate::commands::runtime::remove_user_model_files(&app_data_dir, req.model_id.trim())
+        .map_err(bad_request)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
 fn bad_request(message: String) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, message)
 }
@@ -500,6 +552,9 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/presentations/show", post(crate::voice_results::show_from_host))
         .route("/presentations/open-link", post(crate::voice_results::link_from_host))
         .route("/browser/op", post(browser_op))
+        .route("/local-ai/models", get(local_models_list))
+        .route("/local-ai/models/install", post(local_models_install))
+        .route("/local-ai/models/remove", post(local_models_remove))
         .route("/browser/state", get(browser_state))
         .route(
             "/app/actions/:action_id",

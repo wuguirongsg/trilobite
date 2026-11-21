@@ -111,6 +111,17 @@ pub struct RuntimeArtifact {
     pub archive: Option<RuntimeArchive>,
 }
 
+impl RuntimeArtifact {
+    /// 是否必须通过 SHA-256 内容校验。
+    ///
+    /// 模型文件是要交给推理引擎解析的数据，不是会被执行的程序；用户自行添加
+    /// 的模型也不带可信清单里的哈希。可执行运行时（sidecar / llama.cpp /
+    /// chromium / node / UI 工具链）仍保留校验。
+    pub fn requires_digest(&self) -> bool {
+        self.kind != ArtifactKind::Model
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RuntimeManifest {
     pub schema_version: u32,
