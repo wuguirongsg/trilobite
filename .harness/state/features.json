@@ -3128,7 +3128,9 @@
       ],
       "passes": false,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-21-graph-cognition-continual-e3a.md"
+      "plan": "docs/design/2026-11-21-graph-cognition-continual-e3a.md",
+      "evidence": "docs/testing/2026-11-21-graph-cognition-continual.md",
+      "note": "四方式五种子20条轨迹完成，均未过整体验收，passes保持false。回放通过取得/纠正/组合/J7回归，但种子0旧B六题普通/长图下降16.67/18.75个百分点；模块隔离保持旧参数但B长图及A2敏感取得不足，部分选定学习切点接续不一致，已定位冻结槽残留梯度参与全参数裁剪且未入检查点。保留冻结训练源与原失败，补充完整回放及状态审计；修复须新冻结，未接LLM/产品，完整E3/驻留记忆/应用未通过。"
     }
   ]
 }

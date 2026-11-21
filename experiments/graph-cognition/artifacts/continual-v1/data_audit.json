@@ -1,0 +1,294 @@
+{
+  "train/A": {
+    "worlds": 192,
+    "initial_target_counts": [
+      44,
+      46,
+      64,
+      38
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "dev/A": {
+    "worlds": 48,
+    "initial_target_counts": [
+      13,
+      10,
+      14,
+      11
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "train/B": {
+    "worlds": 192,
+    "initial_target_counts": [
+      40,
+      57,
+      51,
+      44
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      3
+    ]
+  },
+  "dev/B": {
+    "worlds": 48,
+    "initial_target_counts": [
+      11,
+      17,
+      12,
+      8
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      3
+    ]
+  },
+  "train/C": {
+    "worlds": 192,
+    "initial_target_counts": [
+      61,
+      36,
+      71,
+      24
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      4
+    ]
+  },
+  "dev/C": {
+    "worlds": 48,
+    "initial_target_counts": [
+      16,
+      10,
+      16,
+      6
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      4
+    ]
+  },
+  "train/A2": {
+    "worlds": 192,
+    "initial_target_counts": [
+      24,
+      31,
+      66,
+      71
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "dev/A2": {
+    "worlds": 48,
+    "initial_target_counts": [
+      6,
+      7,
+      18,
+      17
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "test/A": {
+    "worlds": 96,
+    "initial_target_counts": [
+      35,
+      28,
+      21,
+      12
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "long/A": {
+    "worlds": 48,
+    "initial_target_counts": [
+      15,
+      14,
+      13,
+      6
+    ],
+    "maximum_ticks": 29,
+    "new_predicates": [
+      2
+    ]
+  },
+  "test/B": {
+    "worlds": 96,
+    "initial_target_counts": [
+      21,
+      29,
+      20,
+      26
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      3
+    ]
+  },
+  "long/B": {
+    "worlds": 48,
+    "initial_target_counts": [
+      10,
+      14,
+      12,
+      12
+    ],
+    "maximum_ticks": 29,
+    "new_predicates": [
+      3
+    ]
+  },
+  "test/C": {
+    "worlds": 96,
+    "initial_target_counts": [
+      24,
+      26,
+      34,
+      12
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      4
+    ]
+  },
+  "long/C": {
+    "worlds": 48,
+    "initial_target_counts": [
+      9,
+      8,
+      25,
+      6
+    ],
+    "maximum_ticks": 29,
+    "new_predicates": [
+      4
+    ]
+  },
+  "test/A2": {
+    "worlds": 96,
+    "initial_target_counts": [
+      9,
+      17,
+      30,
+      40
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2
+    ]
+  },
+  "long/A2": {
+    "worlds": 48,
+    "initial_target_counts": [
+      6,
+      8,
+      13,
+      21
+    ],
+    "maximum_ticks": 29,
+    "new_predicates": [
+      2
+    ]
+  },
+  "cross/AB": {
+    "worlds": 48,
+    "initial_target_counts": [
+      13,
+      10,
+      15,
+      10
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2,
+      3
+    ]
+  },
+  "corrected_cross/AB": {
+    "worlds": 48,
+    "initial_target_counts": [
+      9,
+      8,
+      16,
+      15
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2,
+      3
+    ]
+  },
+  "cross/BC": {
+    "worlds": 48,
+    "initial_target_counts": [
+      21,
+      9,
+      12,
+      6
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      3,
+      4
+    ]
+  },
+  "corrected_cross/BC": {
+    "worlds": 48,
+    "initial_target_counts": [
+      21,
+      9,
+      12,
+      6
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      3,
+      4
+    ]
+  },
+  "cross/CA": {
+    "worlds": 48,
+    "initial_target_counts": [
+      20,
+      12,
+      10,
+      6
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2,
+      4
+    ]
+  },
+  "corrected_cross/CA": {
+    "worlds": 48,
+    "initial_target_counts": [
+      10,
+      10,
+      18,
+      10
+    ],
+    "maximum_ticks": 26,
+    "new_predicates": [
+      2,
+      4
+    ]
+  }
+}

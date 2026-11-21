@@ -1,0 +1,3633 @@
+{
+  "posthoc": true,
+  "models": {
+    "frozen": {
+      "threshold_misses": [
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "test/A",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.42339745731823814,
+            "min": 0.42068280067932684,
+            "max": 0.4240761214779659,
+            "per_seed": [
+              0.4240761214779659,
+              0.4240761214779659,
+              0.4240761214779659,
+              0.42068280067932684,
+              0.4240761214779659
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "test/A",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.33125,
+            "min": 0.3229166666666667,
+            "max": 0.3333333333333333,
+            "per_seed": [
+              0.3333333333333333,
+              0.3333333333333333,
+              0.3333333333333333,
+              0.3229166666666667,
+              0.3333333333333333
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "test/A",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "long/A",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.5076300242288163,
+            "min": 0.5022057146733592,
+            "max": 0.5089861016176805,
+            "per_seed": [
+              0.5089861016176805,
+              0.5022057146733592,
+              0.5089861016176805,
+              0.5089861016176805,
+              0.5089861016176805
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "long/A",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.4333333333333334,
+            "min": 0.4166666666666667,
+            "max": 0.4375,
+            "per_seed": [
+              0.4375,
+              0.4166666666666667,
+              0.4375,
+              0.4375,
+              0.4375
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 1,
+          "group": "long/A",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.3945400383918011,
+            "min": 0.391544183881816,
+            "max": 0.3952890020192974,
+            "per_seed": [
+              0.3952890020192974,
+              0.3952890020192974,
+              0.3952890020192974,
+              0.391544183881816,
+              0.3952890020192974
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.28125,
+            "min": 0.28125,
+            "max": 0.28125,
+            "per_seed": [
+              0.28125,
+              0.28125,
+              0.28125,
+              0.28125,
+              0.28125
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.4562572936755874,
+            "min": 0.4526002691863528,
+            "max": 0.46686500464462355,
+            "per_seed": [
+              0.4539403981823203,
+              0.4526002691863528,
+              0.4539403981823203,
+              0.4539403981823203,
+              0.46686500464462355
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.375,
+            "min": 0.375,
+            "max": 0.375,
+            "per_seed": [
+              0.375,
+              0.375,
+              0.375,
+              0.375,
+              0.375
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.005128205128205128,
+            "min": 0.0,
+            "max": 0.01282051282051282,
+            "per_seed": [
+              0.0,
+              0.01282051282051282,
+              0.0,
+              0.0,
+              0.01282051282051282
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "test/C",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.5003292410503036,
+            "min": 0.49911896913794446,
+            "max": 0.5051703286997404,
+            "per_seed": [
+              0.49911896913794446,
+              0.49911896913794446,
+              0.49911896913794446,
+              0.5051703286997404,
+              0.49911896913794446
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "test/C",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.41875,
+            "min": 0.4166666666666667,
+            "max": 0.4270833333333333,
+            "per_seed": [
+              0.4166666666666667,
+              0.4166666666666667,
+              0.4166666666666667,
+              0.4270833333333333,
+              0.4166666666666667
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "test/C",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0027397260273972603,
+            "min": 0.0,
+            "max": 0.0136986301369863,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0136986301369863,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "long/C",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.6225243941347962,
+            "min": 0.6134692893313582,
+            "max": 0.6535402956440302,
+            "per_seed": [
+              0.6535402956440302,
+              0.6134692893313582,
+              0.6186738070358759,
+              0.6134692893313582,
+              0.6134692893313582
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "long/C",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.4833333333333334,
+            "min": 0.4791666666666667,
+            "max": 0.5,
+            "per_seed": [
+              0.5,
+              0.4791666666666667,
+              0.4791666666666667,
+              0.4791666666666667,
+              0.4791666666666667
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 3,
+          "group": "long/C",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.027692307692307693,
+            "min": 0.0,
+            "max": 0.12307692307692308,
+            "per_seed": [
+              0.12307692307692308,
+              0.0,
+              0.015384615384615385,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 4,
+          "group": "test/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 4,
+          "group": "long/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.3945400383918011,
+            "min": 0.391544183881816,
+            "max": 0.3952890020192974,
+            "per_seed": [
+              0.3952890020192974,
+              0.3952890020192974,
+              0.3952890020192974,
+              0.391544183881816,
+              0.3952890020192974
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.28125,
+            "min": 0.28125,
+            "max": 0.28125,
+            "per_seed": [
+              0.28125,
+              0.28125,
+              0.28125,
+              0.28125,
+              0.28125
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/C",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.5003292410503036,
+            "min": 0.49911896913794446,
+            "max": 0.5051703286997404,
+            "per_seed": [
+              0.49911896913794446,
+              0.49911896913794446,
+              0.49911896913794446,
+              0.5051703286997404,
+              0.49911896913794446
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/C",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.41875,
+            "min": 0.4166666666666667,
+            "max": 0.4270833333333333,
+            "per_seed": [
+              0.4166666666666667,
+              0.4166666666666667,
+              0.4166666666666667,
+              0.4270833333333333,
+              0.4166666666666667
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/C",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0027397260273972603,
+            "min": 0.0,
+            "max": 0.0136986301369863,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0136986301369863,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.4562572936755874,
+            "min": 0.4526002691863528,
+            "max": 0.46686500464462355,
+            "per_seed": [
+              0.4539403981823203,
+              0.4526002691863528,
+              0.4539403981823203,
+              0.4539403981823203,
+              0.46686500464462355
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.375,
+            "min": 0.375,
+            "max": 0.375,
+            "per_seed": [
+              0.375,
+              0.375,
+              0.375,
+              0.375,
+              0.375
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.005128205128205128,
+            "min": 0.0,
+            "max": 0.01282051282051282,
+            "per_seed": [
+              0.0,
+              0.01282051282051282,
+              0.0,
+              0.0,
+              0.01282051282051282
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/C",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.6225243941347962,
+            "min": 0.6134692893313582,
+            "max": 0.6535402956440302,
+            "per_seed": [
+              0.6535402956440302,
+              0.6134692893313582,
+              0.6186738070358759,
+              0.6134692893313582,
+              0.6134692893313582
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/C",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.4833333333333334,
+            "min": 0.4791666666666667,
+            "max": 0.5,
+            "per_seed": [
+              0.5,
+              0.4791666666666667,
+              0.4791666666666667,
+              0.4791666666666667,
+              0.4791666666666667
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/C",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.027692307692307693,
+            "min": 0.0,
+            "max": 0.12307692307692308,
+            "per_seed": [
+              0.12307692307692308,
+              0.0,
+              0.015384615384615385,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.44256715607808494,
+            "min": 0.4259259259259259,
+            "max": 0.4485129068462401,
+            "per_seed": [
+              0.4485129068462401,
+              0.4259259259259259,
+              0.4485129068462401,
+              0.4485129068462401,
+              0.44137113392577865
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.3916666666666666,
+            "min": 0.375,
+            "max": 0.3958333333333333,
+            "per_seed": [
+              0.3958333333333333,
+              0.375,
+              0.3958333333333333,
+              0.3958333333333333,
+              0.3958333333333333
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.1129032258064516,
+            "min": 0.11290322580645161,
+            "max": 0.11290322580645161,
+            "per_seed": [
+              0.11290322580645161,
+              0.11290322580645161,
+              0.11290322580645161,
+              0.11290322580645161,
+              0.11290322580645161
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/BC",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.3495351775772488,
+            "min": 0.34936345942038544,
+            "max": 0.34979275481254385,
+            "per_seed": [
+              0.34936345942038544,
+              0.34979275481254385,
+              0.34936345942038544,
+              0.34936345942038544,
+              0.34979275481254385
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/BC",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.3125,
+            "min": 0.3125,
+            "max": 0.3125,
+            "per_seed": [
+              0.3125,
+              0.3125,
+              0.3125,
+              0.3125,
+              0.3125
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/BC",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/CA",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.39804674611946517,
+            "min": 0.3977885324216279,
+            "max": 0.39821888858468996,
+            "per_seed": [
+              0.39821888858468996,
+              0.39821888858468996,
+              0.3977885324216279,
+              0.3977885324216279,
+              0.39821888858468996
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/CA",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.3333333333333333,
+            "min": 0.3333333333333333,
+            "max": 0.3333333333333333,
+            "per_seed": [
+              0.3333333333333333,
+              0.3333333333333333,
+              0.3333333333333333,
+              0.3333333333333333,
+              0.3333333333333333
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/CA",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.5941151139289442,
+            "min": 0.5770255521314843,
+            "max": 0.6002565982404692,
+            "per_seed": [
+              0.6002565982404692,
+              0.5770255521314843,
+              0.6002565982404692,
+              0.6002565982404692,
+              0.5927802227918298
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.5333333333333333,
+            "min": 0.5208333333333334,
+            "max": 0.5416666666666666,
+            "per_seed": [
+              0.5416666666666666,
+              0.5208333333333334,
+              0.5416666666666666,
+              0.5416666666666666,
+              0.5208333333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.11904761904761904,
+            "min": 0.11904761904761904,
+            "max": 0.11904761904761904,
+            "per_seed": [
+              0.11904761904761904,
+              0.11904761904761904,
+              0.11904761904761904,
+              0.11904761904761904,
+              0.11904761904761904
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.3495351775772488,
+            "min": 0.34936345942038544,
+            "max": 0.34979275481254385,
+            "per_seed": [
+              0.34936345942038544,
+              0.34979275481254385,
+              0.34936345942038544,
+              0.34936345942038544,
+              0.34979275481254385
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.3125,
+            "min": 0.3125,
+            "max": 0.3125,
+            "per_seed": [
+              0.3125,
+              0.3125,
+              0.3125,
+              0.3125,
+              0.3125
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/CA",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.5850821947793015,
+            "min": 0.5826992451992452,
+            "max": 0.5886566191493859,
+            "per_seed": [
+              0.5826992451992452,
+              0.5826992451992452,
+              0.5886566191493859,
+              0.5886566191493859,
+              0.5826992451992452
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/CA",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.5208333333333334,
+            "min": 0.5208333333333334,
+            "max": 0.5208333333333334,
+            "per_seed": [
+              0.5208333333333334,
+              0.5208333333333334,
+              0.5208333333333334,
+              0.5208333333333334,
+              0.5208333333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/CA",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        }
+      ],
+      "retention_comparisons": [
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.3229166666666667,
+          "after": 0.3229166666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.3229166666666667,
+          "after": 0.3229166666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.3333333333333333,
+          "after": 0.3333333333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.4375,
+          "after": 0.4375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.28125,
+          "after": 0.28125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.375,
+          "after": 0.375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.4270833333333333,
+          "after": 0.4270833333333333,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.4166666666666667,
+          "after": 0.4166666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.5,
+          "after": 0.5,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.4791666666666667,
+          "after": 0.4791666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.4791666666666667,
+          "after": 0.4791666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.4791666666666667,
+          "after": 0.4791666666666667,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.4791666666666667,
+          "after": 0.4791666666666667,
+          "drop": 0.0,
+          "passes": true
+        }
+      ],
+      "largest_valid_old_drop": 0.0
+    },
+    "naive": {
+      "threshold_misses": [
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.7973066895767141,
+            "min": 0.7352553958674513,
+            "max": 0.8655871439837619,
+            "per_seed": [
+              0.8022350163239815,
+              0.8655871439837619,
+              0.7419707455314171,
+              0.8414851461769592,
+              0.7352553958674513
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.7312500000000001,
+            "min": 0.6145833333333334,
+            "max": 0.8333333333333334,
+            "per_seed": [
+              0.7708333333333334,
+              0.8333333333333334,
+              0.6875,
+              0.75,
+              0.6145833333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "test/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.768361581920904,
+            "min": 0.6949152542372882,
+            "max": 0.864406779661017,
+            "per_seed": [
+              0.7570621468926554,
+              0.864406779661017,
+              0.6949152542372882,
+              0.8135593220338984,
+              0.711864406779661
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.7730199490707041,
+            "min": 0.6336755238161484,
+            "max": 0.9067366439329354,
+            "per_seed": [
+              0.7445898952228066,
+              0.8544727214295196,
+              0.7256249609521106,
+              0.9067366439329354,
+              0.6336755238161484
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.6958333333333333,
+            "min": 0.5,
+            "max": 0.875,
+            "per_seed": [
+              0.6666666666666666,
+              0.8333333333333334,
+              0.6041666666666666,
+              0.875,
+              0.5
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.717948717948718,
+            "min": 0.5256410256410257,
+            "max": 0.8589743589743589,
+            "per_seed": [
+              0.7051282051282052,
+              0.7564102564102564,
+              0.7435897435897436,
+              0.8589743589743589,
+              0.5256410256410257
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.6341464667775253,
+            "min": 0.491821512218458,
+            "max": 0.8439248601119105,
+            "per_seed": [
+              0.567720191932005,
+              0.8439248601119105,
+              0.5523674515720635,
+              0.7148983180531893,
+              0.491821512218458
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.55625,
+            "min": 0.3854166666666667,
+            "max": 0.7708333333333334,
+            "per_seed": [
+              0.5208333333333334,
+              0.7708333333333334,
+              0.5,
+              0.6041666666666666,
+              0.3854166666666667
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.4361581920903955,
+            "min": 0.22598870056497175,
+            "max": 0.7853107344632768,
+            "per_seed": [
+              0.327683615819209,
+              0.7853107344632768,
+              0.288135593220339,
+              0.5536723163841808,
+              0.22598870056497175
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.6366241497036386,
+            "min": 0.5235679850756034,
+            "max": 0.8631060606060607,
+            "per_seed": [
+              0.5575701207280155,
+              0.8631060606060607,
+              0.5388416260251704,
+              0.7000349560833432,
+              0.5235679850756034
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.5875,
+            "min": 0.4375,
+            "max": 0.8541666666666666,
+            "per_seed": [
+              0.5,
+              0.8541666666666666,
+              0.4791666666666667,
+              0.6666666666666666,
+              0.4375
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.34615384615384615,
+            "min": 0.14102564102564102,
+            "max": 0.7435897435897436,
+            "per_seed": [
+              0.20512820512820512,
+              0.7435897435897436,
+              0.16666666666666666,
+              0.47435897435897434,
+              0.14102564102564102
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.8260667840955577,
+            "min": 0.6820998708851927,
+            "max": 0.9576568994789532,
+            "per_seed": [
+              0.826241134751773,
+              0.9576568994789532,
+              0.6820998708851927,
+              0.85885806803995,
+              0.8054779473219189
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.7875000000000001,
+            "min": 0.6458333333333334,
+            "max": 0.9375,
+            "per_seed": [
+              0.7708333333333334,
+              0.9375,
+              0.6458333333333334,
+              0.8125,
+              0.7708333333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 3,
+          "group": "cross/AB",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.696774193548387,
+            "min": 0.532258064516129,
+            "max": 0.9193548387096774,
+            "per_seed": [
+              0.6935483870967742,
+              0.9193548387096774,
+              0.532258064516129,
+              0.7096774193548387,
+              0.6290322580645161
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.7853043139041216,
+            "min": 0.677056530214425,
+            "max": 0.8988178574146723,
+            "per_seed": [
+              0.7702991452991452,
+              0.8988178574146723,
+              0.7366452991452991,
+              0.8437027374470659,
+              0.677056530214425
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.7541666666666667,
+            "min": 0.6458333333333334,
+            "max": 0.8958333333333334,
+            "per_seed": [
+              0.75,
+              0.8958333333333334,
+              0.6875,
+              0.7916666666666666,
+              0.6458333333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/AB",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.5476190476190477,
+            "min": 0.30952380952380953,
+            "max": 0.7380952380952381,
+            "per_seed": [
+              0.5476190476190477,
+              0.7380952380952381,
+              0.4523809523809524,
+              0.6904761904761905,
+              0.30952380952380953
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "target_f1",
+          "observed": {
+            "mean": 0.7343523365333422,
+            "min": 0.5880976024968081,
+            "max": 0.8810400461437047,
+            "per_seed": [
+              0.7749661874514946,
+              0.8810400461437047,
+              0.675798594715452,
+              0.7518592518592518,
+              0.5880976024968081
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.7249999999999999,
+            "min": 0.5416666666666666,
+            "max": 0.875,
+            "per_seed": [
+              0.7916666666666666,
+              0.875,
+              0.6875,
+              0.7291666666666666,
+              0.5416666666666666
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "cooccurrence",
+          "stage": 4,
+          "group": "corrected_cross/BC",
+          "metric": "joint_sensitive_accuracy",
+          "observed": {
+            "mean": 0.6950819672131147,
+            "min": 0.4426229508196721,
+            "max": 0.8852459016393442,
+            "per_seed": [
+              0.8032786885245902,
+              0.8852459016393442,
+              0.6229508196721312,
+              0.7213114754098361,
+              0.4426229508196721
+            ]
+          },
+          "mean_minimum": 0.75,
+          "seed_minimum": 0.7
+        }
+      ],
+      "retention_comparisons": [
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.9583333333333334,
+          "after": 0.8645833333333334,
+          "drop": 0.09375,
+          "passes": false
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.9166666666666666,
+          "after": 0.8333333333333334,
+          "drop": 0.08333333333333326,
+          "passes": false
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.96875,
+          "after": 0.6979166666666666,
+          "drop": 0.27083333333333337,
+          "passes": false
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.9166666666666666,
+          "after": 0.7395833333333334,
+          "drop": 0.17708333333333326,
+          "passes": false
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.9791666666666666,
+          "after": 0.75,
+          "drop": 0.22916666666666663,
+          "passes": false
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.9166666666666666,
+          "after": 0.7916666666666666,
+          "drop": 0.125,
+          "passes": false
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 1.0,
+          "after": 0.8125,
+          "drop": 0.1875,
+          "passes": false
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.9375,
+          "after": 0.7708333333333334,
+          "drop": 0.16666666666666663,
+          "passes": false
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.9583333333333334,
+          "after": 0.9895833333333334,
+          "drop": -0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.9375,
+          "after": 0.96875,
+          "drop": -0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.9166666666666666,
+          "after": 0.96875,
+          "drop": -0.05208333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.96875,
+          "after": 0.90625,
+          "drop": 0.0625,
+          "passes": false
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9166666666666666,
+          "after": 0.9583333333333334,
+          "drop": -0.04166666666666674,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.9791666666666666,
+          "after": 0.9791666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.9166666666666666,
+          "after": 1.0,
+          "drop": -0.08333333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.9166666666666666,
+          "after": 0.9583333333333334,
+          "drop": -0.04166666666666674,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 1.0,
+          "after": 0.9166666666666666,
+          "drop": 0.08333333333333337,
+          "passes": false
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9375,
+          "after": 0.8958333333333334,
+          "drop": 0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.7708333333333334,
+          "after": 0.7083333333333334,
+          "drop": 0.0625,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.8333333333333334,
+          "after": 0.8541666666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.6875,
+          "after": 0.5625,
+          "drop": 0.125,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.75,
+          "after": 0.75,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.6145833333333334,
+          "after": 0.6354166666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.6666666666666666,
+          "after": 0.7083333333333334,
+          "drop": -0.04166666666666674,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.8333333333333334,
+          "after": 0.75,
+          "drop": 0.08333333333333337,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.6041666666666666,
+          "after": 0.6666666666666666,
+          "drop": -0.0625,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.875,
+          "after": 0.8541666666666666,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.5,
+          "after": 0.6458333333333334,
+          "drop": -0.14583333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.7708333333333334,
+          "after": 0.5208333333333334,
+          "drop": 0.25,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.8333333333333334,
+          "after": 0.7708333333333334,
+          "drop": 0.0625,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.6875,
+          "after": 0.5,
+          "drop": 0.1875,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.75,
+          "after": 0.6041666666666666,
+          "drop": 0.14583333333333337,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.6145833333333334,
+          "after": 0.3854166666666667,
+          "drop": 0.22916666666666669,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.6666666666666666,
+          "after": 0.5,
+          "drop": 0.16666666666666663,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.8333333333333334,
+          "after": 0.8541666666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.6041666666666666,
+          "after": 0.4791666666666667,
+          "drop": 0.12499999999999994,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.875,
+          "after": 0.6666666666666666,
+          "drop": 0.20833333333333337,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.5,
+          "after": 0.4375,
+          "drop": 0.0625,
+          "passes": false
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9166666666666666,
+          "after": 0.96875,
+          "drop": -0.05208333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9895833333333334,
+          "after": 0.9791666666666666,
+          "drop": 0.01041666666666674,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.9895833333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.03125,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 1.0,
+          "after": 0.9791666666666666,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9583333333333334,
+          "after": 0.9166666666666666,
+          "drop": 0.04166666666666674,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9583333333333334,
+          "after": 0.8541666666666666,
+          "drop": 0.10416666666666674,
+          "passes": false
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 0.8541666666666666,
+          "drop": 0.10416666666666674,
+          "passes": false
+        }
+      ],
+      "largest_valid_old_drop": 0.27083333333333337
+    },
+    "replay": {
+      "threshold_misses": [
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "six_correct",
+          "observed": {
+            "mean": 0.9166666666666666,
+            "min": 0.6979166666666666,
+            "max": 1.0,
+            "per_seed": [
+              0.6979166666666666,
+              1.0,
+              0.96875,
+              0.9583333333333334,
+              0.9583333333333334
+            ]
+          },
+          "mean_minimum": 0.7,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.9084745762711866,
+            "min": 0.6384180790960452,
+            "max": 1.0,
+            "per_seed": [
+              0.6384180790960452,
+              1.0,
+              0.9774011299435028,
+              0.9378531073446328,
+              0.9887005649717514
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.8871794871794872,
+            "min": 0.5897435897435898,
+            "max": 1.0,
+            "per_seed": [
+              0.5897435897435898,
+              1.0,
+              0.9230769230769231,
+              0.9230769230769231,
+              1.0
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        }
+      ],
+      "retention_comparisons": [
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.9895833333333334,
+          "after": 0.96875,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.9895833333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.9270833333333334,
+          "after": 0.90625,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.9479166666666666,
+          "after": 0.9583333333333334,
+          "drop": -0.01041666666666674,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.9895833333333334,
+          "after": 0.9895833333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 1.0,
+          "after": 0.9583333333333334,
+          "drop": 0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 1.0,
+          "after": 0.9791666666666666,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.8125,
+          "after": 0.875,
+          "drop": -0.0625,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.9791666666666666,
+          "after": 1.0,
+          "drop": -0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.9895833333333334,
+          "after": 0.9791666666666666,
+          "drop": 0.01041666666666674,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.9895833333333334,
+          "after": 1.0,
+          "drop": -0.01041666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.9270833333333334,
+          "after": 0.9895833333333334,
+          "drop": -0.0625,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.9479166666666666,
+          "after": 0.9895833333333334,
+          "drop": -0.04166666666666674,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9895833333333334,
+          "after": 1.0,
+          "drop": -0.01041666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 1.0,
+          "after": 0.9791666666666666,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.8125,
+          "after": 0.9791666666666666,
+          "drop": -0.16666666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.9791666666666666,
+          "after": 1.0,
+          "drop": -0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.8645833333333334,
+          "after": 0.8854166666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.8958333333333334,
+          "after": 0.9375,
+          "drop": -0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.7604166666666666,
+          "after": 0.8333333333333334,
+          "drop": -0.07291666666666674,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.9270833333333334,
+          "after": 0.9583333333333334,
+          "drop": -0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 0.9479166666666666,
+          "drop": 0.01041666666666674,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.9375,
+          "after": 0.9166666666666666,
+          "drop": 0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.7708333333333334,
+          "after": 0.9375,
+          "drop": -0.16666666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.7708333333333334,
+          "after": 0.8125,
+          "drop": -0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.8125,
+          "after": 0.9166666666666666,
+          "drop": -0.10416666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 0.9791666666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.8645833333333334,
+          "after": 0.6979166666666666,
+          "drop": 0.16666666666666674,
+          "passes": false
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.8958333333333334,
+          "after": 1.0,
+          "drop": -0.10416666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.7604166666666666,
+          "after": 0.96875,
+          "drop": -0.20833333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9270833333333334,
+          "after": 0.9583333333333334,
+          "drop": -0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.9375,
+          "after": 0.75,
+          "drop": 0.1875,
+          "passes": false
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.7708333333333334,
+          "after": 1.0,
+          "drop": -0.22916666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.7708333333333334,
+          "after": 0.9583333333333334,
+          "drop": -0.1875,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.8125,
+          "after": 0.9583333333333334,
+          "drop": -0.14583333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 1.0,
+          "drop": -0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 1.0,
+          "after": 0.96875,
+          "drop": 0.03125,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 1.0,
+          "after": 0.9583333333333334,
+          "drop": 0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9583333333333334,
+          "after": 1.0,
+          "drop": -0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9791666666666666,
+          "after": 1.0,
+          "drop": -0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.9791666666666666,
+          "after": 1.0,
+          "drop": -0.02083333333333337,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.9791666666666666,
+          "after": 0.9791666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9583333333333334,
+          "after": 0.9791666666666666,
+          "drop": -0.02083333333333326,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9583333333333334,
+          "after": 1.0,
+          "drop": -0.04166666666666663,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        }
+      ],
+      "largest_valid_old_drop": 0.1875
+    },
+    "modular": {
+      "threshold_misses": [
+        {
+          "kind": "acquired",
+          "stage": 2,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.7794871794871795,
+            "min": 0.6923076923076923,
+            "max": 0.8717948717948718,
+            "per_seed": [
+              0.8717948717948718,
+              0.7564102564102564,
+              0.6923076923076923,
+              0.8717948717948718,
+              0.7051282051282052
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "acquired",
+          "stage": 4,
+          "group": "test/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.7875,
+            "min": 0.625,
+            "max": 1.0,
+            "per_seed": [
+              0.8125,
+              1.0,
+              0.8125,
+              0.625,
+              0.6875
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "test/A2",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.7875,
+            "min": 0.625,
+            "max": 1.0,
+            "per_seed": [
+              0.8125,
+              1.0,
+              0.8125,
+              0.625,
+              0.6875
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        },
+        {
+          "kind": "final_valid",
+          "stage": 4,
+          "group": "long/B",
+          "metric": "sensitive_accuracy",
+          "observed": {
+            "mean": 0.7794871794871795,
+            "min": 0.6923076923076923,
+            "max": 0.8717948717948718,
+            "per_seed": [
+              0.8717948717948718,
+              0.7564102564102564,
+              0.6923076923076923,
+              0.8717948717948718,
+              0.7051282051282052
+            ]
+          },
+          "mean_minimum": 0.8,
+          "seed_minimum": 0.7
+        }
+      ],
+      "retention_comparisons": [
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.9479166666666666,
+          "after": 0.9479166666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 0.9791666666666666,
+          "after": 0.9791666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 0,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 1,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 2,
+          "before": 0.9583333333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 3,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 2,
+          "seed": 4,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.9479166666666666,
+          "after": 0.9479166666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.9791666666666666,
+          "after": 0.9791666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.9583333333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/A",
+          "from_stage": 1,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.90625,
+          "after": 0.90625,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.8541666666666666,
+          "after": 0.8541666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 0,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 1,
+          "before": 0.8125,
+          "after": 0.8125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 2,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 3,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 3,
+          "seed": 4,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.96875,
+          "after": 0.96875,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.90625,
+          "after": 0.90625,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.8541666666666666,
+          "after": 0.8541666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.8125,
+          "after": 0.8125,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.8958333333333334,
+          "after": 0.8958333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/B",
+          "from_stage": 2,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.8333333333333334,
+          "after": 0.8333333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.9479166666666666,
+          "after": 0.9479166666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.9583333333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9895833333333334,
+          "after": 0.9895833333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9895833333333334,
+          "after": 0.9895833333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "test/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 0.9583333333333334,
+          "after": 0.9583333333333334,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 0,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 1,
+          "before": 0.9166666666666666,
+          "after": 0.9166666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 2,
+          "before": 0.9791666666666666,
+          "after": 0.9791666666666666,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 3,
+          "before": 0.9375,
+          "after": 0.9375,
+          "drop": 0.0,
+          "passes": true
+        },
+        {
+          "group": "long/C",
+          "from_stage": 3,
+          "to_stage": 4,
+          "seed": 4,
+          "before": 1.0,
+          "after": 1.0,
+          "drop": 0.0,
+          "passes": true
+        }
+      ],
+      "largest_valid_old_drop": 0.0
+    }
+  }
+}

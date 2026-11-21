@@ -1,0 +1,9 @@
+{
+  "datasets": 22,
+  "graphs": 1824,
+  "independent_dual_truth": true,
+  "revision_changed_worlds": {
+    "test": 57,
+    "long": 25
+  }
+}
