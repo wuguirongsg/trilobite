@@ -1,0 +1,84 @@
+{
+  "experiment": "graph-continual-e3a-v1",
+  "modes": [
+    "frozen",
+    "naive",
+    "replay",
+    "modular"
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "rule_seed": 7310001,
+  "train_seed": 7320001,
+  "dev_seed": 7330001,
+  "test_seed": 7340001,
+  "long_seed": 7350001,
+  "cross_seed": 7360001,
+  "order_seed": 7370001,
+  "anchor_seed": 7380001,
+  "memory_seed": 7390001,
+  "train_count": 192,
+  "dev_count": 48,
+  "test_count": 96,
+  "long_count": 48,
+  "cross_count": 48,
+  "batch_size": 24,
+  "eval_batch_size": 48,
+  "steps_per_feedback_batch": 6,
+  "learning_rate": 0.003,
+  "memory_quota": 16,
+  "memory_bytes": 1048576,
+  "resume_offset": 288,
+  "curve_queries": [
+    24,
+    96,
+    192,
+    384,
+    576
+  ],
+  "base_checkpoints": {
+    "0": "8372e6bd3fdd8b68fb8f4da576cde138b2c8770a274456a0c81a00bca967ca7f",
+    "1": "66d3109e0be8e8fd82a15ad748c5f4ca1c09d9d303b7f8e5a858f0a122b8d264",
+    "2": "ee395f7f4f8c50b315d131965c393ef3319eaa988d8122f2ee3d391736bc008d",
+    "3": "0bfee40dcfd87192286b7ad8fd2ca896de27410b38af1f9af971f5aaad1616d4",
+    "4": "44d8e03e60923bab9a5c30f31d449b416716efda7c60bb18461763a45effcae0"
+  },
+  "learning_gates": {
+    "target_f1": 0.8,
+    "six_correct": 0.7,
+    "sensitive": 0.8,
+    "cross_sensitive": 0.75,
+    "seed_floor": 0.7,
+    "gain": 0.2,
+    "positive_seeds": 4,
+    "forgetting_max": 0.05,
+    "correction_accuracy": 0.8,
+    "correction_worlds_min": 8
+  },
+  "basic_gates": {
+    "mean_memory_f1": 0.8,
+    "mean_target_f1": 0.8,
+    "mean_six_correct": 0.7,
+    "mean_withdraw_changed_accuracy": 0.8,
+    "mean_restore_accuracy": 0.8,
+    "mean_redundant_accuracy": 0.8,
+    "mean_unknown_false_definite_max": 0.05,
+    "mean_conflict_recall": 0.8,
+    "seed_floor_f1_and_six": 0.7
+  },
+  "pair_gates": {
+    "target_f1": 0.8,
+    "memory_f1": 0.8,
+    "pair_six_correct": 0.7,
+    "conflict_recall": 0.8,
+    "flip_rate": 0.01,
+    "spoiled_given_base_correct": 0.01,
+    "unknown_false_support": 0.05,
+    "seed_floor": 0.7
+  }
+}

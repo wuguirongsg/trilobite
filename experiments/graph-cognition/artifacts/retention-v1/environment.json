@@ -1,0 +1,10 @@
+{
+  "python": "3.12.7 | packaged by Anaconda, Inc. | (main, Oct  4 2024, 08:22:19) [Clang 14.0.6 ]",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "torch": "2.5.1",
+  "numpy": "1.26.4",
+  "matplotlib": "3.9.2",
+  "formal_torch_threads": 1,
+  "formal_deterministic_algorithms": true,
+  "snapshot_note": "Same standalone environment after completion; formal thread/determinism settings are explicit in the frozen runner. OpenMP needed authorized local shared-memory access; startup failure preserved."
+}

@@ -3142,7 +3142,9 @@
       ],
       "passes": false,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-22-graph-cognition-retention-e3b.md"
+      "plan": "docs/design/2026-11-22-graph-cognition-retention-e3b.md",
+      "evidence": "docs/testing/2026-11-22-graph-cognition-retention.md",
+      "note": "四方式五种子20轨迹完成，全部未整体通过，保持false。关系隔离＋全部回放通过取得/最终有效任务/保持/纠正/J7回归，唯AB共同使用最差种子修订前63.49%、后64.44%未达70%；全核心两组A/B/C保持最大退步20.83/27.08点，旧任务均衡未改善整体。111检查、100阶段19261440节点输出一致；160正式续训切点及receipt全部精确，开发32切点及20状态/曲线一致，梯度边界修复在规定切点通过。577文件证据归档；仅同规则族固定顺序，未接LLM/产品，完整E3/驻留图状态/应用未通过。"
     }
   ]
 }

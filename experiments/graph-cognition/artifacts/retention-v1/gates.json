@@ -1,0 +1,42 @@
+{
+  "full_all": {
+    "acquired_iid_and_long": true,
+    "new_sensitive_gain": true,
+    "final_valid_tasks": true,
+    "retention_per_seed": false,
+    "correction": true,
+    "unseen_rule_cooccurrence": false,
+    "j7_regression": false,
+    "passes": false
+  },
+  "full_past": {
+    "acquired_iid_and_long": false,
+    "new_sensitive_gain": true,
+    "final_valid_tasks": false,
+    "retention_per_seed": false,
+    "correction": false,
+    "unseen_rule_cooccurrence": false,
+    "j7_regression": false,
+    "passes": false
+  },
+  "relation_all": {
+    "acquired_iid_and_long": true,
+    "new_sensitive_gain": true,
+    "final_valid_tasks": true,
+    "retention_per_seed": true,
+    "correction": true,
+    "unseen_rule_cooccurrence": false,
+    "j7_regression": true,
+    "passes": false
+  },
+  "relation_past": {
+    "acquired_iid_and_long": false,
+    "new_sensitive_gain": true,
+    "final_valid_tasks": false,
+    "retention_per_seed": true,
+    "correction": true,
+    "unseen_rule_cooccurrence": false,
+    "j7_regression": true,
+    "passes": false
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "posthoc": true,
+  "models": {
+    "full_all": [
+      {
+        "part": "paired",
+        "group": "pair_novel",
+        "case": "neutral2",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.011458333333333334,
+        "limit": 0.01
+      }
+    ],
+    "full_past": [
+      {
+        "part": "basic",
+        "group": "arity4",
+        "metric": "unknown_false_definite",
+        "comparison": "mean_max",
+        "value": 0.05801526717557252,
+        "limit": 0.05
+      },
+      {
+        "part": "basic",
+        "group": "arity5",
+        "metric": "unknown_false_definite",
+        "comparison": "mean_max",
+        "value": 0.053125,
+        "limit": 0.05
+      },
+      {
+        "part": "basic",
+        "group": "combined",
+        "metric": "unknown_false_definite",
+        "comparison": "mean_max",
+        "value": 0.05496183206106871,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_iid",
+        "case": "neutral1",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.018229166666666664,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_iid",
+        "case": "neutral1",
+        "metric": "spoiled_given_base_correct",
+        "comparison": "mean_max",
+        "value": 0.011218656619462128,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_iid",
+        "case": "neutral2",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.01666666666666667,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_iid",
+        "case": "neutral2",
+        "metric": "spoiled_given_base_correct",
+        "comparison": "mean_max",
+        "value": 0.011180830734918367,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_novel",
+        "case": "neutral1",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.020833333333333336,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_novel",
+        "case": "neutral2",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.021354166666666667,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_novel",
+        "case": "neutral2",
+        "metric": "spoiled_given_base_correct",
+        "comparison": "mean_max",
+        "value": 0.010762017366608555,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "base",
+        "metric": "unknown_false_support",
+        "comparison": "mean_max",
+        "value": 0.054263565891472874,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "duplicate1",
+        "metric": "unknown_false_support",
+        "comparison": "mean_max",
+        "value": 0.06046511627906977,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "duplicate2",
+        "metric": "unknown_false_support",
+        "comparison": "mean_max",
+        "value": 0.06201550387596899,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral1",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.015104166666666665,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral1",
+        "metric": "spoiled_given_base_correct",
+        "comparison": "mean_max",
+        "value": 0.010865548081898145,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral1",
+        "metric": "unknown_false_support",
+        "comparison": "mean_max",
+        "value": 0.06046511627906977,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral2",
+        "metric": "flip_rate",
+        "comparison": "mean_max",
+        "value": 0.019270833333333334,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral2",
+        "metric": "spoiled_given_base_correct",
+        "comparison": "mean_max",
+        "value": 0.013899770862591471,
+        "limit": 0.01
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral2",
+        "metric": "unknown_false_support",
+        "comparison": "mean_max",
+        "value": 0.06201550387596899,
+        "limit": 0.05
+      },
+      {
+        "part": "paired",
+        "group": "pair_deep",
+        "case": "neutral2",
+        "metric": "pair_six_correct",
+        "comparison": "seed_min",
+        "value": 0.6953125,
+        "limit": 0.7
+      }
+    ],
+    "relation_all": [],
+    "relation_past": []
+  }
+}
