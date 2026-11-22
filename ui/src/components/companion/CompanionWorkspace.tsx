@@ -432,11 +432,17 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     let active = true;
     setLlmCapabilities(null);
     if (!effectiveModel) return () => { active = false; };
-    void resolveSidecarPort().then((port) => getLlmCapabilities(port, effectiveModel.provider, effectiveModel.model))
+    void resolveSidecarPort()
+      .then((port) => getLlmCapabilities(port, effectiveModel.provider, effectiveModel.model, {
+        // 与主 Agent 一致：手动窗口与地址跟着「这个对话要用的模型」走。
+        contextWindowTokens: current?.llmOverride?.contextWindowTokens ?? activeLlm?.context_window_tokens ?? null,
+        baseUrl: current?.llmOverride?.baseUrl ?? activeLlm?.base_url ?? null,
+      }))
       .then((capabilities) => { if (active) setLlmCapabilities(capabilities); })
       .catch(() => { if (active) setLlmCapabilities(null); });
     return () => { active = false; };
-  }, [effectiveModel?.provider, effectiveModel?.model]);
+  }, [effectiveModel?.provider, effectiveModel?.model,
+    current?.llmOverride?.contextWindowTokens, activeLlm?.context_window_tokens]);
 
   useEffect(() => {
     if (messageAtBottom.current && messagePane.current) {

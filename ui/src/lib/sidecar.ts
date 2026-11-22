@@ -103,10 +103,17 @@ export function getLlmCapabilities(
   port: number,
   provider?: string,
   model?: string,
+  options?: { contextWindowTokens?: number | null; baseUrl?: string | null },
 ): Promise<LlmCapabilities> {
   const params = new URLSearchParams();
   if (provider) params.set("provider", provider);
   if (model) params.set("model", model);
+  // 手动设置的窗口与「这个模型自己的地址」必须一起带上：少了它们，sidecar 只能
+  // 回落到默认 128K，界面就把用户填的值盖掉了。
+  if (options?.contextWindowTokens) {
+    params.set("context_window_tokens", String(options.contextWindowTokens));
+  }
+  if (options?.baseUrl) params.set("base_url", options.baseUrl);
   const query = params.size ? `?${params.toString()}` : "";
   return requestSidecarJson<LlmCapabilities>(port, `/llm/capabilities${query}`);
 }

@@ -357,3 +357,49 @@ def test_get_run_event_returns_none_on_malformed_row(tmp_path):
         )
 
     assert store.get_run_event("r1", 1) is None
+
+
+
+def test_main_lane_applies_conversation_bound_inference(tmp_path, monkeypatch):
+    """主 Agent 车道也要应用对话绑定的生成参数。
+
+    回归：合并只对 companion 车道做过，主 Agent 会丢掉绑定的上下文窗口，
+    状态栏便一直显示默认 128K（而本地服务实际只开了 32K）。
+    """
+    from tlb_agent.core.models import ChatRequest
+
+    async def exercise() -> None:
+        chat_admission.reset()
+        seen: dict = {}
+
+        async def bound_llm(req):
+            config = {
+                "provider": "llamacpp",
+                "model": "tlb-qwen3-5-4b-q4km",
+                "baseUrl": "http://127.0.0.1:17648/v1",
+                "reasoningEffort": "provider_default",
+                "contextWindowTokens": 32_000,
+            }
+            req._run_llm_config = config
+            return config
+
+        async def capture(req):
+            seen["inference"] = req.inference.model_dump()
+            yield {"type": "done"}
+
+        monkeypatch.setattr(
+            "tlb_agent.core.chat_run_supervisor.prepare_run_llm", bound_llm,
+        )
+        supervisor = ChatRunSupervisor(tmp_path / "runs.db", capture)
+        req = ChatRequest(
+            messages=[{"role": "user", "content": "你好"}],
+            session_id="c-main", run_id="r-main", turn_id="t1",
+        )
+        result = await supervisor.start(req, provider="llamacpp")
+        assert result.kind == "started"
+        await asyncio.sleep(0.05)
+
+        assert seen["inference"]["context_window_tokens"] == 32_000
+        assert seen["inference"]["reasoning_effort"] == "provider_default"
+
+    asyncio.run(exercise())

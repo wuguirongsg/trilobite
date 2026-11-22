@@ -753,17 +753,20 @@ class ChatRunSupervisor:
             config = await prepare_run_llm(req)
             provider = config["provider"]
             base_url = config["baseUrl"]
-            if lane[0] in {"companion_a", "companion_b"}:
-                options = req.inference.model_dump()
-                for source, target in (
-                    ("reasoningEffort", "reasoning_effort"),
-                    ("maxOutputTokens", "max_output_tokens"),
-                    ("temperature", "temperature"),
-                    ("contextWindowTokens", "context_window_tokens"),
-                ):
-                    if config.get(source) is not None:
-                        options[target] = config[source]
-                req.inference = type(req.inference).model_validate(options)
+            # 对话绑定就是这一轮真正要用的模型，快照里的生成参数对所有车道都要生效：
+            # 以前只对 companion 车道合并，主 Agent 会丢掉绑定的上下文窗口，界面便
+            # 显示成默认 128K（而本地服务实际只开了 32K）。没有绑定时 config 不含
+            # 这些键，合并是空操作，行为不变。
+            options = req.inference.model_dump()
+            for source, target in (
+                ("reasoningEffort", "reasoning_effort"),
+                ("maxOutputTokens", "max_output_tokens"),
+                ("temperature", "temperature"),
+                ("contextWindowTokens", "context_window_tokens"),
+            ):
+                if config.get(source) is not None:
+                    options[target] = config[source]
+            req.inference = type(req.inference).model_validate(options)
 
         admission = await chat_admission.reserve(
             run_id=run_id,

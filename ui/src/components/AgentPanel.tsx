@@ -636,7 +636,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             // capabilities 必须按真正要用的模型取，否则切到别的模型后，
             // 上下文窗口仍是上一个模型的值。
             const effectiveModel = convLlm?.model || active.model;
-            capabilities = await getLlmCapabilities(port, effectiveProvider, effectiveModel).catch(() => null);
+            // 手动窗口与地址都跟着「这个对话要用的模型」走：绑定模型有值就用绑定的，
+            // 否则退回全局配置。缺了这两个参数，sidecar 只能给默认 128K 兜底值。
+            capabilities = await getLlmCapabilities(port, effectiveProvider, effectiveModel, {
+              contextWindowTokens: convLlm?.contextWindowTokens ?? active.context_window_tokens ?? null,
+              baseUrl: convLlm?.baseUrl ?? active.base_url ?? null,
+            }).catch(() => null);
           }
         }
         if (isCurrent()) {

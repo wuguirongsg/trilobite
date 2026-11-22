@@ -61,3 +61,47 @@ def test_remember_populates_cache():
         assert context_probe.cached("opencode", "m1", None) is None
     finally:
         context_probe.reset_cache()
+
+
+
+def test_capabilities_uses_bound_endpoint_and_manual_window(monkeypatch):
+    """/llm/capabilities 必须用「这个模型自己的」地址探测，并让手动窗口优先。
+
+    回归：以前它拿全局 base_url 去问本地运行时的 /props（常常指着别的网关），
+    探测必然失败，界面只剩 128K 默认值——用户填的窗口等于没填。
+    """
+    import asyncio
+
+    from tlb_agent import server
+
+    class _Settings:
+        tlb_llm_provider = "opencode"
+        tlb_llm_model = "deepseek-v4.1-flash"
+        tlb_llm_base_url = "https://elsewhere.example/v1"
+
+    monkeypatch.setattr(server, "AgentSettings", lambda: _Settings())
+    seen: dict[str, str] = {}
+
+    async def fake_probe(base_url: str) -> int:
+        seen["url"] = base_url
+        return 8_192
+
+    monkeypatch.setattr(
+        "tlb_agent.core.context_probe.probe_local_async", fake_probe
+    )
+
+    payload = asyncio.run(server.llm_capabilities(
+        provider="llamacpp", model="tlb-qwen3-5-4b-q4km",
+        base_url="http://127.0.0.1:17648/v1",
+    ))
+    assert seen["url"] == "http://127.0.0.1:17648/v1"
+    assert payload["context_window_tokens"] == 8_192
+    assert payload["context_window_source"] == "local"
+
+    payload = asyncio.run(server.llm_capabilities(
+        provider="llamacpp", model="tlb-qwen3-5-4b-q4km",
+        context_window_tokens=32_000,
+        base_url="http://127.0.0.1:17648/v1",
+    ))
+    assert payload["context_window_tokens"] == 32_000
+    assert payload["context_window_source"] == "manual"

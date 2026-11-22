@@ -30,6 +30,16 @@ const WINDOW_SOURCE_KEYS: Record<string, I18nKey> = {
   default: "agent.ctx.src_default",
 };
 
+/** 窗口来源可信度：高者优先，默认兜底值绝不覆盖实测/手动值。 */
+const WINDOW_SOURCE_RANK: Record<string, number> = {
+  manual: 5,
+  local: 4,
+  probe: 3,
+  catalog: 2,
+  builtin: 1,
+  default: 0,
+};
+
 export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowSource }: {
   usage?: MessageContextUsage;
   fallbackWindowTokens?: number;
@@ -38,10 +48,19 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
 }) {
   const t = useT();
   const current = usage?.current;
-  // 当前模型的窗口优先于消息快照：切换模型后状态栏要立刻反映新窗口，
-  // 快照只在 capabilities 拿不到时兜底。
-  const windowTokens = fallbackWindowTokens ?? usage?.windowTokens ?? null;
-  const windowSource = fallbackWindowSource ?? usage?.windowSource ?? null;
+  // 两个候选各有盲区：capabilities 反映「现在这个模型」，快照反映「那一轮实测」。
+  // 按来源可信度取高者——否则默认兜底 128K 会盖掉手动的 32000 或本地实测值。
+  const picked = [
+    { tokens: fallbackWindowTokens ?? null, source: fallbackWindowSource ?? null },
+    { tokens: usage?.windowTokens ?? null, source: usage?.windowSource ?? null },
+  ]
+    .filter((candidate) => candidate.tokens != null)
+    .sort(
+      (a, b) =>
+        (WINDOW_SOURCE_RANK[b.source ?? ""] ?? -1) - (WINDOW_SOURCE_RANK[a.source ?? ""] ?? -1),
+    )[0];
+  const windowTokens = picked?.tokens ?? null;
+  const windowSource = picked?.source ?? null;
   const used = current?.input_tokens ?? null;
   // 百分比一律由（已用量，当前窗口）现算：快照里的 percent 是按旧窗口算的，
   // 换了模型还沿用会把超额显示成宽松，环形圈也会画错比例。

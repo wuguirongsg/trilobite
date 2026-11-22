@@ -489,6 +489,8 @@ async def a2ui_resource(url: str, request: Request, ttl_seconds: int = 600) -> d
 async def llm_capabilities(
     provider: str | None = None,
     model: str | None = None,
+    context_window_tokens: int | None = None,
+    base_url: str | None = None,
 ) -> dict:
     settings = AgentSettings()
     resolved_provider = provider or settings.tlb_llm_provider
@@ -499,14 +501,19 @@ async def llm_capabilities(
     # 远程网关仍只读缓存，不为了一个数字让切换模型等三秒。
     from tlb_agent.core.context_probe import is_local_provider, probe_local_async
 
+    # 探测必须问「这个 provider/model 自己的」地址：对话绑定了本地运行时，
+    # 全局 base_url 可能还指着别的网关，拿它去问 /props 必然失败，最后只剩默认值。
+    endpoint = (base_url or settings.tlb_llm_base_url or "").strip() or None
     local_window = None
-    if is_local_provider(resolved_provider) and settings.tlb_llm_base_url:
-        local_window = await probe_local_async(settings.tlb_llm_base_url)
+    if is_local_provider(resolved_provider) and endpoint:
+        local_window = await probe_local_async(endpoint)
+    # 手动设置的窗口优先级最高：用户在设置里写了实际窗口，就不该再显示兜底值。
     window_tokens, window_source = resolve_context_window(
         resolved_provider,
         resolved_model,
+        manual_override=context_window_tokens,
         local_runtime_window=local_window,
-        base_url=settings.tlb_llm_base_url or None,
+        base_url=endpoint,
     )
     payload["context_window_tokens"] = window_tokens
     payload["context_window_source"] = window_source
