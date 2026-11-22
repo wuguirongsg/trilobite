@@ -3145,6 +3145,30 @@
       "plan": "docs/design/2026-11-22-graph-cognition-retention-e3b.md",
       "evidence": "docs/testing/2026-11-22-graph-cognition-retention.md",
       "note": "四方式五种子20轨迹完成，全部未整体通过，保持false。关系隔离＋全部回放通过取得/最终有效任务/保持/纠正/J7回归，唯AB共同使用最差种子修订前63.49%、后64.44%未达70%；全核心两组A/B/C保持最大退步20.83/27.08点，旧任务均衡未改善整体。111检查、100阶段19261440节点输出一致；160正式续训切点及receipt全部精确，开发32切点及20状态/曲线一致，梯度边界修复在规定切点通过。577文件证据归档；仅同规则族固定顺序，未接LLM/产品，完整E3/驻留图状态/应用未通过。"
+    },
+    {
+      "id": "feat-graph-cognition-e3c-diagnostic",
+      "priority": "P2",
+      "description": "固定E3b权重完成新开发图的组合定位与可重放诊断",
+      "acceptance": "预先冻结6种结构×2深度×32图，原/修订规则配对、五种子阶段3/4共10检查点；双oracle、hook与普通前向严格一致、权重不变、全预测独立重跑与哈希证据，报告错误位置和诊断局限。此项只验诊断工程完成，不代表组合能力通过或唯一因果机制。",
+      "depends_on": [
+        "feat-graph-cognition-j7"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md"
+    },
+    {
+      "id": "feat-graph-cognition-dependency-demo",
+      "priority": "P2",
+      "description": "只读真实Python包元数据到图计算的最小可重放实例",
+      "acceptance": "用户选定依赖兼容场景；实际读取torch/matplotlib/streamlit包直接基础依赖和Python约束，保留pip check独立回执、显式版本规则基线及五固定模型结果；证据撤销/恢复仅内存假设，单列真实样本；原快照离线重放一致，原检查点不变，报告全部错误/范围。只验实例链路，不要求神经优于规则、不等于领域学习或应用R/E/S/V准入。",
+      "depends_on": [
+        "feat-graph-cognition-j7"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md"
     }
   ]
 }

@@ -10,6 +10,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
+- [2026-11-22] [用户授权·BUILD/VERIFY] 继续图核心原计划验证并尽快形成实际应用实例；用户选择软件依赖/环境兼容性。实施E3c-D固定权重新开发诊断和真实包元数据最小链路；不改包环境、不接LLM/产品、不把演示当领域学习或应用准入。
+
 - [2026-10-27] [用户授权·implemented] 允许文件修改的用户目标恢复直接开发，不再将常规UI/Python逐文件强制提案/隔离审批；自动归档旧技术待办但保留拒绝/暂缓和停止状态。系统默认自身改进与宿主/监督保护区继续原边界。实际TUI目标续测待完整重启并单独启用，见 `docs/testing/2026-10-27-companion-user-development-writes.md`，features不变。
 - 2026-10-25按用户确认的五阶段计划交付第一阶段代码：复用R01，新增R02查询并核对C01–C04，R03补停止/修订/在途结果/重启不重放（experimental）。第一阶段进入原生短测，第二阶段R04/R05首版已交付，原生闭环待验收；旧C05/I02完整边界及真机验收仍保留false。见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
 - 伙伴三方对话与三列工作台于 2026-10-19 重新启动；2026-10-21 用户将 B 长期自主欲望提前纳入本期，覆盖此前“延期”决定。C01–C07 与新增欲望运行项并行跟踪，以 `.harness/state/features.json` 为准；设计见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`、`docs/design/2026-10-21-companion-desire-runtime.md`。
