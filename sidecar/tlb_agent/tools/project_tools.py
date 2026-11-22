@@ -580,6 +580,10 @@ def build_project_tools(
     project_id = binding.project_id
     focus_rev = focus.scope_revision if focus else 0
     max_read = 2 if model_capabilities.tier == "tiny" else (3 if model_capabilities.tier == "light" else 8)
+    # tiny 档只给「概览 → 地图（拿 id）→ 读正文」三件套，保持调用链闭环。
+    # dev_log、精确搜索与白板对 4B 是额外选择负担，而 read_project_items 的 id
+    # 只依赖 get_project_map，砍掉那两个不会断链（REQ-T1）。
+    is_tiny = model_capabilities.tier == "tiny"
 
     def _get_project_map(
         sections: list[str] | None = None,
@@ -868,25 +872,31 @@ def build_project_tools(
             func=_get_project_map,
             args_schema=_MapArgs,
         ),
-        StructuredTool.from_function(
-            name="search_dev_log",
-            description=(
-                "检索绑定项目的开发日志（append-only）：类型决策/约束/运行摘要/被拒方案/里程碑，"
-                "可按 type/关键词过滤、keyset 分页。用于按需回读历史决策与约束，避免重复讨论。"
-            ),
-            func=_search_dev_log,
-            args_schema=_DevLogSearchArgs,
-        ),
-        StructuredTool.from_function(
-            name="search_project_items",
-            description=(
-                "在绑定项目内按标题/编号/标签/状态搜索需求、任务、材料或白板。"
-                "只返回元数据（含 id）；读取正文请用 read_project_items（绑定项目内可按需读取）。"
-            ),
-            func=_search_project_items,
-            args_schema=_SearchArgs,
-        ),
     ]
+
+    if not is_tiny:
+        tools.append(
+            StructuredTool.from_function(
+                name="search_dev_log",
+                description=(
+                    "检索绑定项目的开发日志（append-only）：类型决策/约束/运行摘要/被拒方案/里程碑，"
+                    "可按 type/关键词过滤、keyset 分页。用于按需回读历史决策与约束，避免重复讨论。"
+                ),
+                func=_search_dev_log,
+                args_schema=_DevLogSearchArgs,
+            )
+        )
+        tools.append(
+            StructuredTool.from_function(
+                name="search_project_items",
+                description=(
+                    "在绑定项目内按标题/编号/标签/状态搜索需求、任务、材料或白板。"
+                    "只返回元数据（含 id）；读取正文请用 read_project_items（绑定项目内可按需读取）。"
+                ),
+                func=_search_project_items,
+                args_schema=_SearchArgs,
+            )
+        )
 
     if model_capabilities.allow_read:
         tools.append(
@@ -901,17 +911,18 @@ def build_project_tools(
                 args_schema=_ReadArgs,
             )
         )
-        tools.append(
-            StructuredTool.from_function(
-                name="get_project_whiteboard_flow",
-                description=(
-                    "读取已保存白板的语义流程（lanes/nodes/edges）。"
-                    "不是前端未保存的 live 图；上下文节点可含 description。"
-                ),
-                func=_get_project_whiteboard_flow,
-                args_schema=_WhiteboardArgs,
+        if not is_tiny:
+            tools.append(
+                StructuredTool.from_function(
+                    name="get_project_whiteboard_flow",
+                    description=(
+                        "读取已保存白板的语义流程（lanes/nodes/edges）。"
+                        "不是前端未保存的 live 图；上下文节点可含 description。"
+                    ),
+                    func=_get_project_whiteboard_flow,
+                    args_schema=_WhiteboardArgs,
+                )
             )
-        )
 
     if model_capabilities.allow_delegated_write:
         def _update_assigned_task_status(

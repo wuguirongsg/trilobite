@@ -8,23 +8,25 @@ def _tool_names(tools: list) -> set[str]:
     return {tool.name for tool in tools}
 
 
-def test_light_tools_only_include_z3_after_high_confidence_preload():
+def test_light_tools_never_include_z3():
+    """light 档不再装配求解包：命中 logic 时由系统提示给出降级说明（REQ-T2）。"""
     without_logic = _tool_names(research_agent._build_light_tools())
     with_logic = _tool_names(
         research_agent._build_light_tools(loaded_pack_ids={"logic"})
     )
 
-    assert "solve_with_z3" not in without_logic
-    assert "start_z3_job" not in without_logic
-    for expected in ("solve_with_z3", "start_z3_job", "check_job", "kill_job"):
-        assert expected in with_logic
+    for names in (without_logic, with_logic):
+        for excluded in ("solve_with_z3", "start_z3_job", "check_job", "kill_job"):
+            assert excluded not in names
 
 
 def test_request_start_preloads_logic_by_model_tier():
     prompt = "三个人分别只能参加一个会议，甲不能和乙同场，怎么安排？"
 
     assert research_agent._preloaded_pack_ids_for_tier(prompt, "full") == {"logic"}
-    assert research_agent._preloaded_pack_ids_for_tier(prompt, "light") == {"logic"}
+    # light 档不再预加载 logic：装配器已不提供 Z3，预加载只会让 pack 状态与实际
+    # 工具面不一致（REQ-T2）。
+    assert research_agent._preloaded_pack_ids_for_tier(prompt, "light") == set()
     assert research_agent._preloaded_pack_ids_for_tier(prompt, "tiny") == set()
     assert research_agent._preloaded_pack_ids_for_tier(
         "比较两个产品方案的优缺点",

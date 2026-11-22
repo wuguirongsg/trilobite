@@ -351,9 +351,11 @@ _LOCAL_TOOL_SELECTION_TOKENS = {
 _TINY_TIER_POLICY = """\
 ## Tiny 档执行策略
 
-- 优先直接回答，只在确有必要时调用一个最相关的工具。
-- 工作区搜索使用 search_files；读取使用 read_file（默认按行分页，offset 为 1 基起始行），并检查 has_more/next_line。
-- 只有用户明确要求创建文件时才使用 write_file。当前档位不提供编辑、Shell、计划或复杂专项能力；不要声称已经执行不可用操作。
+- 优先直接回答，只在确有必要时调用工具。
+- 当前档位只有这些工具：get_current_time、list_dir、search_files、read_file、write_file、edit_file、web_search。Shell、Python、计划、深度分析、技能与工具包在本档位不存在；不要声称已经执行或即将执行这些能力。
+- 查未知结构先 list_dir，再 search_files 定位关键词，最后 read_file 读取（默认按行分页，offset 为 1 基起始行，检查 has_more/next_line）。
+- 新建文件用 write_file；修改已有文件用 edit_file（mode=str_replace，配 old_str/new_str），不要用 write_file 整篇覆盖。
+- 需要当下外部信息时用 web_search；它返回的是摘要，不要据此编造原文细节。
 - 工具失败时说明限制，不循环重试。
 """
 
@@ -371,7 +373,8 @@ _LIGHT_TIER_POLICY = """\
 - 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时用 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str）。修改前先读取相关内容，长文件按行分段处理（offset 为 1 基行号）；**禁止用 shell 修改工作区文件**。
-- 需要运行系统命令或外部程序时用 shell_exec（本次运行的工作区内）或 shell_exec_global（任意目录）；只读命令免授权。python_repl 只做计算，不要用它代替命令行。
+- 需要运行系统命令时用 shell_exec（cwd 限制在本次运行的工作区内）；只读命令免授权，破坏性命令或写项目外路径会触发审批。python_repl 只做计算，会按代码内容触发审批，不要用它代替命令行。
+- 当前档位没有 shell_exec_global、没有专项求解包；需要工作区之外的路径或形式化求解时，说明原因并建议用户切换到 14B+ 模型，不要声称已完成。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
 """
 
@@ -384,8 +387,13 @@ _LIGHT_SYSTEM_PROMPT = "\n\n".join(
 )
 
 
+# tiny 档（< 7B）：工具数保持在一只手数得清的范围内，但必须构成闭环
+# 「浏览 → 检索 → 读取 → 新建/局部修改 → 联网」。只有 write_file 而没有
+# edit_file 时模型会整篇重写从而丢内容；只有 search_files 而没有 list_dir
+# 时它必须先猜中关键词才可能命中（REQ-T1）。
 _TINY_TOOL_NAMES = frozenset({
-    "get_current_time", "search_files", "read_file", "write_file",
+    "get_current_time", "list_dir", "search_files", "read_file",
+    "write_file", "edit_file", "web_search",
 })
 
 _LIGHT_TOOL_NAMES = frozenset({
@@ -394,10 +402,12 @@ _LIGHT_TOOL_NAMES = frozenset({
     "write_file", "edit_file", "web_search",
     # 应用控制只在 full 档装配，低档位不再列这些名字（REQ-235）。
     "read_image",
-    "capture_screen", "inspect_screen",
-    "capture_camera", "inspect_camera",
+    # 屏幕/摄像头已迁到按需包（tool_packs: browser / capture）。低档位既没有
+    # load_tool_pack 可以中途加载，装配池里也没有 capture 包，因此这些名字
+    # 曾经永远取不到——保留只会让代码读起来像具备该能力（REQ-T2）。
     "shell_exec", "python_repl",
-    "solve_with_z3", "start_z3_job", "check_job", "kill_job",
+    # Z3 求解包不再装配：它要求模型自己写对求解代码，7–14B 档失败后很难自查；
+    # 命中 logic 需求时改由系统提示给出能力降级说明（REQ-T2）。
 })
 _CODE_VERIFY_GUIDANCE = """\
 【代码任务验证与诚实完成】
@@ -1521,7 +1531,7 @@ def _build_tools(
 
 
 def _build_tiny_tools(conversation_id: str | None = None) -> list:
-    """Tiny 档工具集（< 7B），只保留最基本的笔记读写。"""
+    """Tiny 档工具集（< 7B）：浏览、检索、读取、新建、局部编辑与联网的最小闭环。"""
     from tlb_agent.tools.project_tools import append_project_tools
 
     from tlb_agent.tools.goal_work import build_goal_work_tools
@@ -1533,15 +1543,17 @@ def _build_light_tools(
     conversation_id: str | None = None,
     loaded_pack_ids: set[str] | list[str] | None = None,
 ) -> list:
-    """Light 档工具集：核心能力 + 高置信预加载的 logic 工具。"""
+    """Light 档工具集：核心文件与联网能力，不装配专项求解器。
+
+    loaded_pack_ids 仅为兼容既有调用点保留：7–14B 档不再装配 Z3 等求解包——
+    它们要求模型自己写出正确的求解代码，light 档成功率低且失败后难以自查。
+    命中 logic 需求时改由系统提示给出能力降级说明（与 tiny 档一致，REQ-T2）。
+    """
+    _ = loaded_pack_ids
     from tlb_agent.tools.project_tools import append_project_tools
 
-    pack_ids = [
-        pack_id for pack_id in (loaded_pack_ids or [])
-        if pack_id == "logic"
-    ]
-    pool = _BASE_TOOLS + ALWAYS_ON_EXTRA + tools_for_packs(pack_ids, tier="light")
     from tlb_agent.tools.goal_work import build_goal_work_tools
+    pool = _BASE_TOOLS + ALWAYS_ON_EXTRA
     tools = [t for t in pool if t.name in _LIGHT_TOOL_NAMES] + build_goal_work_tools(conversation_id)
     return append_project_tools(tools, session_id=conversation_id, tier="light")
 
@@ -1604,8 +1616,8 @@ def _preloaded_pack_ids_for_tier(user_text: str, tier: str) -> set[str]:
             ordered += [pid for pid in matched if pid not in ordered]
             return set(ordered[:3])
         return set(matched[:2])
-    if tier == "light" and "logic" in matched:
-        return {"logic"}
+    # light 档不再预加载 logic：装配器已不提供 Z3（REQ-T2）。若在这里预加载，
+    # pack 状态会标记为已加载而工具面里没有对应工具，正是「设计 5.4」要避免的误导。
     return set()
 
 
@@ -3023,6 +3035,11 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         tools = _build_light_tools(req.session_id, pack_state["loaded_ids"])
         max_rounds = _LIGHT_MAX_TOOL_ROUNDS
         system_prompt = _LIGHT_SYSTEM_PROMPT
+        if "logic" in matched_pack_ids:
+            system_prompt += (
+                "\n\n【能力降级】当前 light 模型档位不提供 Z3 工具。"
+                "不得声称已完成形式化验证；可以解释问题并建议切换到 14B+ 模型后重试。"
+            )
         use_compress = False
     else:
         # tools 将在 request_inference 计算后构建，此处先占位

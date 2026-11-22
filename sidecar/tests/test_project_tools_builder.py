@@ -156,7 +156,8 @@ def test_bound_session_gets_readonly_and_proposal_tools():
     assert "get_project_change_status" not in names
 
 
-def test_tiny_bound_gets_map_search_read():
+def test_tiny_bound_keeps_only_closed_loop_triplet():
+    """tiny 档只给「概览 → 地图（拿 id）→ 读正文」，砍掉不参与该链路的工具（REQ-T1）。"""
     binding = ConversationProjectBinding(vault_id="v1", project_id="p1")
     tools = build_project_tools(
         binding,
@@ -168,10 +169,7 @@ def test_tiny_bound_gets_map_search_read():
     assert names == {
         "get_project_workspace_summary",
         "get_project_map",
-        "search_dev_log",
-        "search_project_items",
         "read_project_items",
-        "get_project_whiteboard_flow",
     }
 
 

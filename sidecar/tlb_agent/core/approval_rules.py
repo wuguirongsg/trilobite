@@ -94,6 +94,24 @@ _PYTHON_CRITICAL: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"open\s*\([^)]*f?['\"](?:/|~/|\$HOME)[^'\"]*['\"]\s*,\s*['\"][wax]"),
         "写项目外绝对路径",
     ),
+    (
+        re.compile(
+            r"Path\s*\(\s*f?['\"](?:/|~/|\$HOME)[^'\"]*['\"]\s*\)\s*\.\s*"
+            r"(?:write_text|write_bytes|touch|mkdir|unlink|rmdir)\b"
+        ),
+        "写或删项目外绝对路径",
+    ),
+    (
+        re.compile(
+            r"(?:\.to_(?:csv|excel|parquet|json|pickle|feather)\s*\(|savefig\s*\()\s*"
+            r"f?['\"](?:/|~/|\$HOME)"
+        ),
+        "写项目外绝对路径",
+    ),
+    (
+        re.compile(r"(?:id_rsa|id_ed25519|\.ssh/|\.aws/credentials|\.env\b|Keychain)"),
+        "读取凭据或密钥文件",
+    ),
 )
 
 _HTTP_METHOD = re.compile(r"(?:-X|--request)\s+([A-Za-z]+)", re.I)
