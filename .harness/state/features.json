@@ -3154,9 +3154,11 @@
       "depends_on": [
         "feat-graph-cognition-j7"
       ],
-      "passes": false,
+      "passes": true,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md"
+      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md",
+      "evidence": "docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md",
+      "note": "固定10权重、384新开发世界/768配对记录/11520查询，双oracle及hook输出一致，552960节点输出独立重跑精确；10权重/577父档案文件不变。974目标错误中637次其余祖先读出正确，深层B已有不足；机制inconclusive，不代表组合修复通过。117检查、196文件完整归档，E3b与R/E/S/V保持。"
     },
     {
       "id": "feat-graph-cognition-dependency-demo",
@@ -3166,9 +3168,11 @@
       "depends_on": [
         "feat-graph-cognition-j7"
       ],
-      "passes": false,
+      "passes": true,
       "implementation_status": "experimental",
-      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md"
+      "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md",
+      "evidence": "docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md",
+      "note": "真实实验环境三软件包、9/11/20事实，五模型观察15/15与规则一致，假设证据分支30/30，实际Streamlit/rich冲突与pip check一致；快照离线重放精确。只验真实输入链路，非盲测/非15独立任务/非领域训练，不认证传递依赖或运行ABI，不证明神经必要性或应用准入。"
     }
   ]
 }

@@ -1,3 +1,5 @@
+**本轮交付（2026-11-22 BUILD/VERIFY·experimental，0.4.117→0.4.118）**：E3c-D固定权重新开发图诊断和用户选择的只读真实依赖实例已交付；117检查、552960节点独立重跑与真实环境快照重放一致。仅两项工程验收完成，领域学习/组合修复/R/E/S/V未通过，详见`docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md`及features。
+
 **本次授权（2026-11-22 BUILD/VERIFY·experimental）**：继续E3c-D固定权重新开发图定位，并按用户选择完成软件依赖/环境兼容性真实输入最小实例。两项先冻结协议，分别验诊断工程与只读可重放链路；不代表E3b组合、领域学习或R/E/S/V通过。见`docs/design/2026-11-22-graph-cognition-diagnostic-demo.md`。
 
 # 当前阶段目标

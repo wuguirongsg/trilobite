@@ -1,3 +1,5 @@
+[2026-11-22 21:43] DONE BUILD/VERIFY experimental 0.4.117→0.4.118。E3c-D固定10检查点/384新开发图/11520查询，552960输出独立重跑一致；深层B已有不足，974目标错中637次其他祖先读出正确，机制未定。真实依赖三包五模型一致，发现Streamlit/rich冲突，快照精确重放；117检查、196文件归档。仅诊断/演示链路features true，E3b与R/E/S/V保持，无训练/LLM/产品/包修改。 → sessions/2026-11-22-2143.md；../../docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md
+
 [2026-11-22 20:42] DESIGN 后续研究路线proposed：E3c-D固定权重组合诊断→单项修复/新冻结验证；同步准备窄领域任务和强基线→时序持续学习价值→原R/E/S/V，保留无增益停止条件。校正手册R/J7与E/优化步恢复的状态区别；无新训练/资料导入/features/版本变化。 → ../../docs/design/2026-11-22-graph-cognition-next-stage.md
 
 [2026-11-22 20:31] DISCOVER/DESIGN 用户强调领域专有经验的实时持续学习价值；补充可证伪假设、同资料同反馈的冻结LLM检索/常规工具/学习模块对照、真实标签/时间隔离与成本/更新延迟。E3b仅受控子证据且组合未过，未声明优势或首创；无导入/训练/代码/features/版本变化。 → ../../docs/design/2026-11-20-graph-cognition-continual-learning.md
