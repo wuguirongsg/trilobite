@@ -23,6 +23,32 @@ use crate::runtime_hardware::{probe_hardware, recommended_context_tokens};
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_RECENT_LOGS: usize = 40;
+/// 物理内存低于该值时按「紧张」处理：量化 KV cache 并压低 prompt cache 上限。
+const TIGHT_MEMORY_THRESHOLD: u64 = 24 * 1024 * 1024 * 1024;
+
+/// 本地服务的偏好监听端口。
+///
+/// 原先一律用 `--port 0` 让子进程随机绑定，于是每次重启端口都变，会话绑定或
+/// 外部客户端里缓存的地址必然失效（表现为 Connection error）。这里按模型 id
+/// 散列出一个稳定端口并先探测可用性，冲突则顺延；全不可用才退回 0。
+fn preferred_port(model_id: &str) -> u16 {
+    const BASE: u16 = 17_000;
+    const SPAN: u16 = 1_000;
+    let mut hash: u32 = 2_166_136_261;
+    for byte in model_id.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    let base = BASE + (hash % u32::from(SPAN)) as u16;
+    for offset in 0..20u16 {
+        let candidate = base.saturating_add(offset);
+        // 探到即返回，监听器随作用域结束释放；极小的竞争窗口由启动超时兜住。
+        if std::net::TcpListener::bind(("127.0.0.1", candidate)).is_ok() {
+            return candidate;
+        }
+    }
+    0
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -177,7 +203,8 @@ impl LocalAiSupervisor {
             return Err(format!("artifact {model_id} 不是本地 GGUF 模型"));
         }
         let model_metadata = model.model.as_ref().ok_or("本地模型缺少上下文元数据")?;
-        let default_context = recommended_context_tokens(&model, &probe_hardware(app_data_dir))
+        let hardware = probe_hardware(app_data_dir);
+        let default_context = recommended_context_tokens(&model, &hardware)
             .unwrap_or(model_metadata.default_context_tokens);
         let context_tokens = requested_context_tokens.unwrap_or(default_context);
         if context_tokens < 1024 || context_tokens > model_metadata.max_context_tokens {
@@ -194,12 +221,13 @@ impl LocalAiSupervisor {
         let log_path = log_path(app_data_dir, &model.id);
         let (stdout, stderr) = open_log_streams(&log_path)?;
 
+        let port_hint = preferred_port(&model.id);
         let mut command = Command::new(&runtime);
         command
             .arg("--host")
             .arg("127.0.0.1")
             .arg("--port")
-            .arg("0")
+            .arg(port_hint.to_string())
             .arg("--model")
             .arg(&model_path)
             .arg("--alias")
@@ -211,6 +239,27 @@ impl LocalAiSupervisor {
             .stdout(Stdio::from(stdout))
             .stderr(Stdio::from(stderr))
             .kill_on_drop(true);
+
+        // 内存预算：32K 上下文的 fp16 KV cache 约占 4.7GB，再叠加 llama-server
+        // 默认 8GB 的 prompt cache 上限，16GB 机器会把模型权重页挤进 swap——实测
+        // swap 用到 8.1GB、llama-server RSS 只剩 297MB、生成跌到 20 tok/s。
+        // 内存不宽裕时改用 q8_0 的 KV cache（省一半、质量近乎无损）并压低
+        // prompt cache 上限，把内存还给权重本身。
+        let tight_memory = hardware
+            .total_memory_bytes
+            .map(|total| total < TIGHT_MEMORY_THRESHOLD)
+            .unwrap_or(true);
+        // 量化 KV cache 需要 Flash Attention；显式打开，避免依赖各版本默认值。
+        command.arg("--flash-attn").arg("on");
+        if tight_memory {
+            command
+                .arg("--cache-type-k")
+                .arg("q8_0")
+                .arg("--cache-type-v")
+                .arg("q8_0")
+                .arg("--cache-ram")
+                .arg("2048");
+        }
         if let Some(template) = chat_template_override(&model.id) {
             command.arg("--chat-template").arg(template);
         }
@@ -231,8 +280,8 @@ impl LocalAiSupervisor {
             };
         }
 
-        // 子进程自行绑定 127.0.0.1:0，并从其自身日志回报实际端口，避免 host 侧
-        // “探测后释放再绑定”的竞争窗口。
+        // 端口优先用 preferred_port 的稳定值；实际端口始终以子进程日志回报为准，
+        // 不在此处推测——日志才是权威来源。
         self.append_log("正在等待本地 AI 服务上报端口…").await;
         let port = match await_reported_port(&log_path, START_TIMEOUT).await {
             Ok(port) => port,
@@ -485,6 +534,25 @@ mod tests {
     #[test]
     fn model_alias_is_not_a_disk_path() {
         assert_eq!(model_alias("demo-4b-q4"), "tlb-demo-4b-q4");
+    }
+
+    #[test]
+    fn preferred_port_is_stable_and_stays_in_its_own_range() {
+        // 0 表示探测全失败、退回系统分配；否则必须落在偏好的高位端口段内，
+        // 避免和系统临时端口段（约 49152 起）抢位。
+        for model in ["qwen3-5-4b-q4km", "gemma3-4b-q4km", "qwen3-8b-q4km"] {
+            let port = preferred_port(model);
+            assert!(
+                port == 0 || (17_000..=18_019).contains(&port),
+                "{model} 得到意外端口 {port}"
+            );
+        }
+        // 同一模型重复调用必须得到同一端口，否则会话绑定与外部客户端缓存的
+        // 地址会随重启失效（Connection error 的直接来源）。探测到占用时会顺延，
+        // 故这两个调用必须排在本测试内部、不被并发探测打断。
+        let first = preferred_port("qwen3-5-4b-q4km");
+        let second = preferred_port("qwen3-5-4b-q4km");
+        assert_eq!(first, second, "同一模型应得到稳定端口");
     }
 
     #[test]
