@@ -94,3 +94,27 @@ def test_skipped_or_failed_compression_preserves_original(long_history):
     assert result is messages
     assert result == snapshot
     assert llm.ainvoke.await_count == int(long_history)
+
+
+def test_compression_aligns_tail_with_parallel_tool_batch():
+    messages = history()[:31]
+    messages += [
+        AIMessage(content="", tool_calls=[{"id": f"c{i}", "name": "read_file", "args": {}}
+                                         for i in range(3)]),
+        *[ToolMessage(content="old evidence", tool_call_id=f"c{i}") for i in range(3)],
+        HumanMessage(content="next question"), AIMessage(content="answer"),
+        HumanMessage(content="current"), AIMessage(content="last answer"),
+        HumanMessage(content="continue"),
+    ]
+    # Force summary with a tail boundary in the middle of the parallel results.
+    messages[3] = HumanMessage(content="x" * 120_000)
+    llm = AsyncMock()
+    llm.ainvoke.return_value = AIMessage(content="Earlier findings")
+
+    compressed, changed = asyncio.run(agent._maybe_compress(messages, llm))
+
+    assert changed
+    calls = {c["id"] for m in compressed if isinstance(m, AIMessage) for c in m.tool_calls}
+    results = {m.tool_call_id for m in compressed if isinstance(m, ToolMessage)}
+    assert calls == results == {"c0", "c1", "c2"}
+    assert compressed[-2:] == messages[-2:]

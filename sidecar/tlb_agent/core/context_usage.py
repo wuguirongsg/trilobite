@@ -131,16 +131,32 @@ def _token_estimate(value: Any) -> int:
 
 
 def estimate_prompt_tokens(messages: list[Any], tools: list[Any] | None = None) -> int:
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
     total = 0
     for message in messages:
         total += _token_estimate(getattr(message, "content", message)) + 4
+        extra = dict(getattr(message, "additional_kwargs", None) or {})
+        calls = getattr(message, "tool_calls", None)
+        if calls:
+            extra["tool_calls"] = calls
+        if extra:
+            total += _token_estimate(extra)
     for tool in tools or []:
-        schema = getattr(tool, "args_schema", None)
         try:
-            raw_schema = schema.model_json_schema() if schema is not None else {}
+            raw_tool = convert_to_openai_tool(tool)
         except Exception:  # a third-party tool schema must not break chat
-            raw_schema = str(schema or "")
-        total += _token_estimate({"name": getattr(tool, "name", ""), "parameters": raw_schema})
+            schema = getattr(tool, "args_schema", None)
+            try:
+                raw_schema = schema.model_json_schema() if schema is not None else {}
+            except Exception:
+                raw_schema = str(schema or "")
+            raw_tool = {
+                "name": getattr(tool, "name", ""),
+                "description": getattr(tool, "description", ""),
+                "parameters": raw_schema,
+            }
+        total += _token_estimate(raw_tool)
     return total + 8
 
 

@@ -2130,10 +2130,37 @@ def _total_chars(messages: list) -> int:
     return sum(len(_content_str(m.content)) for m in messages)
 
 
+def _message_groups(messages: list) -> list[list]:
+    """Keep each assistant tool-call batch and all its results indivisible."""
+    groups: list[list] = []
+    pending: set[str] = set()
+    for message in messages:
+        if isinstance(message, ToolMessage):
+            if message.tool_call_id not in pending:
+                raise ValueError("上下文中的工具结果缺少对应调用，已停止发送，请重新发起本轮请求。")
+            groups[-1].append(message)
+            pending.remove(message.tool_call_id)
+            continue
+        if pending:
+            raise ValueError("上下文中的工具调用缺少完整结果，已停止发送，请重新发起本轮请求。")
+        if (isinstance(message, AIMessage) and not message.tool_calls and groups
+                and len(groups[-1]) == 1 and isinstance(groups[-1][0], HumanMessage)):
+            groups[-1].append(message)
+            continue
+        groups.append([message])
+        if isinstance(message, AIMessage) and message.tool_calls:
+            pending = {call["id"] for call in message.tool_calls}
+            if not all(pending) or len(pending) != len(message.tool_calls):
+                raise ValueError("上下文中的工具调用标识无效，已停止发送。")
+    if pending:
+        raise ValueError("上下文中的工具调用缺少完整结果，已停止发送，请重新发起本轮请求。")
+    return groups
+
+
 async def _maybe_compress(messages: list, llm, window_tokens: int | None = None) -> tuple[list, bool]:
     """如果历史超阈值，将中间消息用 LLM 压缩为摘要节点。
 
-    messages[0] 是 SystemMessage（系统提示），不参与压缩计数。
+    messages[0] 是 SystemMessage（系统提示），保留原文；字符预算计入全部消息。
     阈值按**有效窗口**换算：本地 8k 模型会在大约 12.6k 字符时就压缩，
     而不是等到固定的 120k（那时请求早就被服务端拒绝了）。
     返回 (新消息列表, 是否发生了压缩)。
@@ -2143,9 +2170,20 @@ async def _maybe_compress(messages: list, llm, window_tokens: int | None = None)
     if len(history) <= _MAX_HISTORY_MSGS and _total_chars(messages) <= char_budget:
         return messages, False
 
-    head = history[:2]
-    tail = history[-_KEEP_RECENT:]
-    middle = history[2:-_KEEP_RECENT]
+    groups = _message_groups(history)
+    boundaries = [0]
+    for group in groups:
+        boundaries.append(boundaries[-1] + len(group))
+    head_end = next((n for n in boundaries if n >= 2), len(history))
+    current_user = next(
+        (i for i in range(len(history) - 1, -1, -1) if isinstance(history[i], HumanMessage)),
+        len(history),
+    )
+    tail_target = min(max(0, len(history) - _KEEP_RECENT), current_user)
+    tail_start = max(n for n in boundaries if n <= tail_target)
+    head = history[:head_end]
+    tail = history[tail_start:]
+    middle = history[head_end:tail_start]
     if not middle:
         return messages, False
 
@@ -2354,76 +2392,106 @@ def _normalize_system_messages(messages: list) -> list:
     return [SystemMessage(content=merged), *rest]
 
 
-def _truncate_tool_result(text: str) -> str:
+def _truncate_tool_result(text: str, max_chars: int = 8_000) -> str:
     """工具结果头尾保留、中间省略：留住结构字段，又不把整轮 prompt 撑爆。"""
-    if len(text) <= _MAX_TOOL_RESULT_CHARS:
+    if len(text) <= max_chars:
         return text
-    head = text[:_TOOL_RESULT_HEAD_CHARS]
-    tail = text[-_TOOL_RESULT_TAIL_CHARS:]
-    omitted = len(text) - len(head) - len(tail)
-    return (
-        f"{head}\n…[工具结果过长，已省略中间 {omitted} 字符；"
+    marker = (
+        f"\n…[工具结果过长，原文共 {len(text)} 字符；已省略中间内容，"
         "需要细节请缩小范围或分页重试]…\n"
-        f"{tail}"
     )
+    keep = max_chars - len(marker)
+    head = min(_TOOL_RESULT_HEAD_CHARS, keep * 3 // 4)
+    tail = min(_TOOL_RESULT_TAIL_CHARS, keep - head)
+    return text[:head] + marker + (text[-tail:] if tail else "")
 
 
 def _fit_messages_to_window(
     messages: list,
     window_tokens: int | None,
     tools: list | None = None,
+    *,
+    current_user: HumanMessage | None = None,
+    max_output_tokens: int | None = None,
 ) -> tuple[list, bool]:
-    """就地压缩超出有效窗口的 prompt：先截断工具结果，再从最旧的历史丢弃。
+    """Fit a prompt without cutting instructions, the request or tool-call pairs.
 
-    发送前的最后一道保险。本地小窗口模型（8k）或窗口探测不准时，一次大工具
-    结果就足以让整轮请求被服务端拒绝；宁可丢掉细节，也要让这一轮能跑完。
+    Work on copies and mutate the caller's list only after success. If mandatory
+    content cannot fit, fail before invoking the provider instead of losing it.
     """
+    groups = _message_groups(messages)
+    if current_user is not None and not any(m is current_user for m in messages):
+        raise ValueError("当前用户请求已不在执行上下文中，已停止发送，请重新发起本轮请求。")
     if not window_tokens:
         return messages, False
-    budget = max(1_024, int(window_tokens * _SEND_WINDOW_RATIO))
+    budget = min(
+        int(window_tokens * _SEND_WINDOW_RATIO),
+        window_tokens - (max_output_tokens or 0),
+    )
+    if budget <= 0:
+        raise ValueError("输出额度已占满模型上下文窗口，请降低最大输出 tokens 或选择更大窗口的模型。")
     if estimate_prompt_tokens(messages, tools) <= budget:
         return messages, False
 
-    changed = False
-    for index, message in enumerate(messages):
-        if not isinstance(message, ToolMessage):
-            continue
-        text = _content_str(message.content)
-        trimmed = _truncate_tool_result(text)
-        if trimmed != text:
-            messages[index] = ToolMessage(
-                content=trimmed, tool_call_id=message.tool_call_id
-            )
-            changed = True
-    if estimate_prompt_tokens(messages, tools) <= budget:
-        return messages, changed
+    if current_user is None:
+        current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    current_index = next(
+        (i for i, group in enumerate(groups) if any(m is current_user for m in group)),
+        len(groups),
+    )
+    latest_tool = next(
+        (i for i in range(len(groups) - 1, -1, -1)
+         if isinstance(groups[i][0], AIMessage) and groups[i][0].tool_calls),
+        -1,
+    )
+    protected = {
+        i for i, group in enumerate(groups)
+        if i == len(groups) - 1 or (i == latest_tool and i >= current_index)
+        or any(isinstance(m, SystemMessage) for m in group)
+        or (i >= current_index and any(isinstance(m, HumanMessage) for m in group))
+    }
 
-    # 仍然超窗：保留 system 与最近的消息，丢掉中间历史。条数少但单条巨大时也要
-    # 继续缩——「3 条消息 + 一条 300KB 工具结果」同样会超，不能只看条数。
-    history = messages[1:]
-    head = history[:2]
-    tail = history[-_KEEP_RECENT:]
-    while (
-        len(tail) > 1
-        and estimate_prompt_tokens([messages[0], *head, *tail], tools) > budget
-    ):
-        tail = tail[1:]
-        changed = True
-    candidate = [messages[0], *head, *tail]
-    if estimate_prompt_tokens(candidate, tools) > budget:
-        last = tail[-1] if tail else None
-        candidate = [messages[0], last] if last is not None else [messages[0]]
-    if (
-        estimate_prompt_tokens(candidate, tools) > budget
-        and isinstance(candidate[0], SystemMessage)
-    ):
-        # 系统提示本身超预算：截断也要让这一轮发得出去，并明示被截断。
-        limit = max(2_000, int(budget * 1.2))
-        text = _content_str(candidate[0].content)
-        if len(text) > limit:
-            candidate[0] = SystemMessage(
-                content=text[:limit] + "\n…[系统提示超出本模型窗口，已截断]…"
+    candidate = list(messages)
+    for index, message in enumerate(candidate):
+        if (isinstance(message, ToolMessage) and isinstance(message.content, str)
+                and len(message.content) > _MAX_TOOL_RESULT_CHARS):
+            candidate[index] = message.model_copy(update={"content": _truncate_tool_result(message.content)})
+    working = candidate
+    # Groups refer to original messages, so remove by original indices. Preserve
+    # the first exchange when possible, but prefer the current request over it.
+    removed: set[int] = set()
+    starts: list[int] = []
+    offset = 0
+    for group in groups:
+        starts.append(offset)
+        offset += len(group)
+    history_start = 1 if messages and isinstance(messages[0], SystemMessage) else 0
+    removable = [i for i in range(len(groups)) if i not in protected]
+    removable.sort(key=lambda i: starts[i] < history_start + 2)
+    for i in removable:
+        if estimate_prompt_tokens(candidate, tools) <= budget:
+            break
+        removed.update(range(starts[i], starts[i] + len(groups[i])))
+        candidate = [m for j, m in enumerate(working) if j not in removed]
+
+    # A single recent result may still exceed a small window. Reduce only result
+    # text further, preserving its metadata, call ID and the assistant arguments.
+    while estimate_prompt_tokens(candidate, tools) > budget:
+        trimmable = [
+            (i, m) for i, m in enumerate(candidate)
+            if isinstance(m, ToolMessage) and isinstance(m.content, str) and len(m.content) > 256
+        ]
+        if not trimmable:
+            estimate = estimate_prompt_tokens(candidate, tools)
+            raise ValueError(
+                f"当前请求、系统指令及必要工具上下文约需 {estimate} tokens，"
+                f"超过输入预算 {budget}（模型窗口 {window_tokens}）。"
+                "已停止发送；请缩小输入或工具范围、降低输出额度，或选择更大窗口的模型。"
             )
+        index, message = max(trimmable, key=lambda item: len(item[1].content))
+        candidate[index] = message.model_copy(update={
+            "content": _truncate_tool_result(message.content, max(256, len(message.content) // 2))
+        })
     messages[:] = candidate
     return messages, True
 
@@ -3259,6 +3327,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             messages.append(await _build_user_message_for_chat(msg, settings))
         else:
             messages.append(_assistant_from_history(msg))
+    # Later runtime hints also use HumanMessage; retain the actual request object.
+    current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
 
     probe_base_url, probe_api_key = _context_probe_target(settings)
     window_tokens, window_source = await resolve_context_window_async(
@@ -3269,13 +3339,23 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     )
     context_usage = ContextUsageTracker(window_tokens, window_source=window_source)
 
+    def _fit_call_messages(call_messages, call_tools=None, model=llm):
+        output_tokens = request_inference.max_output_tokens
+        for name in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
+            value = getattr(model, name, None)
+            if isinstance(value, int) and value > 0:
+                output_tokens = value
+                break
+        return _fit_messages_to_window(
+            call_messages, window_tokens, call_tools,
+            current_user=current_user, max_output_tokens=output_tokens,
+        )
+
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
         """Translate internal stream events and attach an accounting snapshot."""
         # 发送前按有效窗口做最后一次裁剪：工具结果先截断，再从最旧历史丢。
         # 处处在 events 惰性求值之前就地改列表，下游读到的就是裁剪后的内容。
-        call_messages, _trimmed = _fit_messages_to_window(
-            call_messages, window_tokens, call_tools
-        )
+        call_messages, _trimmed = _fit_call_messages(call_messages, call_tools)
         yield _sse(context_usage.begin(phase, call_messages, call_tools))
         async for event in events:
             if event["type"] == "__usage__":
@@ -3389,13 +3469,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             # 工具轮同样要按窗口裁剪：工具结果常常比整段历史大一个数量级
             # （实测 get_project_map 一次 336KB ≈ 174k token），只在 final_answer
             # 前裁会漏掉真正把请求撑爆的那一轮。
-            messages, _trimmed = _fit_messages_to_window(messages, window_tokens, tools)
+            messages, _trimmed = _fit_call_messages(messages, tools, tool_llm)
             if _trimmed:
                 yield _sse({
                     "type": "reflection",
                     "kind": "invariant",
                     "code": "CONTEXT_TRIMMED",
-                    "content": "工具结果超出当前模型的上下文窗口，已按预算截断后继续。",
+                    "content": "上下文接近模型窗口，已缩短工具结果或移除较旧历史；当前请求与工具调用配对已保留。",
                 })
             yield _sse(context_usage.begin("tool_selection", messages, tools))
             async for event in _astream_message_with_thought(llm_with_tools, messages):
@@ -3534,6 +3614,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         "不要把思考过程或尚未执行的工具调用写成结果，"
                         "需要工具证据而未取得时如实说明。"
                     ))]
+                if not (final_preview and not had_invariant_fix):
+                    _fit_call_messages(final_messages)
                 if final_preview and not had_invariant_fix:
                     yield _sse({"type": "token", "content": final_preview})
                 elif _should_use_ollama_thinking(final_inference):
@@ -3995,6 +4077,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             "请用一段简洁中文如实说明：已完成了什么、还剩什么。"
             "不要要求用户输入任何特定词句，也不要暗示需要用户回复才能继续。】"
         )))
+        _fit_call_messages(messages)
         if _should_use_ollama_thinking(final_inference):
             try:
                 async for event in _astream_ollama_thinking_events(

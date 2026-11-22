@@ -8,6 +8,9 @@
 from __future__ import annotations
 
 import json
+import copy
+
+import pytest
 
 from langchain_core.messages import (
     AIMessage,
@@ -15,8 +18,6 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-
-import json
 
 from tlb_agent.agents import research_agent as ra
 from tlb_agent.core import context_probe
@@ -83,6 +84,7 @@ def test_fit_truncates_oversized_tool_result():
     messages = [
         SystemMessage(content="sys"),
         HumanMessage(content="看一下项目"),
+        AIMessage(content="", tool_calls=[{"id": "t1", "name": "read_file", "args": {}}]),
         ToolMessage(content="x" * 60_000, tool_call_id="t1"),
     ]
 
@@ -115,7 +117,7 @@ def test_fit_drops_middle_history_when_still_over_window():
     fitted, changed = ra._fit_messages_to_window(messages, 8_192)
 
     assert changed is True
-    assert len(fitted) <= 1 + 2 + ra._KEEP_RECENT
+    assert estimate_prompt_tokens(fitted) <= int(8_192 * ra._SEND_WINDOW_RATIO)
     assert isinstance(fitted[0], SystemMessage)
     # 最近一轮必须保留，否则模型不知道当前在说什么
     assert fitted[-1].content == "a" * 2_000
@@ -223,7 +225,7 @@ def test_fit_brings_real_project_map_under_budget():
     messages = [
         SystemMessage(content="sys"),
         HumanMessage(content="看项目"),
-        AIMessage(content=""),
+        AIMessage(content="", tool_calls=[{"id": "c1", "name": "get_project_map", "args": {}}]),
         ToolMessage(content=payload, tool_call_id="c1"),
     ]
 
@@ -231,3 +233,192 @@ def test_fit_brings_real_project_map_under_budget():
 
     assert changed is True
     assert estimate_prompt_tokens(fitted) <= int(32_768 * ra._SEND_WINDOW_RATIO)
+
+
+def test_cloud_trim_preserves_current_request_and_complete_tool_batches():
+    from tlb_agent.core.llm import _build_chat_model
+
+    current = HumanMessage(content="current question")
+    messages = [SystemMessage(content="规" * 25_000), HumanMessage(content="initial"),
+                AIMessage(content="initial answer"), current]
+    for i in range(4):
+        messages.extend([
+            AIMessage(content="文" * 8_000 if i == 0 else "", tool_calls=[
+                {"id": f"c{i}", "name": "read_file", "args": {"path": f"{i}.md"}},
+            ]),
+            ToolMessage(content="证" * 20_000, tool_call_id=f"c{i}"),
+        ])
+
+    fitted, changed = ra._fit_messages_to_window(messages, 128_000, current_user=current)
+
+    assert changed
+    assert any(m is current for m in fitted)
+    assert fitted[0].content == "规" * 25_000
+    assert fitted[-1].tool_call_id == "c3"
+    client = _build_chat_model("openai", "gpt-5.2", "test-key", None)
+    payload = client._get_request_payload(fitted)["messages"]
+    call_ids = {c["id"] for m in payload for c in m.get("tool_calls", [])}
+    result_ids = {m["tool_call_id"] for m in payload if m["role"] == "tool"}
+    assert call_ids == result_ids
+    assert estimate_prompt_tokens(fitted) <= 108_800
+
+
+def test_runtime_hint_does_not_replace_protected_user_request():
+    current = HumanMessage(content="用户真正的要求")
+    messages = [SystemMessage(content="rules"), current]
+    for i in range(12):
+        messages.extend([
+            AIMessage(content="", tool_calls=[{"id": str(i), "name": "read_file", "args": {}}]),
+            ToolMessage(content="证" * 4_000, tool_call_id=str(i)),
+        ])
+    hint = HumanMessage(content="【系统提示】请继续核对")
+    messages.append(hint)
+
+    fitted, changed = ra._fit_messages_to_window(messages, 8_192, current_user=current)
+
+    assert changed
+    assert any(m is current for m in fitted)
+    assert fitted[-1] is hint
+    assert fitted[-2].tool_call_id == "11"
+    assert fitted[-3].tool_calls[0]["id"] == "11"
+
+
+def test_short_history_has_no_overlap_or_lost_current_request():
+    current = HumanMessage(content="问" * 3_000)
+    latest = AIMessage(content="答" * 3_000)
+    messages = [SystemMessage(content="sys"), HumanMessage(content="旧" * 3_000),
+                AIMessage(content="旧答"), current, latest]
+
+    fitted, _ = ra._fit_messages_to_window(messages, 8_192)
+
+    assert fitted == [messages[0], current, latest]
+    assert sum(m is current for m in fitted) == 1
+
+
+def test_small_window_shrinks_parallel_results_without_losing_metadata_or_arguments():
+    calls = [{"id": str(i), "name": "read_file", "args": {"path": f"{i}.md"}} for i in range(2)]
+    messages = [SystemMessage(content="rules"), HumanMessage(content="对比文件"),
+                AIMessage(content="", tool_calls=calls)]
+    for i in (1, 0):  # Results can arrive in a different order from the calls.
+        messages.append(ToolMessage(content="证" * 30_000, tool_call_id=str(i),
+                                    name="read_file", status="error" if i else "success"))
+    original_results = messages[-2:]
+    original_calls = copy.deepcopy(messages[2].tool_calls)
+
+    fitted, changed = ra._fit_messages_to_window(messages, 8_192, max_output_tokens=2_048)
+
+    assert changed
+    assert fitted[2].tool_calls == original_calls
+    assert [m.tool_call_id for m in fitted[-2:]] == ["1", "0"]
+    assert [m.status for m in fitted[-2:]] == ["error", "success"]
+    assert all(m.name == "read_file" for m in fitted[-2:])
+    assert all("已省略中间" in m.content for m in fitted[-2:])
+    assert all(m.content == "证" * 30_000 for m in original_results)
+    assert estimate_prompt_tokens(fitted) + 2_048 <= 8_192
+
+
+@pytest.mark.parametrize("oversized", ["user", "system", "tool_arguments", "tool_description"])
+def test_oversized_required_content_fails_without_mutation(oversized):
+    from langchain_core.tools import StructuredTool
+
+    messages = [SystemMessage(content="rules"), HumanMessage(content="question")]
+    tools = []
+    if oversized == "user":
+        messages[-1] = HumanMessage(content="问" * 150_000)
+    elif oversized == "system":
+        messages[0] = SystemMessage(content="规" * 150_000)
+    elif oversized == "tool_arguments":
+        messages.extend([
+            AIMessage(content="", tool_calls=[{"id": "c1", "name": "write_file",
+                                              "args": {"content": "字" * 150_000}}]),
+            ToolMessage(content="done", tool_call_id="c1"),
+        ])
+    else:
+        tools = [StructuredTool.from_function(lambda: "ok", name="big", description="述" * 150_000)]
+    snapshot = copy.deepcopy(messages)
+
+    with pytest.raises(ValueError, match="超过输入预算"):
+        ra._fit_messages_to_window(messages, 128_000, tools)
+
+    assert messages == snapshot
+
+
+def test_large_output_reservation_reduces_input_budget():
+    messages = [SystemMessage(content="rules"), HumanMessage(content="问" * 70_000)]
+    assert ra._fit_messages_to_window(messages, 128_000)[1] is False
+    with pytest.raises(ValueError, match="超过输入预算"):
+        ra._fit_messages_to_window(messages, 128_000, max_output_tokens=64_000)
+    with pytest.raises(ValueError, match="输出额度已占满"):
+        ra._fit_messages_to_window(messages, 128_000, max_output_tokens=128_000)
+
+
+def test_missing_tool_results_are_rejected_before_sending():
+    messages = [SystemMessage(content="rules"), HumanMessage(content="question"),
+                AIMessage(content="", tool_calls=[{"id": "c1", "name": "read_file", "args": {}}])]
+    with pytest.raises(ValueError, match="缺少完整结果"):
+        ra._fit_messages_to_window(messages, 128_000)
+
+
+@pytest.mark.parametrize("oversized_request", [False, True])
+def test_real_chat_stream_fits_before_model_invocation(tmp_path, monkeypatch, oversized_request):
+    import asyncio
+    from types import SimpleNamespace
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.tools import StructuredTool
+    from tlb_agent.core.models import ChatRequest
+
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_SOURCE_ROOT", "")
+    monkeypatch.setenv("TLB_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("TLB_LLM_MODEL", "gpt-test")
+    monkeypatch.setenv("TLB_LLM_BASE_URL", "")
+    monkeypatch.setenv("TLB_REFLECTION_BEFORE_SAVE", "false")
+    monkeypatch.setattr("tlb_agent.core.llm.resolve_conversation_llm", lambda req: None)
+    monkeypatch.setattr(ra, "_get_model_tier", lambda: "tiny")
+    monkeypatch.setattr(ra, "_memory_prompt_blocks", lambda *args: "")
+
+    def workspace(req):
+        req._run_scope_resolved = SimpleNamespace(binding=None)
+        req._run_bound_workspace = None
+        return str(tmp_path), "default", False, ""
+
+    monkeypatch.setattr(ra, "_resolve_run_workspace", workspace)
+    async def read_evidence():
+        return "证" * 90_000
+    tool = StructuredTool.from_function(coroutine=read_evidence, name="read_evidence", description="test")
+    monkeypatch.setattr(ra, "_build_tiny_tools", lambda *args: [tool])
+    monkeypatch.setattr(ra, "_tool_needs_auth", lambda *args: False)
+    sent = []
+    class Model:
+        max_tokens = 8_192
+        def bind_tools(self, *args, **kwargs):
+            return self
+        async def astream(self, messages):
+            sent.append(copy.deepcopy(messages))
+            assert estimate_prompt_tokens(messages, [tool]) + self.max_tokens <= 32_768
+            if len(sent) == 1:
+                yield AIMessageChunk(content="", tool_call_chunks=[{
+                    "name": "read_evidence", "args": "{}", "id": "c1", "index": 0,
+                }])
+            else:
+                assert any(m.content == "当前问题" for m in messages)
+                assert messages[-1].tool_call_id == "c1"
+                assert "已省略中间" in messages[-1].content
+                yield AIMessageChunk(content="已核对。")
+    monkeypatch.setattr(ra, "get_llm", lambda *args, **kwargs: Model())
+
+    async def collect():
+        req = ChatRequest(session_id="context-fit-test", messages=[{
+            "role": "user", "content": "问" * 30_000 if oversized_request else "当前问题",
+        }], inference={"context_window_tokens": 32_768})
+        return [json.loads(chunk.removeprefix("data: ").strip()) async for chunk in ra.run_chat(req)]
+
+    events = asyncio.run(collect())
+    errors = [e for e in events if e["type"] == "error"]
+    if oversized_request:
+        assert sent == []
+        assert len(errors) == 1 and "超过输入预算" in errors[0]["message"]
+    else:
+        assert not errors
+        assert len(sent) == 2
+        assert events[-1]["type"] == "done"

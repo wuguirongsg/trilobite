@@ -16,6 +16,17 @@ def test_estimate_includes_message_framing_and_text():
     assert estimate_prompt_tokens([HumanMessage(content="hello")]) >= 10
 
 
+def test_estimate_counts_tool_arguments_and_descriptions():
+    from langchain_core.tools import StructuredTool
+
+    messages = [AIMessage(content="", tool_calls=[{
+        "id": "c1", "name": "write_file", "args": {"content": "字" * 10_000},
+    }])]
+    assert estimate_prompt_tokens(messages) >= 10_000
+    tool = StructuredTool.from_function(lambda: "ok", name="big", description="述" * 10_000)
+    assert estimate_prompt_tokens([], [tool]) >= 10_000
+
+
 def test_exact_usage_replaces_estimate_and_accumulates_run_total():
     tracker = ContextUsageTracker(window_tokens=1000)
     initial = tracker.begin("tool_selection", [HumanMessage(content="hello")])
