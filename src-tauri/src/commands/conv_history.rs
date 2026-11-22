@@ -1411,6 +1411,23 @@ pub fn get_conversation_project_scope(
 }
 
 /// 读取对话的权威模型绑定（供 Python 回合开始时解析）。
+/// 本地运行时（llama.cpp / Ollama 等）的监听端口是动态分配的，会话绑定里存的
+/// `baseUrl` 一遇到本地模型重启就会失效——切回该对话就只剩 Connection error。
+/// 因此本地 Provider 一律以 config 中当前 profile 的地址为准，会话绑定只当作
+/// provider/model 的选择；只有在拿不到最新地址时（本地模型未运行）才退回快照。
+/// 云端 Provider 的地址是用户固定配置，必须保留快照原值。
+fn resolve_override_base_url(
+    provider: &str,
+    snapshot: Option<String>,
+    latest: Option<String>,
+) -> Option<String> {
+    if crate::commands::sidecar::is_local_llm_provider(provider) {
+        latest.or(snapshot)
+    } else {
+        snapshot
+    }
+}
+
 /// 返回原始 JSON value；无绑定时为 null。
 pub(crate) fn read_conversation_llm_override(
     state: &AppState,
@@ -1424,6 +1441,18 @@ pub(crate) fn read_conversation_llm_override(
         .iter()
         .find(|c| c.id == id)
         .and_then(|c| c.llm_override.clone())
+        .map(|mut override_| {
+            let latest = state.config.read().ok().and_then(|cfg| {
+                cfg.llm_profile(&override_.provider, &override_.model)
+                    .and_then(|profile| profile.base_url.clone())
+            });
+            override_.base_url = resolve_override_base_url(
+                &override_.provider,
+                override_.base_url.clone(),
+                latest,
+            );
+            override_
+        })
 }
 
 /// 读取对话的权威审批档位（供 Python 回合开始时解析）。
@@ -1910,6 +1939,37 @@ mod tests {
         assert!(index[0].project_binding.is_none());
         assert!(index[0].project_focus.is_none());
         assert!(index[0].llm_override.is_none());
+    }
+
+    #[test]
+    fn local_provider_override_uses_latest_runtime_url() {
+        // 本地模型重启后端口会变：必须用 config 的最新地址，否则切回该对话只剩连接失败
+        assert_eq!(
+            resolve_override_base_url(
+                "llamacpp",
+                Some("http://127.0.0.1:61431/v1".into()),
+                Some("http://127.0.0.1:63046/v1".into()),
+            ),
+            Some("http://127.0.0.1:63046/v1".into())
+        );
+        // 本地模型未运行、config 里也没有地址时退回快照，保持原有报错语义
+        assert_eq!(
+            resolve_override_base_url(
+                "llamacpp",
+                Some("http://127.0.0.1:61431/v1".into()),
+                None,
+            ),
+            Some("http://127.0.0.1:61431/v1".into())
+        );
+        // 云端地址是用户固定配置，不能被其它来源覆盖
+        assert_eq!(
+            resolve_override_base_url(
+                "custom",
+                Some("https://gw.example.com/v1".into()),
+                Some("https://other.example.com/v1".into()),
+            ),
+            Some("https://gw.example.com/v1".into())
+        );
     }
 
     #[test]

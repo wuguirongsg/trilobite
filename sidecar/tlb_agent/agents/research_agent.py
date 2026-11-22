@@ -68,7 +68,11 @@ from tlb_agent.core.inference import (
     ResolvedInference,
     resolve_inference_options,
 )
-from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window_async
+from tlb_agent.core.context_usage import (
+    ContextUsageTracker,
+    estimate_prompt_tokens,
+    resolve_context_window_async,
+)
 from tlb_agent.core.llm_retry import astream_with_retry
 from tlb_agent.core.evolution_lifecycle import (
     EvolutionLifecycle,
@@ -192,7 +196,26 @@ _SYSTEM_PROMPT = "\n\n".join(
 _MAX_TOOL_ROUNDS = 100
 _MAX_HISTORY_MSGS = 40  # 超过此条数时压缩中间历史
 _KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
-_MAX_HISTORY_CHARS = 120_000  # 字符数阈值（≈60k tokens）
+_MAX_HISTORY_CHARS = 120_000  # 字符数阈值上限（≈60k tokens）
+# 有效窗口 → 字符预算的换算：中英混合按 2.2 字符/token 保守估计，
+# 历史最多占窗口的 70%。窗口只有 8k 时阈值会降到约 12.6k 字符，
+# 否则固定 120k 阈值在小窗口下永远不会触发，请求直接 400。
+_HISTORY_CHARS_PER_TOKEN = 2.2
+_HISTORY_WINDOW_RATIO = 0.70
+_MIN_HISTORY_CHARS = 4_000
+# 发送前兜底：整轮 prompt 不得超过有效窗口的这个比例，工具结果优先被截断。
+_SEND_WINDOW_RATIO = 0.85
+_MAX_TOOL_RESULT_CHARS = 20_000
+_TOOL_RESULT_HEAD_CHARS = 6_000
+_TOOL_RESULT_TAIL_CHARS = 2_000
+
+
+def _history_char_budget(window_tokens: int | None) -> int:
+    """历史压缩阈值：窗口越小压得越早，但不超过固定上限。"""
+    if not window_tokens:
+        return _MAX_HISTORY_CHARS
+    scaled = int(window_tokens * _HISTORY_CHARS_PER_TOKEN * _HISTORY_WINDOW_RATIO)
+    return max(_MIN_HISTORY_CHARS, min(_MAX_HISTORY_CHARS, scaled))
 
 # ── 模型能力三档分级 ─────────────────────────────────────────────────
 # Tiny  < 7B ：指令遵循弱，tool calling 不稳定，只做基本问答和工作区读写
@@ -2107,14 +2130,17 @@ def _total_chars(messages: list) -> int:
     return sum(len(_content_str(m.content)) for m in messages)
 
 
-async def _maybe_compress(messages: list, llm) -> tuple[list, bool]:
+async def _maybe_compress(messages: list, llm, window_tokens: int | None = None) -> tuple[list, bool]:
     """如果历史超阈值，将中间消息用 LLM 压缩为摘要节点。
 
     messages[0] 是 SystemMessage（系统提示），不参与压缩计数。
+    阈值按**有效窗口**换算：本地 8k 模型会在大约 12.6k 字符时就压缩，
+    而不是等到固定的 120k（那时请求早就被服务端拒绝了）。
     返回 (新消息列表, 是否发生了压缩)。
     """
     history = messages[1:]  # 去掉 SystemMessage
-    if len(history) <= _MAX_HISTORY_MSGS and _total_chars(messages) <= _MAX_HISTORY_CHARS:
+    char_budget = _history_char_budget(window_tokens)
+    if len(history) <= _MAX_HISTORY_MSGS and _total_chars(messages) <= char_budget:
         return messages, False
 
     head = history[:2]
@@ -2288,12 +2314,127 @@ def _has_unexecuted_tool_call_text(text: str, tool_names: set[str]) -> bool:
     return any(match.group(1) in tool_names for match in _TEXT_TOOL_CALL_RE.finditer(text))
 
 
+def _merge_into_system(messages: list, text: str) -> None:
+    """把追加型系统指令并入已有 SystemMessage，而不是插一条新的。
+
+    llama.cpp 的 Qwen 模板对 system 位置有硬校验（第 84 行
+    ``{%- if not loop.first %}{{ raise_exception('System message must be at the
+    beginning.') }}``）：只要 system 不在第一条，整个请求直接 400。云端 provider
+    普遍把 system 当全局指令，合并后语义等价。
+    """
+    if not text:
+        return
+    for index, message in enumerate(messages):
+        if isinstance(message, SystemMessage):
+            base = _content_str(message.content)
+            messages[index] = SystemMessage(content=f"{base}\n\n{text}" if base else text)
+            return
+    messages.insert(0, SystemMessage(content=text))
+
+
+def _normalize_system_messages(messages: list) -> list:
+    """消除非首位的 SystemMessage：内容按顺序合并进第一条，其余位置去掉。
+
+    历史消息、动态注入都可能带 system；模型端（尤其本地 llama.cpp）只接受
+    第一条 system。这里做一次幂等归一，避免把顺序错误直接送给 provider。
+    """
+    if len(messages) < 2:
+        return messages
+    trailing = [
+        _content_str(message.content)
+        for message in messages[1:]
+        if isinstance(message, SystemMessage) and _content_str(message.content)
+    ]
+    if not trailing:
+        return messages
+    head = messages[0]
+    head_text = _content_str(head.content) if isinstance(head, SystemMessage) else ""
+    merged = "\n\n".join([part for part in [head_text, *trailing] if part])
+    rest = [message for message in messages[1:] if not isinstance(message, SystemMessage)]
+    return [SystemMessage(content=merged), *rest]
+
+
+def _truncate_tool_result(text: str) -> str:
+    """工具结果头尾保留、中间省略：留住结构字段，又不把整轮 prompt 撑爆。"""
+    if len(text) <= _MAX_TOOL_RESULT_CHARS:
+        return text
+    head = text[:_TOOL_RESULT_HEAD_CHARS]
+    tail = text[-_TOOL_RESULT_TAIL_CHARS:]
+    omitted = len(text) - len(head) - len(tail)
+    return (
+        f"{head}\n…[工具结果过长，已省略中间 {omitted} 字符；"
+        "需要细节请缩小范围或分页重试]…\n"
+        f"{tail}"
+    )
+
+
+def _fit_messages_to_window(
+    messages: list,
+    window_tokens: int | None,
+    tools: list | None = None,
+) -> tuple[list, bool]:
+    """就地压缩超出有效窗口的 prompt：先截断工具结果，再从最旧的历史丢弃。
+
+    发送前的最后一道保险。本地小窗口模型（8k）或窗口探测不准时，一次大工具
+    结果就足以让整轮请求被服务端拒绝；宁可丢掉细节，也要让这一轮能跑完。
+    """
+    if not window_tokens:
+        return messages, False
+    budget = max(1_024, int(window_tokens * _SEND_WINDOW_RATIO))
+    if estimate_prompt_tokens(messages, tools) <= budget:
+        return messages, False
+
+    changed = False
+    for index, message in enumerate(messages):
+        if not isinstance(message, ToolMessage):
+            continue
+        text = _content_str(message.content)
+        trimmed = _truncate_tool_result(text)
+        if trimmed != text:
+            messages[index] = ToolMessage(
+                content=trimmed, tool_call_id=message.tool_call_id
+            )
+            changed = True
+    if estimate_prompt_tokens(messages, tools) <= budget:
+        return messages, changed
+
+    # 仍然超窗：保留 system 与最近的消息，丢掉中间历史。条数少但单条巨大时也要
+    # 继续缩——「3 条消息 + 一条 300KB 工具结果」同样会超，不能只看条数。
+    history = messages[1:]
+    head = history[:2]
+    tail = history[-_KEEP_RECENT:]
+    while (
+        len(tail) > 1
+        and estimate_prompt_tokens([messages[0], *head, *tail], tools) > budget
+    ):
+        tail = tail[1:]
+        changed = True
+    candidate = [messages[0], *head, *tail]
+    if estimate_prompt_tokens(candidate, tools) > budget:
+        last = tail[-1] if tail else None
+        candidate = [messages[0], last] if last is not None else [messages[0]]
+    if (
+        estimate_prompt_tokens(candidate, tools) > budget
+        and isinstance(candidate[0], SystemMessage)
+    ):
+        # 系统提示本身超预算：截断也要让这一轮发得出去，并明示被截断。
+        limit = max(2_000, int(budget * 1.2))
+        text = _content_str(candidate[0].content)
+        if len(text) > limit:
+            candidate[0] = SystemMessage(
+                content=text[:limit] + "\n…[系统提示超出本模型窗口，已截断]…"
+            )
+    messages[:] = candidate
+    return messages, True
+
+
 async def _astream_filtered_events(llm, messages):
     """流式输出 LLM 文本，遇到 DeepSeek DSML 工具调用标记时截断丢弃。
 
     DeepSeek 模型有时将 <tool_calls>...</tool_calls> XML 混入文本流，
     本函数在检测到 <tool_calls> 时立即停止输出，避免乱码显示给用户。
     """
+    messages = _normalize_system_messages(messages)
     pending = ""
     splitter = _ThinkTagSplitter()
     aggregate = None
@@ -3097,7 +3238,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # Put the current public speech contract after project/skill/process context.
     if live_commentary:
         system_prompt += "\n\n" + COMMENTARY_PROMPT
-    messages = [SystemMessage(content=system_prompt)]
     context_msg = await asyncio.to_thread(
         _build_context_message,
         req,
@@ -3105,8 +3245,15 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         project_id=authoritative_project_id,
         context_scope=authoritative_context_scope,
     )
-    if context_msg:
-        messages.append(context_msg)
+    # 项目/引用上下文并入主 system，而不是再发一条 SystemMessage：本地 llama.cpp
+    # 的 Qwen 模板要求 system 必须是 messages 第一条（模板第 84 行
+    # `{%- if not loop.first %}{{ raise_exception(...) }}`），第二条 system 会让
+    # 整个请求 400；作为全局背景并入语义等价，云端行为不变。
+    if context_msg is not None:
+        context_text = _content_str(context_msg.content)
+        if context_text:
+            system_prompt = system_prompt + "\n\n" + context_text
+    messages = [SystemMessage(content=system_prompt)]
     for msg in _chat_history_for_model(req.messages):
         if msg.role == "user":
             messages.append(await _build_user_message_for_chat(msg, settings))
@@ -3124,6 +3271,11 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
         """Translate internal stream events and attach an accounting snapshot."""
+        # 发送前按有效窗口做最后一次裁剪：工具结果先截断，再从最旧历史丢。
+        # 处处在 events 惰性求值之前就地改列表，下游读到的就是裁剪后的内容。
+        call_messages, _trimmed = _fit_messages_to_window(
+            call_messages, window_tokens, call_tools
+        )
         yield _sse(context_usage.begin(phase, call_messages, call_tools))
         async for event in events:
             if event["type"] == "__usage__":
@@ -3132,7 +3284,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 yield _sse(event)
 
     if use_compress:
-        messages, was_compressed = await _maybe_compress(messages, background_llm)
+        messages, was_compressed = await _maybe_compress(messages, background_llm, window_tokens)
         if was_compressed:
             yield _sse({"type": "history_compressed"})
 
@@ -3234,6 +3386,17 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             commentary_round = CommentaryRound()
             # 不再发送写死的占位思考文本：没有真实 reasoning_content/<think> 内容时，
             # 前端 ThoughtBlock 本就不会渲染，靠 AnimatedEllipsis 打字指示器提示处理中即可。
+            # 工具轮同样要按窗口裁剪：工具结果常常比整段历史大一个数量级
+            # （实测 get_project_map 一次 336KB ≈ 174k token），只在 final_answer
+            # 前裁会漏掉真正把请求撑爆的那一轮。
+            messages, _trimmed = _fit_messages_to_window(messages, window_tokens, tools)
+            if _trimmed:
+                yield _sse({
+                    "type": "reflection",
+                    "kind": "invariant",
+                    "code": "CONTEXT_TRIMMED",
+                    "content": "工具结果超出当前模型的上下文窗口，已按预算截断后继续。",
+                })
             yield _sse(context_usage.begin("tool_selection", messages, tools))
             async for event in _astream_message_with_thought(llm_with_tools, messages):
                 if live_commentary:
@@ -3614,7 +3777,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                                 })
                         messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
                         if tc["name"] == "switch_project" and ok and project_changed:
-                            messages.append(SystemMessage(content=project_prompt))
+                            # 不新增 system 消息：本地模板只允许 system 在第一位。
+                            _merge_into_system(messages, project_prompt or "")
 
                     # A nested Deep Analysis run may call load_tool_pack internally.
                     # ContextVar state is shared within this request, so detect the
@@ -3812,7 +3976,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 if packs_changed:
                     yield _sse({"type": "tool_packs_loaded", "packs": newly_loaded_packs})
                 if project_changed:
-                    messages.append(SystemMessage(content=_build_capability_guidance(tools)))
+                    # 同上：能力指引并入首条 system，避免中途 system 触发 400。
+                    _merge_into_system(messages, _build_capability_guidance(tools))
 
             try:
                 trace.add_round(

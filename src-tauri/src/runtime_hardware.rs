@@ -137,21 +137,36 @@ pub fn recommend_model(
     })
 }
 
-/// 在已签名的模型预算内选择启动上下文。低内存机器以 8K 保守启动；内存明显
-/// 富余时可将 catalog 默认值提升一档，但首启不超过 32K，避免 KV cache 峰值。
+/// 目标上下文：Trilobite 的系统提示 + 工具结果经常到几万 token
+/// （实测绑定项目的一轮对话 87,978 token），8K 窗口会让对话直接 400。
+const TARGET_CONTEXT_TOKENS: u32 = 32_768;
+/// 可用内存只满足最低要求时仍给 16K——工具轮次在 8K 里跑不动。
+const FALLBACK_CONTEXT_TOKENS: u32 = 16_384;
+/// 连最低内存要求都不满足时才退回 8K，避免直接把机器拖死。
+const CONSERVATIVE_CONTEXT_TOKENS: u32 = 8_192;
+
+/// 在已签名的模型预算内选择启动上下文。
+///
+/// 默认按 [`TARGET_CONTEXT_TOKENS`] 启动（受模型自身窗口上限约束）；内存仅达
+/// 最低要求时退到 16K，低于最低要求才退到 8K。窗口太小会让带工具结果的
+/// 对话在 prompt 阶段就被 llama-server 拒绝，这比多占一点 KV cache 更糟。
 pub fn recommended_context_tokens(
     artifact: &RuntimeArtifact,
     profile: &HardwareProfile,
 ) -> Option<u32> {
     let model = artifact.model.as_ref()?;
     let memory = profile.available_memory_bytes.or(profile.total_memory_bytes)?;
-    let mut context = model.default_context_tokens;
+    let mut context = model
+        .default_context_tokens
+        .max(TARGET_CONTEXT_TOKENS)
+        .min(model.max_context_tokens);
     if memory < model.recommended_free_memory_bytes {
-        context = context.min(8192);
-    } else if memory >= model.recommended_free_memory_bytes.saturating_add(16 * 1024 * 1024 * 1024) {
-        context = context.saturating_mul(2).min(32768);
+        context = context.min(FALLBACK_CONTEXT_TOKENS);
     }
-    Some(context.min(model.max_context_tokens))
+    if memory < model.min_free_memory_bytes {
+        context = context.min(CONSERVATIVE_CONTEXT_TOKENS);
+    }
+    Some(context.max(1_024))
 }
 
 fn accelerator_status() -> Vec<AccelerationStatus> {

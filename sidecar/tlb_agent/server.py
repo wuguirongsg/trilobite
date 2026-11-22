@@ -495,10 +495,17 @@ async def llm_capabilities(
     resolved_model = model or settings.tlb_llm_model
     payload = get_reasoning_capabilities(resolved_provider, resolved_model).as_dict()
     # 上下文窗口一并下发：界面拿它给历史消息补分母，否则旧对话会一直停在「未知」。
-    # 这里只读探测缓存、不联网——切换模型不该为一个数字等三秒。
+    # 本地运行时（llama.cpp）只有 /props 说得准，且是回环调用、毫秒级；
+    # 远程网关仍只读缓存，不为了一个数字让切换模型等三秒。
+    from tlb_agent.core.context_probe import is_local_provider, probe_local_async
+
+    local_window = None
+    if is_local_provider(resolved_provider) and settings.tlb_llm_base_url:
+        local_window = await probe_local_async(settings.tlb_llm_base_url)
     window_tokens, window_source = resolve_context_window(
         resolved_provider,
         resolved_model,
+        local_runtime_window=local_window,
         base_url=settings.tlb_llm_base_url or None,
     )
     payload["context_window_tokens"] = window_tokens

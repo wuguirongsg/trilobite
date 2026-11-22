@@ -298,7 +298,13 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     except (NotImplementedError, AttributeError):
         # An unsupported model may still chat. No tools are executed and no
         # second paid invocation is made after a remote provider failure.
-        messages.append(SystemMessage(content="当前模型不支持工具绑定。本轮只能聊天；对查询请求请明确说明工具不可用，不得编造结果。"))
+        # 并入首条 system：本地 llama.cpp 模板只允许 system 在第一位。
+        messages[0] = SystemMessage(
+            content=(
+                f"{messages[0].content}\n\n当前模型不支持工具绑定。本轮只能聊天；"
+                "对查询请求请明确说明工具不可用，不得编造结果。"
+            )
+        )
         stream = llm.astream(messages)
         try:
             async for chunk in stream:

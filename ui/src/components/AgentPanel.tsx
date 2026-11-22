@@ -24,6 +24,7 @@ import {
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
+import { providerRequiresApiKey } from "../lib/llmProviders";
 import { visibleBrowserControl, visibleBrowserStatus, type VisibleBrowserStatus } from "../lib/visibleBrowser";
 import {
   getLlmCapabilities,
@@ -613,8 +614,16 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       try {
         const active = await api.getActiveLlm();
         online = await api.pingSidecar().catch(() => false);
+        // 对话绑定的模型优先：凭据与能力都要按「真正要用的 provider」判定。
+        const convLlm =
+          getConvIndexSync().find((c) => c.id === selectedConversationId)?.llmOverride ?? null;
+        const effectiveProvider = convLlm?.provider || active.provider;
         // 引擎是否在线 ≠ 是否已配置 Key：分开取，避免把“未就绪”误报成“缺 Key”。
-        const keyed = await api.hasApiKey(active.provider).catch(() => false);
+        // 本地 / 自托管 provider 不需要 Key，Host 也不会写 api_key_providers 标记，
+        // 直接问 has_api_key 会恒为 false，把发送按钮永久锁住。
+        const keyed = providerRequiresApiKey(effectiveProvider)
+          ? await api.hasApiKey(effectiveProvider).catch(() => false)
+          : true;
         if (!isCurrent()) return;
         // 基础就绪状态不等待可选的模型能力请求，避免慢请求把发送一直锁住。
         setActiveLlm(active);
@@ -624,11 +633,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         if (online) {
           const port = await resolveSidecarPort().catch(() => null);
           if (port) {
-            // 对话绑定的模型优先：capabilities 必须按真正要用的模型取，
-            // 否则切到别的模型后，上下文窗口仍是上一个模型的值。
-            const convLlm =
-              getConvIndexSync().find((c) => c.id === selectedConversationId)?.llmOverride ?? null;
-            const effectiveProvider = convLlm?.provider || active.provider;
+            // capabilities 必须按真正要用的模型取，否则切到别的模型后，
+            // 上下文窗口仍是上一个模型的值。
             const effectiveModel = convLlm?.model || active.model;
             capabilities = await getLlmCapabilities(port, effectiveProvider, effectiveModel).catch(() => null);
           }

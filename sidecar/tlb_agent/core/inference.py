@@ -240,6 +240,13 @@ def _apply_param_style(
             kwargs["reasoning_effort"] = effort
     elif param_style == "enable_thinking":
         _merge_extra_body(kwargs, {"enable_thinking": effort != "none"})
+    elif param_style == "chat_template_thinking":
+        # llama.cpp 系运行时只认模板变量：实测顶层 enable_thinking 被忽略，模型
+        # 照旧把预算烧在 reasoning_content 上，正文为空。模板没有该变量时
+        # （Gemma/Llama 常规模板）由 llm._strip_unsupported_template_thinking 探测量身决定。
+        _merge_extra_body(
+            kwargs, {"chat_template_kwargs": {"enable_thinking": effort != "none"}}
+        )
     elif param_style == "openrouter_reasoning":
         _merge_extra_body(
             kwargs, {"reasoning": {"effort": "medium" if effort == "auto" else effort}}
@@ -284,6 +291,11 @@ def resolve_inference_options(
     elif effort not in caps.efforts:
         warnings.append(f"{provider}/{model} 不支持推理档位 {effort}，已使用 Provider 默认")
         effort = "provider_default"
+
+    if param_style == "chat_template_thinking" and effort == "provider_default":
+        # 本地模板默认开思考，小模型会把预算全花在 reasoning_content 上、正文为空。
+        # 本地路径的「Provider 默认」因此按不思考处理；要思考显式选 auto。
+        effort = "none"
 
     kwargs: dict = {}
     active = caps.supported and effort not in {"provider_default", "none"}

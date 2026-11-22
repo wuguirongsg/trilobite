@@ -70,6 +70,12 @@ def resolve_context_window(
     # 延迟导入：context_usage 被 agents 早期导入，避免目录模块初始化顺序影响启动。
     from tlb_agent.core import context_probe
 
+    # 本地运行时的窗口只有服务自己的 /props 说得准：llama-server 的
+    # /v1/models 不带窗口，回落默认值会显示成 128K，而服务可能只开了 8K。
+    if base_url and context_probe.is_local_provider(provider):
+        local_window = context_probe.cached_local_window(base_url)
+        if local_window:
+            return local_window, "local"
     probed = context_probe.cached(provider, model, base_url)
     if probed:
         return probed, "probe"
@@ -98,9 +104,14 @@ async def resolve_context_window_async(
     """
     if manual_override or local_runtime_window:
         return resolve_context_window(provider, model, manual_override, local_runtime_window)
-    if base_url:
-        from tlb_agent.core import context_probe
+    from tlb_agent.core import context_probe
 
+    if base_url and context_probe.is_local_provider(provider):
+        # 本地运行时先问 /props 要真实 n_ctx；拿不到再走网关探测与回落。
+        local_window = await context_probe.probe_local_async(base_url)
+        if local_window:
+            return local_window, "local"
+    if base_url:
         await context_probe.probe_async(provider, model, base_url, api_key)
     return resolve_context_window(provider, model, None, None, base_url=base_url)
 

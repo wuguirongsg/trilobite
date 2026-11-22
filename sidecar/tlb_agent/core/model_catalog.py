@@ -41,6 +41,7 @@ ParamStyle = Literal[
     "openai_reasoning",
     "thinking_toggle",
     "enable_thinking",
+    "chat_template_thinking",
     "openrouter_reasoning",
 ]
 
@@ -286,6 +287,24 @@ OLLAMA_GPT_OSS = ReasoningSpec(
     stream_visibility="full",
 )
 
+# llama.cpp 系本地运行时：思考由 GGUF 自带 Jinja 模板里的 `enable_thinking`
+# 变量控制，只能经 `chat_template_kwargs` 传入（实测顶层 `enable_thinking`
+# 被 llama-server 忽略，模型照样把预算烧在 reasoning_content 上、正文为空）。
+#
+# 模板没有该变量时（Gemma 3、Llama 3.x 常规模板）该参数无意义，因此请求前
+# 会按 `GET /props` 返回的 chat_template 探测一次，明确不含该变量才不注入
+# （见 llm._strip_unsupported_template_thinking）。不按模型名判断，正因为
+# 本地跑的不止 Qwen：同一个 provider 下可以是 Gemma、Llama 或任何自定义 GGUF。
+LOCAL_TEMPLATE_THINKING = ReasoningSpec(
+    efforts=_BOOLEAN_THINKING,
+    # 本地运行时模板默认开思考；4B 级模型把 2048 token 全花在思考上就再也
+    # 出不来正文。因此「Provider 默认」在本地路径取「不思考」，要思考就显式选 auto。
+    default_effort="none",
+    can_disable=True,
+    stream_visibility="full",
+    param_style="chat_template_thinking",
+)
+
 
 # 网关级的参数编码：同一模型换个网关，能力不变但请求字段要换。
 # openrouter 把推理档位放在 extra_body.reasoning，而能力仍取自上游模型。
@@ -399,6 +418,15 @@ _CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec("ollama", "qvq*", "chat", OLLAMA_BOOLEAN),
     ModelSpec("ollama", "gpt-oss*", "chat", OLLAMA_GPT_OSS),
     _fallback("ollama", "chat", "兜底：Chat Completions"),
+    # llama.cpp 系运行时（Host 受管的 llama-server 与外部 llama.cpp 兼容端点）。
+    # 思考开关走模板变量，模型可以是 Qwen、Gemma、Llama 或任意自定义 GGUF，
+    # 因此这里按 provider 声明机制、按模型模板探测能力，不按模型名写死。
+    ModelSpec(
+        "llamacpp", "*", "chat", LOCAL_TEMPLATE_THINKING,
+        note="模板级思考开关（chat_template_kwargs.enable_thinking），请求前按 /props 探测",
+    ),
+    ModelSpec("llama_cpp", "*", "chat", LOCAL_TEMPLATE_THINKING),
+    ModelSpec("local", "*", "chat", LOCAL_TEMPLATE_THINKING),
 )
 
 _BY_PROVIDER: dict[str, tuple[ModelSpec, ...]] = {}

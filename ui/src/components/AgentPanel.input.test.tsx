@@ -122,6 +122,17 @@ describe("Agent draft availability", () => {
     await act(async () => Simulate.keyDown(textarea, { key: "Enter" }));
     expect(mocks.send).toHaveBeenCalledTimes(1);
   });
+  it("allows sending with a local provider that never stores an API key", async () => {
+    // llamacpp / ollama 等本地 provider 不写 Keychain，has_api_key 恒为 false。
+    mocks.active.mockResolvedValue({ provider: "llamacpp", model: "local-model", reasoning_effort: "provider_default" });
+    mocks.ping.mockResolvedValue(true);
+    mocks.keyed.mockResolvedValue(false);
+    const textarea = await render(true);
+    await draft(textarea);
+    await act(async () => Simulate.keyDown(textarea, { key: "Enter" }));
+    expect(mocks.keyed).not.toHaveBeenCalled();
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
   it("does not wait for optional model capabilities before enabling send", async () => {
     mocks.ping.mockResolvedValue(true);
     mocks.capabilities.mockReturnValue(new Promise(() => {}));

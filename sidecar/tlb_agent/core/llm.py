@@ -1,6 +1,8 @@
 import asyncio
 import copy
 import json
+import time
+import urllib.request
 import uuid
 from contextvars import ContextVar, Token
 from typing import Any
@@ -47,6 +49,9 @@ _CLOUD_REQUEST_TIMEOUT_SECONDS = 600
 # 管不住「一直有输出但永远不结束」的慢速流。
 _CLOUD_STREAM_CHUNK_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
+# 与 Host 侧 is_local_llm_provider 同一口径：本地运行时不需要 Key，
+# 且监听端口是动态分配的，不能沿用会话绑定里的地址快照。
+_LOCAL_LLM_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"})
 _llm_session_id: ContextVar[str | None] = ContextVar("tlb_llm_session_id", default=None)
 # 对话级模型绑定：由 run_chat 在回合开始时按 session_id 解析后绑定。
 # 结构：{"provider", "model", "baseUrl"/"base_url", "reasoningEffort", ...} 的内联快照。
@@ -118,6 +123,14 @@ async def prepare_run_llm(req) -> dict[str, Any]:
         (config.get("baseUrl") or config.get("base_url") or "")
         if override else (settings.tlb_llm_base_url or "")
     )
+    # 本地运行时的监听端口随模型重启而变：会话绑定里的地址可能已经失效，
+    # 一律以 Host 当前记录的 profile 地址为准，否则切回该对话只剩 Connection error。
+    if is_local_llm_provider(config.get("provider")):
+        latest = await asyncio.to_thread(
+            latest_local_base_url, str(config["provider"]), str(config["model"])
+        )
+        if latest:
+            config["baseUrl"] = latest
     req._run_llm_config = copy.deepcopy(config)
     return config
 
@@ -149,6 +162,32 @@ def resolve_api_key(provider: str) -> str | None:
     if provider == (settings.tlb_llm_provider or "").lower():
         return settings.tlb_api_key or None
     return None
+
+
+def is_local_llm_provider(provider: str | None) -> bool:
+    """本地/自托管 Provider：不需要 API Key，地址由本地运行时决定。"""
+    return (provider or "").strip().lower() in _LOCAL_LLM_PROVIDERS
+
+
+def latest_local_base_url(provider: str, model: str) -> str | None:
+    """取 Host 当前记录的本地运行时地址。
+
+    本地模型每次重启都会换端口，会话绑定里存下的 baseUrl 很快失效；此时若照旧
+    发请求，用户只会看到 Connection error。取不到（或模型不匹配）时返回 None，
+    由调用方保留原值，避免把地址抹成空串。
+    """
+    try:
+        from tlb_agent.core import host_client
+
+        snapshot = host_client.get_app_config(timeout=5)
+    except Exception:
+        return None
+    profiles = ((snapshot.get("llm") or {}).get("profiles") or {})
+    profile = profiles.get(provider) or {}
+    if str(profile.get("model") or "").strip() != model.strip():
+        return None
+    url = str(profile.get("baseUrl") or "").strip()
+    return url or None
 
 
 def bind_llm_session(session_id: str | None) -> Token[str | None]:
@@ -374,6 +413,70 @@ def _normalize_vision_model(model: str) -> str:
     return _DEPRECATED_VISION_MODELS.get(cleaned, cleaned)
 
 
+_TEMPLATE_THINKING_PROVIDERS = frozenset({"llamacpp", "llama_cpp", "local"})
+_TEMPLATE_THINKING_TTL_SECONDS = 600.0
+# base_url -> (缓存时刻, 是否含 enable_thinking；None=探测失败)
+_template_thinking_cache: dict[str, tuple[float, bool | None]] = {}
+
+
+def _props_url(base_url: str) -> str:
+    """llama-server 的 /props 挂在根路径，而 provider 的 base_url 通常以 /v1 结尾。"""
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[: -len("/v1")]
+    return f"{root}/props"
+
+
+def _probe_template_thinking(base_url: str) -> bool | None:
+    """探测当前加载模型的模板是否接受 chat_template_kwargs.enable_thinking。
+
+    返回 True=模板含该变量、False=明确不含、None=探测不了（端点不支持 /props、
+    超时或返回非 JSON）。None 按“照常注入”处理：老版本运行时没有 /props，
+    若因探测失败就不发参数，思考模型会被永久锁死在“不能思考”。
+    """
+    key = base_url.rstrip("/")
+    now = time.monotonic()
+    cached = _template_thinking_cache.get(key)
+    if cached is not None and now - cached[0] < _TEMPLATE_THINKING_TTL_SECONDS:
+        return cached[1]
+    support: bool | None = None
+    try:
+        with urllib.request.urlopen(_props_url(base_url), timeout=1.5) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        template = payload.get("chat_template") if isinstance(payload, dict) else None
+        if isinstance(template, str) and template:
+            support = "enable_thinking" in template
+    except Exception:
+        support = None
+    _template_thinking_cache[key] = (now, support)
+    return support
+
+
+def _strip_unsupported_template_thinking(
+    kwargs: dict, provider: str, base_url: str | None
+) -> None:
+    """明确探测到模板没有 enable_thinking 变量时，撤回该参数。
+
+    本地跑的不止 Qwen：Gemma 3、Llama 3.x 的常规模板没有思考段，给它们塞
+    chat_template_kwargs 没有意义。按模板内容判断，而不是按模型名猜测。
+    """
+    if provider.strip().lower() not in _TEMPLATE_THINKING_PROVIDERS or not base_url:
+        return
+    extra = kwargs.get("extra_body")
+    if not isinstance(extra, dict):
+        return
+    template_kwargs = extra.get("chat_template_kwargs")
+    if not isinstance(template_kwargs, dict) or "enable_thinking" not in template_kwargs:
+        return
+    if _probe_template_thinking(base_url) is not False:
+        return
+    remaining = {k: v for k, v in template_kwargs.items() if k != "enable_thinking"}
+    if remaining:
+        extra["chat_template_kwargs"] = remaining
+    else:
+        extra.pop("chat_template_kwargs", None)
+
+
 def _openai_compatible_kwargs(
     provider: str,
     model: str,
@@ -517,6 +620,8 @@ def _build_chat_model(
         provider, model, api_key, base_url, session_id=session_id
     )
     kwargs.update(resolved.model_kwargs)
+    # 本地运行时：模板没有思考变量时撤回 chat_template_kwargs（Gemma/Llama 等）。
+    _strip_unsupported_template_thinking(kwargs, provider, base_url)
     # 本地模型已在 _openai_compatible_kwargs 里设了更紧的 timeout；再补一次
     # request_timeout 会与 timeout 别名撞车（同一字段两个值），所以只补云端。
     if provider not in _LOCAL_PROVIDERS:

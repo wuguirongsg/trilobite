@@ -176,9 +176,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
 
         attachment_block = await build_attachment_context(req.messages)
         if attachment_block:
-            # 插在这句话前面而不是追加到末尾：附件是这句的上下文，
-            # 让模型先读到「用户带了什么」再读用户说了什么，顺序上不会错位。
-            messages.insert(len(messages) - 1, SystemMessage(content=attachment_block))
+            # 并入首条 system 而不是插在用户消息前：本地 llama.cpp 的模板要求
+            # system 只能是第一条（中途 system 直接 400）。附件仍是本轮上下文。
+            messages[0] = SystemMessage(
+                content=f"{messages[0].content}\n\n{attachment_block}"
+            )
     llm = None if notification_text is not None else get_llm(
         service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=4096 if req.session_id else 512),
         session_id=f"voice:{req.window_id}")

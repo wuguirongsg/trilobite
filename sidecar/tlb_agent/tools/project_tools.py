@@ -301,7 +301,20 @@ class _MapArgs(BaseModel):
         default=None,
         description="Optional sections: settings,workspace,requirements,tasks,materials,whiteboards",
     )
-    cursor: int | None = Field(default=None, description="Pagination offset for large lists")
+    cursor: int | None = Field(
+        default=None,
+        description=(
+            "Pagination offset for requirements/tasks/materials lists. Pass the "
+            "nextOffset (or next_cursor) from a previous response to fetch the next page."
+        ),
+    )
+    includeDone: bool | None = Field(
+        default=None,
+        description=(
+            "Include finished items. Default false: requirements/tasks only return "
+            "in-progress and not-started rows, sorted in-progress first."
+        ),
+    )
 
 
 class _SearchArgs(BaseModel):
@@ -568,7 +581,13 @@ def build_project_tools(
     focus_rev = focus.scope_revision if focus else 0
     max_read = 2 if model_capabilities.tier == "tiny" else (3 if model_capabilities.tier == "light" else 8)
 
-    def _get_project_map(sections: list[str] | None = None, cursor: int | None = None) -> str:
+    def _get_project_map(
+        sections: list[str] | None = None,
+        cursor: int | None = None,
+        includeDone: bool | None = None,
+    ) -> str:
+        include_done = bool(includeDone)
+        offset = max(0, int(cursor or 0))
         try:
             snap = host_client.get_project_snapshot(project_id, session_id)
         except Exception as e:
@@ -590,11 +609,15 @@ def build_project_tools(
             if "workspace" in allow or "settings" in allow:
                 filtered["workspaceProfile"] = snap.get("workspaceProfile")
             if "requirements" in allow or "structure" in allow:
-                filtered["requirements"] = snap.get("requirements")
+                filtered["requirements"], filtered["requirementsMeta"] = _shape_map_rows(
+                    snap.get("requirements"), include_done=include_done, offset=offset
+                )
                 if "structure" in allow:
                     filtered["deliverables"] = snap.get("deliverables")
             if "tasks" in allow:
-                filtered["tasks"] = snap.get("tasks")
+                filtered["tasks"], filtered["tasksMeta"] = _shape_map_rows(
+                    snap.get("tasks"), include_done=include_done, offset=offset
+                )
             if "materials" in allow:
                 filtered["materials"] = snap.get("materials")
             if "whiteboards" in allow:
@@ -609,7 +632,8 @@ def build_project_tools(
             snap["materials"] = mats[start : start + 50]
             snap["truncated"] = start + 50 < len(mats)
             snap["next_cursor"] = start + 50 if snap["truncated"] else None
-        return json.dumps(snap, ensure_ascii=False)
+        # 不带 sections 时也不能把整个快照原样返回：条目数与总字符都要收敛。
+        return _cap_map_payload(snap, include_done=include_done, offset=offset)
 
     def _search_project_items(
         query: str,
@@ -836,6 +860,10 @@ def build_project_tools(
             description=(
                 "读取当前绑定项目的轻量地图（工作空间概览/需求池/任务摘要/材料元数据/白板列表）。"
                 "不返回材料正文。project 已由对话绑定，勿传 project_id。"
+                "需求与任务默认只返回未完成条目（进行中优先），并附全量计数："
+                "当 requirementsMeta/tasksMeta 的 hasMore=true 或带 notice 时，说明列表不是全部，"
+                "用 cursor=nextOffset 翻页，或用 search_project_items 精确查找；"
+                "需要已完成条目时传 includeDone=true。"
             ),
             func=_get_project_map,
             args_schema=_MapArgs,
@@ -1194,6 +1222,101 @@ def build_project_tools(
 # shell_exec / shell_exec_global 不在此列——前者的 cwd 是本次 run 的工作区根（未绑定即
 # 应用级草稿根），后者的 cwd 由调用方显式传入，都不隐式依赖项目绑定；而且摘掉它们并不
 # 收窄权限，只会把执行挤到不受可信根与授权策略约束的 python_repl 上。
+# 项目地图单次返回的条目上限：一个 90+ 任务的项目把完整 JSON 塞进上下文就是几万
+# token，本地小窗口模型会直接 400。超出部分给出截断标记，需要细节再按需查询。
+_MAX_MAP_ITEMS = 30
+# 整个地图载荷的字符上限：条目数收敛后仍可能因为字段多而过长，
+# 超过就硬截断并提示分块查询（本地 32k 窗口装不下 300KB 的 JSON）。
+_MAX_MAP_JSON_CHARS = 40_000
+
+
+_DONE_STATES = frozenset({"done", "completed", "cancelled", "canceled"})
+# 返回顺序：进行中 → 评审 → 待确认 → 待开始。已完成的默认不出现在列表里。
+_STATE_ORDER = {"in_progress": 0, "review": 1, "ready": 2, "todo": 3, "draft": 4}
+
+
+def _state_of(row: dict[str, Any]) -> str:
+    return str(row.get("status") or "").strip().lower()
+
+
+def _shape_map_rows(
+    items: Any,
+    *,
+    include_done: bool = False,
+    offset: int = 0,
+    cap: int = _MAX_MAP_ITEMS,
+) -> tuple[list, dict[str, Any]]:
+    """按「未完成优先」收敛一组条目，返回 (本页条目, 供模型判断完整性的元数据)。
+
+    只截不筛会让模型把 30 条当成项目全貌——实测本机 95 条任务里有 37 条已完成，
+    而「项目开发到什么阶段」真正要看的是进行中和待开始的那批。所以这里：
+    默认剔除已完成、按进行中优先排序、给出全量状态摘要，并且在确实有剩余时
+    明确写清「未全部获取」和继续取的办法，避免模型据此误判项目状态。
+    """
+    rows = [row for row in (items or []) if isinstance(row, dict)]
+    by_status: dict[str, int] = {}
+    for row in rows:
+        state = _state_of(row) or "unknown"
+        by_status[state] = by_status.get(state, 0) + 1
+    done = sum(count for state, count in by_status.items() if state in _DONE_STATES)
+    active = rows if include_done else [r for r in rows if _state_of(r) not in _DONE_STATES]
+    active.sort(key=lambda row: _STATE_ORDER.get(_state_of(row), 9))
+    start = max(0, int(offset or 0))
+    page = active[start : start + cap]
+    has_more = start + cap < len(active)
+    meta: dict[str, Any] = {
+        "total": len(rows),
+        "active": len(active),
+        "done": done,
+        "byStatus": by_status,
+        "offset": start,
+        "returned": len(page),
+        "hasMore": has_more,
+        "nextOffset": start + cap if has_more else None,
+    }
+    if has_more or (done and not include_done):
+        parts = [f"共 {len(rows)} 条（未完成 {len(active)} 条，已完成 {done} 条）"]
+        if done and not include_done:
+            parts.append("默认不含已完成条目，需要时传 includeDone=true")
+        if has_more:
+            parts.append(
+                f"本次只返回未完成条目中的前 {len(page)} 条（按进行中优先排序），还有 "
+                f"{len(active) - start - len(page)} 条未返回：传 cursor={start + cap} 继续翻页，"
+                "或用 search_project_items 精确查找"
+            )
+        meta["notice"] = "；".join(parts) + "。不要据此认为项目只有这些条目。"
+    return page, meta
+
+
+def _cap_map_payload(
+    snap: dict[str, Any],
+    *,
+    include_done: bool = False,
+    offset: int = 0,
+) -> str:
+    """把项目快照收敛成可安全下发的 JSON：未完成优先 + 条目数与总字符双上限。
+
+    不带 sections 的调用原本会原样 dump 整个快照；本机 95 条任务 + 284 条需求
+    实测 336KB（约 174k token），任何本地小窗口模型都会被这一个结果打爆。
+    收敛时必须带上 *_meta 摘要，否则模型会把裁剪后的列表当成全貌。
+    """
+    capped = dict(snap)
+    for key in ("requirements", "tasks"):
+        page, meta = _shape_map_rows(
+            capped.get(key), include_done=include_done, offset=offset
+        )
+        capped[key] = page
+        capped[f"{key}Meta"] = meta
+    payload = json.dumps(capped, ensure_ascii=False)
+    if len(payload) > _MAX_MAP_JSON_CHARS:
+        payload = (
+            payload[:_MAX_MAP_JSON_CHARS]
+            + "\n…[项目地图过长已截断：这不是完整内容，请用 sections 分块查询，"
+            "或按 offset 翻页，或用 search_project_items 精确查找]…"
+        )
+    return payload
+
+
 _UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
     "list_dir",
     "read_file",
