@@ -74,14 +74,37 @@ describe("resolveAnchorScrollTop", () => {
 });
 
 describe("anchorTailPadding", () => {
-  it("reserves the space the anchor line needs below the newest block", () => {
-    expect(anchorTailPadding(VIEWPORT)).toBe(VIEWPORT * (1 - ANCHOR_LINE_RATIO));
+  it("reserves the full tail when nothing sits below the anchor", () => {
+    expect(anchorTailPadding(0, VIEWPORT)).toBe(VIEWPORT * (1 - ANCHOR_LINE_RATIO));
+  });
+
+  it("only tops up the difference when content already sits below the anchor", () => {
+    // 上限 480，锚点下方已有 200 => 只补 280
+    expect(anchorTailPadding(200, VIEWPORT)).toBe(280);
+  });
+
+  it("adds nothing once enough content sits below the anchor", () => {
+    // 下方已经超过 60% 视口，锚点线本来就可达；再多补就是纯空白
+    expect(anchorTailPadding(VIEWPORT, VIEWPORT)).toBe(0);
+    expect(anchorTailPadding(VIEWPORT * 3, VIEWPORT)).toBe(0);
+  });
+
+  it("never exceeds the (1 - ratio) upper bound", () => {
+    const upper = VIEWPORT * (1 - ANCHOR_LINE_RATIO);
+    for (const below of [0, 50, 200, 400, 600, 800]) {
+      const pad = anchorTailPadding(below, VIEWPORT);
+      expect(pad).toBeLessThanOrEqual(upper);
+      expect(pad).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it("never returns a negative or non-finite padding", () => {
-    expect(anchorTailPadding(0)).toBe(0);
-    expect(anchorTailPadding(-100)).toBe(0);
-    expect(anchorTailPadding(Number.NaN)).toBe(0);
+    expect(anchorTailPadding(0, 0)).toBe(0);
+    expect(anchorTailPadding(0, -100)).toBe(0);
+    expect(anchorTailPadding(0, Number.NaN)).toBe(0);
+    expect(anchorTailPadding(Number.NaN, VIEWPORT)).toBe(0);
+    // 负数等于「下方什么都没有」，应当按满额补
+    expect(anchorTailPadding(-100, VIEWPORT)).toBe(VIEWPORT * (1 - ANCHOR_LINE_RATIO));
   });
 
   it("makes the newest card reachable (regression: card stayed glued to the bottom)", () => {
@@ -89,6 +112,7 @@ describe("anchorTailPadding", () => {
     const anchorTop = 1800;
     const cardHeight = 260;
     const contentWithoutPad = anchorTop + cardHeight;
+    const below = contentWithoutPad - anchorTop;
 
     // 不补白：目标 1800 - 320 = 1480，但最大只能滚到 1260 —— 被钳回底部，
     // 于是"居中"退化成"贴着窗口最下面"。
@@ -104,7 +128,7 @@ describe("anchorTailPadding", () => {
     expect(
       resolveAnchorScrollTop({
         anchorTop,
-        contentHeight: contentWithoutPad + anchorTailPadding(VIEWPORT),
+        contentHeight: contentWithoutPad + anchorTailPadding(below, VIEWPORT),
         viewportHeight: VIEWPORT,
       }),
     ).toBe(1480);

@@ -22,6 +22,9 @@
  */
 export const ANCHOR_LINE_RATIO = 0.4;
 
+/** 自行驱动的跟随滚动时长（ms）。太短看不出位移，太长会与流式更新互相追赶。 */
+export const ANCHOR_SCROLL_DURATION_MS = 200;
+
 export type AnchorScrollMetrics = {
   /** 锚点元素顶边相对**滚动内容顶部**的距离（rect.top - containerRect.top + scrollTop） */
   anchorTop: number;
@@ -32,20 +35,29 @@ export type AnchorScrollMetrics = {
 };
 
 /**
- * 锚定模式下必须补在内容末尾的留白高度。
+ * 锚定模式下需要补在内容末尾的留白高度（只补差额）。
  *
  * 为什么非补不可：锚点卡是内容的最后一个元素，浏览器最多只能滚到
  * `maxScroll = 内容高 - 视口高`。要把卡的顶边抬到锚点线，需要
  * `scrollTop = 卡顶 - 视口高 × ratio`，而这个值在"卡就是最后一块"时
  * 必然大于 maxScroll —— 结果被钳制回 maxScroll，卡底贴住视口底，
- * 看起来仍是"贴在窗口最下面"。补上 (1 - ratio) 倍视口高之后锚点线才可达。
+ * 看起来仍是"贴在窗口最下面"。
+ *
+ * 但补满 (1 - ratio) 倍视口高是**上限**，不是固定值：锚点下方已经有多少内容，
+ * 就少补多少。多补出来的部分没有任何内容，只有背景色——用户看到的就是一片
+ * 空白，还会让视口有机会停在纯空白区。
+ *
+ * @param belowSpace 锚点元素顶边到真实内容末尾的距离（不含留白）
  */
 export function anchorTailPadding(
+  belowSpace: number,
   viewportHeight: number,
   lineRatio = ANCHOR_LINE_RATIO,
 ): number {
   if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 0;
-  return Math.max(0, Math.round(viewportHeight * (1 - lineRatio)));
+  const needed = viewportHeight * (1 - lineRatio) - Math.max(0, belowSpace);
+  if (!Number.isFinite(needed) || needed <= 0) return 0;
+  return Math.round(needed);
 }
 
 export function resolveAnchorScrollTop(

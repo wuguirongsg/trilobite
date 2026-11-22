@@ -55,7 +55,7 @@ import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { SessionAppsBar } from "./agent/SessionAppsBar";
 import { MessageTimeline } from "./agent/MessageTimeline";
 import { isNearScrollBottom } from "./agent/autoScroll";
-import { anchorTailPadding, resolveAnchorScrollTop } from "./agent/anchorScroll";
+import { ANCHOR_SCROLL_DURATION_MS, anchorTailPadding, resolveAnchorScrollTop } from "./agent/anchorScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileMentionPicker } from "./agent/FileMentionPicker";
@@ -359,6 +359,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   // anchor = 把最新一条工具调用卡钉在视口锚点线上（执行过程中）。
   const followModeRef = useRef<"bottom" | "anchor">("bottom");
   const anchorElementRef = useRef<HTMLElement | null>(null);
+  /** 自行驱动的滚动动画句柄（不用原生 smooth，理由见 scrollContainerTo）。 */
+  const followAnimRef = useRef<number | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -446,66 +448,120 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
    * 两种方式都由 `resolveAnchorScrollTop` 统一钳制到 [0, 最大可滚动距离]：
    * 内容不够高时自然落回顶部，内容长到填满锚点线下方时自然过渡回贴底。
    */
-  const applyFollowScroll = useCallback((smooth = false) => {
-    const container = messageScrollRef.current;
-    if (!container || !shouldAutoScrollRef.current) return;
-    const content = messageContentRef.current ?? container;
-    const viewportHeight = container.clientHeight;
-    const cards = content.querySelectorAll<HTMLElement>("[data-tool-card]");
-    const anchor = cards.length > 0 ? cards[cards.length - 1]! : null;
-    anchorElementRef.current = anchor;
+  const cancelFollowAnim = useCallback(() => {
+    if (followAnimRef.current !== null) {
+      cancelAnimationFrame(followAnimRef.current);
+      followAnimRef.current = null;
+    }
+  }, []);
 
-    // 量一次锚点位置与内容高度（补白会改变内容高度，所以改完要重量）。
-    const measure = () => ({
-      anchorTop: anchor
+  /**
+   * 自己驱动滚动动画，不用原生 `behavior: "smooth"`。
+   *
+   * 原生 smooth 有两个坑：被逐帧重新触发时会互相打断（锚定跟随恰好是逐帧在算），
+   * 以及大跨度跳转期间合成层来不及重绘，表现为对话区一片空白、要等下一次输入
+   * 才恢复。自己写的好处是能中途取消，也能在跨度过大时直接落位——瞬移是立即
+   * 栅格化的，不会留空白帧。
+   */
+  const scrollContainerTo = useCallback(
+    (container: HTMLDivElement, target: number, animate: boolean) => {
+      cancelFollowAnim();
+      const from = container.scrollTop;
+      const delta = target - from;
+      // 跨度超过 1.5 屏就别做动画了：中间过程既看不清也更容易留下空白帧。
+      if (!animate || Math.abs(delta) < 2 || Math.abs(delta) > container.clientHeight * 1.5) {
+        container.scrollTop = target;
+        return;
+      }
+      const startedAt = performance.now();
+      const step = (now: number) => {
+        const progress = Math.min(1, (now - startedAt) / ANCHOR_SCROLL_DURATION_MS);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        container.scrollTop = from + delta * eased;
+        followAnimRef.current = progress < 1 ? requestAnimationFrame(step) : null;
+      };
+      followAnimRef.current = requestAnimationFrame(step);
+    },
+    [cancelFollowAnim],
+  );
+
+  const applyFollowScroll = useCallback(
+    (animate = false) => {
+      const container = messageScrollRef.current;
+      if (!container || !shouldAutoScrollRef.current) return;
+      // 容器不可见时（0 高、布局切换中）这里的测量全是失真的，一旦按失真的高度
+      // 写了留白或 scrollTop，等它真正可见就是一片空白。宁可这一帧不动。
+      if (container.clientHeight <= 0 || container.clientWidth <= 0) return;
+      const content = messageContentRef.current ?? container;
+      const viewportHeight = container.clientHeight;
+      const cards = content.querySelectorAll<HTMLElement>("[data-tool-card]");
+      const lastCard = cards.length > 0 ? cards[cards.length - 1]! : null;
+      // 已经从 DOM 摘掉的卡（收折后卸载）不能当锚点：它的 rect 全是 0，
+      // 会把视口带到内容之外，也就是空白区。
+      const anchor = lastCard?.isConnected ? lastCard : null;
+      anchorElementRef.current = anchor;
+
+      const currentPad = parseFloat(content.style.paddingBottom || "0") || 0;
+      const anchorTop = anchor
         ? anchor.getBoundingClientRect().top -
           container.getBoundingClientRect().top +
           container.scrollTop
-        : 0,
-      contentHeight: container.scrollHeight,
-    });
-    let { anchorTop, contentHeight } = measure();
+        : 0;
+      const realHeight = Math.max(0, container.scrollHeight - currentPad);
+      const below = anchor ? Math.max(0, realHeight - anchorTop) : 0;
 
-    // 释放条件：锚点下方已经堆了超过一屏的内容，注意力其实已经往下走了，
-    // 这时继续钉住会让新输出跑到屏幕外，退回贴底跟随。
-    const currentPad = parseFloat(content.style.paddingBottom || "0") || 0;
-    if (
-      followModeRef.current === "anchor" &&
-      anchor &&
-      contentHeight - currentPad - anchorTop > viewportHeight
-    ) {
+      // 释放条件：锚点下方已经堆了超过一屏的内容，注意力其实已经往下走了，
+      // 这时继续钉住会让新输出跑到屏幕外，退回贴底跟随。
+      if (followModeRef.current === "anchor" && anchor && below > viewportHeight) {
+        followModeRef.current = "bottom";
+      }
+      const anchorMode = followModeRef.current === "anchor" && Boolean(anchor);
+
+      // 尾部留白只补「锚点线还差多少」，不是固定 60% 视口：多补出来的部分全是
+      // 背景色，看起来就是半屏空白。差值太小就不动，避免逐帧改写触发重排。
+      const neededPad = anchorMode ? anchorTailPadding(below, viewportHeight) : 0;
+      if (Math.abs(neededPad - currentPad) >= 8 || (neededPad === 0 && currentPad !== 0)) {
+        content.style.paddingBottom = neededPad > 0 ? `${neededPad}px` : "";
+      }
+
+      const contentHeight = container.scrollHeight;
+      const target = anchorMode
+        ? resolveAnchorScrollTop({ anchorTop, contentHeight, viewportHeight })
+        : Math.max(0, contentHeight - viewportHeight);
+      container.dataset.followMode = anchorMode ? "anchor" : "bottom";
+      if (Math.abs(container.scrollTop - target) < 0.5) return;
+      scrollContainerTo(container, target, animate);
+    },
+    [scrollContainerTo],
+  );
+
+  const scrollToLatest = useCallback(
+    (behavior: ScrollBehavior = "smooth") => {
+      const container = messageScrollRef.current;
+      shouldAutoScrollRef.current = true;
       followModeRef.current = "bottom";
-    }
-    const anchorMode = followModeRef.current === "anchor" && Boolean(anchor);
-
-    // 锚点线要靠尾部留白才可达，见 anchorTailPadding 的说明。
-    const nextPad = anchorMode ? `${anchorTailPadding(viewportHeight)}px` : "";
-    if (content.style.paddingBottom !== nextPad) {
-      content.style.paddingBottom = nextPad;
-      ({ anchorTop, contentHeight } = measure());
-    }
-
-    const target = anchorMode
-      ? resolveAnchorScrollTop({ anchorTop, contentHeight, viewportHeight })
-      : Math.max(0, contentHeight - viewportHeight);
-    container.dataset.followMode = anchorMode ? "anchor" : "bottom";
-    if (Math.abs(container.scrollTop - target) < 0.5) return;
-    container.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
-  }, []);
-
-  const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
-    const container = messageScrollRef.current;
-    shouldAutoScrollRef.current = true;
-    followModeRef.current = "bottom";
-    setShowJumpToLatest(false);
-    if (messageContentRef.current) messageContentRef.current.style.paddingBottom = "";
-    container?.scrollTo({ top: container.scrollHeight, behavior });
-  }, []);
+      setShowJumpToLatest(false);
+      if (messageContentRef.current) messageContentRef.current.style.paddingBottom = "";
+      if (!container) return;
+      scrollContainerTo(
+        container,
+        Math.max(0, container.scrollHeight - container.clientHeight),
+        behavior !== "auto",
+      );
+    },
+    [scrollContainerTo],
+  );
 
   const stopFollowing = useCallback(() => {
     shouldAutoScrollRef.current = false;
+    followModeRef.current = "bottom";
+    // 停跟就撤掉尾部留白并掐断动画：留白只为锚定服务，用户主动上滚之后
+    // 它只会变成滚动到底部时的一片空白。
+    cancelFollowAnim();
+    const content = messageContentRef.current;
+    if (content) content.style.paddingBottom = "";
     setShowJumpToLatest(true);
-  }, []);
+  }, [cancelFollowAnim]);
 
   /**
    * 展开更早的消息（REQ-242）。
@@ -575,19 +631,34 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   useEffect(() => {
     const content = messageContentRef.current;
     if (!content) return;
-    const observer = new ResizeObserver(() => applyFollowScroll(false));
+    let frame: number | null = null;
+    const observer = new ResizeObserver(() => {
+      // 不在 RO 回调里直接改样式：那会在被观察的元素上再触发一次尺寸变化
+      // （Chrome 会报 ResizeObserver loop），把补位挪到下一帧一次做完。
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        // 动画进行中不抢滚动位置，否则两边逐帧互改，既卡又容易留下空白帧。
+        if (followAnimRef.current !== null) return;
+        applyFollowScroll(false);
+      });
+    });
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [applyFollowScroll, convId, fullPage]);
 
   useEffect(() => {
     shouldAutoScrollRef.current = true;
     followModeRef.current = "bottom";
     anchorElementRef.current = null;
+    cancelFollowAnim();
     setShowJumpToLatest(false);
     const frame = requestAnimationFrame(() => scrollToLatest("auto"));
     return () => cancelAnimationFrame(frame);
-  }, [convId, scrollToLatest]);
+  }, [convId, scrollToLatest, cancelFollowAnim]);
 
   useEffect(() => {
     const handleDraft = (event: Event) => {
@@ -1194,6 +1265,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   onWheel={handleMessageWheel}
                   onPointerDown={handleMessagePointerDown}
                   className="absolute inset-0 overflow-y-auto py-8"
+                  style={{ overflowAnchor: "none" }}
                 >
                   <div ref={messageContentRef} className="max-w-[820px] mx-auto px-6 space-y-4">
                     <MessageTimeline
@@ -1497,6 +1569,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           onWheel={handleMessageWheel}
           onPointerDown={handleMessagePointerDown}
           className="absolute inset-0 overflow-y-auto p-4 cyber-scrollbar"
+          style={{ overflowAnchor: "none" }}
         >
           <div ref={messageContentRef} className="space-y-3.5">
             <MessageTimeline
