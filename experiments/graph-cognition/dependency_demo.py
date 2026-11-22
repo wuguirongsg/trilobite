@@ -125,7 +125,7 @@ def main():
     config = json.loads((ROOT / 'protocol-diagnostic.json').read_text())
     if digest(BASE / 'manifest.json') != config['parent_manifest_sha256']:
         raise ValueError('Parent archive identity mismatch')
-    meta = {'git_head': subprocess.check_output(['rtk', 'proxy', 'git', 'rev-parse', 'HEAD'], text=True).strip(),
+    meta = {'git_head': subprocess.check_output(['rtk', 'proxy', 'git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'source_sha256': {n: digest(ROOT / n) for n in SOURCES}, 'mode': 'replay' if args.snapshot else 'live',
             'scope': 'direct base dependency metadata only; no ABI or runtime compatibility certification'}
     validate_sources(meta); write(args.output / 'metadata.json', meta)

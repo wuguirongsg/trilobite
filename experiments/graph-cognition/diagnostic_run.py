@@ -110,7 +110,7 @@ def main():
     for name, value in parent['files'].items():
         if digest(BASE / name) != value:
             raise ValueError('Parent archive changed: ' + name)
-    meta = {'git_head': subprocess.check_output(['rtk', 'proxy', 'git', 'rev-parse', 'HEAD'], text=True).strip(),
+    meta = {'git_head': subprocess.check_output(['rtk', 'proxy', 'git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'config': cfg, 'source_sha256': {n: digest(ROOT / n) for n in SOURCES}, 'training': False}
     validate_sources(meta); write(args.output / 'metadata.json', meta)
     original, corrected = tasks.rules(cfg['rule_seed']); data = {}
