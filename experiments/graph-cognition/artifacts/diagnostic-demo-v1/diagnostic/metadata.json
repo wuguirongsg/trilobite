@@ -1,0 +1,36 @@
+{
+  "git_head": "5e2744845a7192796ddc709db90efa830692a6eb",
+  "config": {
+    "experiment": "e3c-d-fixed-weight-diagnostics-and-readonly-dependency-demo-v1",
+    "parent_manifest_sha256": "a6af099e5d8b490cc03f2f6c64d1d54d961f1a3050b3fe7ab6d8f818799fe08c",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "depths": [
+      2,
+      4
+    ],
+    "worlds_per_group": 32,
+    "rule_seed": 7310001,
+    "development_seed": 9410001,
+    "training": false,
+    "scope": "New development probes, paired original/revised rules, frozen E3b relation_all stages 3/4. No confirmatory ability gate or causal attribution. Demo: three curated real package cases, direct base metadata only; hypothetical evidence withdrawal/restoration separate from live observations. Five seeds are model repeats, not independent real cases. No package writes, LLM calls, domain learning or S/V application claim."
+  },
+  "source_sha256": {
+    "diagnostic_run.py": "f5eea19308fef1f1f978e90867bf0df54220636e6f947354a4e11927faec1ee0",
+    "diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "dependency_demo.py": "6dbdd868ad00712d69a54c87f3f47f2fccbec3b23dc912b97c5bcad26e5f3f54",
+    "test_diagnostic.py": "06e1832d5f5ad591761fab47a145f32000f8a3429b2bcf608aa959ff47f895de",
+    "protocol-diagnostic.json": "1b6b49b22f942843ba138750eaa358e36a75a643d2355e9f47f61b1239b4ddbc",
+    "attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "arity_models.py": "50e76f545410eda69ca159f6c2d57b0f3175c543d2548d790d0c35bbcc04f944",
+    "continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b"
+  },
+  "training": false
+}

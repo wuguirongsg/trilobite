@@ -1,7 +1,8 @@
 # Graph cognition: E1a controlled pilot
 
-Status: **experimental**, standalone research code. No product Agent, model API,
-real-world data, tool execution, continual learning, or automatic promotion.
+Status: **experimental**, standalone research code. The original E1a scope below
+is historical. Later work includes feedback-learning pilots and a read-only real
+package-metadata demo; no product Agent integration or automatic promotion.
 
 This first pilot narrows the proposed E1: it tests **ordered three-state relation
 composition**, not the full true/false/unknown, conjunction, contradiction,
@@ -12,6 +13,16 @@ restricted computation claim, not general thought or biological equivalence.
 ## Research handbook
 
 The Chinese [graph cognition lab handbook](../../docs/research/graph-cognition-lab-handbook.md) covers the full research goals, E1a/E1b/E2a and J1–J7 results, training lessons, planned next experiments, reproducibility commands and application gates. Start there for continued work; the sections below retain the original E1a pilot instructions and later additions.
+
+## Latest real-input example and diagnostics
+
+[2026-11-22 report](../../docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md):
+`dependency_demo.py` reads actual local Python package metadata, compares explicit
+version rules with five frozen graph models, and supports offline snapshot replay.
+Three curated packages, all models agree; evidence withdrawal/restoration is
+hypothetical. This demonstrates an input-to-graph pipeline, not learned domain
+rules or value over ordinary dependency tools. E3c-D fixed-weight probes and full
+replays are archived in `artifacts/diagnostic-demo-v1`. E3b remains failed.
 
 ## Task and controls
 

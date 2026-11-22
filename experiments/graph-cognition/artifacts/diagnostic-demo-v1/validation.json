@@ -1,0 +1,30 @@
+{
+  "code_freeze": "5e274484",
+  "initial_freeze": "52804bc3",
+  "workdir": "/private/tmp",
+  "unit_command": "/private/tmp/trilobite-graph-e1-venv/bin/python -m unittest discover -s /Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition -p test_*.py",
+  "unit_exit_code": 0,
+  "tests_passed": 117,
+  "unit_seconds": 11.011,
+  "cwd_fix_predictions_and_summary_unchanged": true,
+  "live_command": "dependency_demo.py --output /private/tmp/graph-dependency-live-v2",
+  "replay_command": "dependency_demo.py --snapshot /private/tmp/graph-dependency-live-v2/environment.json --output /private/tmp/graph-dependency-replay-v2",
+  "diagnostic_commands": [
+    "diagnostic_run.py --output /private/tmp/graph-e3c-diagnostic-v2",
+    "diagnostic_run.py --output /private/tmp/graph-e3c-diagnostic-replay-v2"
+  ],
+  "all_experiment_exit_codes": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "tamper_probe": {
+    "existing_file": "diagnostic/summary.json",
+    "action": "append whitespace in disposable archive copy",
+    "exit_code": 1,
+    "rejected": true,
+    "reason": "File hash changed: diagnostic/summary.json"
+  },
+  "old_B_stage3_stage4_full_predictions_exact": true
+}

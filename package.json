@@ -1,6 +1,6 @@
 {
   "name": "trilobite",
-  "version": "0.4.117",
+  "version": "0.4.118",
   "private": true,
   "scripts": {
     "dev": "tauri dev",

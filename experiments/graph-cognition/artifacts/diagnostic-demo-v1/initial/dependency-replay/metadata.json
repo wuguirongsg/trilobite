@@ -1,0 +1,17 @@
+{
+  "git_head": "52804bc3d9e34547c75ecdb6a9e8f692028e46b2",
+  "source_sha256": {
+    "diagnostic_run.py": "c48fec4df56e25b95744a3b81960c85279025daac6730206b3849e0354fe9769",
+    "diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "dependency_demo.py": "edba74fcbe3af5513cda2e419d7bb066fc6619e0ea9c982c981c8fbea891b9ca",
+    "test_diagnostic.py": "06e1832d5f5ad591761fab47a145f32000f8a3429b2bcf608aa959ff47f895de",
+    "protocol-diagnostic.json": "1b6b49b22f942843ba138750eaa358e36a75a643d2355e9f47f61b1239b4ddbc",
+    "attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "arity_models.py": "50e76f545410eda69ca159f6c2d57b0f3175c543d2548d790d0c35bbcc04f944",
+    "continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b"
+  },
+  "mode": "replay",
+  "scope": "direct base dependency metadata only; no ABI or runtime compatibility certification"
+}

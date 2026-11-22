@@ -1,0 +1,30 @@
+{
+  "files": {
+    "summary.json": "faf72dae2e9fa94ebeda16b50bc80944576bae7776b6531f5457c24fd07eb96f",
+    "data.json.gz": "44a58f7d6847b5a90633bd593edacb17f9197d61afd80366f08b2e89d4f74581",
+    "metadata.json": "ca93b24c0ac314ffc38df66998b89a8e1e12ce662a69b5eae82322d9ef48b374",
+    "centroids.json": "dc9b6b3d4348e83c2e73dd19422b0da544e7699a0033076765f300c3e0008231",
+    "verification.json": "3ebd5d3a012182caae199d27fc4e2196f49d56e16aa3e18191e68b5241633b49",
+    "predictions.json.gz": "8fe54a2a1a076dd1a764430f9ed6765aa91ea93b0ff7b2cff735139a6a9bd601",
+    "checkpoints/relation_all-0-stage4.pt": "548f83975550ed05407f573b52161abf55e35d62ee4cc1a9b27b9338d51eee81",
+    "checkpoints/relation_all-3-stage3.pt": "01ffa830bb0ecfc59d0007b2752cd706da0fb707c51c7c383000664f2d2e697c",
+    "checkpoints/relation_all-1-stage4.pt": "947b1cd62e58770cc304c6347d906ea63e57c24bd2d81f064f16634b61d00966",
+    "checkpoints/relation_all-4-stage3.pt": "6fc3445b53955cf2c95653bd2ddabebac861420cf48a8bcb562ec9d48f547890",
+    "checkpoints/relation_all-2-stage3.pt": "0d49470346a991a871aa6dc068155eaf2bd250ef3a322c00f0dc84969a6982fa",
+    "checkpoints/relation_all-2-stage4.pt": "789d1ade5a6c3df4476bddde4b496d959b7454f6fd7a71d43899da48412d4ffb",
+    "checkpoints/relation_all-4-stage4.pt": "ed70adbf5ece1050327538fb270e68b93585c9a4d9b94141a30ce9bd0c6fa3be",
+    "checkpoints/relation_all-1-stage3.pt": "223b99aaf05acf3bde608ec56343cfc401f64e27051f25d640440019621ff527",
+    "checkpoints/relation_all-3-stage4.pt": "ad85453d407b45e33b576b3b0e15343d5aeb2d15cb3747bfa6fe01db99363ddd",
+    "checkpoints/relation_all-0-stage3.pt": "c5c5efed955ccaa30e08e4257f5aaf73a600128b2317f423688b8ef5ef426d3e",
+    "sources/protocol-diagnostic.json": "1b6b49b22f942843ba138750eaa358e36a75a643d2355e9f47f61b1239b4ddbc",
+    "sources/evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "sources/test_diagnostic.py": "06e1832d5f5ad591761fab47a145f32000f8a3429b2bcf608aa959ff47f895de",
+    "sources/retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b",
+    "sources/dependency_demo.py": "edba74fcbe3af5513cda2e419d7bb066fc6619e0ea9c982c981c8fbea891b9ca",
+    "sources/diagnostic_run.py": "c48fec4df56e25b95744a3b81960c85279025daac6730206b3849e0354fe9769",
+    "sources/attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "sources/diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "sources/continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2",
+    "sources/arity_models.py": "50e76f545410eda69ca159f6c2d57b0f3175c543d2548d790d0c35bbcc04f944"
+  }
+}
