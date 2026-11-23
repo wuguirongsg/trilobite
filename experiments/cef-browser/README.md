@@ -161,8 +161,14 @@ This does not implement popup-based login flows that require an opener/new windo
 Top-level navigation allows public HTTP(S) and only the exact embedded fixture;
 it is **not** a DNS/subresource network sandbox. An explicit `TLB_CEF_FIXTURE_PORT`
 allows only `http://127.0.0.1:<port>` for synthetic persistence checks.
-Downloads, file dialogs, popup creation and permission requests are denied by
-the host callbacks. These code paths do not constitute a full security audit.
+Downloads and file dialogs are user-triggered OS operations, not part of the
+sandbox boundary: `http`/`https`/`blob`/`data` downloads are saved to
+`~/Downloads` (falling back to the temp directory) under a host-chosen name that
+never overwrites an existing file, and file inputs open the native open/save
+panel. Both read or write the user's disk, so they carry the same weight as a
+manual click and are announced on the tab strip. Popup creation and permission
+requests are still denied by the host callbacks. These code paths do not
+constitute a full security audit.
 
 CEF's default Chromium background services/component downloads remain enabled;
 the native test observed component caches and background network activity. No

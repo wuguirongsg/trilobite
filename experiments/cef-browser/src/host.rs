@@ -3,6 +3,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use trilobite_cef_c0::toolbar_visibility::ToolbarVisibility;
 use trilobite_cef_c0::bookmarks::BookmarkStore;
+use trilobite_cef_c0::downloads;
 use trilobite_cef_c0::session::SessionStore;
 
 // The two capabilities borrowed from the host OS. `mac.rs` is unchanged; this
@@ -43,6 +44,39 @@ thread_local! {
 }
 
 struct RestorePlan { remaining: std::collections::VecDeque<String>, active: usize }
+
+/// What a page's file input asked for, in host terms. Platform modules turn it
+/// into a native panel so this file stays free of AppKit/Win32 types.
+pub struct FileDialogRequest<'a> {
+    pub title: Option<&'a str>,
+    pub default_name: Option<&'a str>,
+    pub default_path: Option<&'a str>,
+    pub multi: bool,
+    pub choose_directories: bool,
+    pub save: bool,
+}
+
+/// Where browser downloads land: `~/Downloads` when it exists, else the temp
+/// directory, so a download never fails just because the folder was renamed.
+fn downloads_dir() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .map(|home| home.join("Downloads"))
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// A download target that never overwrites an existing file.
+fn download_target(name: &str) -> std::path::PathBuf {
+    downloads::unique_path(&downloads_dir(), name)
+}
+
+fn file_name_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string())
+}
 
 pub fn configure_session(profile: &std::path::Path, explicit: Option<&str>, fixture: &str, port: Option<u16>) -> String {
     let store = SessionStore::load(profile);
@@ -1135,8 +1169,8 @@ wrap_client! {
         fn display_handler(&self) -> Option<DisplayHandler> { Some(AddressSync::new()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
-        fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
-        fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(AllowDownloads::new()) }
+        fn dialog_handler(&self) -> Option<DialogHandler> { Some(PickFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
         fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>,
             source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
@@ -1198,8 +1232,8 @@ wrap_client! {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
-        fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
-        fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(AllowDownloads::new()) }
+        fn dialog_handler(&self) -> Option<DialogHandler> { Some(PickFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
         fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
             _source: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 { 1 }
@@ -1444,25 +1478,97 @@ wrap_task! {
 }
 
 wrap_download_handler! {
-    struct DenyDownloads;
+    struct AllowDownloads;
     impl DownloadHandler {
-        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _request_method: Option<&CefString>) -> i32 {
-            eprintln!("C0 download denied"); 0
+        fn can_download(&self, _browser: Option<&mut Browser>, url: Option<&CefString>, _request_method: Option<&CefString>) -> i32 {
+            let target = url.map(|value| value.to_string()).unwrap_or_default();
+            if !downloads::downloadable(&target) {
+                eprintln!("Tbrowser download refused: {target}");
+                show_toolbar_notice("这个链接不能下载：只支持 http/https、blob 与 data 链接");
+                return 0;
+            }
+            eprintln!("Tbrowser download requested: {target}");
+            1
         }
-        fn on_before_download(&self, _browser: Option<&mut Browser>, _download_item: Option<&mut DownloadItem>,
-            _suggested_name: Option<&CefString>, _callback: Option<&mut BeforeDownloadCallback>) -> i32 { 1 }
+        fn on_before_download(&self, _browser: Option<&mut Browser>, item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>, callback: Option<&mut BeforeDownloadCallback>) -> i32 {
+            // The page names the file; the host decides where it goes and never
+            // lets that name escape the download directory.
+            let name = suggested_name
+                .map(|value| value.to_string())
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| item.as_ref().map(|item| CefString::from(&item.suggested_file_name()).to_string()))
+                .unwrap_or_default();
+            let path = download_target(&downloads::safe_file_name(&name));
+            let target = path.to_string_lossy().to_string();
+            eprintln!("Tbrowser download saving to {target}");
+            // Without a callback CEF waits for a destination that never comes;
+            // refusing is better than a download that hangs at zero bytes.
+            let Some(callback) = callback else {
+                eprintln!("Tbrowser download had no callback; refusing");
+                return 0;
+            };
+            callback.cont(Some(&CefString::from(target.as_str())), 0);
+            1
+        }
+        fn on_download_updated(&self, _browser: Option<&mut Browser>, item: Option<&mut DownloadItem>,
+            _callback: Option<&mut DownloadItemCallback>) {
+            let Some(item) = item.as_ref() else { return };
+            let path = CefString::from(&item.full_path()).to_string();
+            if item.is_complete() == 1 {
+                eprintln!("Tbrowser download complete: {path}");
+                show_toolbar_notice(&format!("已下载 {}（保存在下载文件夹）", file_name_of(&path)));
+            } else if item.is_canceled() == 1 || item.is_interrupted() == 1 {
+                eprintln!("Tbrowser download did not finish: {path}");
+                show_toolbar_notice("下载没有完成：已取消或中断");
+            }
+        }
     }
 }
 
 wrap_dialog_handler! {
-    struct DenyFiles;
+    struct PickFiles;
     impl DialogHandler {
-        fn on_file_dialog(&self, _browser: Option<&mut Browser>, _mode: FileDialogMode, _title: Option<&CefString>,
-            _default_file_path: Option<&CefString>, _accept_filters: Option<&mut CefStringList>,
+        fn on_file_dialog(&self, _browser: Option<&mut Browser>, mode: FileDialogMode, title: Option<&CefString>,
+            default_file_path: Option<&CefString>, _accept_filters: Option<&mut CefStringList>,
             _accept_extensions: Option<&mut CefStringList>, _accept_descriptions: Option<&mut CefStringList>,
             callback: Option<&mut FileDialogCallback>) -> i32 {
-            if let Some(callback) = callback { callback.cancel(); }
-            eprintln!("C0 file dialog denied"); 1
+            // Chromium delegates the chooser to the client; this host has no
+            // views UI to show one, so the platform module runs the native panel.
+            let Some(callback) = callback else {
+                eprintln!("Tbrowser file dialog had no callback; refusing");
+                return 1;
+            };
+            let raw = mode.get_raw();
+            let save = raw == FileDialogMode::SAVE.get_raw();
+            let multi = raw == FileDialogMode::OPEN_MULTIPLE.get_raw();
+            let folder = raw == FileDialogMode::OPEN_FOLDER.get_raw();
+            if !save && !multi && !folder && raw != FileDialogMode::OPEN.get_raw() {
+                callback.cancel();
+                eprintln!("Tbrowser file dialog mode unsupported: {raw}");
+                return 1;
+            }
+            let title = title.map(|value| value.to_string()).filter(|value| !value.is_empty());
+            let suggested = default_file_path.map(|value| value.to_string()).filter(|value| !value.is_empty());
+            let suggested_name = suggested.as_deref().and_then(|path| std::path::Path::new(path).file_name()).and_then(|name| name.to_str());
+            let request = FileDialogRequest {
+                title: title.as_deref(),
+                default_name: suggested_name,
+                default_path: suggested.as_deref(),
+                multi,
+                choose_directories: folder,
+                save,
+            };
+            let Some(paths) = platform::pick_files(&request) else {
+                callback.cancel();
+                eprintln!("Tbrowser file dialog dismissed");
+                return 1;
+            };
+            let mut list = CefStringList::new();
+            for path in &paths { list.append(path.as_str()); }
+            callback.cont(Some(&mut list));
+            eprintln!("Tbrowser file dialog returned {} path(s)", paths.len());
+            1
         }
     }
 }

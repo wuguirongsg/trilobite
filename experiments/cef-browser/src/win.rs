@@ -102,3 +102,10 @@ pub fn reduced_motion() -> bool {
     }
     animations_enabled == 0
 }
+
+/// The file panel is not wired for the Windows host yet. Returning `None` keeps
+/// the old behaviour (the dialog is reported as cancelled) instead of silently
+/// claiming a choice nobody made.
+pub fn pick_files(_request: &crate::host::FileDialogRequest<'_>) -> Option<Vec<String>> {
+    None
+}

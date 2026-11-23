@@ -7,8 +7,11 @@ use objc2::{
     rc::Retained,
     runtime::{AnyObject, Bool, NSObjectProtocol},
 };
-use objc2_app_kit::{NSApp, NSApplication, NSEvent, NSEventType, NSMenu, NSMenuItem, NSView, NSWorkspace};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSApp, NSApplication, NSEvent, NSEventType, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel,
+    NSSavePanel, NSView, NSWorkspace,
+};
+use objc2_foundation::{NSURL, NSString};
 use std::cell::Cell;
 
 #[derive(Default)]
@@ -65,6 +68,57 @@ pub fn pointer_in_window(handle: *mut std::ffi::c_void) -> Option<(f64, f64, isi
 
 pub fn reduced_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+/// Run the native file panel for a page's file input.
+///
+/// Chromium asks the client for this dialog and, with no views UI in this host,
+/// nothing would appear if we did not present one ourselves. Runs application
+/// modal on the main thread — the thread CEF calls `on_file_dialog` on — and
+/// returns the chosen paths, or `None` when the user cancels.
+pub fn pick_files(request: &crate::host::FileDialogRequest<'_>) -> Option<Vec<String>> {
+    let mtm = MainThreadMarker::new()?;
+    let title = request.title.map(NSString::from_str);
+    // A suggested path may be a file name rather than a directory; the panel
+    // wants the directory it should start in.
+    let directory = request.default_path.as_deref().map(|path| {
+        let path = std::path::Path::new(path);
+        let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+        NSString::from_str(&dir.to_string_lossy())
+    });
+    let picked: Vec<String> = if request.save {
+        let panel = NSSavePanel::savePanel(mtm);
+        if let Some(title) = title.as_deref() {
+            panel.setTitle(Some(title));
+        }
+        if let Some(name) = request.default_name {
+            panel.setNameFieldStringValue(&NSString::from_str(name));
+        }
+        if let Some(directory) = directory.as_deref() {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(directory)));
+        }
+        panel.setCanCreateDirectories(true);
+        if panel.runModal() != NSModalResponseOK {
+            return None;
+        }
+        panel.URL().and_then(|url| url.path()).map(|path| path.to_string()).into_iter().collect()
+    } else {
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseFiles(!request.choose_directories);
+        panel.setCanChooseDirectories(request.choose_directories);
+        panel.setAllowsMultipleSelection(request.multi);
+        if let Some(title) = title.as_deref() {
+            panel.setTitle(Some(title));
+        }
+        if let Some(directory) = directory.as_deref() {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(directory)));
+        }
+        if panel.runModal() != NSModalResponseOK {
+            return None;
+        }
+        panel.URLs().iter().filter_map(|url| url.path()).map(|path| path.to_string()).collect()
+    };
+    (!picked.is_empty()).then_some(picked)
 }
 
 impl ProbeApplication {

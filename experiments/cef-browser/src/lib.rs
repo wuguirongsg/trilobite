@@ -4,6 +4,7 @@ pub mod toolbar_visibility;
 pub mod session;
 pub mod internal_pages;
 pub mod bookmarks;
+pub mod downloads;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use url::{Host, Url};
