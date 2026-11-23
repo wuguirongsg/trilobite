@@ -1,0 +1,590 @@
+{
+  "frozen_commit": "f1ca5532",
+  "replay_byte_exact": true,
+  "frozen_checkpoints": 40,
+  "prediction_rows_independently_scored": 11520,
+  "new_graphs": 176,
+  "unittest_passed": 117,
+  "grouped_metrics": {
+    "3/archived_AB": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 320,
+      "unchanged": 960,
+      "history_and_cold_wrong": 40,
+      "history_kept_prewithdraw_truth": 71,
+      "conditions": {
+        "history": {
+          "changed_correct": 246,
+          "unchanged_correct": 849,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1060,
+          "all_six": 942
+        },
+        "idle": {
+          "changed_correct": 246,
+          "unchanged_correct": 849,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1060,
+          "all_six": 942
+        },
+        "cold": {
+          "changed_correct": 270,
+          "unchanged_correct": 826,
+          "changed_repairs": 34,
+          "changed_spoils": 10,
+          "restored_correct": 1060,
+          "all_six": 992
+        },
+        "source": {
+          "changed_correct": 249,
+          "unchanged_correct": 851,
+          "changed_repairs": 4,
+          "changed_spoils": 1,
+          "restored_correct": 1062,
+          "all_six": 946
+        },
+        "gates": {
+          "changed_correct": 268,
+          "unchanged_correct": 771,
+          "changed_repairs": 32,
+          "changed_spoils": 10,
+          "restored_correct": 965,
+          "all_six": 840
+        },
+        "both": {
+          "changed_correct": 266,
+          "unchanged_correct": 770,
+          "changed_repairs": 31,
+          "changed_spoils": 11,
+          "restored_correct": 946,
+          "all_six": 803
+        }
+      }
+    },
+    "3/archived_B": {
+      "world_model_pairs": 960,
+      "unique_worlds": 48,
+      "changed": 200,
+      "unchanged": 760,
+      "history_and_cold_wrong": 13,
+      "history_kept_prewithdraw_truth": 34,
+      "conditions": {
+        "history": {
+          "changed_correct": 165,
+          "unchanged_correct": 727,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 890,
+          "all_six": 844
+        },
+        "idle": {
+          "changed_correct": 165,
+          "unchanged_correct": 727,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 890,
+          "all_six": 844
+        },
+        "cold": {
+          "changed_correct": 186,
+          "unchanged_correct": 719,
+          "changed_repairs": 22,
+          "changed_spoils": 1,
+          "restored_correct": 886,
+          "all_six": 863
+        },
+        "source": {
+          "changed_correct": 167,
+          "unchanged_correct": 727,
+          "changed_repairs": 3,
+          "changed_spoils": 1,
+          "restored_correct": 890,
+          "all_six": 846
+        },
+        "gates": {
+          "changed_correct": 189,
+          "unchanged_correct": 686,
+          "changed_repairs": 27,
+          "changed_spoils": 3,
+          "restored_correct": 853,
+          "all_six": 801
+        },
+        "both": {
+          "changed_correct": 189,
+          "unchanged_correct": 687,
+          "changed_repairs": 27,
+          "changed_spoils": 3,
+          "restored_correct": 831,
+          "all_six": 775
+        }
+      }
+    },
+    "3/fresh_AB": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 240,
+      "unchanged": 1040,
+      "history_and_cold_wrong": 0,
+      "history_kept_prewithdraw_truth": 8,
+      "conditions": {
+        "history": {
+          "changed_correct": 232,
+          "unchanged_correct": 886,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1036,
+          "all_six": 963
+        },
+        "idle": {
+          "changed_correct": 232,
+          "unchanged_correct": 886,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1036,
+          "all_six": 963
+        },
+        "cold": {
+          "changed_correct": 235,
+          "unchanged_correct": 900,
+          "changed_repairs": 8,
+          "changed_spoils": 5,
+          "restored_correct": 1018,
+          "all_six": 1002
+        },
+        "source": {
+          "changed_correct": 232,
+          "unchanged_correct": 886,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1028,
+          "all_six": 967
+        },
+        "gates": {
+          "changed_correct": 236,
+          "unchanged_correct": 861,
+          "changed_repairs": 4,
+          "changed_spoils": 0,
+          "restored_correct": 989,
+          "all_six": 878
+        },
+        "both": {
+          "changed_correct": 236,
+          "unchanged_correct": 863,
+          "changed_repairs": 4,
+          "changed_spoils": 0,
+          "restored_correct": 945,
+          "all_six": 840
+        }
+      }
+    },
+    "3/fresh_BA": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 340,
+      "unchanged": 940,
+      "history_and_cold_wrong": 11,
+      "history_kept_prewithdraw_truth": 10,
+      "conditions": {
+        "history": {
+          "changed_correct": 292,
+          "unchanged_correct": 859,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1167,
+          "all_six": 1088
+        },
+        "idle": {
+          "changed_correct": 292,
+          "unchanged_correct": 859,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1167,
+          "all_six": 1088
+        },
+        "cold": {
+          "changed_correct": 325,
+          "unchanged_correct": 854,
+          "changed_repairs": 37,
+          "changed_spoils": 4,
+          "restored_correct": 1156,
+          "all_six": 1121
+        },
+        "source": {
+          "changed_correct": 291,
+          "unchanged_correct": 859,
+          "changed_repairs": 0,
+          "changed_spoils": 1,
+          "restored_correct": 1157,
+          "all_six": 1085
+        },
+        "gates": {
+          "changed_correct": 271,
+          "unchanged_correct": 788,
+          "changed_repairs": 14,
+          "changed_spoils": 35,
+          "restored_correct": 1091,
+          "all_six": 964
+        },
+        "both": {
+          "changed_correct": 271,
+          "unchanged_correct": 791,
+          "changed_repairs": 14,
+          "changed_spoils": 35,
+          "restored_correct": 998,
+          "all_six": 902
+        }
+      }
+    },
+    "3/fresh_B": {
+      "world_model_pairs": 960,
+      "unique_worlds": 48,
+      "changed": 120,
+      "unchanged": 840,
+      "history_and_cold_wrong": 0,
+      "history_kept_prewithdraw_truth": 15,
+      "conditions": {
+        "history": {
+          "changed_correct": 105,
+          "unchanged_correct": 795,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 876,
+          "all_six": 823
+        },
+        "idle": {
+          "changed_correct": 105,
+          "unchanged_correct": 795,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 876,
+          "all_six": 823
+        },
+        "cold": {
+          "changed_correct": 120,
+          "unchanged_correct": 781,
+          "changed_repairs": 15,
+          "changed_spoils": 0,
+          "restored_correct": 864,
+          "all_six": 862
+        },
+        "source": {
+          "changed_correct": 106,
+          "unchanged_correct": 797,
+          "changed_repairs": 1,
+          "changed_spoils": 0,
+          "restored_correct": 891,
+          "all_six": 832
+        },
+        "gates": {
+          "changed_correct": 110,
+          "unchanged_correct": 736,
+          "changed_repairs": 12,
+          "changed_spoils": 7,
+          "restored_correct": 780,
+          "all_six": 704
+        },
+        "both": {
+          "changed_correct": 110,
+          "unchanged_correct": 735,
+          "changed_repairs": 12,
+          "changed_spoils": 7,
+          "restored_correct": 771,
+          "all_six": 692
+        }
+      }
+    },
+    "4/archived_AB": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 340,
+      "unchanged": 940,
+      "history_and_cold_wrong": 80,
+      "history_kept_prewithdraw_truth": 76,
+      "conditions": {
+        "history": {
+          "changed_correct": 217,
+          "unchanged_correct": 802,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1020,
+          "all_six": 863
+        },
+        "idle": {
+          "changed_correct": 217,
+          "unchanged_correct": 802,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1020,
+          "all_six": 863
+        },
+        "cold": {
+          "changed_correct": 250,
+          "unchanged_correct": 770,
+          "changed_repairs": 43,
+          "changed_spoils": 10,
+          "restored_correct": 1014,
+          "all_six": 914
+        },
+        "source": {
+          "changed_correct": 222,
+          "unchanged_correct": 799,
+          "changed_repairs": 5,
+          "changed_spoils": 0,
+          "restored_correct": 1033,
+          "all_six": 872
+        },
+        "gates": {
+          "changed_correct": 256,
+          "unchanged_correct": 763,
+          "changed_repairs": 44,
+          "changed_spoils": 5,
+          "restored_correct": 959,
+          "all_six": 798
+        },
+        "both": {
+          "changed_correct": 252,
+          "unchanged_correct": 764,
+          "changed_repairs": 42,
+          "changed_spoils": 7,
+          "restored_correct": 946,
+          "all_six": 783
+        }
+      }
+    },
+    "4/archived_B": {
+      "world_model_pairs": 960,
+      "unique_worlds": 48,
+      "changed": 200,
+      "unchanged": 760,
+      "history_and_cold_wrong": 13,
+      "history_kept_prewithdraw_truth": 34,
+      "conditions": {
+        "history": {
+          "changed_correct": 165,
+          "unchanged_correct": 727,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 890,
+          "all_six": 844
+        },
+        "idle": {
+          "changed_correct": 165,
+          "unchanged_correct": 727,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 890,
+          "all_six": 844
+        },
+        "cold": {
+          "changed_correct": 186,
+          "unchanged_correct": 719,
+          "changed_repairs": 22,
+          "changed_spoils": 1,
+          "restored_correct": 886,
+          "all_six": 863
+        },
+        "source": {
+          "changed_correct": 167,
+          "unchanged_correct": 727,
+          "changed_repairs": 3,
+          "changed_spoils": 1,
+          "restored_correct": 890,
+          "all_six": 846
+        },
+        "gates": {
+          "changed_correct": 189,
+          "unchanged_correct": 686,
+          "changed_repairs": 27,
+          "changed_spoils": 3,
+          "restored_correct": 853,
+          "all_six": 801
+        },
+        "both": {
+          "changed_correct": 189,
+          "unchanged_correct": 687,
+          "changed_repairs": 27,
+          "changed_spoils": 3,
+          "restored_correct": 831,
+          "all_six": 775
+        }
+      }
+    },
+    "4/fresh_AB": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 280,
+      "unchanged": 1000,
+      "history_and_cold_wrong": 0,
+      "history_kept_prewithdraw_truth": 8,
+      "conditions": {
+        "history": {
+          "changed_correct": 272,
+          "unchanged_correct": 858,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1055,
+          "all_six": 996
+        },
+        "idle": {
+          "changed_correct": 272,
+          "unchanged_correct": 858,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1055,
+          "all_six": 996
+        },
+        "cold": {
+          "changed_correct": 280,
+          "unchanged_correct": 877,
+          "changed_repairs": 8,
+          "changed_spoils": 0,
+          "restored_correct": 1041,
+          "all_six": 1040
+        },
+        "source": {
+          "changed_correct": 272,
+          "unchanged_correct": 858,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1049,
+          "all_six": 992
+        },
+        "gates": {
+          "changed_correct": 276,
+          "unchanged_correct": 837,
+          "changed_repairs": 4,
+          "changed_spoils": 0,
+          "restored_correct": 1026,
+          "all_six": 945
+        },
+        "both": {
+          "changed_correct": 276,
+          "unchanged_correct": 837,
+          "changed_repairs": 4,
+          "changed_spoils": 0,
+          "restored_correct": 973,
+          "all_six": 897
+        }
+      }
+    },
+    "4/fresh_BA": {
+      "world_model_pairs": 1280,
+      "unique_worlds": 64,
+      "changed": 440,
+      "unchanged": 840,
+      "history_and_cold_wrong": 79,
+      "history_kept_prewithdraw_truth": 74,
+      "conditions": {
+        "history": {
+          "changed_correct": 331,
+          "unchanged_correct": 725,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1088,
+          "all_six": 950
+        },
+        "idle": {
+          "changed_correct": 331,
+          "unchanged_correct": 725,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 1088,
+          "all_six": 950
+        },
+        "cold": {
+          "changed_correct": 354,
+          "unchanged_correct": 708,
+          "changed_repairs": 30,
+          "changed_spoils": 7,
+          "restored_correct": 1052,
+          "all_six": 958
+        },
+        "source": {
+          "changed_correct": 330,
+          "unchanged_correct": 724,
+          "changed_repairs": 0,
+          "changed_spoils": 1,
+          "restored_correct": 1057,
+          "all_six": 935
+        },
+        "gates": {
+          "changed_correct": 310,
+          "unchanged_correct": 659,
+          "changed_repairs": 12,
+          "changed_spoils": 33,
+          "restored_correct": 990,
+          "all_six": 834
+        },
+        "both": {
+          "changed_correct": 311,
+          "unchanged_correct": 664,
+          "changed_repairs": 13,
+          "changed_spoils": 33,
+          "restored_correct": 903,
+          "all_six": 785
+        }
+      }
+    },
+    "4/fresh_B": {
+      "world_model_pairs": 960,
+      "unique_worlds": 48,
+      "changed": 120,
+      "unchanged": 840,
+      "history_and_cold_wrong": 0,
+      "history_kept_prewithdraw_truth": 15,
+      "conditions": {
+        "history": {
+          "changed_correct": 105,
+          "unchanged_correct": 795,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 876,
+          "all_six": 823
+        },
+        "idle": {
+          "changed_correct": 105,
+          "unchanged_correct": 795,
+          "changed_repairs": 0,
+          "changed_spoils": 0,
+          "restored_correct": 876,
+          "all_six": 823
+        },
+        "cold": {
+          "changed_correct": 120,
+          "unchanged_correct": 781,
+          "changed_repairs": 15,
+          "changed_spoils": 0,
+          "restored_correct": 864,
+          "all_six": 862
+        },
+        "source": {
+          "changed_correct": 106,
+          "unchanged_correct": 797,
+          "changed_repairs": 1,
+          "changed_spoils": 0,
+          "restored_correct": 891,
+          "all_six": 832
+        },
+        "gates": {
+          "changed_correct": 110,
+          "unchanged_correct": 736,
+          "changed_repairs": 12,
+          "changed_spoils": 7,
+          "restored_correct": 780,
+          "all_six": 704
+        },
+        "both": {
+          "changed_correct": 110,
+          "unchanged_correct": 735,
+          "changed_repairs": 12,
+          "changed_spoils": 7,
+          "restored_correct": 771,
+          "all_six": 692
+        }
+      }
+    }
+  }
+}
