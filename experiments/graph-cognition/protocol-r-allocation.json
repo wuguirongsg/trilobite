@@ -1,0 +1,22 @@
+{
+  "rule_family": {"0": [0,1,2,3], "1": [0,2,1,3], "2": [0,3,2,3], "3": [0,1,3,2], "4": [0,2,2,3]},
+  "revision_A": [0,3,1,2],
+  "orders": {"B_first": ["B","C","A","A2"], "B_last": ["C","A","B","A2"]},
+  "steps_per_batch": {
+    "equal": {"A":6,"B":6,"C":6,"A2":6},
+    "focused": {"A":5,"B":8,"C":5,"A2":6}
+  },
+  "train_seed": 9521001,
+  "test_seed": 9522001,
+  "long_seed": 9523001,
+  "cross_seed": 9524001,
+  "deep_cross_seed": 9525001,
+  "order_seed": 9526001,
+  "anchor_seed": 9527001,
+  "memory_seed": 9528001,
+  "deep_cross_count": 64,
+  "deep_joint_sensitive_min": 16,
+  "focused_gain": 0.03,
+  "focused_positive_seeds": 4,
+  "deep_cross_heldout_note": "No training graph contains more than one new relation."
+}
