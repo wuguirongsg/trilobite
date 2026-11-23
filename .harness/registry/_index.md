@@ -1,3 +1,5 @@
+[2026-11-23 10:54] VERIFY experimental，0.4.118→0.4.119。冻结图消息单边替换覆盖175图/4801查询，同类净+88、匹配随机净−50，五种子同向，深层A→B的30次误判无一修复。两次真实pandas/NumPy四格矩阵中pip check均通过，旧pandas与NumPy2导入失败，两个单变量替代实测通过。逐例重跑与117项回归通过，保留特权诊断与持续学习验收边界。 → ../../docs/testing/2026-11-23-graph-cognition-message-intervention.md
+
 [2026-11-22 21:43] DONE BUILD/VERIFY experimental 0.4.117→0.4.118。E3c-D固定10检查点/384新开发图/11520查询，552960输出独立重跑一致；深层B已有不足，974目标错中637次其他祖先读出正确，机制未定。真实依赖三包五模型一致，发现Streamlit/rich冲突，快照精确重放；117检查、196文件归档。仅诊断/演示链路features true，E3b与R/E/S/V保持，无训练/LLM/产品/包修改。 → sessions/2026-11-22-2143.md；../../docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md
 
 [2026-11-22 20:42] DESIGN 后续研究路线proposed：E3c-D固定权重组合诊断→单项修复/新冻结验证；同步准备窄领域任务和强基线→时序持续学习价值→原R/E/S/V，保留无增益停止条件。校正手册R/J7与E/优化步恢复的状态区别；无新训练/资料导入/features/版本变化。 → ../../docs/design/2026-11-22-graph-cognition-next-stage.md
