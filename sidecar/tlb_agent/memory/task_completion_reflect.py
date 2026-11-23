@@ -31,6 +31,80 @@ _ANALYSIS_CHECKPOINT_TOOLS = frozenset({
     "run_deep_analysis",
 })
 
+# ── 「已完成」声称与执行证据的一致性 ────────────────────────────────
+# 这一层只做可核对的矛盾检测，不猜用户意图（历史教训：用关键词猜「用户是
+# 不是要写笔记」把「检查一下」判成了搜索，已废弃）。判据是单向的：草稿里
+# 出现「我已经改/加/修/提交了某个东西」，而本轮没有任何成功的写入类工具
+# 记录 —— 那么无论用户原本想要什么，这句话在这一轮都不成立。
+#
+# 动词只收「对外部世界产生改动」的那一类。整理、分析、阅读、总结属于认知
+# 动作，只是回答的组织方式，不需要写入证据，否则「我已经整理好了内容」会
+# 被误判。
+_COMPLETION_CLAIM = re.compile(
+    r"(?:已经|已|刚刚|刚才|刚)"
+    r"[^，。；！？\n]{0,10}?"
+    r"(?:加上|加进|添加|新增|加入|接上|接入|修复|修好|改好|改成|改为|修改|更新|升级"
+    r"|实现|落地|保存|写入|写到|存到|提交|发布|部署|上线|删除|移除|替换|重构|补上|补齐)"
+)
+_COMPLETION_CLAIM_EN = re.compile(
+    r"\b(?:i(?:'ve| have)?|already)\b[^.!?\n]{0,24}?"
+    r"\b(?:added|fixed|implemented|updated|submitted|pushed|committed|created|removed|renamed|deployed|saved)\b",
+    re.I,
+)
+# 条件句、假设句、转述用户的句子都不是「我完成了」的声称。
+_CLAIM_EXCLUDE = re.compile(
+    r"(如果|假如|要是|假设|一旦|是否|你(?:说|问|提到|认为|要求))"
+)
+# 「16 个文件已接入」这类是统计/审计式现状陈述，不是「我改完了」。
+_STATUS_STATEMENT = re.compile(
+    r"\d+\s*(?:个|项|处|条|次|张|篇|页|份)[^，。；！？\n]{0,12}?(?:已经|已|刚刚|刚才)"
+)
+# 带标点切句，保留句末问号以便排除疑问句。
+_CLAIM_SENTENCE = re.compile(r"[^。！？；\n]+[。！？；\n]?")
+
+# 能产生可核对改动的工具。写文件、跑命令、落库、提交计划与项目实体都算；
+# 只读工具（read_file / list_dir / web_search / fetch_*）不算。
+_WRITE_TOOL_NAMES = frozenset({
+    "write_file",
+    "edit_file",
+    "shell_exec",
+    "shell_exec_global",
+    "curl_fetch",
+    "wget_download",
+    "save_local_image_to_vault",
+    "save_data_file",
+    "manage_local_models",
+    "manage_schedule",
+    "update_assigned_task_status",
+    "update_project_overview",
+    "import_asset",
+})
+_WRITE_TOOL_PREFIXES = (
+    "write_", "edit_", "create_", "insert_", "update_", "delete_",
+    "save_", "add_", "append_", "manage_", "generate_", "render_", "import_",
+)
+
+
+def _is_write_tool(name: str) -> bool:
+    return bool(name) and (name in _WRITE_TOOL_NAMES or name.startswith(_WRITE_TOOL_PREFIXES))
+
+
+def detect_completion_claim(draft_answer: str) -> str:
+    """返回草稿中第一处「我已经改完某个东西」的句子；没有则返回空串。"""
+    for match in _CLAIM_SENTENCE.finditer(draft_answer or ""):
+        sentence = match.group(0).strip()
+        if not sentence:
+            continue
+        if "？" in sentence or "?" in sentence:
+            continue
+        if _CLAIM_EXCLUDE.search(sentence):
+            continue
+        if _STATUS_STATEMENT.search(sentence):
+            continue
+        if _COMPLETION_CLAIM.search(sentence) or _COMPLETION_CLAIM_EN.search(sentence):
+            return sentence[:80]
+    return ""
+
 
 def is_smalltalk(user_goal: str) -> bool:
     """纯寒暄不进入复盘，避免白花一次模型自评调用。"""
@@ -90,6 +164,19 @@ def review_task_completion(
     if tools and not draft:
         issues.append("已调用工具但最终回答为空，尚未向用户交代结果")
 
+    # 声称已完成改动却没有执行证据：这是本轮可核对的事实矛盾，与用户原话
+    # 是否在「要求写」无关——不需要猜意图，也不能被模型自评的「不确定判 ok」放过。
+    #
+    # 只在「本轮一个工具都没执行」时做硬判定。只要本轮跑过工具（哪怕只读），
+    # 「已接入 16 个文件」这类句子很可能是在陈述审计到的现状而不是声称改动，
+    # 硬判会误伤；有工具活动时模型自评必定会被调用，交给它按证据判断。
+    claim = detect_completion_claim(draft)
+    if claim and not normalized_records:
+        issues.append(
+            f"回答声称已完成改动（「{claim}」），但本轮没有任何工具执行记录，"
+            "属于未执行即宣称完成"
+        )
+
     analysis_records = [
         record for record in normalized_records
         if record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS
@@ -126,12 +213,26 @@ def review_task_completion(
             if source in nested_sources
         ]
         source_note = f"（已计入{'、'.join(source_labels)}内部执行）" if source_labels else ""
+        # 通过时给出判定依据，不再只写「未发现明显缺口」这种无法核对的套话：
+        # 用户需要一眼看出这次通过是「有执行记录支撑」还是「只基于对话内容」。
+        if normalized_records:
+            write_count = sum(
+                1 for record in normalized_records
+                if record.get("status") == "success"
+                and _is_write_tool(str(record.get("name") or ""))
+            )
+            basis = (
+                f"本轮执行 {len(normalized_records)} 次工具"
+                f"（成功写入/执行 {write_count} 次），交付与执行记录一致"
+            )
+        else:
+            basis = "本轮没有执行任何工具，结论仅基于对话内容与已加载上下文"
         # 有实质任务且通过：展示轻量状态，前端默认折叠详情。
         return {
             "ok": True,
             "issues": [],
             "continue_prompt": "",
-            "summary": f"任务复盘通过：已对照用户目标检查，本轮交付未发现明显缺口。{source_note}",
+            "summary": f"任务复盘通过：{basis}。{source_note}",
             "visible": True,
         }
 

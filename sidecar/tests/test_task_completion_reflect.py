@@ -400,3 +400,110 @@ def test_format_tool_records_handles_empty_and_truncates() -> None:
     )
     assert "web_search×1" in text
     assert "…" in text
+
+# ---------------------------------------------------------------------------
+# 「已完成」声称 vs 执行记录（真实事故回归：零工具却宣称改完了）
+# ---------------------------------------------------------------------------
+
+_FAKE_DONE_DRAFT = (
+    "好，先说结论：那条提醒其实执行了。\n\n"
+    "已经加上「已结束」切换（0.4.124）：面板顶部统计旁边现在有两个切换。\n"
+    "需要你重启加载新代码，然后切到「已结束」看那条记录在不在。"
+)
+
+
+def test_zero_tool_completion_claim_is_blocked() -> None:
+    """零工具调用却宣称「已经加上某个功能」：必须判缺口，不能被放过。"""
+    result = review_task_completion(
+        user_goal="执行完的日程为什么看不到了？要不要加个选项查看历史执行的日程？",
+        tool_names=[],
+        draft_answer=_FAKE_DONE_DRAFT,
+        enabled=True,
+    )
+    assert result["ok"] is False
+    assert "未执行即宣称完成" in result["summary"]
+    assert result["continue_prompt"], "应给出可执行的补做指令"
+
+
+def test_completion_claim_with_write_evidence_is_not_blocked() -> None:
+    ledger = ToolExecutionLedger()
+    ledger.record_result("edit_file", source="parent", output='{"ok": true}')
+
+    result = review_task_completion(
+        user_goal="加一个查看历史执行的日程的入口",
+        draft_answer=_FAKE_DONE_DRAFT,
+        tool_executions=ledger.snapshot(),
+        enabled=True,
+    )
+    assert result["ok"] is True
+
+
+def test_read_only_activity_defers_claim_to_model_review() -> None:
+    """本轮跑过只读工具时，「已接入 16 个文件」可能是在陈述审计现状。
+
+    这种情况不做硬判定，交给必定会被调用的模型自评按证据判断。
+    """
+    result = review_task_completion(
+        user_goal="设置里面有几个页面没有做多语言国际化，你检查一下看看。",
+        tool_names=["search_files", "read_file"],
+        draft_answer="扫完了，16 个文件已接入，未接入的是语音页和技能页。",
+        enabled=True,
+    )
+    assert result["ok"] is True
+
+
+def test_conditional_and_question_claims_are_ignored() -> None:
+    for draft in (
+        "如果你已经加上了这个开关，就能在面板里看到。",
+        "你说的那个「已结束」切换是不是已经加上了？",
+        "要是已经修复了这个入口，列表就不会空。",
+    ):
+        result = review_task_completion(
+            user_goal="这个列表怎么是空的",
+            tool_names=[],
+            draft_answer=draft,
+            enabled=True,
+        )
+        assert result["ok"] is True, draft
+
+
+def test_cognitive_summary_is_not_a_completion_claim() -> None:
+    """「我已经整理好了内容」只是回答的组织方式，不需要写入证据。"""
+    result = review_task_completion(
+        user_goal="帮我写一篇关于本地 AI 的笔记并保存",
+        tool_names=["web_search"],
+        draft_answer="我已经整理好了内容，如下……",
+        enabled=True,
+    )
+    assert result["ok"] is True
+
+
+def test_pass_summary_states_evidence_basis() -> None:
+    no_tools = review_task_completion(
+        user_goal="解释一下这个报错",
+        tool_names=[],
+        draft_answer="这个报错来自参数缺失。",
+        enabled=True,
+    )
+    assert "没有执行任何工具" in no_tools["summary"]
+
+    with_tools = review_task_completion(
+        user_goal="保存一篇关于 Z3 的笔记",
+        tool_names=["write_file"],
+        draft_answer="已保存笔记「Z3 入门」。",
+        enabled=True,
+    )
+    assert "执行 1 次工具" in with_tools["summary"]
+    assert "成功写入/执行 1 次" in with_tools["summary"]
+
+
+
+def test_status_statistics_are_not_completion_claims() -> None:
+    """「16 个文件已接入」是现状统计，不是「我改完了」。"""
+    result = review_task_completion(
+        user_goal="这些页面国际化了吗",
+        tool_names=[],
+        draft_answer="16 个文件已接入，剩下三个页面还没做。",
+        enabled=True,
+    )
+    assert result["ok"] is True

@@ -3588,9 +3588,20 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     )
 
                     tool_snapshot = tool_execution_ledger.snapshot()
-                    # Reflexion：先让模型对照「用户目标 / 实际执行 / 待发出的回答」自评。
-                    review = None
-                    if should_call_model(
+                    # 先跑确定性事实层：它能直接抓到「声称改完了却没有写入记录」
+                    # 这类矛盾。事实缺口不能被模型自评的宽容判据覆盖——真实事故里
+                    # 零工具调用 + 「已经加上 XX 切换」被模型判 ok 后一路放行。
+                    facts = review_task_completion(
+                        user_goal=user_text,
+                        draft_answer=final_preview,
+                        tool_names=tool_execution_ledger.successful_tool_names(),
+                        tool_executions=tool_snapshot,
+                        enabled=True,
+                    )
+                    review = facts
+                    # 事实层没有缺口时，才让模型对照「用户目标 / 实际执行 /
+                    # 待发出的回答」做一次语义反思（Reflexion）。
+                    if facts["ok"] and should_call_model(
                         user_goal=user_text,
                         draft_answer=final_preview,
                         has_tool_activity=bool(tool_snapshot),
@@ -3600,16 +3611,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             user_goal=user_text,
                             draft_answer=final_preview,
                             tool_records=tool_snapshot,
-                        )
-                    if review is None:
-                        # 模型不可用 / 超时 / 输出不可解析 → 只看行为事实的确定性兜底。
-                        review = review_task_completion(
-                            user_goal=user_text,
-                            draft_answer=final_preview,
-                            tool_names=tool_execution_ledger.successful_tool_names(),
-                            tool_executions=tool_snapshot,
-                            enabled=True,
-                        )
+                        ) or facts
                     # 寒暄静默；实质任务展示通过状态或待补做缺口。
                     if review.get("visible"):
                         yield _sse({
