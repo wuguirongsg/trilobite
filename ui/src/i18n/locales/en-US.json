@@ -1201,6 +1201,7 @@
     "subtitle": "Configure Trilobite behavior and preferences. API Keys are encrypted in the system Keychain, never written to config files.",
     "tabs": {
       "voice": "Voice",
+      "schedule": "Schedule",
       "llm": "LLM",
       "runtime": "Local AI",
       "git": "Git & Sync",

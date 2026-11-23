@@ -1201,6 +1201,7 @@
     "subtitle": "配置 Trilobite 的各種行為偏好。API Key 加密存儲於系統 Keychain，不寫入任何配置檔案。",
     "tabs": {
       "voice": "語音",
+      "schedule": "日程",
       "llm": "LLM 服務",
       "runtime": "本地 AI",
       "git": "Git & 同步",

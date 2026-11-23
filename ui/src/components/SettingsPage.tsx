@@ -16,6 +16,7 @@ import {
   Sparkles,
   Wrench,
   Plug,
+  CalendarClock,
 } from "lucide-react";
 import { useUiStore } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
@@ -36,12 +37,14 @@ import { SettingsMcpTab } from "./settings/SettingsMcpTab";
 import { EventMemorySection } from "./settings/EventMemorySection";
 
 import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
+import { SettingsScheduleTab } from "./settings/SettingsScheduleTab";
 
-type TabId = "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "events" | "archived" | "tools" | "mcp" | "appearance" | "about";
+type TabId = "voice" | "schedule" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "events" | "archived" | "tools" | "mcp" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
   { id: "voice", i18nKey: "settings.tabs.voice", icon: <Mic size={14} /> },
+  { id: "schedule", i18nKey: "settings.tabs.schedule", icon: <CalendarClock size={14} /> },
   { id: "runtime", i18nKey: "settings.tabs.runtime", icon: <Download size={14} /> },
   { id: "git", i18nKey: "settings.tabs.git", icon: <GitBranch size={14} /> },
   { id: "search", i18nKey: "settings.tabs.search", icon: <Search size={14} /> },
@@ -126,6 +129,7 @@ export default function SettingsPage() {
           <div className="flex-1 min-w-0">
             {active === "llm" && <SettingsLlmTab />}
             {active === "voice" && <SettingsVoiceTab />}
+            {active === "schedule" && <SettingsScheduleTab />}
             {active === "runtime" && <SettingsRuntimeTab />}
             {active === "git" && <SettingsGitTab />}
             {active === "search" && <SettingsSearchTab />}

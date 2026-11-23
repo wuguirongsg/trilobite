@@ -1201,6 +1201,7 @@
     "subtitle": "Trilobite の各種動作を設定します。API キーはシステムのキーチェーンに暗号化して保存され、設定ファイルには書き込まれません。",
     "tabs": {
       "voice": "音声",
+      "schedule": "スケジュール",
       "llm": "LLM サービス",
       "runtime": "ローカル AI",
       "git": "Git と同期",

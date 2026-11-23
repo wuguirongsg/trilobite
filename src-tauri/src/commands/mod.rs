@@ -11,6 +11,7 @@ pub mod project_changes;
 pub mod project_delegation;
 pub mod projects;
 pub mod runtime;
+pub mod schedule;
 pub mod sidecar;
 pub mod voice;
 pub mod workspace_fs;

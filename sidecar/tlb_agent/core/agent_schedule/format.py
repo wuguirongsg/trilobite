@@ -54,7 +54,7 @@ def human_readable(schedule: dict) -> str:
             pattern = describe_rule(rule)
         except RecurrenceError:
             pattern = "循环"
-        clock = time.strftime("%H:%M", datetime.fromtimestamp(schedule["not_before"]))
+        clock = datetime.fromtimestamp(schedule["not_before"], ZoneInfo(tz)).strftime("%H:%M")
         return f"{pattern} {clock}，下次 {when}"
     if schedule.get("not_after"):
         return f"一次性：{fmt_ts(schedule.get('not_before'), tz)} 到 {fmt_ts(schedule.get('not_after'), tz)}"

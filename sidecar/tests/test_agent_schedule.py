@@ -190,3 +190,21 @@ def test_stale_runs_recovered_on_start(store):
     runs = store.list_runs(schedule["id"])
     assert runs[0]["status"] == "failed"
     assert store.running_count() == 0
+
+
+def test_human_readable_renders_clock_in_schedule_tz(tmp_path):
+    """回归：曾经把 datetime 传给 time.strftime，创建日程直接 500。"""
+    from tlb_agent.core.agent_schedule.format import human_readable
+
+    now = time.time()
+    daily = {
+        "tz": "Asia/Shanghai",
+        "not_before": now,
+        "next_fire_at": now,
+        "recurrence": {"freq": "daily"},
+    }
+    text = human_readable(daily)
+    assert "每天" in text and "下次" in text
+
+    once = {"tz": "Asia/Shanghai", "not_before": now, "not_after": now + 3600}
+    assert human_readable(once).startswith("一次性")

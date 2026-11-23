@@ -1201,6 +1201,7 @@
     "subtitle": "Configurez les différents comportements de Trilobite. Les clés d'API sont stockées chiffrées dans le trousseau du système et ne sont écrites dans aucun fichier de configuration.",
     "tabs": {
       "voice": "Voix",
+      "schedule": "Planning",
       "llm": "Services LLM",
       "runtime": "IA locale",
       "git": "Git et synchronisation",

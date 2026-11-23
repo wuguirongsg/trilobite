@@ -1201,6 +1201,7 @@
     "subtitle": "Configura los distintos comportamientos de Trilobite. Las claves de API se guardan cifradas en el llavero del sistema y no se escriben en ningún archivo de configuración.",
     "tabs": {
       "voice": "Voz",
+      "schedule": "Agenda",
       "llm": "Servicios LLM",
       "runtime": "IA local",
       "git": "Git y sincronización",

@@ -1201,6 +1201,7 @@
     "subtitle": "Konfiguriert das Verhalten von Trilobite. API-Schlüssel werden verschlüsselt im Systemschlüsselbund gespeichert und in keine Konfigurationsdatei geschrieben.",
     "tabs": {
       "voice": "Stimme",
+      "schedule": "Zeitplan",
       "llm": "LLM-Dienste",
       "runtime": "Lokale KI",
       "git": "Git & Synchronisierung",

@@ -23,7 +23,7 @@ from tlb_agent.core.agent_schedule.store import (
     ScheduleValidationError, get_schedule_store,
 )
 
-router = APIRouter(prefix="/schedule", tags=["agent-schedule"])
+router = APIRouter(prefix="/internal/schedule", tags=["agent-schedule"])
 
 
 def _require_host(token: str | None) -> None:
@@ -86,6 +86,48 @@ def schedule_status(x_tlb_host_token: str | None = Header(None)) -> dict:
         "liveness": runtime.liveness(),
         "running": store.running_count(),
         "enabled": store.get_flag("enabled", True),
+    }
+
+
+@router.get("/overview")
+def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
+    """设置面板一次拿全：开关、心跳、条目、待处理统计。
+
+    单独提供聚合端点而不是让面板串行调 list + status，是为了让"看起来没任务"
+    和"循环已经停了"在 UI 上能被区分开——这两件事的处置完全不同。
+    """
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    runtime = get_schedule_runtime()
+    now = time.time()
+    items = store.list(include_done=False, limit=200)
+    payload = []
+    blocked = missed = today = 0
+    day_end = now + 86400
+    for schedule in items:
+        runs = store.list_runs(schedule["id"], limit=3)
+        data = serialize_schedule(schedule, runs)
+        data["is_overdue"] = bool(
+            schedule.get("next_fire_at") and schedule["next_fire_at"] < now
+            and schedule.get("status") == "active"
+        )
+        data["needs_attention"] = any(r.get("status") == "blocked" for r in runs) or any(
+            r.get("status") == "missed" for r in runs
+        )
+        if data["needs_attention"]:
+            blocked += 1
+        if schedule.get("status") == "missed":
+            missed += 1
+        fire = schedule.get("next_fire_at")
+        if fire and now <= fire <= day_end and schedule.get("status") == "active":
+            today += 1
+        payload.append(data)
+    return {
+        "ok": True,
+        "enabled": bool(store.get_flag("enabled", True)),
+        "status": runtime.liveness(),
+        "schedules": payload,
+        "stats": {"today": today, "blocked": blocked, "missed": missed, "total": len(payload)},
     }
 
 
