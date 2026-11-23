@@ -67,13 +67,22 @@ pub fn sync_script(mode: StartupMode, status: &str, bookmarks: &str) -> String {
     let mode = serde_json::to_string(mode.as_str()).unwrap();
     let status = serde_json::to_string(status).unwrap();
     let marks = serde_json::to_string(bookmarks).unwrap();
+    // 注入脚本里的文案同样走字典：序列化成 JS 字符串字面量，避免在脚本里留死中文。
+    let summary_restore = serde_json::to_string(crate::i18n::lookup("settings.summary_restore")).unwrap();
+    let summary_new_tab = serde_json::to_string(crate::i18n::lookup("settings.summary_new_tab")).unwrap();
+    let unsaved = serde_json::to_string(crate::i18n::lookup("settings.unsaved")).unwrap();
+    let remove_label = serde_json::to_string(crate::i18n::lookup("settings.remove_bookmark")).unwrap();
+    let remove_prefix = serde_json::to_string(crate::i18n::lookup("settings.remove_bookmark_prefix")).unwrap();
+    let count_prefix = serde_json::to_string(crate::i18n::lookup("settings.count_prefix")).unwrap();
+    let count_suffix = serde_json::to_string(crate::i18n::lookup("settings.count_suffix")).unwrap();
+    let clear_confirm = serde_json::to_string(crate::i18n::lookup("settings.clear_confirm")).unwrap();
     format!(
         "(()=>{{\
 const mode={mode};\
 let marks=[];try{{marks=JSON.parse({marks});}}catch{{marks=[];}}\
 for(const input of document.querySelectorAll('input[name=mode]'))input.checked=input.value===mode;\
 const summary=document.getElementById('startup-summary');\
-if(summary)summary.textContent=mode==='restore'?'启动时恢复上次未关闭的标签页':'启动时打开新标签页';\
+if(summary)summary.textContent=mode==='restore'?{summary_restore}:{summary_new_tab};\
 const status=document.getElementById('save-status');\
 if(status){{\
   status.textContent={status};\
@@ -83,7 +92,7 @@ if(status){{\
     if(!form.dataset.bound){{\
       form.addEventListener('change',()=>{{\
         const checked=form.querySelector('input:checked');\
-        status.textContent=checked&&checked.value===form.dataset.savedMode?'':'有未保存的更改';\
+        status.textContent=checked&&checked.value===form.dataset.savedMode?'':{unsaved};\
       }});\
       form.dataset.bound='true';\
     }}\
@@ -99,20 +108,20 @@ if(list){{\
     meta.append(title,link);\
     const form=document.createElement('form');form.method='get';form.action='https://tbrowser.invalid/bookmarks/remove';\
     const id=document.createElement('input');id.type='hidden';id.name='id';id.value=String(item.id);\
-    const remove=document.createElement('button');remove.type='submit';remove.className='bookmark-remove';remove.textContent='删除';\
-    remove.setAttribute('aria-label','删除收藏：'+(item.title||item.url));\
+    const remove=document.createElement('button');remove.type='submit';remove.className='bookmark-remove';remove.textContent={remove_label};\
+    remove.setAttribute('aria-label',{remove_prefix}+(item.title||item.url));\
     form.append(id,remove);\
     row.append(meta,form);\
     return row;\
   }});\
   list.replaceChildren(...rows);\
   const empty=document.getElementById('bookmark-empty');if(empty)empty.hidden=rows.length>0;\
-  const count=document.getElementById('bookmark-count');if(count)count.textContent=rows.length===0?'':('共 '+rows.length+' 条');\
+  const count=document.getElementById('bookmark-count');if(count)count.textContent=rows.length===0?'':({count_prefix}+rows.length+{count_suffix});\
 }}\
 const clear=document.querySelector('form[action$=\"/bookmarks/clear\"]');\
 if(clear&&!clear.dataset.bound){{\
   clear.addEventListener('submit',event=>{{\
-    if(!window.confirm('清空全部收藏？此操作不可撤销。'))event.preventDefault();\
+    if(!window.confirm({clear_confirm}))event.preventDefault();\
   }});\
   clear.dataset.bound='true';\
 }}\

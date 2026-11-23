@@ -11,10 +11,10 @@ button{font:inherit;font-size:14px;cursor:pointer;background:var(--green);color:
 .save{margin-top:24px;display:flex;align-items:center;gap:18px}.status{font-size:13px;color:var(--green)}.note{font-size:13px;margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
 .count{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
 .bookmarks{list-style:none;margin:0 0 12px;padding:0}
-.bookmark{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
-.bookmark-meta{flex:1;min-width:0}
+.bookmark{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;min-width:0}
+.bookmark-meta{flex:1;min-width:0;overflow:hidden}
 .bookmark-title{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bookmark-url{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bookmark-url{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;color:var(--muted);overflow-wrap:anywhere;word-break:break-all}
 .bookmark-remove{padding:6px 12px;font-size:12px;border-radius:6px;background:#fdecea;color:#a12622}
 .bookmark-remove:hover{background:#f8d7d3}
 .danger{background:#a12622}.danger:hover{background:#8a1f1b}

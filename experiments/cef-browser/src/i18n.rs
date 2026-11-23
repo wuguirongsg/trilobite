@@ -171,6 +171,15 @@ const ZH_CN: &[(&str, &str)] = &[
     ("settings.bookmarks_empty", "还没有收藏。浏览网页时点地址栏右侧的 ☆ 即可加入。"),
     ("settings.clear_bookmarks", "清空收藏夹"),
     ("settings.note", "设置仅影响下次启动。标签地址保存在本机当前浏览器 Profile 中；恢复会重新加载网页，不包含未提交的表单内容。"),
+    // ---- settings page, runtime script ----
+    ("settings.summary_restore", "启动时恢复上次未关闭的标签页"),
+    ("settings.summary_new_tab", "启动时打开新标签页"),
+    ("settings.unsaved", "有未保存的更改"),
+    ("settings.remove_bookmark", "删除"),
+    ("settings.remove_bookmark_prefix", "删除收藏："),
+    ("settings.count_prefix", "共 "),
+    ("settings.count_suffix", " 条"),
+    ("settings.clear_confirm", "清空全部收藏？此操作不可撤销。"),
     // ---- workspace ----
     ("workspace.title", "Trilobite · 浏览器控制"),
     ("workspace.headline", "浏览器控制"),
@@ -247,6 +256,15 @@ const ENGLISH: &[(&str, &str)] = &[
     ("settings.bookmarks_empty", "No bookmarks yet. Click the ☆ at the right of the address bar to add one."),
     ("settings.clear_bookmarks", "Clear bookmarks"),
     ("settings.note", "Settings apply to the next launch only. Tab addresses live in the local browser profile; restoring reloads the pages and does not include unsubmitted form data."),
+    // ---- settings page, runtime script ----
+    ("settings.summary_restore", "Restores your last session on startup"),
+    ("settings.summary_new_tab", "Opens a new tab on startup"),
+    ("settings.unsaved", "Unsaved changes"),
+    ("settings.remove_bookmark", "Remove"),
+    ("settings.remove_bookmark_prefix", "Remove bookmark: "),
+    ("settings.count_prefix", ""),
+    ("settings.count_suffix", " bookmarks"),
+    ("settings.clear_confirm", "Clear all bookmarks? This cannot be undone."),
     // ---- workspace ----
     ("workspace.title", "Trilobite · Browser control"),
     ("workspace.headline", "Browser control"),
