@@ -849,29 +849,45 @@ fn clear_bookmarks() -> bool {
 /// Their bytes embed the translated text, so a reload (not a script update) is
 /// the only way to switch languages; URLs are rebuilt from the new locale
 /// before loading.
-fn reload_local_pages() {
-    TOOLBAR_BROWSER.with(|cell| {
-        if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame()) {
-            frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
+// Reload the fixed pages once the language changed. Posted instead of run
+// inline: the change arrives from `on_before_browse`, which is still
+// dispatching that very navigation, and calling `load_url` there re-enters the
+// navigation state machine and wedges the whole window. Inside the task no cell
+// is borrowed across `load_url`, matching how `sync_toolbar` is written.
+wrap_task! {
+    struct ReloadLocalPages {}
+    impl Task {
+        fn execute(&self) {
+            let toolbar = TOOLBAR_BROWSER.with(|cell| {
+                cell.borrow().as_ref().and_then(|browser| browser.main_frame())
+            });
+            if let Some(frame) = toolbar {
+                frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
+            }
+            // Collect first: loading a page can re-enter the tab bookkeeping.
+            let pending: Vec<(Frame, String)> = TABS.with(|cell| {
+                cell.borrow()
+                    .iter()
+                    .filter_map(|tab| {
+                        let target = match tab.url.as_str() {
+                            trilobite_cef_c0::session::SETTINGS => trilobite_cef_c0::settings_url(),
+                            trilobite_cef_c0::session::HOME => trilobite_cef_c0::home_url(),
+                            _ => return None,
+                        };
+                        tab.browser.main_frame().map(|frame| (frame, target))
+                    })
+                    .collect()
+            });
+            for (frame, url) in pending {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
         }
-    });
-    // Collect first: loading a page can re-enter the tab bookkeeping.
-    let pending: Vec<(Frame, String)> = TABS.with(|cell| {
-        cell.borrow()
-            .iter()
-            .filter_map(|tab| {
-                let target = match tab.url.as_str() {
-                    trilobite_cef_c0::session::SETTINGS => trilobite_cef_c0::settings_url(),
-                    trilobite_cef_c0::session::HOME => trilobite_cef_c0::home_url(),
-                    _ => return None,
-                };
-                tab.browser.main_frame().map(|frame| (frame, target))
-            })
-            .collect()
-    });
-    for (frame, url) in pending {
-        frame.load_url(Some(&CefString::from(url.as_str())));
     }
+}
+
+fn reload_local_pages() {
+    let mut task = ReloadLocalPages::new();
+    post_task(ThreadId::UI, Some(&mut task));
 }
 
 /// Refresh every local page that shows bookmark state, then the chrome.
