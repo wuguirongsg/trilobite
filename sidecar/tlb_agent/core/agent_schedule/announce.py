@@ -60,7 +60,10 @@ def voice_ready() -> tuple[bool, str]:
 
 
 def announce_text(schedule: dict[str, Any]) -> str:
-    """标题加原话：只报标题常常听不出上下文。"""
+    """优先用创建时由模型生成的播报词；没有才回退「标题 + 原话」。"""
+    spoken = str(schedule.get("announce_text") or "").strip()
+    if spoken:
+        return spoken[:TEXT_LIMIT]
     title = str(schedule.get("title") or "").strip()
     intent = str(schedule.get("intent_text") or "").strip()
     text = f"{title}。{intent}" if intent and intent != title else title

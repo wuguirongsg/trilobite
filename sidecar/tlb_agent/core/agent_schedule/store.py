@@ -23,7 +23,13 @@ STATUSES = frozenset({"active", "paused", "done", "missed"})
 RUN_STATUSES = frozenset(
     {"queued", "running", "success", "blocked", "failed", "late", "missed", "skipped_busy"}
 )
-ACTION_KINDS = frozenset({"task", "remind"})
+# 执行体语义：
+#   prompt = 把提示词交给智能体现场判断执行；
+#   script = 直接跑模型生成的脚本，零模型调用。
+# task/remind 是历史值，_migrate 会改写为 prompt（remind 额外置 instant=1）。
+ACTION_KINDS = frozenset({"prompt", "script", "task", "remind"})
+EXECUTION_KINDS = frozenset({"prompt", "script"})
+SCRIPT_LANGS = frozenset({"python", "shell"})
 POLICIES = frozenset({"asap", "on_deadline"})
 AUTONOMY = frozenset({"notify_only", "ask", "auto"})
 
@@ -35,6 +41,11 @@ CREATE TABLE IF NOT EXISTS agent_schedules (
     title TEXT NOT NULL,
     intent_text TEXT NOT NULL,
     action_kind TEXT NOT NULL,
+    script_body TEXT,
+    script_lang TEXT NOT NULL DEFAULT 'python',
+    announce_text TEXT,
+    instant INTEGER NOT NULL DEFAULT 0,
+    execution_reason TEXT,
     conversation_id TEXT,
     project_id TEXT,
     not_before REAL NOT NULL,
@@ -122,12 +133,32 @@ class AgentScheduleStore:
 
     @staticmethod
     def _migrate(conn) -> None:
-        """幂等补列：老库升级时不重建表。"""
-        cols = {row[1] for row in conn.execute("PRAGMA table_info(agent_schedule_runs)")}
-        if "notified" not in cols:
+        """幂等补列与语义迁移：老库升级时不重建表。"""
+        run_cols = {row[1] for row in conn.execute("PRAGMA table_info(agent_schedule_runs)")}
+        if "notified" not in run_cols:
             conn.execute(
                 "ALTER TABLE agent_schedule_runs ADD COLUMN notified INTEGER NOT NULL DEFAULT 0"
             )
+
+        sched_cols = {row[1] for row in conn.execute("PRAGMA table_info(agent_schedules)")}
+        additions = {
+            "script_body": "TEXT",
+            "script_lang": "TEXT NOT NULL DEFAULT 'python'",
+            "announce_text": "TEXT",
+            "instant": "INTEGER NOT NULL DEFAULT 0",
+            "execution_reason": "TEXT",
+        }
+        for name, ddl in additions.items():
+            if name not in sched_cols:
+                conn.execute(f"ALTER TABLE agent_schedules ADD COLUMN {name} {ddl}")
+
+        # 旧语义迁移：task → prompt；remind → prompt + instant（保留原标题作播报兜底）。
+        conn.execute("UPDATE agent_schedules SET action_kind='prompt' WHERE action_kind='task'")
+        conn.execute(
+            "UPDATE agent_schedules SET action_kind='prompt', instant=1,"
+            " announce_text=COALESCE(NULLIF(announce_text,''), title)"
+            " WHERE action_kind='remind'"
+        )
 
     @contextmanager
     def _connect(self):
@@ -157,6 +188,11 @@ class AgentScheduleStore:
         tz: str,
         autonomy: str,
         allowed_actions: list[str] | None,
+        script_body: str | None = None,
+        script_lang: str = "python",
+        announce_text: str | None = None,
+        instant: bool = False,
+        execution_reason: str | None = None,
     ) -> dict[str, Any]:
         title = (title or "").strip()
         if not title:
@@ -171,6 +207,28 @@ class AgentScheduleStore:
 
         if action_kind not in ACTION_KINDS:
             raise ScheduleValidationError(f"schedule_action_kind_invalid: {action_kind}")
+
+        script_body = (script_body or "").strip() or None
+        script_lang = (script_lang or "python").strip() or "python"
+        announce_text = (announce_text or "").strip() or None
+        execution_reason = (execution_reason or "").strip() or None
+        instant = bool(instant)
+
+        if action_kind == "script":
+            if not script_body:
+                raise ScheduleValidationError(
+                    "schedule_script_required: 脚本型日程必须带脚本正文。"
+                )
+            if script_lang not in SCRIPT_LANGS:
+                raise ScheduleValidationError(
+                    f"schedule_script_lang_invalid: {script_lang}"
+                )
+        elif action_kind == "prompt" and instant:
+            # 零模型播报没有提示词兜底，必须有话说。
+            if not announce_text:
+                raise ScheduleValidationError(
+                    "schedule_announce_required: 直接播报型日程必须给出播报词。"
+                )
         if trigger_policy not in POLICIES:
             raise ScheduleValidationError(f"schedule_policy_invalid: {trigger_policy}")
         if autonomy not in AUTONOMY:
@@ -213,6 +271,11 @@ class AgentScheduleStore:
             "title": title,
             "intent_text": intent_text,
             "action_kind": action_kind,
+            "script_body": script_body,
+            "script_lang": script_lang,
+            "announce_text": announce_text,
+            "instant": instant,
+            "execution_reason": execution_reason,
             "not_before": not_before,
             "not_after": not_after,
             "trigger_policy": trigger_policy,
@@ -234,14 +297,17 @@ class AgentScheduleStore:
                 """
                 INSERT INTO agent_schedules (
                     id, title, intent_text, action_kind, conversation_id, project_id,
+                    script_body, script_lang, announce_text, instant, execution_reason,
                     not_before, not_after, trigger_policy, recurrence_json, tz,
                     autonomy, allowed_actions_json, status, next_fire_at,
                     run_count, enabled, created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?, 0, 1, ?, ?)
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?, 0, 1, ?, ?)
                 """,
                 (
                     schedule_id, fields["title"], fields["intent_text"],
                     fields["action_kind"], conversation_id, project_id,
+                    fields["script_body"], fields["script_lang"], fields["announce_text"],
+                    1 if fields["instant"] else 0, fields["execution_reason"],
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
@@ -265,6 +331,11 @@ class AgentScheduleStore:
             "title": patch.get("title", current["title"]),
             "intent_text": patch.get("intent_text", current["intent_text"]),
             "action_kind": patch.get("action_kind", current["action_kind"]),
+            "script_body": patch.get("script_body", current.get("script_body")),
+            "script_lang": patch.get("script_lang", current.get("script_lang") or "python"),
+            "announce_text": patch.get("announce_text", current.get("announce_text")),
+            "instant": patch.get("instant", current.get("instant") or False),
+            "execution_reason": patch.get("execution_reason", current.get("execution_reason")),
             "not_before": patch.get("not_before", current["not_before"]),
             "not_after": patch.get("not_after", current["not_after"]),
             "trigger_policy": patch.get("trigger_policy", current["trigger_policy"]),
@@ -279,13 +350,17 @@ class AgentScheduleStore:
             conn.execute(
                 """
                 UPDATE agent_schedules SET
-                    title=?, intent_text=?, action_kind=?, not_before=?, not_after=?,
+                    title=?, intent_text=?, action_kind=?,
+                    script_body=?, script_lang=?, announce_text=?, instant=?, execution_reason=?,
+                    not_before=?, not_after=?,
                     trigger_policy=?, recurrence_json=?, tz=?, autonomy=?,
                     allowed_actions_json=?, next_fire_at=?, updated_at=?
                 WHERE id=?
                 """,
                 (
                     fields["title"], fields["intent_text"], fields["action_kind"],
+                    fields["script_body"], fields["script_lang"], fields["announce_text"],
+                    1 if fields["instant"] else 0, fields["execution_reason"],
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
@@ -333,6 +408,8 @@ class AgentScheduleStore:
         data["recurrence"] = _loads(data.pop("recurrence_json", None), None)
         data["allowed_actions"] = _loads(data.pop("allowed_actions_json", None), [])
         data["enabled"] = bool(data.get("enabled", 1))
+        data["instant"] = bool(data.get("instant", 0))
+        data["script_lang"] = data.get("script_lang") or "python"
         return data
 
     def get(self, schedule_id: str) -> dict[str, Any] | None:
@@ -507,7 +584,7 @@ class AgentScheduleStore:
                   FROM agent_schedule_runs r
                   JOIN agent_schedules s ON s.id = r.schedule_id
                  WHERE r.notified = 0
-                   AND s.action_kind = 'remind'
+                   AND s.instant = 1
                    AND r.status IN ('success', 'late')
                  ORDER BY r.planned_at ASC
                  LIMIT ?

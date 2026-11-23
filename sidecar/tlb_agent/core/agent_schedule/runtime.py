@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -31,6 +32,23 @@ GRACE_SECONDS = 2 * 3600
 LATE_THRESHOLD_SECONDS = 120.0
 # 单次日程执行上限：无人值守下不能无限占着模型。
 RUN_TIMEOUT_SECONDS = 30 * 60
+# 单次运行最多留多少条工具调用明细；超出只计数，避免运行记录膨胀。
+MAX_TOOL_CALLS = 50
+_BRIEF_CHARS = 300
+
+
+def _brief(value: Any, limit: int = _BRIEF_CHARS) -> str:
+    """把工具参数或结果压成一行短摘要，供运行记录留痕。"""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:  # noqa: BLE001
+            text = repr(value)
+    return " ".join(text.split())[:limit]
 
 _SCHEDULE_SYSTEM = (
     "这是一次定时日程触发，不是用户的新消息。"
@@ -68,8 +86,8 @@ def build_prompt(schedule: dict[str, Any], history: list[dict[str, Any]]) -> str
 
     lines.append("")
     lines.append("【本次要求】")
-    if schedule["action_kind"] == "remind":
-        lines.append("- 这是提醒类日程：只需要把要提醒的事说清楚，不需要执行外部动作。")
+    if schedule.get("instant"):
+        lines.append("- 这是直接播报型日程：把要提醒的事说清楚，不需要执行外部动作。")
     else:
         lines.append("- 完成这件事；无法完成时说明原因，不要假装完成。")
 
@@ -243,12 +261,18 @@ class AgentScheduleRuntime:
         late = (time.time() - planned) > LATE_THRESHOLD_SECONDS
         self.store.start_run(run_id)
         try:
-            if schedule["action_kind"] == "remind":
-                # 先尝试语音播报；失败只降级，系统通知照常发。
+            if schedule.get("instant"):
+                # 零模型路径：播报词在创建时已生成，这里只负责说出来。
                 voice = await announce(schedule)
+                spoken = str(schedule.get("announce_text") or schedule["title"])
                 self.store.finish_run(
                     run_id, status="late" if late else "success", outcome="done",
-                    summary=f"提醒：{schedule['title']}", detail={"voice": voice},
+                    summary=f"提醒：{spoken}"[:500],
+                    detail={"voice": voice, "mode": "instant"},
+                )
+            elif schedule["action_kind"] == "script":
+                await asyncio.wait_for(
+                    self._execute_script(schedule, run_id, late), timeout=RUN_TIMEOUT_SECONDS,
                 )
             else:
                 await asyncio.wait_for(
@@ -275,6 +299,40 @@ class AgentScheduleRuntime:
                 latest = self.store.get(schedule["id"]) or schedule
                 self._advance(latest, planned)
 
+    async def _execute_script(self, schedule: dict[str, Any], run_id: str, late: bool) -> None:
+        """脚本型：零模型调用，直接跑落盘的脚本并按退出码判定成败。"""
+        from tlb_agent.core.agent_schedule.script_runner import run_script
+
+        result = await run_script(
+            schedule_id=schedule["id"],
+            body=schedule.get("script_body") or "",
+            lang=schedule.get("script_lang") or "python",
+        )
+        detail = {
+            "mode": "script",
+            "exit_code": result["exit_code"],
+            "duration_ms": result["duration_ms"],
+            "timed_out": result["timed_out"],
+            "script_path": result["script_path"],
+            "script_hash": result["script_hash"],
+            "stdout": result["stdout"][-2000:],
+            "stderr": result["stderr"][-2000:],
+        }
+        if result["ok"]:
+            self.store.finish_run(
+                run_id, status="late" if late else "success", outcome="done",
+                summary=(result["stdout"].strip() or "脚本执行完成")[-500:],
+                detail=detail,
+            )
+        else:
+            reason = "脚本超时" if result["timed_out"] else f"退出码 {result['exit_code']}"
+            tail = (result["stderr"] or result["stdout"]).strip()[-300:]
+            self.store.finish_run(
+                run_id, status="failed", outcome="failed",
+                summary=f"{reason}：{tail}"[:500] if tail else reason,
+                detail=detail,
+            )
+
     async def _execute_task(self, schedule: dict[str, Any], run_id: str, late: bool) -> None:
         from tlb_agent.core.chat_observer import observe_chat
         from tlb_agent.core.models import ChatMessage, ChatRequest
@@ -298,6 +356,8 @@ class AgentScheduleRuntime:
         report: list[str] = []
         blocked_reason = ""
         completed = False
+        tool_calls: list[dict[str, Any]] = []
+        pending_calls: dict[str, dict[str, Any]] = {}
         async for event in observe_chat(req):
             kind = event.get("type")
             if kind == "error":
@@ -310,17 +370,47 @@ class AgentScheduleRuntime:
             if kind == "project_selection_required":
                 blocked_reason = "需要先确定项目"
                 break
-            if kind == "token":
+            if kind == "tool_start":
+                record = {
+                    "name": str(event.get("name") or ""),
+                    "input": _brief(event.get("input")),
+                    "output": "",
+                    "ok": None,
+                }
+                pending_calls[str(event.get("call_id") or "")] = record
+                if len(tool_calls) < MAX_TOOL_CALLS:
+                    tool_calls.append(record)
+            elif kind == "tool_end":
+                call_id = str(event.get("call_id") or "")
+                record = pending_calls.get(call_id)
+                if record is None:
+                    record = {
+                        "name": str(event.get("name") or ""),
+                        "input": "",
+                        "output": "",
+                        "ok": None,
+                    }
+                    if len(tool_calls) < MAX_TOOL_CALLS:
+                        tool_calls.append(record)
+                record["ok"] = bool(event.get("ok", True))
+                record["output"] = _brief(event.get("output"))
+            elif kind == "token":
                 report.append(str(event.get("content") or ""))
-            if kind == "done":
+            elif kind == "done":
                 completed = True
 
         summary = "".join(report).strip()[-2000:]
+        trace = {
+            "mode": "prompt",
+            "tool_calls": tool_calls,
+            "tool_count": len(tool_calls),
+            "truncated": len(tool_calls) >= MAX_TOOL_CALLS,
+        }
         if blocked_reason:
             self.store.finish_run(
                 run_id, status="blocked", outcome="blocked",
                 summary=f"已停在需要确认的一步：{blocked_reason}"[:500],
-                detail={"blocked_reason": blocked_reason, "draft": summary[:2000]},
+                detail={**trace, "blocked_reason": blocked_reason, "draft": summary[:2000]},
             )
             return
         if not completed:
@@ -328,7 +418,7 @@ class AgentScheduleRuntime:
         self.store.finish_run(
             run_id, status="late" if late else "success", outcome="done",
             summary=summary or "已完成（未留下文字结论）",
-            detail={"chars": len(summary)},
+            detail={**trace, "chars": len(summary)},
         )
 
     # ---------- 推进 ----------

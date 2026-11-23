@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from datetime import datetime
@@ -104,7 +105,8 @@ def human_readable(schedule: dict) -> str:
 def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
     data = {
         key: schedule.get(key) for key in (
-            "id", "title", "intent_text", "action_kind", "not_before", "not_after",
+            "id", "title", "intent_text", "action_kind", "script_body", "script_lang",
+            "announce_text", "instant", "execution_reason", "not_before", "not_after",
             "trigger_policy", "recurrence", "tz", "autonomy", "allowed_actions",
             "status", "next_fire_at", "run_count", "enabled", "conversation_id",
         )
@@ -113,15 +115,42 @@ def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
     local_tz = default_tz()
     data["tz_local"] = local_tz
     data["next_fire_local"] = fmt_ts(schedule.get("next_fire_at"), local_tz)
-    data["recent_runs"] = [
-        {
-            "planned_at": r.get("planned_at"),
-            "started_at": r.get("started_at"),
-            "finished_at": r.get("finished_at"),
-            "status": r.get("status"),
-            "outcome": r.get("outcome"),
-            "summary": (r.get("summary") or "")[:300],
-        }
-        for r in (runs or [])
-    ]
+    data["recent_runs"] = [_serialize_run(r) for r in (runs or [])]
     return data
+
+
+def _serialize_run(run: dict) -> dict:
+    """单次运行的人话视图：结论 + 它到底调了哪些工具。
+
+    工具明细来自 runtime 采集的 tool_calls；这是「放权后评估安全性」的唯一依据，
+    所以即使记录很长也只截断字段，不丢弃调用条数。
+    """
+    detail = run.get("detail") or {}
+    if isinstance(detail, str):
+        try:
+            detail = json.loads(detail)
+        except Exception:  # noqa: BLE001
+            detail = {}
+    if not isinstance(detail, dict):
+        detail = {}
+    calls = detail.get("tool_calls") or []
+    return {
+        "planned_at": run.get("planned_at"),
+        "started_at": run.get("started_at"),
+        "finished_at": run.get("finished_at"),
+        "status": run.get("status"),
+        "outcome": run.get("outcome"),
+        "summary": (run.get("summary") or "")[:300],
+        "mode": detail.get("mode"),
+        "tool_count": detail.get("tool_count") or len(calls),
+        "tool_calls": [
+            {
+                "name": str(c.get("name") or ""),
+                "input": str(c.get("input") or "")[:160],
+                "ok": c.get("ok"),
+                "output": str(c.get("output") or "")[:160],
+            }
+            for c in calls[:20]
+            if isinstance(c, dict)
+        ],
+    }

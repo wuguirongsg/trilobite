@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** 与 sidecar 的 serialize_schedule 对齐；时间戳均为秒。 */
+export interface ScheduleToolCall {
+  name: string;
+  input?: string | null;
+  ok?: boolean | null;
+  output?: string | null;
+}
+
 export interface ScheduleRun {
   planned_at: number;
   started_at?: number | null;
@@ -8,13 +15,22 @@ export interface ScheduleRun {
   status: string;
   outcome?: string | null;
   summary?: string | null;
+  /** prompt | script | instant，来自运行记录 detail。 */
+  mode?: string | null;
+  tool_count?: number;
+  tool_calls?: ScheduleToolCall[];
 }
 
 export interface ScheduleItem {
   id: string;
   title: string;
   intent_text: string;
-  action_kind: "task" | "remind" | string;
+  action_kind: "prompt" | "script" | "task" | "remind" | string;
+  script_body: string | null;
+  script_lang: string | null;
+  announce_text: string | null;
+  instant: boolean;
+  execution_reason: string | null;
   not_before: number;
   not_after: number | null;
   trigger_policy: string;

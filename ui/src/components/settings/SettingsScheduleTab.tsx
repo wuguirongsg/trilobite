@@ -59,6 +59,13 @@ const AUTONOMY_LABEL: Record<string, string> = {
   auto: "白名单内自动",
 };
 
+/** 执行体：脚本 / 直接播报 / 智能体。历史值 remind 归入直接播报。 */
+function executionLabel(item: ScheduleItem): string {
+  if (item.action_kind === "script") return "脚本";
+  if (item.instant || item.action_kind === "remind") return "直接播报";
+  return "智能体";
+}
+
 export function SettingsScheduleTab() {
   const [data, setData] = useState<ScheduleOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -263,7 +270,7 @@ function HistoryList({ items, onDelete }: { items: ScheduleItem[]; onDelete: (id
                     {item.status === "missed" ? "错过" : "已完成"}
                   </span>
                   <span className="text-[10px] text-on-surface-variant/50">
-                    {item.action_kind === "remind" ? "提醒" : "任务"}
+                    {executionLabel(item)}
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs text-on-surface-variant/60">
@@ -315,7 +322,7 @@ function ScheduleCard({
             <span className="truncate text-sm font-medium text-on-surface">{item.title}</span>
             <span className={`rounded border px-1.5 py-0.5 text-[10px] ${status.className}`}>{status.text}</span>
             <span className="rounded border border-outline-variant/30 px-1.5 py-0.5 text-[10px] text-on-surface-variant/70">
-              {item.action_kind === "remind" ? "提醒" : "任务"}
+              {executionLabel(item)}
             </span>
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-on-surface-variant/60">
@@ -329,6 +336,7 @@ function ScheduleCard({
       {expanded ? (
         <div className="space-y-3 border-t border-outline-variant/20 px-4 py-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] sm:grid-cols-3">
+            <Meta label="执行体" value={executionLabel(item)} />
             <Meta label="授权" value={AUTONOMY_LABEL[item.autonomy] ?? item.autonomy} />
             <Meta label="模式" value={item.trigger_policy === "on_deadline" ? "截止前提醒" : "到点执行"} />
             <Meta label="时区" value={item.tz_local ?? item.tz} />
@@ -340,6 +348,24 @@ function ScheduleCard({
             {item.allowed_actions?.length ? <Meta label="白名单" value={item.allowed_actions.join("、")} /> : null}
           </dl>
 
+          {item.execution_reason ? (
+            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
+              为什么这么排：{item.execution_reason}
+            </p>
+          ) : null}
+
+          {item.instant && item.announce_text ? (
+            <p className="rounded-lg bg-primary/5 px-3 py-2 text-[11px] leading-relaxed text-on-surface">
+              到点直接说：{item.announce_text}
+            </p>
+          ) : null}
+
+          {item.action_kind === "script" && item.script_body ? (
+            <pre className="max-h-48 overflow-auto rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
+              {item.script_body}
+            </pre>
+          ) : null}
+
           {item.intent_text ? (
             <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
               原话：{item.intent_text}
@@ -349,10 +375,25 @@ function ScheduleCard({
           {item.recent_runs?.length ? (
             <ul className="space-y-1 text-[11px] text-on-surface-variant/70">
               {item.recent_runs.map((run, index) => (
-                <li key={`${item.id}-run-${index}`} className="flex gap-2">
-                  <span className="w-32 shrink-0 tabular-nums">{formatTs(run.planned_at)}</span>
-                  <span className="w-16 shrink-0">{run.status}</span>
-                  <span className="min-w-0 truncate">{run.summary || run.outcome || "-"}</span>
+                <li key={`${item.id}-run-${index}`} className="space-y-1">
+                  <div className="flex gap-2">
+                    <span className="w-32 shrink-0 tabular-nums">{formatTs(run.planned_at)}</span>
+                    <span className="w-16 shrink-0">{run.status}</span>
+                    <span className="min-w-0 truncate">{run.summary || run.outcome || "-"}</span>
+                  </div>
+                  {run.tool_calls?.length ? (
+                    <ul className="ml-32 space-y-0.5 text-[10px] text-on-surface-variant/60">
+                      {run.tool_calls.map((call, callIndex) => (
+                        <li key={`${run.planned_at}-call-${callIndex}`} className="flex gap-1.5">
+                          <span className={call.ok === false ? "text-error" : "text-primary/70"}>
+                            {call.ok === false ? "×" : "·"}
+                          </span>
+                          <span className="shrink-0 font-medium">{call.name}</span>
+                          <span className="min-w-0 truncate">{call.input || call.output || ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>

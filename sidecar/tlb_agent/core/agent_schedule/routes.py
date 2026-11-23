@@ -39,7 +39,12 @@ class ScheduleCreateBody(BaseModel):
     intent_text: str = Field(min_length=1, max_length=4000)
     not_before: str | float
     not_after: str | float | None = None
-    action_kind: str = "task"
+    action_kind: str = "prompt"
+    script_body: str | None = None
+    script_lang: str = "python"
+    announce_text: str | None = None
+    instant: bool = False
+    execution_reason: str | None = None
     trigger_policy: str = "asap"
     recurrence: dict | None = None
     tz: str = ""
@@ -56,6 +61,11 @@ class SchedulePatchBody(BaseModel):
     not_before: str | float | None = None
     not_after: str | float | None = None
     action_kind: str | None = None
+    script_body: str | None = None
+    script_lang: str | None = None
+    announce_text: str | None = None
+    instant: bool | None = None
+    execution_reason: str | None = None
     trigger_policy: str | None = None
     recurrence: dict | None = None
     tz: str | None = None
@@ -194,6 +204,11 @@ def schedule_create(body: ScheduleCreateBody,
             title=body.title,
             intent_text=body.intent_text,
             action_kind=body.action_kind,
+            script_body=body.script_body,
+            script_lang=body.script_lang or "python",
+            announce_text=body.announce_text,
+            instant=bool(body.instant),
+            execution_reason=body.execution_reason,
             not_before=parse_ts(body.not_before, tz) or 0.0,
             not_after=parse_ts(body.not_after, tz),
             trigger_policy=body.trigger_policy,
@@ -221,7 +236,8 @@ def schedule_update(schedule_id: str, body: SchedulePatchBody,
 
     def run() -> dict:
         patch: dict = {}
-        for key in ("title", "intent_text", "action_kind", "trigger_policy",
+        for key in ("title", "intent_text", "action_kind", "script_body", "script_lang",
+                    "announce_text", "instant", "execution_reason", "trigger_policy",
                     "recurrence", "autonomy", "allowed_actions"):
             value = getattr(body, key)
             if value is not None:

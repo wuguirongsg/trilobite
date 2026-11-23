@@ -40,9 +40,24 @@ class ManageScheduleArgs(BaseModel):
                             description="create 必填。开始时间，ISO8601 可带偏移（2026-11-24T09:00:00+08:00）或 Unix 时间戳。")
     not_after: str = Field(default="",
                            description="最晚时间。用于「下周三到下周五」这类窗口；不给则按单点处理。")
-    action_kind: Literal["task", "remind"] = Field(
-        default="task",
-        description="task: 到点让 Agent 去做一件事；remind: 只提醒，不执行外部动作。")
+    action_kind: Literal["prompt", "script"] = Field(
+        default="prompt",
+        description="执行体。prompt: 把提示词交给智能体现场判断执行（适合要看当下情况的任务）；"
+                    "script: 直接跑你写好的脚本（适合步骤稳定、重复执行的机械任务，零模型成本）。"
+                    "由你判断，并把理由写进 execution_reason。")
+    script_body: str = Field(default="", max_length=20000,
+                             description="action_kind=script 时必填：完整脚本正文（自带 main 逻辑，"
+                                         "用 print 输出结果，非零退出码表示失败）。")
+    script_lang: Literal["python", "shell"] = Field(default="python", description="脚本语言。")
+    announce_text: str = Field(default="", max_length=500,
+                               description="触发时要说的话，自然口语，不要复述标题。"
+                                           "例如「该喝水了，起来走两步」。")
+    instant: bool = Field(default=False,
+                          description="true 表示到点直接播报 announce_text，不跑模型。"
+                                      "只有内容在创建时就已确定（如「该喝水了」）才置 true；"
+                                      "需要现场查信息的（如看天气）必须保持 false。")
+    execution_reason: str = Field(default="", max_length=500,
+                                  description="你为什么选这个执行体，一句话。会展示给用户。")
     trigger_policy: Literal["asap", "on_deadline"] = Field(
         default="asap",
         description="asap: 到达开始时间就做；on_deadline: 只在截止前提醒（倒计时型）。")
@@ -82,15 +97,23 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
     @tool(args_schema=ManageScheduleArgs)
     def manage_schedule(action: str, schedule_id: str = "", title: str = "",
                         intent_text: str = "", not_before: str = "", not_after: str = "",
-                        action_kind: str = "task", trigger_policy: str = "asap",
+                        action_kind: str = "prompt", trigger_policy: str = "asap",
                         recurrence: dict | None = None, tz: str = "",
                         autonomy: str = "ask", allowed_actions: list[str] | None = None,
-                        limit: int = 20) -> str:
+                        script_body: str = "", script_lang: str = "python",
+                        announce_text: str = "", instant: bool = False,
+                        execution_reason: str = "", limit: int = 20) -> str:
         """管理 Agent 自己的日程（定时任务）。
 
         用户说「每天/每周/某天做某事」「到时提醒我」时用它落库，不要只在回复里答应。
         时间必须已经是确定值；用户说得模糊（如下周三、两天后）时先把你的理解讲给用户，
         确认后再 create。创建后把 human_readable 复述给用户。
+
+        执行体由你判断，不要反问用户：
+        - 内容在创建时已确定、到点只需说出来（如「提醒喝水」）→ prompt + instant=true + 写好 announce_text
+        - 要看当下信息才能决定说不说、做什么（如「天气好才提醒打球」）→ prompt + instant=false
+        - 步骤稳定、重复执行、不需要现场判断 → script + 写好 script_body
+        判断理由写进 execution_reason，用户会在日程详情里看到，也能改。
         """
         try:
             schedule_store = _store()
@@ -101,6 +124,11 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     title=title,
                     intent_text=intent_text,
                     action_kind=action_kind,
+                    script_body=script_body or None,
+                    script_lang=script_lang or "python",
+                    announce_text=announce_text or None,
+                    instant=bool(instant),
+                    execution_reason=execution_reason or None,
                     not_before=parse_ts(not_before, resolved_tz) or 0.0,
                     not_after=parse_ts(not_after, resolved_tz),
                     trigger_policy=trigger_policy,
@@ -140,6 +168,18 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     patch["not_after"] = parse_ts(not_after, resolved_tz)
                 if action_kind:
                     patch["action_kind"] = action_kind
+                if script_body:
+                    patch["script_body"] = script_body
+                if script_lang:
+                    patch["script_lang"] = script_lang
+                if announce_text:
+                    patch["announce_text"] = announce_text
+                if instant:
+                    patch["instant"] = True
+                elif action_kind == "script":
+                    patch["instant"] = False
+                if execution_reason:
+                    patch["execution_reason"] = execution_reason
                 if trigger_policy:
                     patch["trigger_policy"] = trigger_policy
                 if recurrence is not None:
