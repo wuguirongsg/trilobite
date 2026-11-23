@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
 import { browserClient } from "./browser/browserClient";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
@@ -51,6 +51,7 @@ function viewLabel(view: AppView, t: ReturnType<typeof useT>) {
 
 export default function AppTitleBar() {
   const t = useT();
+  const locale = useLocale();
   const [platform] = useState<PlatformKind>(() => detectPlatformKind());
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -130,7 +131,7 @@ export default function AppTitleBar() {
   const openHostBrowser = () => {
     setAppError("");
     browserClient
-      .open()
+      .open(locale)
       .then((outcome) => {
         if (outcome.backend === "webkit-fallback") {
           // Keep the menu open: the fallback window looks like the old

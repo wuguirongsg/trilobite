@@ -39,6 +39,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
     }
+    // The main application passes its UI language so both windows agree; an
+    // unset or unknown tag falls back to English inside `i18n`.
+    trilobite_cef_c0::i18n::set_locale(&std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
     let root = std::env::var_os("TLB_CEF_DATA_ROOT")
         .ok_or("set TLB_CEF_DATA_ROOT to a dedicated absolute experiment directory")?;
     let profile = trilobite_cef_c0::profile_path(std::path::Path::new(&root))?;

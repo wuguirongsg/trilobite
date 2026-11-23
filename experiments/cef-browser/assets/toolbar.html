@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src https: http: data:; form-action https://trilobite-chrome.invalid; base-uri 'none'">
-<title>浏览器导航</title>
+<title>{{toolbar.title}}</title>
 <style>
 :root{color-scheme:light;--bg:#f2f3ff;--ink:#131b2e;--muted:#596579;--green:#006948;--line:#dce3e8}
 *{box-sizing:border-box}
@@ -104,32 +104,32 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
 <div class="tabsbar">
-<div id="tabs" class="tabs" aria-label="标签页"></div>
-<form action="https://trilobite-chrome.invalid/tab/new" method="get"><button class="newtab" type="submit" title="新建标签" aria-label="新建标签"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></form>
+<div id="tabs" class="tabs" aria-label="{{toolbar.tabs}}"></div>
+<form action="https://trilobite-chrome.invalid/tab/new" method="get"><button class="newtab" type="submit" title="{{toolbar.new_tab}}" aria-label="{{toolbar.new_tab}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></form>
 </div>
 <header>
-<nav class="nav" aria-label="网页导航">
-<form action="https://trilobite-chrome.invalid/back" method="get"><button id="back" disabled title="后退" aria-label="后退"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg></button></form>
-<form action="https://trilobite-chrome.invalid/forward" method="get"><button id="forward" disabled title="前进" aria-label="前进"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 5 7 7-7 7M5 12h14"/></svg></button></form>
-<form action="https://trilobite-chrome.invalid/reload" method="get"><button title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button></form>
+<nav class="nav" aria-label="{{toolbar.nav}}">
+<form action="https://trilobite-chrome.invalid/back" method="get"><button id="back" disabled title="{{toolbar.back}}" aria-label="{{toolbar.back}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/forward" method="get"><button id="forward" disabled title="{{toolbar.forward}}" aria-label="{{toolbar.forward}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 5 7 7-7 7M5 12h14"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/reload" method="get"><button title="{{toolbar.reload}}" aria-label="{{toolbar.reload}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button></form>
 </nav>
 <div class="identity"><span class="dot" aria-hidden="true"></span><strong>Tbrowser</strong></div>
 <form class="address-form" action="https://trilobite-chrome.invalid/open" method="get" autocomplete="off">
-<label class="omnibox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a17 17 0 0 1 0 20 17 17 0 0 1 0-20"/></svg><input id="address" name="url" aria-label="网址" placeholder="输入网址，例如 www.1688.com" spellcheck="false" maxlength="8192" required><button id="go" class="go" type="submit" aria-label="转到输入的网址" title="转到" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></label>
+<label class="omnibox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a17 17 0 0 1 0 20 17 17 0 0 1 0-20"/></svg><input id="address" name="url" aria-label="{{toolbar.address}}" placeholder="{{toolbar.address_placeholder}}" spellcheck="false" maxlength="8192" required><button id="go" class="go" type="submit" aria-label="{{toolbar.go_aria}}" title="{{toolbar.go}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></label>
 </form>
-<form action="https://trilobite-chrome.invalid/bookmark/toggle" method="get"><button id="bookmark-star" class="icon-btn star" type="submit" aria-label="加入收藏夹" aria-pressed="false" title="加入收藏夹">☆</button></form>
-<form action="https://trilobite-chrome.invalid/bookmark/panel" method="get"><button id="bookmark-library" class="icon-btn" type="submit" aria-label="收藏夹" aria-expanded="false" title="收藏夹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg></button></form>
-<form action="https://trilobite-chrome.invalid/controls" method="get"><button id="controls" class="control-toggle" type="submit" aria-label="浏览器控制面板" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h2m4 0h10"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span id="control-state">未连接</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/bookmark/toggle" method="get"><button id="bookmark-star" class="icon-btn star" type="submit" aria-label="{{toolbar.bookmark_add}}" aria-pressed="false" title="{{toolbar.bookmark_add}}">☆</button></form>
+<form action="https://trilobite-chrome.invalid/bookmark/panel" method="get"><button id="bookmark-library" class="icon-btn" type="submit" aria-label="{{toolbar.bookmarks}}" aria-expanded="false" title="{{toolbar.bookmarks}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/controls" method="get"><button id="controls" class="control-toggle" type="submit" aria-label="{{toolbar.controls}}" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h2m4 0h10"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span id="control-state">{{toolbar.disconnected}}</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></form>
             </header>
 <div class="panel" id="bookmark-panel" hidden>
-<div class="panel-head">收藏夹</div>
+<div class="panel-head">{{toolbar.bookmarks}}</div>
 <div class="panel-list" id="bookmark-items"></div>
-<p class="panel-empty" id="bookmark-empty" hidden>还没有收藏。浏览网页时点地址栏右侧的 ☆ 即可加入。</p>
-<div class="panel-foot"><form action="https://trilobite-chrome.invalid/settings" method="get"><button type="submit" class="panel-manage">管理收藏夹</button></form></div>
+<p class="panel-empty" id="bookmark-empty" hidden>{{settings.bookmarks_empty}}</p>
+<div class="panel-foot"><form action="https://trilobite-chrome.invalid/settings" method="get"><button type="submit" class="panel-manage">{{toolbar.manage_bookmarks}}</button></form></div>
 </div>
-<div class="winctl" aria-label="窗口控制">
-<form action="https://trilobite-chrome.invalid/window/minimize" method="get"><button class="winbtn" type="submit" title="最小化" aria-label="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button></form>
-<form action="https://trilobite-chrome.invalid/window/maximize" method="get"><button class="winbtn" type="submit" title="最大化" aria-label="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button></form>
-<form action="https://trilobite-chrome.invalid/window/close" method="get"><button class="winbtn close" type="submit" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></form>
+<div class="winctl" aria-label="{{toolbar.window_controls}}">
+<form action="https://trilobite-chrome.invalid/window/minimize" method="get"><button class="winbtn" type="submit" title="{{toolbar.minimize}}" aria-label="{{toolbar.minimize}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/window/maximize" method="get"><button class="winbtn" type="submit" title="{{toolbar.maximize}}" aria-label="{{toolbar.maximize}}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/window/close" method="get"><button class="winbtn close" type="submit" title="{{toolbar.close}}" aria-label="{{toolbar.close}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></form>
 </div>
 </body></html>

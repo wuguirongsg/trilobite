@@ -26,20 +26,20 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 -->
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https://trilobite-chat.invalid; connect-src 'none'">
-<title>Trilobite · 浏览器控制</title><style>
+<title>{{workspace.title}}</title><style>
 :root{color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#131b2e;background:#fff;--green:#006948;--line:#e2e7f0;--muted:#596579}
 *{box-sizing:border-box}html,body{margin:0;height:100%}body{padding:16px;border:1px solid var(--line);border-radius:12px;overflow:auto}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:14px;margin:0}p{margin:8px 0;color:var(--muted);font-size:12px}form{margin:0}
 button{font:inherit;cursor:pointer;background:#fff;border:1px solid var(--line);border-radius:8px;min-height:34px;color:#131b2e;padding:6px 10px}button:hover:not(:disabled){color:var(--green);background:#e6f5ee}button:disabled{color:var(--muted);background:#f7f8ff;cursor:default}button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}.controls button{width:100%}#privacy{width:100%}#privacy[aria-pressed=true]{color:var(--green);background:#e6f5ee}#status{border-top:1px solid var(--line);padding-top:12px;overflow-wrap:anywhere}::selection{background:#ccebdc}svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}header button{min-height:28px;padding:5px;border:0;display:flex}
 </style></head><body>
-<header><h1>浏览器控制</h1><form action="https://trilobite-chat.invalid/close" method="get"><button aria-label="关闭控制面板"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form></header>
-<p id="connection">正在连接主应用…</p><p>在主 Agent 对话中下达任务。</p>
-<div class="controls" aria-label="操作权交接">
-<form action="https://trilobite-chat.invalid/handover" method="get"><button id="handover" disabled>我来操作</button></form>
-<form action="https://trilobite-chat.invalid/resume" method="get"><button id="resume" disabled>交还给 Agent</button></form>
+<header><h1>{{workspace.headline}}</h1><form action="https://trilobite-chat.invalid/close" method="get"><button aria-label="{{workspace.close}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form></header>
+<p id="connection">{{workspace.connecting}}</p><p>{{workspace.hint}}</p>
+<div class="controls" aria-label="{{workspace.handover}}">
+<form action="https://trilobite-chat.invalid/handover" method="get"><button id="handover" disabled>{{workspace.take_over}}</button></form>
+<form action="https://trilobite-chat.invalid/resume" method="get"><button id="resume" disabled>{{workspace.resume}}</button></form>
 </div>
-<form action="https://trilobite-chat.invalid/privacy" method="get"><button id="privacy" aria-pressed="false">开启隐私模式</button></form>
-<div class="controls"><form action="https://trilobite-chat.invalid/stop" method="get"><button id="stop" disabled>停止浏览器操作</button></form></div>
-<p id="status" role="status" aria-live="polite">未连接时，请从主应用重新打开浏览器。</p>
+<form action="https://trilobite-chat.invalid/privacy" method="get"><button id="privacy" aria-pressed="false">{{workspace.privacy}}</button></form>
+<div class="controls"><form action="https://trilobite-chat.invalid/stop" method="get"><button id="stop" disabled>{{workspace.stop}}</button></form></div>
+<p id="status" role="status" aria-live="polite">{{workspace.offline}}</p>
 </body></html>

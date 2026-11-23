@@ -29,7 +29,7 @@ export function normalizeBrowserUrl(input: string): string {
 }
 
 export const browserClient = {
-  open: () => invoke<BrowserOpenOutcome>("open_cef_browser_workspace"),
+  open: (locale?: string) => invoke<BrowserOpenOutcome>("open_cef_browser_workspace", { locale: locale ?? "en-US" }),
   status: () => invoke<BrowserOpenOutcome>("browser_backend_status"),
   attach: (bounds: BrowserBounds, viewportHeight: number) => invoke<string>("browser_attach", { bounds, viewportHeight }),
   navigate: (url: string) => invoke<void>("browser_navigate", { url }),

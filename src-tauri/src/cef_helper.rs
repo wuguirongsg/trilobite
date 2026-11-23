@@ -264,6 +264,7 @@ pub async fn open_cef_browser_workspace(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     state: tauri::State<'_, CefHelperState>,
+    locale: Option<String>,
 ) -> Result<BrowserOpenOutcome, String> {
     if !matches!(webview.label(), "main") {
         return Err("不允许从此页面打开浏览器工作区".into());
@@ -316,6 +317,7 @@ pub async fn open_cef_browser_workspace(
     let mut child = Command::new(&executable)
         .env("TLB_CEF_DATA_ROOT", &data_root)
         .env("TLB_CEF_CHAT_PIPE", "1")
+        .env("TLB_CEF_LOCALE", locale.as_deref().unwrap_or("en-US"))
         .env(
             "TLB_CEF_DEBUG_PORT",
             devtools_port(std::env::var("TLB_CEF_DEBUG_PORT").ok()),

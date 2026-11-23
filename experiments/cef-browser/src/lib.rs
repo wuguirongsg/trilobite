@@ -1,4 +1,5 @@
 //! Pure configuration, protocol validation and toolbar policy; testable without CEF.
+pub mod i18n;
 pub mod toolbar_visibility;
 pub mod session;
 pub mod internal_pages;
@@ -27,18 +28,20 @@ pub fn fixture_url() -> String {
 }
 
 pub fn home_url() -> String {
-    format!("data:text/html;base64,{}", STANDARD.encode(include_str!("../assets/home.html")))
+    let html = i18n::localise_document(include_str!("../assets/home.html"));
+    format!("data:text/html;base64,{}", STANDARD.encode(html))
 }
 
 pub fn settings_url() -> String {
-    format!("data:text/html;base64,{}", STANDARD.encode(include_str!("../assets/settings.html")))
+    let html = i18n::localise_document(include_str!("../assets/settings.html"));
+    format!("data:text/html;base64,{}", STANDARD.encode(html))
 }
 
 pub fn trusted_pane_url() -> String {
     const HTML: &str = include_str!("../assets/workspace.html");
     format!(
         "data:text/html;charset=utf-8;base64,{}",
-        STANDARD.encode(HTML)
+        STANDARD.encode(i18n::localise_document(HTML))
     )
 }
 
@@ -62,10 +65,10 @@ pub fn toolbar_url() -> String {
 /// on the right, so the left reservation would be dead whitespace and the tab
 /// strip reclaims it.
 fn toolbar_html() -> String {
-    let html = include_str!("../assets/toolbar.html");
+    let html = i18n::localise_document(include_str!("../assets/toolbar.html"));
     #[cfg(target_os = "macos")]
     {
-        html.to_string()
+        html
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1424,8 +1427,11 @@ mod tests {
     #[test]
     fn control_panel_has_no_conversation_and_keeps_user_controls() {
         let html = include_str!("../assets/workspace.html");
-        assert!(html.contains("正在连接主应用"));
-        assert!(html.contains("主 Agent 对话"));
+        // The panel still carries the connection and hand-over guidance; the
+        // wording lives in `i18n` now, so assert on the markers instead of on
+        // any one language.
+        assert!(html.contains("{{workspace.connecting}}"));
+        assert!(html.contains("{{workspace.hint}}"));
         for id in ["handover", "resume", "stop", "privacy"] { assert!(html.contains(&format!("id=\"{id}\""))); }
         for old in ["<textarea", "id=\"messages\"", "id=\"send\"", "id=\"attach\""] { assert!(!html.contains(old)); }
         let sync=include_str!("../assets/chat-sync.js");

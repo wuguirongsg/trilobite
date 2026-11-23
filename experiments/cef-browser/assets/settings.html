@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; form-action https://tbrowser.invalid; base-uri 'none'">
-<title>设置 · Tbrowser</title>
+<title>{{settings.title}}</title>
 <style>
 :root{color-scheme:light;--ink:#172b26;--muted:#596b64;--green:#006948;--line:#dce7e1}*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}::selection{background:#ccebdc;color:var(--ink)}
 main{max-width:760px;margin:0 auto;padding:44px 40px 80px}a{color:var(--green);text-decoration:none;text-underline-offset:4px}a:hover{text-decoration:underline}.back{font-size:13px;display:inline-flex;align-items:center;gap:8px}.back svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -22,16 +22,16 @@ button{font:inherit;font-size:14px;cursor:pointer;background:var(--green);color:
 .empty[hidden]{display:none}
 @media(max-width:650px){main{padding:28px 24px 60px}label{padding:16px 14px}}
 </style></head><body><main>
-<a class="back" href="https://tbrowser.invalid/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg>返回新标签页</a>
-<h1>设置</h1><p>让 Tbrowser 按你的习惯开始。</p>
-<form action="https://tbrowser.invalid/startup" method="get"><fieldset><legend>启动时</legend>
-<label><input type="radio" name="mode" value="restore" checked><span><strong>恢复上次未关闭的标签页</strong><small>重新打开退出前的网页，保留标签顺序和激活位置。</small></span></label>
-<label><input type="radio" name="mode" value="new_tab"><span><strong>打开新标签页</strong><small>每次启动，从简洁的首页开始。</small></span></label>
-</fieldset><div class="save"><button type="submit">保存设置</button><span id="save-status" class="status" role="status" aria-live="polite"></span></div></form>
-<form action="https://tbrowser.invalid/bookmarks/clear" method="get"><fieldset><legend>收藏夹<span id="bookmark-count" class="count"></span></legend>
+<a class="back" href="https://tbrowser.invalid/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg>{{settings.back}}</a>
+<h1>{{settings.headline}}</h1><p>{{settings.lead}}</p>
+<form action="https://tbrowser.invalid/startup" method="get"><fieldset><legend>{{settings.startup}}</legend>
+<label><input type="radio" name="mode" value="restore" checked><span><strong>{{settings.restore}}</strong><small>{{settings.restore_help}}</small></span></label>
+<label><input type="radio" name="mode" value="new_tab"><span><strong>{{settings.new_tab}}</strong><small>{{settings.new_tab_help}}</small></span></label>
+</fieldset><div class="save"><button type="submit">{{settings.save}}</button><span id="save-status" class="status" role="status" aria-live="polite"></span></div></form>
+<form action="https://tbrowser.invalid/bookmarks/clear" method="get"><fieldset><legend>{{settings.bookmarks}}<span id="bookmark-count" class="count"></span></legend>
 <ul id="bookmark-list" class="bookmarks"></ul>
-<p id="bookmark-empty" class="empty">还没有收藏。浏览网页时点地址栏右侧的 ☆ 即可加入。</p>
-<div class="save"><button type="submit" class="danger">清空收藏夹</button></div>
+<p id="bookmark-empty" class="empty">{{settings.bookmarks_empty}}</p>
+<div class="save"><button type="submit" class="danger">{{settings.clear_bookmarks}}</button></div>
 </fieldset></form>
-<p class="note">设置仅影响下次启动。标签地址保存在本机当前浏览器 Profile 中；恢复会重新加载网页，不包含未提交的表单内容。</p>
+<p class="note">{{settings.note}}</p>
 </main></body></html>
