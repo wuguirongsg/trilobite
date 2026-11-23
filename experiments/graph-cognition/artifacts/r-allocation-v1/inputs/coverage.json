@@ -1,0 +1,82 @@
+{
+  "test/A": {
+    "worlds": 96,
+    "joint_sensitive_initial": 34,
+    "minimum": 24
+  },
+  "long/A": {
+    "worlds": 48,
+    "joint_sensitive_initial": 14,
+    "minimum": 12
+  },
+  "test/B": {
+    "worlds": 96,
+    "joint_sensitive_initial": 49,
+    "minimum": 24
+  },
+  "long/B": {
+    "worlds": 48,
+    "joint_sensitive_initial": 25,
+    "minimum": 12
+  },
+  "test/C": {
+    "worlds": 96,
+    "joint_sensitive_initial": 54,
+    "minimum": 24
+  },
+  "long/C": {
+    "worlds": 48,
+    "joint_sensitive_initial": 26,
+    "minimum": 12
+  },
+  "test/A2": {
+    "worlds": 96,
+    "joint_sensitive_initial": 57,
+    "minimum": 24
+  },
+  "long/A2": {
+    "worlds": 48,
+    "joint_sensitive_initial": 29,
+    "minimum": 12
+  },
+  "cross/AB": {
+    "worlds": 48,
+    "joint_sensitive_initial": 17,
+    "minimum": 12
+  },
+  "corrected_cross/AB": {
+    "worlds": 48,
+    "joint_sensitive_initial": 24,
+    "minimum": 12
+  },
+  "cross/BC": {
+    "worlds": 48,
+    "joint_sensitive_initial": 24,
+    "minimum": 12
+  },
+  "corrected_cross/BC": {
+    "worlds": 48,
+    "joint_sensitive_initial": 24,
+    "minimum": 12
+  },
+  "cross/CA": {
+    "worlds": 48,
+    "joint_sensitive_initial": 14,
+    "minimum": 12
+  },
+  "corrected_cross/CA": {
+    "worlds": 48,
+    "joint_sensitive_initial": 24,
+    "minimum": 12
+  },
+  "deep_cross/AB": {
+    "worlds": 64,
+    "joint_sensitive_initial": 21,
+    "minimum": 16
+  },
+  "corrected_deep/AB": {
+    "worlds": 64,
+    "joint_sensitive_initial": 33,
+    "minimum": 16
+  }
+}

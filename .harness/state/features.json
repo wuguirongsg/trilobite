@@ -3173,6 +3173,20 @@
       "plan": "docs/design/2026-11-22-graph-cognition-diagnostic-demo.md",
       "evidence": "docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md",
       "note": "真实实验环境三软件包、9/11/20事实，五模型观察15/15与规则一致，假设证据分支30/30，实际Streamlit/rich冲突与pip check一致；快照离线重放精确。只验真实输入链路，非盲测/非15独立任务/非领域训练，不认证传递依赖或运行ABI，不证明神经必要性或应用准入。"
+    },
+    {
+      "id": "feat-graph-cognition-r-allocation",
+      "priority": "P2",
+      "description": "受控图推理通过固定训练总预算的新规则族及双顺序 R 验收",
+      "acceptance": "按冻结R预算协议，在两种学习顺序及五种子用同一分配通过新规则取得、保持、修订、新组合与撤销/恢复以及完整J7回归门槛；只算R，E独立验收。",
+      "depends_on": [
+        "feat-graph-cognition-j7"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/testing/2026-11-23-graph-cognition-r-allocation.md",
+      "evidence": "docs/testing/2026-11-23-graph-cognition-r-allocation.md",
+      "note": "20轨迹均分与定向均未整体过R，单关系取得、保持、修订和J7均通过；未见组合与撤销/恢复未通过，定向深层变化−1.09/+1.88百分点不足3点。100阶段快照、17602560输出重放一致，117回归，E未开始。"
     }
   ]
 }

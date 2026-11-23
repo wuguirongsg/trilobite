@@ -1,0 +1,9 @@
+seed=0 mode=equal stage=B steps=144
+seed=0 mode=equal stage=C steps=144
+seed=0 mode=equal stage=A steps=144
+seed=0 mode=equal stage=A2 steps=144
+seed=0 mode=focused stage=B steps=192
+seed=0 mode=focused stage=C steps=120
+seed=0 mode=focused stage=A steps=120
+seed=0 mode=focused stage=A2 steps=144
+complete B_first seed=0
