@@ -152,6 +152,49 @@ export interface SpeechPlaybackResult {
   message: string;
 }
 
+/** 日程提醒播报：不要求前台对话，也不要求窗口可见——提醒恰恰发生在用户不看窗口时。 */
+export async function announceText(text: string, tone = "自然"): Promise<SpeechPlaybackResult> {
+  const result = (status: SpeechPlaybackResult["status"], message: string): SpeechPlaybackResult =>
+    ({ status, playback_completed: status === "completed", message });
+  if (!text.trim() || [...text].length > 200) return result("failed", "播报文字无效");
+  if (useVoiceStore.getState().muted) return result("needs_user", "语音已静音，未播报");
+  if (useVoiceStore.getState().realtimeActive) return result("needs_user", "实时语音正在占用播放器，未播报");
+  if (explicitSpeech) return result("needs_user", "另一段语音正在播放，未播报");
+  try {
+    await initializeVoice();
+    const connection = await voiceConnection();
+    const status = await (await voiceFetch(connection, "/status")).json();
+    if (!connection.allowed || !status.enabled || voiceConfigPending(connection.config, status)
+        || status.busy || status.capturing) {
+      return result("needs_user", "语音输出未启用或正忙");
+    }
+    await claimVoice();
+    const version = epoch;
+    const id = crypto.randomUUID();
+    const controller = new AbortController();
+    job = { connection, id, controller };
+    let blob: Blob;
+    try {
+      const response = await voiceFetch(connection, "/tts",
+        { ...requestIdentity(connection, id), text, tone }, controller.signal);
+      blob = await response.blob();
+    } finally {
+      job = undefined;
+    }
+    if (version !== epoch) return result("interrupted", "播报被打断");
+    return await new Promise<SpeechPlaybackResult>((resolve) => {
+      // play() 在 epoch 变化时直接返回且不回调，必须有超时兜底，否则这里会永远挂起。
+      const timer = setTimeout(() => resolve(result("expired", "等待播放结束超时")), 60_000);
+      void play(blob, version, text, (error) => {
+        clearTimeout(timer);
+        resolve(error ? result("failed", error) : result("completed", "播报完成"));
+      });
+    });
+  } catch (error) {
+    return result("failed", safeError(error));
+  }
+}
+
 /** Explicit main-agent output. Resolve only on playback, interruption or failure. */
 export async function speakAgentText(action: AppAction, signal?: AbortSignal): Promise<SpeechPlaybackResult> {
   const runId = action.runId, conversationId = action.sessionId;

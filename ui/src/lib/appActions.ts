@@ -49,6 +49,7 @@ const SUPPORTED_ACTIONS = [
   "agent.control",
   "settings.open_tab",
   "voice.speak_text",
+  "voice.announce",
 ];
 
 function outcome(
@@ -304,6 +305,21 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         : status === "needs_user" ? "user_confirmation_required" : "internal_error";
       return outcome(status, code, playback.message, { playback_completed: playback.playback_completed,
         interrupted: playback.status === "interrupted" });
+    }
+    case "voice.announce": {
+      // 日程提醒播报：不要求前台运行中的对话，也不要求窗口可见。
+      const { announceText } = await import("./voice/controller");
+      const playback = await announceText(
+        String(action.args.text ?? ""),
+        String(action.args.tone ?? "自然"),
+      );
+      const status = playback.status === "interrupted" ? "needs_user" : playback.status;
+      const code = status === "completed" ? "ok"
+        : status === "needs_user" ? "user_confirmation_required"
+        : status === "expired" ? "timeout" : "internal_error";
+      return outcome(status, code, playback.message, {
+        playback_completed: playback.playback_completed,
+      });
     }
     case "navigation.open_view": {
       const view = String(action.args.view ?? "");

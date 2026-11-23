@@ -244,3 +244,32 @@ def test_list_history_separates_finished_from_active(store):
 
     history = store.list_history()
     assert [s["id"] for s in history] == [finished["id"]]
+
+
+
+def test_announce_skips_during_quiet_hours(monkeypatch):
+    from tlb_agent.core.agent_schedule import announce as mod
+
+    monkeypatch.setattr(mod, "in_quiet_hours", lambda now=None: True)
+    result = asyncio.run(mod.announce({"id": "s1", "title": "测试", "intent_text": ""}))
+    assert result == {"spoken": False, "reason": "quiet_hours"}
+
+
+def test_announce_text_keeps_intent():
+    from tlb_agent.core.agent_schedule.announce import announce_text
+
+    assert announce_text({"title": "开会", "intent_text": "三点开会"}) == "开会。三点开会"
+    # 原话与标题相同时不重复拼接
+    assert announce_text({"title": "开会", "intent_text": "开会"}) == "开会"
+
+
+def test_voice_ready_degrades_when_service_missing(monkeypatch):
+    from tlb_agent.core.agent_schedule import announce as mod
+    import tlb_agent.voice.service as service
+
+    def boom():
+        raise RuntimeError("no service")
+
+    monkeypatch.setattr(service, "get_voice_service", boom)
+    ready, reason = mod.voice_ready()
+    assert ready is False and reason == "voice_unavailable"

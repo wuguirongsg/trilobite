@@ -15,6 +15,7 @@ import time
 import uuid
 from typing import Any
 
+from tlb_agent.core.agent_schedule.announce import announce
 from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, next_after
 from tlb_agent.core.agent_schedule.store import (
     AgentScheduleStore, get_schedule_store,
@@ -243,9 +244,11 @@ class AgentScheduleRuntime:
         self.store.start_run(run_id)
         try:
             if schedule["action_kind"] == "remind":
+                # 先尝试语音播报；失败只降级，系统通知照常发。
+                voice = await announce(schedule)
                 self.store.finish_run(
                     run_id, status="late" if late else "success", outcome="done",
-                    summary=f"提醒：{schedule['title']}",
+                    summary=f"提醒：{schedule['title']}", detail={"voice": voice},
                 )
             else:
                 await asyncio.wait_for(

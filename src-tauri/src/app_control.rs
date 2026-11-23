@@ -1050,6 +1050,20 @@ fn validate_action(
 
 /// 动作描述的唯一真源：`descriptor` 与 `supported_actions` 都从这里投影，
 /// 不再维护第二份手写动作表（设计 12 节）。
+/// 日程提醒播报：不要求前台对话（提醒恰恰发生在用户不在场时），
+/// 但来源必须限定为日程，避免任意后台任务突然发声。
+fn validate_announce(args: &Map<String, Value>) -> Result<(), &'static str> {
+    let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+    if text.trim().is_empty() || text.chars().count() > 200 {
+        return Err("announce text is empty or too long");
+    }
+    let source = args.get("source").and_then(Value::as_str).unwrap_or("");
+    if !source.starts_with("schedule:") {
+        return Err("announce is limited to schedule reminders");
+    }
+    Ok(())
+}
+
 const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>)] = &[
     ("navigation.open_view", validate_open_view),
     ("workspace.open_file", validate_open_file),
@@ -1057,6 +1071,7 @@ const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>
     ("agent.control", validate_agent_control),
     ("settings.open_tab", validate_settings_tab),
     ("voice.speak_text", validate_speech),
+    ("voice.announce", validate_announce),
 ];
 
 fn descriptor(name: &str) -> Option<ActionDescriptor> {
