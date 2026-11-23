@@ -55,8 +55,12 @@ def request_confirmation(
     停下并登记待办——不要改用文字说「我在这里等你确认」，那不会通知到用户。
 
     Args:
-        reason: 为什么需要确认，一句话说清风险，用户看得懂。
-        planned_action: 打算具体做什么，含对象与范围。
+        reason: 为什么停在这里。要写成不了解上下文的人也能看懂的一段话：这个任务
+            原本要做什么、你已经做到哪一步、为什么必须问。不要只写「需要确认」
+            「需要授权」「需要先确定项目」这类短语——用户看到的就是这句话，看不出
+            前因后果就没法判断该不该放行。
+        planned_action: 接下来打算做什么，具体到对象和范围（改哪个文件、往哪写、
+            下哪笔单），让用户能判断这一步会不会出问题。
         risk: 风险类别，取 order/payment/delete/settings/send/write_outside/other。
     """
     label = _RISK_LABELS.get(str(risk or "").strip().lower(), _RISK_LABELS["other"])

@@ -3848,6 +3848,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         "name": "request_confirmation",
                         "reason": reason,
                         "detail": planned or reason,
+                        "risk": str(payload.get("risk") or ""),
                     })
                     return
                 fn = tool_map.get(confirmation_call["name"])
