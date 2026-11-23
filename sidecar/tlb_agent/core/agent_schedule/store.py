@@ -1,0 +1,608 @@
+"""Agent 日程存储：日程、运行记录、审计事件三张表。
+
+关键约束：
+- `UNIQUE(schedule_id, occurrence_key)` 是幂等的唯一来源。认领先插入，
+  插入成功才执行，重启后同一 occurrence 不会再跑一次。
+- 任何被跳过或错过的 occurrence 都要有 run 记录，不允许静默消失。
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from tlb_agent.core.agent_schedule.recurrence import validate_rule
+from tlb_agent.core.paths import data_root
+
+STATUSES = frozenset({"active", "paused", "done", "missed"})
+RUN_STATUSES = frozenset(
+    {"queued", "running", "success", "blocked", "failed", "late", "missed", "skipped_busy"}
+)
+ACTION_KINDS = frozenset({"task", "remind"})
+POLICIES = frozenset({"asap", "on_deadline"})
+AUTONOMY = frozenset({"notify_only", "ask", "auto"})
+
+MAX_SPAN_SECONDS = 400 * 24 * 3600
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS agent_schedules (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    intent_text TEXT NOT NULL,
+    action_kind TEXT NOT NULL,
+    conversation_id TEXT,
+    project_id TEXT,
+    not_before REAL NOT NULL,
+    not_after REAL,
+    trigger_policy TEXT NOT NULL DEFAULT 'asap',
+    recurrence_json TEXT,
+    tz TEXT NOT NULL,
+    autonomy TEXT NOT NULL DEFAULT 'ask',
+    allowed_actions_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active',
+    next_fire_at REAL,
+    last_run_at REAL,
+    run_count INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_schedule_runs (
+    run_id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL,
+    occurrence_key TEXT NOT NULL,
+    planned_at REAL NOT NULL,
+    started_at REAL,
+    finished_at REAL,
+    status TEXT NOT NULL,
+    outcome TEXT,
+    summary TEXT NOT NULL DEFAULT '',
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    chat_run_id TEXT,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(schedule_id, occurrence_key)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_schedule_runs_schedule
+    ON agent_schedule_runs(schedule_id, planned_at DESC);
+CREATE TABLE IF NOT EXISTS agent_schedule_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_schedule_events_schedule
+    ON agent_schedule_events(schedule_id, event_id);
+CREATE TABLE IF NOT EXISTS agent_schedule_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+class ScheduleValidationError(ValueError):
+    """入参非法。message 直接面向调用方（工具/HTTP）。"""
+
+
+def schedule_db_path() -> Path:
+    return data_root() / "trilobite-schedule" / "schedule.db"
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _loads(raw: str | None, fallback: Any) -> Any:
+    if not raw:
+        return fallback
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return fallback
+
+
+class AgentScheduleStore:
+    def __init__(self, db_path: Path | None = None) -> None:
+        self.db_path = Path(db_path) if db_path else schedule_db_path()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA)
+
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    # ---------- 规范化 ----------
+
+    @staticmethod
+    def normalize(
+        *,
+        title: str,
+        intent_text: str,
+        action_kind: str,
+        not_before: float,
+        not_after: float | None,
+        trigger_policy: str,
+        recurrence: dict | None,
+        tz: str,
+        autonomy: str,
+        allowed_actions: list[str] | None,
+    ) -> dict[str, Any]:
+        title = (title or "").strip()
+        if not title:
+            raise ScheduleValidationError("schedule_title_required: 日程必须有标题。")
+        if len(title) > 200:
+            raise ScheduleValidationError("schedule_title_too_long: 标题最多 200 字。")
+        intent_text = (intent_text or "").strip()
+        if not intent_text:
+            raise ScheduleValidationError("schedule_intent_required: 必须保留用户的原话。")
+        if len(intent_text) > 4000:
+            raise ScheduleValidationError("schedule_intent_too_long: 原话最多 4000 字。")
+
+        if action_kind not in ACTION_KINDS:
+            raise ScheduleValidationError(f"schedule_action_kind_invalid: {action_kind}")
+        if trigger_policy not in POLICIES:
+            raise ScheduleValidationError(f"schedule_policy_invalid: {trigger_policy}")
+        if autonomy not in AUTONOMY:
+            raise ScheduleValidationError(f"schedule_autonomy_invalid: {autonomy}")
+
+        now = _now()
+        if not isinstance(not_before, (int, float)) or isinstance(not_before, bool):
+            raise ScheduleValidationError("schedule_not_before_invalid: 需要一个时间戳。")
+        not_before = float(not_before)
+        not_after = None if not_after is None else float(not_after)
+        if not_after is not None and not_after < not_before:
+            raise ScheduleValidationError("schedule_range_invalid: 最晚时间早于开始时间。")
+        if not_after is not None and not_after - not_before > MAX_SPAN_SECONDS:
+            raise ScheduleValidationError("schedule_range_too_long: 时间跨度超过 400 天。")
+        # 一次性任务的窗口已经过去则直接拒绝，避免建出一条永远不会触发的日程。
+        if recurrence is None:
+            horizon = not_after if not_after is not None else not_before
+            if horizon < now - 1:
+                raise ScheduleValidationError(
+                    "schedule_in_past: 这条日程的时间已经过去了，请确认是不是要提醒现在。"
+                )
+
+        cleaned_rule = None
+        if recurrence is not None:
+            cleaned_rule = validate_rule(recurrence)
+            if not_after is not None and not_after <= not_before:
+                raise ScheduleValidationError("schedule_range_invalid: 循环任务的窗口需要非空。")
+
+        tz = (tz or "UTC").strip()
+        if not tz:
+            raise ScheduleValidationError("schedule_tz_invalid: 时区不能为空。")
+
+        actions: list[str] = []
+        for item in (allowed_actions or []):
+            text = str(item).strip()
+            if text and text not in actions:
+                actions.append(text)
+
+        return {
+            "title": title,
+            "intent_text": intent_text,
+            "action_kind": action_kind,
+            "not_before": not_before,
+            "not_after": not_after,
+            "trigger_policy": trigger_policy,
+            "recurrence": cleaned_rule,
+            "tz": tz,
+            "autonomy": autonomy,
+            "allowed_actions": actions,
+        }
+
+    # ---------- 写入 ----------
+
+    def create(self, *, fields: dict[str, Any], conversation_id: str | None = None,
+               project_id: str | None = None) -> dict[str, Any]:
+        schedule_id = f"sch_{uuid.uuid4().hex}"
+        now = _now()
+        next_fire = fields["not_before"]
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_schedules (
+                    id, title, intent_text, action_kind, conversation_id, project_id,
+                    not_before, not_after, trigger_policy, recurrence_json, tz,
+                    autonomy, allowed_actions_json, status, next_fire_at,
+                    run_count, enabled, created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?, 0, 1, ?, ?)
+                """,
+                (
+                    schedule_id, fields["title"], fields["intent_text"],
+                    fields["action_kind"], conversation_id, project_id,
+                    fields["not_before"], fields["not_after"], fields["trigger_policy"],
+                    _dumps(fields["recurrence"]) if fields["recurrence"] else None,
+                    fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
+                    next_fire, now, now,
+                ),
+            )
+            self._event(conn, schedule_id, "created", {
+                "title": fields["title"],
+                "not_before": fields["not_before"],
+                "not_after": fields["not_after"],
+                "recurrence": fields["recurrence"],
+                "autonomy": fields["autonomy"],
+            })
+        return self.get(schedule_id)  # type: ignore[return-value]
+
+    def update(self, schedule_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        current = self.get(schedule_id)
+        if current is None:
+            raise ScheduleValidationError(f"schedule_not_found: {schedule_id}")
+        merged = {
+            "title": patch.get("title", current["title"]),
+            "intent_text": patch.get("intent_text", current["intent_text"]),
+            "action_kind": patch.get("action_kind", current["action_kind"]),
+            "not_before": patch.get("not_before", current["not_before"]),
+            "not_after": patch.get("not_after", current["not_after"]),
+            "trigger_policy": patch.get("trigger_policy", current["trigger_policy"]),
+            "recurrence": patch.get("recurrence", current["recurrence"]),
+            "tz": patch.get("tz", current["tz"]),
+            "autonomy": patch.get("autonomy", current["autonomy"]),
+            "allowed_actions": patch.get("allowed_actions", current["allowed_actions"]),
+        }
+        fields = self.normalize(**merged)
+        now = _now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE agent_schedules SET
+                    title=?, intent_text=?, action_kind=?, not_before=?, not_after=?,
+                    trigger_policy=?, recurrence_json=?, tz=?, autonomy=?,
+                    allowed_actions_json=?, next_fire_at=?, updated_at=?
+                WHERE id=?
+                """,
+                (
+                    fields["title"], fields["intent_text"], fields["action_kind"],
+                    fields["not_before"], fields["not_after"], fields["trigger_policy"],
+                    _dumps(fields["recurrence"]) if fields["recurrence"] else None,
+                    fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
+                    fields["not_before"] if current["status"] != "done" else current["next_fire_at"],
+                    now, schedule_id,
+                ),
+            )
+            self._event(conn, schedule_id, "updated", {
+                "changed": sorted(patch.keys()),
+                "autonomy": fields["autonomy"],
+                "not_before": fields["not_before"],
+                "not_after": fields["not_after"],
+            })
+        return self.get(schedule_id)  # type: ignore[return-value]
+
+    def set_status(self, schedule_id: str, status: str, *, reason: str = "") -> dict[str, Any]:
+        if status not in STATUSES:
+            raise ScheduleValidationError(f"schedule_status_invalid: {status}")
+        now = _now()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM agent_schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+            if row is None:
+                raise ScheduleValidationError(f"schedule_not_found: {schedule_id}")
+            conn.execute(
+                "UPDATE agent_schedules SET status=?, updated_at=? WHERE id=?",
+                (status, now, schedule_id),
+            )
+            self._event(conn, schedule_id, status, {"reason": reason})
+        return self.get(schedule_id)  # type: ignore[return-value]
+
+    def delete(self, schedule_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM agent_schedules WHERE id=?", (schedule_id,))
+            if cur.rowcount:
+                self._event(conn, schedule_id, "deleted", {})
+        return bool(cur.rowcount)
+
+    # ---------- 读取 ----------
+
+    @staticmethod
+    def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["recurrence"] = _loads(data.pop("recurrence_json", None), None)
+        data["allowed_actions"] = _loads(data.pop("allowed_actions_json", None), [])
+        data["enabled"] = bool(data.get("enabled", 1))
+        return data
+
+    def get(self, schedule_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+        return self._row_to_schedule(row) if row else None
+
+    def list(self, *, include_done: bool = False, limit: int = 200) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM agent_schedules"
+        params: list[Any] = []
+        if not include_done:
+            sql += " WHERE status != 'done'"
+        sql += " ORDER BY COALESCE(next_fire_at, not_before) ASC LIMIT ?"
+        params.append(max(1, min(limit, 500)))
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._row_to_schedule(r) for r in rows]
+
+    def due_candidates(self, now: float, *, window_grace: float = 0.0) -> list[dict[str, Any]]:
+        """到点且仍在窗口内（含 grace 余量）的日程，按计划时刻升序。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM agent_schedules
+                WHERE status='active' AND enabled=1
+                  AND next_fire_at IS NOT NULL AND next_fire_at <= ?
+                  AND (not_after IS NULL OR not_after >= ?)
+                ORDER BY next_fire_at ASC LIMIT 50
+                """,
+                (now, now - window_grace),
+            ).fetchall()
+        return [self._row_to_schedule(r) for r in rows]
+
+    def overdue_candidates(self, now: float) -> list[dict[str, Any]]:
+        """已过窗口但仍是 active 的日程，启动时补跑判定用。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM agent_schedules
+                WHERE status='active' AND enabled=1
+                  AND next_fire_at IS NOT NULL AND next_fire_at <= ?
+                  AND not_after IS NOT NULL AND not_after < ?
+                ORDER BY next_fire_at ASC LIMIT 50
+                """,
+                (now, now),
+            ).fetchall()
+        return [self._row_to_schedule(r) for r in rows]
+
+    # ---------- 运行记录 ----------
+
+    @staticmethod
+    def occurrence_key(schedule: dict[str, Any], planned_at: float) -> str:
+        """一次性用 once；循环用计划时刻的分钟级时间戳。"""
+        if not schedule.get("recurrence"):
+            return "once"
+        return str(int(planned_at // 60 * 60))
+
+    def claim(self, schedule: dict[str, Any], planned_at: float) -> dict[str, Any] | None:
+        """认领一次执行；已被认领过则返回 None。"""
+        key = self.occurrence_key(schedule, planned_at)
+        run_id = f"run_{uuid.uuid4().hex}"
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO agent_schedule_runs
+                    (run_id, schedule_id, occurrence_key, planned_at, status)
+                VALUES (?,?,?,?, 'queued')
+                """,
+                (run_id, schedule["id"], key, planned_at),
+            )
+            claimed = cur.rowcount == 1
+            if not claimed:
+                return None
+            conn.execute(
+                "UPDATE agent_schedules SET last_run_at=?, run_count=run_count+1 WHERE id=?",
+                (planned_at, schedule["id"]),
+            )
+            self._event(conn, schedule["id"], "run_claimed", {"run_id": run_id, "key": key})
+        return self.get_run(run_id)
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_schedule_runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+        return self._row_to_run(row) if row else None
+
+    @staticmethod
+    def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["detail"] = _loads(data.pop("detail_json", None), {})
+        return data
+
+    def start_run(self, run_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_schedule_runs SET status='running', started_at=? WHERE run_id=?",
+                (_now(), run_id),
+            )
+
+    def finish_run(self, run_id: str, *, status: str, outcome: str = "",
+                   summary: str = "", detail: dict | None = None,
+                   chat_run_id: str | None = None) -> None:
+        if status not in RUN_STATUSES:
+            raise ScheduleValidationError(f"run_status_invalid: {status}")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT schedule_id FROM agent_schedule_runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise ScheduleValidationError(f"run_not_found: {run_id}")
+            conn.execute(
+                """
+                UPDATE agent_schedule_runs
+                SET status=?, outcome=?, summary=?, detail_json=?, finished_at=?, chat_run_id=COALESCE(?, chat_run_id)
+                WHERE run_id=?
+                """,
+                (status, outcome or None, summary[:4000], _dumps(detail or {}),
+                 _now(), chat_run_id, run_id),
+            )
+            self._event(conn, row["schedule_id"], "run_finished", {
+                "run_id": run_id, "status": status, "outcome": outcome,
+            })
+
+    def skip_occurrence(self, schedule: dict[str, Any], planned_at: float, *,
+                        status: str, reason: str) -> None:
+        """记录一次没执行的 occurrence（错过/占用/超窗），保证不留空白。"""
+        key = self.occurrence_key(schedule, planned_at)
+        run_id = f"run_{uuid.uuid4().hex}"
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO agent_schedule_runs
+                    (run_id, schedule_id, occurrence_key, planned_at, status,
+                     outcome, summary, finished_at)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,
+                (run_id, schedule["id"], key, planned_at, status,
+                 "missed", reason[:4000], _now()),
+            )
+            self._event(conn, schedule["id"], status, {"key": key, "reason": reason})
+
+    def list_runs(self, schedule_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM agent_schedule_runs
+                WHERE schedule_id=? ORDER BY planned_at DESC LIMIT ?
+                """,
+                (schedule_id, max(1, min(limit, 100))),
+            ).fetchall()
+        return [self._row_to_run(r) for r in rows]
+
+    def has_running(self, schedule_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM agent_schedule_runs
+                WHERE schedule_id=? AND status IN ('queued','running') LIMIT 1
+                """,
+                (schedule_id,),
+            ).fetchone()
+        return row is not None
+
+    def running_count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM agent_schedule_runs WHERE status IN ('queued','running')"
+            ).fetchone()
+        return int(row["n"] if row else 0)
+
+    def set_next_fire(self, schedule_id: str, next_fire_at: float | None,
+                      *, status: str | None = None) -> None:
+        with self._connect() as conn:
+            if status:
+                conn.execute(
+                    "UPDATE agent_schedules SET next_fire_at=?, status=?, updated_at=? WHERE id=?",
+                    (next_fire_at, status, _now(), schedule_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE agent_schedules SET next_fire_at=?, updated_at=? WHERE id=?",
+                    (next_fire_at, _now(), schedule_id),
+                )
+
+    def advance_occurrence(self, schedule_id: str, *, not_before: float,
+                           not_after: float | None, next_fire_at: float | None,
+                           status: str | None = None) -> None:
+        """循环任务推进到下一次：窗口整体平移，否则第一次之后全会超窗。"""
+        with self._connect() as conn:
+            if status:
+                conn.execute(
+                    """
+                    UPDATE agent_schedules
+                    SET not_before=?, not_after=?, next_fire_at=?, status=?, updated_at=?
+                    WHERE id=?
+                    """,
+                    (not_before, not_after, next_fire_at, status, _now(), schedule_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE agent_schedules
+                    SET not_before=?, not_after=?, next_fire_at=?, updated_at=?
+                    WHERE id=?
+                    """,
+                    (not_before, not_after, next_fire_at, _now(), schedule_id),
+                )
+
+    def stale_runs(self) -> list[dict[str, Any]]:
+        """上次进程退出时残留的 queued/running。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM agent_schedule_runs
+                WHERE status IN ('queued','running') ORDER BY planned_at ASC LIMIT 100
+                """
+            ).fetchall()
+        return [self._row_to_run(r) for r in rows]
+
+    def record_conversation(self, schedule_id: str, conversation_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_schedules SET conversation_id=? WHERE id=? AND conversation_id IS NULL",
+                (conversation_id, schedule_id),
+            )
+
+    # ---------- 全局开关 ----------
+
+    def get_flag(self, key: str, default: bool = True) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM agent_schedule_state WHERE key=?", (key,)
+            ).fetchone()
+        if row is None:
+            return default
+        return str(row["value"]) == "1"
+
+    def set_flag(self, key: str, value: bool) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO agent_schedule_state(key, value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, "1" if value else "0"),
+            )
+
+    # ---------- 审计 ----------
+
+    def _event(self, conn: sqlite3.Connection, schedule_id: str, kind: str,
+               detail: dict) -> None:
+        conn.execute(
+            "INSERT INTO agent_schedule_events(schedule_id, kind, detail_json, at) VALUES(?,?,?,?)",
+            (schedule_id, kind, _dumps(detail), _now()),
+        )
+
+    def list_events(self, schedule_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_schedule_events WHERE schedule_id=? ORDER BY event_id DESC LIMIT ?",
+                (schedule_id, max(1, min(limit, 200))),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["detail"] = _loads(item.pop("detail_json", None), {})
+            out.append(item)
+        return out
+
+
+_store: AgentScheduleStore | None = None
+
+
+def get_schedule_store() -> AgentScheduleStore:
+    global _store
+    if _store is None:
+        _store = AgentScheduleStore()
+    return _store
+
+
+def reset_schedule_store() -> None:
+    global _store
+    _store = None

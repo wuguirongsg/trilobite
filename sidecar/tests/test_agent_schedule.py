@@ -1,0 +1,192 @@
+"""Agent 日程：时间语义、存储幂等与触发循环。
+
+不依赖真实数据根：每个用例用临时 db。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from tlb_agent.core.agent_schedule.recurrence import (
+    RecurrenceError, describe, next_after, validate_rule,
+)
+from tlb_agent.core.agent_schedule.runtime import AgentScheduleRuntime
+from tlb_agent.core.agent_schedule.store import (
+    AgentScheduleStore, ScheduleValidationError,
+)
+
+TZ = "Asia/Shanghai"
+
+
+def at(y, m, d, hh=9, mm=0) -> float:
+    return datetime(y, m, d, hh, mm, tzinfo=ZoneInfo(TZ)).timestamp()
+
+
+def local(ts: float) -> datetime:
+    return datetime.fromtimestamp(ts, ZoneInfo(TZ))
+
+
+# ---------- 循环规则 ----------
+
+def test_daily_and_until():
+    base = at(2026, 11, 23)
+    assert local(next_after({"freq": "daily"}, base, TZ)) == local(at(2026, 11, 24))
+    assert next_after({"freq": "daily", "until": base + 3600}, base, TZ) is None
+
+
+def test_weekly_picks_next_listed_weekday():
+    base = at(2026, 11, 23)  # 周一
+    rule = {"freq": "weekly", "byweekday": [0, 2, 4]}
+    assert local(next_after(rule, base, TZ)).weekday() == 2  # 周三
+    assert describe(rule) == "每周周一、周三、周五"
+
+
+def test_monthly_clamps_to_month_end():
+    base = at(2026, 1, 31)
+    assert local(next_after({"freq": "monthly", "bymonthday": 31}, base, TZ)).day == 28
+
+
+def test_yearly_leap_day_falls_back():
+    base = at(2024, 2, 29)
+    assert local(next_after({"freq": "yearly"}, base, TZ)).day == 28
+
+
+def test_invalid_rule_rejected():
+    for bad in ({"freq": "hourly"}, {"freq": "daily", "interval": 0},
+                {"freq": "weekly", "byweekday": [9]}):
+        with pytest.raises(RecurrenceError):
+            validate_rule(bad)
+
+
+# ---------- 存储与幂等 ----------
+
+@pytest.fixture()
+def store(tmp_path):
+    return AgentScheduleStore(tmp_path / "schedule.db")
+
+
+def make_fields(store: AgentScheduleStore, *, not_before: float,
+                not_after: float | None = None, recurrence: dict | None = None,
+                action_kind: str = "remind") -> dict:
+    return store.normalize(
+        title="检查订单", intent_text="每天检查待发货订单",
+        action_kind=action_kind, not_before=not_before, not_after=not_after,
+        trigger_policy="asap", recurrence=recurrence, tz=TZ,
+        autonomy="ask", allowed_actions=[],
+    )
+
+
+def test_claim_is_idempotent(store):
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=now + 120,
+        recurrence={"freq": "daily"}))
+    planned = schedule["next_fire_at"]
+    assert store.claim(schedule, planned) is not None
+    assert store.claim(schedule, planned) is None
+    assert store.has_running(schedule["id"])
+    assert store.running_count() == 1
+
+
+def test_past_one_off_rejected(store):
+    now = time.time()
+    with pytest.raises(ScheduleValidationError):
+        make_fields(store, not_before=now - 999, not_after=now - 500)
+
+
+def test_inverted_range_rejected(store):
+    now = time.time()
+    with pytest.raises(ScheduleValidationError):
+        make_fields(store, not_before=now + 500, not_after=now + 100)
+
+
+def test_skip_leaves_a_record(store):
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=now + 120,
+        recurrence={"freq": "daily"}))
+    store.skip_occurrence(schedule, schedule["next_fire_at"],
+                          status="skipped_busy", reason="上一轮未结束")
+    runs = store.list_runs(schedule["id"])
+    assert len(runs) == 1 and runs[0]["status"] == "skipped_busy"
+
+
+# ---------- 触发循环 ----------
+
+def test_once_fires_then_marks_done(store):
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 0.5, not_after=now + 3))
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        runtime.start()
+        await asyncio.sleep(2.5)
+        await runtime.stop()
+
+    asyncio.run(run())
+    runs = store.list_runs(schedule["id"])
+    assert [r["status"] for r in runs] == ["success"]
+    assert store.get(schedule["id"])["status"] == "done"
+
+
+def test_recurring_advances_and_keeps_window(store):
+    now = time.time()
+    width = 1800
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 0.5, not_after=now + 0.5 + width,
+        recurrence={"freq": "daily"}))
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        runtime.start()
+        await asyncio.sleep(2.5)
+        await runtime.stop()
+
+    asyncio.run(run())
+    after = store.get(schedule["id"])
+    assert after["status"] == "active"
+    assert after["run_count"] == 1
+    assert after["next_fire_at"] - schedule["next_fire_at"] == pytest.approx(86400, abs=5)
+    assert after["not_after"] - after["not_before"] == pytest.approx(width, abs=1)
+
+
+def test_disabled_flag_blocks_firing(store):
+    now = time.time()
+    store.set_flag("enabled", False)
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 0.5, not_after=now + 3))
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        runtime.start()
+        await asyncio.sleep(2)
+        await runtime.stop()
+
+    asyncio.run(run())
+    assert store.list_runs(schedule["id"]) == []
+    assert store.get(schedule["id"])["status"] == "active"
+
+
+def test_stale_runs_recovered_on_start(store):
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=now + 120,
+        recurrence={"freq": "daily"}))
+    store.claim(schedule, schedule["next_fire_at"])
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        runtime.start()
+        await asyncio.sleep(0.2)
+        await runtime.stop()
+
+    asyncio.run(run())
+    runs = store.list_runs(schedule["id"])
+    assert runs[0]["status"] == "failed"
+    assert store.running_count() == 0

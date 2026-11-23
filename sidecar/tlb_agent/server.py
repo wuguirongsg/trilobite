@@ -34,6 +34,7 @@ from tlb_agent.core.models import (
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
 from tlb_agent.core.companion_routes import router as companion_router
+from tlb_agent.core.agent_schedule.routes import router as schedule_router
 from tlb_agent.judgment_routes import router as judgment_router
 from tlb_agent.core.companion_loop import (
     CompanionLoopController,
@@ -226,6 +227,13 @@ async def _lifespan(_app: FastAPI):
         autonomy.start()
     except RuntimeError:
         logger.warning("companion B inbox disabled: app data directory is not configured")
+    # Agent 日程：与自主循环并列的独立触发循环，只负责到点投递一次 run。
+    try:
+        from tlb_agent.core.agent_schedule.runtime import get_schedule_runtime
+
+        get_schedule_runtime().start()
+    except Exception:
+        logger.warning("agent schedule loop disabled", exc_info=True)
     try:
         from tlb_agent.memory.event_capture import get_capture_service
 
@@ -261,6 +269,12 @@ async def _lifespan(_app: FastAPI):
     await shutdown_presentations()
     if 'autonomy' in locals():
         await autonomy.stop()
+    try:
+        from tlb_agent.core.agent_schedule.runtime import get_schedule_runtime
+
+        await get_schedule_runtime().stop()
+    except Exception:
+        pass
     from tlb_agent.tools.visible_browser import visible_browser_manager
 
     await visible_browser_manager.close_all()
@@ -271,6 +285,7 @@ app.include_router(voice_router)
 from tlb_agent.presentations.routes import router as presentation_router
 app.include_router(presentation_router)
 app.include_router(companion_router)
+app.include_router(schedule_router)
 app.include_router(judgment_router)
 from tlb_agent.mcp.routes import router as mcp_router  # noqa: E402
 

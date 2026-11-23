@@ -68,6 +68,7 @@ from tlb_agent.tools.search import (
     search_wikipedia,
     web_search,
 )
+from tlb_agent.tools.schedule import manage_schedule
 
 # 始终加载的工具
 ALWAYS_ON_EXTRA: list[BaseTool] = [
@@ -106,6 +107,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     wget_download,
     # 浏览器与屏幕/摄像头已改为按需包（tool_packs: browser / capture）。
     # 工具名仍保留在 AUTH_REQUIRED_TOOLS / HIGH_PRIVILEGE 中，授权判定不受影响。
+    # Agent 日程：单入口 manage_schedule（创建/查看/改期/暂停/立即执行/历史）。
+    manage_schedule,
 ]
 
 # 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）

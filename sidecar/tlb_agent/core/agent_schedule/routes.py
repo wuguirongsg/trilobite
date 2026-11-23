@@ -1,0 +1,232 @@
+"""Agent 日程的 HTTP 接口。
+
+只服务 Host 与设置面板；与 companion 内部路由一致，用 Host token 鉴权，
+避免任何前端任意页面直接改写日程或授权档位。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import time
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from tlb_agent.core.agent_schedule.format import (
+    default_tz, parse_ts, serialize_schedule,
+)
+from tlb_agent.core.agent_schedule.recurrence import RecurrenceError
+from tlb_agent.core.agent_schedule.runtime import get_schedule_runtime
+from tlb_agent.core.agent_schedule.store import (
+    ScheduleValidationError, get_schedule_store,
+)
+
+router = APIRouter(prefix="/schedule", tags=["agent-schedule"])
+
+
+def _require_host(token: str | None) -> None:
+    expected = os.environ.get("TLB_HOST_TOKEN")
+    if not expected or not token or not secrets.compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="host_auth_required")
+
+
+class ScheduleCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
+    intent_text: str = Field(min_length=1, max_length=4000)
+    not_before: str | float
+    not_after: str | float | None = None
+    action_kind: str = "task"
+    trigger_policy: str = "asap"
+    recurrence: dict | None = None
+    tz: str = ""
+    autonomy: str = "ask"
+    allowed_actions: list[str] = Field(default_factory=list)
+    project_id: str | None = None
+
+
+class SchedulePatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    intent_text: str | None = None
+    not_before: str | float | None = None
+    not_after: str | float | None = None
+    action_kind: str | None = None
+    trigger_policy: str | None = None
+    recurrence: dict | None = None
+    tz: str | None = None
+    autonomy: str | None = None
+    allowed_actions: list[str] | None = None
+
+
+class EnabledBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+def _guard(fn):
+    """把领域校验错误翻成 400，而不是 500。"""
+    try:
+        return fn()
+    except (ScheduleValidationError, RecurrenceError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/status")
+def schedule_status(x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    runtime = get_schedule_runtime()
+    store = get_schedule_store()
+    return {
+        "liveness": runtime.liveness(),
+        "running": store.running_count(),
+        "enabled": store.get_flag("enabled", True),
+    }
+
+
+@router.post("/enabled")
+def schedule_enabled(body: EnabledBody, x_tlb_host_token: str | None = Header(None)) -> dict:
+    """总开关。关闭后循环仍在跑但不触发任何日程。"""
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    store.set_flag("enabled", body.enabled)
+    get_schedule_runtime().wake()
+    return {"ok": True, "enabled": body.enabled}
+
+
+@router.get("/list")
+def schedule_list(include_done: bool = False, limit: int = 200,
+                  x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    now = time.time()
+    items = store.list(include_done=include_done, limit=limit)
+    payload = []
+    for schedule in items:
+        runs = store.list_runs(schedule["id"], limit=3)
+        data = serialize_schedule(schedule, runs)
+        data["is_overdue"] = bool(
+            schedule.get("next_fire_at") and schedule["next_fire_at"] < now
+            and schedule.get("status") == "active"
+        )
+        data["needs_attention"] = any(r.get("status") == "blocked" for r in runs) or any(
+            r.get("status") == "missed" for r in runs
+        )
+        payload.append(data)
+    return {"ok": True, "count": len(payload), "schedules": payload}
+
+
+@router.post("/create")
+def schedule_create(body: ScheduleCreateBody,
+                    x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    tz = (body.tz or "").strip() or default_tz()
+
+    def run() -> dict:
+        fields = store.normalize(
+            title=body.title,
+            intent_text=body.intent_text,
+            action_kind=body.action_kind,
+            not_before=parse_ts(body.not_before, tz) or 0.0,
+            not_after=parse_ts(body.not_after, tz),
+            trigger_policy=body.trigger_policy,
+            recurrence=body.recurrence,
+            tz=tz,
+            autonomy=body.autonomy,
+            allowed_actions=body.allowed_actions,
+        )
+        return store.create(fields=fields, project_id=body.project_id)
+
+    schedule = _guard(run)
+    get_schedule_runtime().wake()
+    return {"ok": True, "schedule": serialize_schedule(schedule, [])}
+
+
+@router.patch("/{schedule_id}")
+def schedule_update(schedule_id: str, body: SchedulePatchBody,
+                    x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    current = store.get(schedule_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+    tz = (body.tz or current.get("tz") or default_tz())
+
+    def run() -> dict:
+        patch: dict = {}
+        for key in ("title", "intent_text", "action_kind", "trigger_policy",
+                    "recurrence", "autonomy", "allowed_actions"):
+            value = getattr(body, key)
+            if value is not None:
+                patch[key] = value
+        if body.not_before is not None:
+            patch["not_before"] = parse_ts(body.not_before, tz)
+        if body.not_after is not None:
+            patch["not_after"] = parse_ts(body.not_after, tz)
+        if body.tz is not None:
+            patch["tz"] = tz
+        if not patch:
+            raise ScheduleValidationError("schedule_patch_empty: 没有要修改的字段。")
+        return store.update(schedule_id, patch)
+
+    schedule = _guard(run)
+    get_schedule_runtime().wake()
+    return {"ok": True, "schedule": serialize_schedule(schedule, [])}
+
+
+@router.post("/{schedule_id}/{action}")
+async def schedule_control(schedule_id: str, action: str,
+                           x_tlb_host_token: str | None = Header(None)) -> dict:
+    """pause / resume / run。三个动作都要把变化立刻反映到循环。"""
+    _require_host(x_tlb_host_token)
+    if action not in {"pause", "resume", "run"}:
+        raise HTTPException(status_code=404, detail="unknown_action")
+    store = get_schedule_store()
+    runtime = get_schedule_runtime()
+    schedule = store.get(schedule_id)
+    if schedule is None:
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+
+    if action in {"pause", "resume"}:
+        updated = store.set_status(
+            schedule_id, "active" if action == "resume" else "paused",
+            reason=f"面板操作 {action}",
+        )
+        runtime.wake()
+        return {"ok": True, "schedule": serialize_schedule(updated, [])}
+
+    if store.has_running(schedule_id):
+        raise HTTPException(status_code=409, detail="schedule_already_running")
+    planned = time.time()
+    run = store.claim(schedule, planned)
+    if run is None:
+        raise HTTPException(status_code=409, detail="schedule_claim_conflict")
+    task = asyncio.create_task(runtime.dispatch_now(schedule, run, planned))
+    runtime.track(schedule_id, task)
+    return {"ok": True, "run_id": run["run_id"]}
+
+
+@router.get("/{schedule_id}/runs")
+def schedule_runs(schedule_id: str, limit: int = 20,
+                  x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    if store.get(schedule_id) is None:
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+    return {"ok": True, "runs": store.list_runs(schedule_id, limit=limit)}
+
+
+@router.delete("/{schedule_id}")
+def schedule_delete(schedule_id: str,
+                    x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    if not store.delete(schedule_id):
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+    return {"ok": True}
