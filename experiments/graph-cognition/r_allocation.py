@@ -75,8 +75,7 @@ def make_data(cfg):
             key = name + "/" + task
             result[key] = tasks.split(
                 cfg[name + "_seed"] + index, cfg[name + "_count"], depths, [predicate],
-                old, "r/" + key, contrast=revised if task == "A" else None,
-                secondary_tables=revised if task == "A" else None,
+                old, "r/" + key, secondary_tables=revised if task == "A" else None,
             )
     for name in ("test", "long"):
         result[name + "/A2"] = [tasks.relabel(w, revised) for w in result[name + "/A"]]
@@ -151,6 +150,11 @@ def audited_data(cfg):
             right = result[revised_part + "/" + b]
             if [inputs_key(w) for w in left] != [inputs_key(w) for w in right]:
                 raise ValueError("Revision input pair differs")
+            if part in ("test", "long"):
+                changed = sum(any(x[u.target] != y[v.target] for x, y in zip(u.labels, v.labels, strict=True))
+                              for u, v in zip(left, right, strict=True))
+                if changed < cfg["learning_gates"]["correction_worlds_min"]:
+                    raise ValueError(f"{part}: insufficient inputs affected by revision")
     return result, flags, coverage
 
 
