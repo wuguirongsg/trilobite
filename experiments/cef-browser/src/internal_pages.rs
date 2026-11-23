@@ -97,9 +97,12 @@ for(const input of document.querySelectorAll('input[name=mode]'))input.checked=i
 for(const input of document.querySelectorAll('input[name=lang]'))input.checked=input.value==={stored_locale};\
 const summary=document.getElementById('startup-summary');\
 if(summary)summary.textContent=mode==='restore'?{summary_restore}:{summary_new_tab};\
+for(const id of ['save-status','lang-status']){{\
+  const el=document.getElementById(id);\
+  if(el)el.textContent={status};\
+}}\
 const status=document.getElementById('save-status');\
 if(status){{\
-  status.textContent={status};\
   const form=document.querySelector('form[action$=\"/startup\"]');\
   if(form){{\
     form.dataset.savedMode=mode;\

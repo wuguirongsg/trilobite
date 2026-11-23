@@ -1217,7 +1217,17 @@ wrap_client! {
 wrap_load_handler! {
     struct PageLoading;
     impl LoadHandler {
-        fn on_load_error(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, code: Errorcode, _text: Option<&CefString>, _url: Option<&CefString>) {
+        fn on_load_error(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, code: Errorcode, _text: Option<&CefString>, url: Option<&CefString>) {
+            // Local form buttons submit to tbrowser.invalid and are cancelled on
+            // purpose in `on_before_browse`; CEF then reports the cancellation as
+            // ERR_ABORTED. That is not a page failure, so it must not be logged as
+            // one nor reported to the agent as a failed navigation.
+            let cancelled_local_form = url.is_some_and(|url| {
+                url.to_string().starts_with("https://tbrowser.invalid")
+            });
+            if cancelled_local_form {
+                return;
+            }
             eprintln!("External page load failed: {:?}", code);
             crate::chat::page_loaded(false, &format!("{code:?}"));
         }
