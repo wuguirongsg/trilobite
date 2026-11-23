@@ -1,0 +1,43 @@
+{
+  "data_sha256": "131b589a247a6c91a7a12dbabf9e2c039ff85dedf9801f312ef2317cd33df36e",
+  "sources": {
+    "r_consistency_composition.py": "21a45d7f479a9edfca4eb82326ae27891cc3e56def9be8a37c8d1ff6d6d2ce49",
+    "r_retraction_trace.py": "536cb4b0e8485248289228284125e042be0fc08d5a11acf14b69a024490fced9",
+    "attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "evidence_run.py": "6625fb98190f70a5c94b418b59580c689426728c35655db5b25ebeed30ac957c",
+    "retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b",
+    "diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "r_allocation.py": "fdd580a04a228770967779ed1b61d21aa6bbe4ab7e08856568e95db3658496b5",
+    "retention_run.py": "8cbc1816a4a665d4c066e7280e20693f0e755759c01c6e43c47633e007c2e893",
+    "continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2"
+  },
+  "torch": "2.5.1",
+  "coverage": {
+    "AB": {
+      "graphs": 96,
+      "changed_withdrawals": 27,
+      "joint_initial": 48
+    },
+    "BA": {
+      "graphs": 96,
+      "changed_withdrawals": 25,
+      "joint_initial": 50
+    },
+    "A2": {
+      "graphs": 64,
+      "changed_withdrawals": 17,
+      "joint_initial": 40
+    },
+    "B": {
+      "graphs": 64,
+      "changed_withdrawals": 13,
+      "joint_initial": 33
+    },
+    "C": {
+      "graphs": 64,
+      "changed_withdrawals": 12,
+      "joint_initial": 34
+    }
+  }
+}
