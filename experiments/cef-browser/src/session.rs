@@ -35,6 +35,8 @@ pub struct Session {
     pub mode: StartupMode,
     pub tabs: Vec<String>,
     pub active: usize,
+    /// Language chosen inside the browser; `None` means "follow the main app".
+    pub locale: Option<String>,
 }
 
 pub fn resolve(raw: &str) -> String {
@@ -88,7 +90,8 @@ impl Session {
 
     fn bytes(&self) -> Vec<u8> {
         serde_json::to_vec_pretty(&serde_json::json!({
-            "version": 1, "startup": self.mode.as_str(), "tabs": self.tabs, "active": self.active
+            "version": 1, "startup": self.mode.as_str(), "tabs": self.tabs, "active": self.active,
+            "locale": self.locale
         }))
         .expect("session contains only strings and integers")
     }
@@ -112,10 +115,17 @@ impl Session {
             .collect();
         let tabs = tabs?;
         let active = usize::try_from(value["active"].as_u64()?).ok()?;
+        // Only tags the dictionary actually renders are kept, so a stale or
+        // hand-edited profile cannot leave the UI in half a language.
+        let locale = value["locale"]
+            .as_str()
+            .filter(|tag| crate::i18n::SUPPORTED.contains(tag))
+            .map(str::to_owned);
         Some(Self {
             mode,
             active: active.min(tabs.len().saturating_sub(1)),
             tabs,
+            locale,
         })
     }
 }
@@ -187,6 +197,7 @@ mod tests {
                 SETTINGS.into(),
             ],
             active: 2,
+            locale: None,
         };
         let (tabs, active) = session.startup(None, "", None);
         assert_eq!(
@@ -239,6 +250,7 @@ mod tests {
             mode: StartupMode::NewTab,
             tabs: vec![HOME.into(), "https://example.com/".into()],
             active: 1,
+            locale: None,
         };
         store.save().unwrap();
         assert_eq!(SessionStore::load(&root).state, store.state);

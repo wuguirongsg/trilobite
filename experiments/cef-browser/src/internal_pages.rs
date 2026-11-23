@@ -8,6 +8,8 @@ pub enum Command {
     Settings,
     Home,
     SaveStartup(StartupMode),
+    /// `"follow"` restores the inherited language; anything else pins one.
+    SetLocale(String),
     BookmarkRemove(u32),
     BookmarkClear,
 }
@@ -50,6 +52,11 @@ pub fn command(
         ("/startup", [(key, value)]) if settings && key == "mode" => {
             StartupMode::parse(value).map(Command::SaveStartup)
         }
+        ("/language", [(key, value)]) if settings && key == "lang" => {
+            let tag = value.as_ref();
+            (tag == "follow" || crate::i18n::SUPPORTED.contains(&tag))
+                .then(|| Command::SetLocale(tag.to_owned()))
+        }
         // Managing bookmarks is settings-only; the toolbar opens its own panel.
         ("/bookmarks/remove", [(key, value)]) if settings && key == "id" => {
             crate::bookmark_id(value).map(Command::BookmarkRemove)
@@ -63,7 +70,12 @@ pub fn command(
 ///
 /// Everything is rebuilt from parsed JSON with `textContent`, so a bookmark
 /// title can never become markup in the settings document.
-pub fn sync_script(mode: StartupMode, status: &str, bookmarks: &str) -> String {
+pub fn sync_script(
+    mode: StartupMode,
+    status: &str,
+    bookmarks: &str,
+    locale: Option<&str>,
+) -> String {
     let mode = serde_json::to_string(mode.as_str()).unwrap();
     let status = serde_json::to_string(status).unwrap();
     let marks = serde_json::to_string(bookmarks).unwrap();
@@ -76,11 +88,13 @@ pub fn sync_script(mode: StartupMode, status: &str, bookmarks: &str) -> String {
     let count_prefix = serde_json::to_string(crate::i18n::lookup("settings.count_prefix")).unwrap();
     let count_suffix = serde_json::to_string(crate::i18n::lookup("settings.count_suffix")).unwrap();
     let clear_confirm = serde_json::to_string(crate::i18n::lookup("settings.clear_confirm")).unwrap();
+    let stored_locale = serde_json::to_string(locale.unwrap_or("follow")).unwrap();
     format!(
         "(()=>{{\
 const mode={mode};\
 let marks=[];try{{marks=JSON.parse({marks});}}catch{{marks=[];}}\
 for(const input of document.querySelectorAll('input[name=mode]'))input.checked=input.value===mode;\
+for(const input of document.querySelectorAll('input[name=lang]'))input.checked=input.value==={stored_locale};\
 const summary=document.getElementById('startup-summary');\
 if(summary)summary.textContent=mode==='restore'?{summary_restore}:{summary_new_tab};\
 const status=document.getElementById('save-status');\
@@ -210,12 +224,40 @@ mod tests {
     }
 
     #[test]
+    fn language_intent_accepts_follow_and_supported_tags_only() {
+        let from_settings = |raw: &str| command(raw, &crate::settings_url(), true, true, false, "GET");
+        assert_eq!(
+            from_settings("https://tbrowser.invalid/language?lang=follow"),
+            Some(Command::SetLocale("follow".into()))
+        );
+        assert_eq!(
+            from_settings("https://tbrowser.invalid/language?lang=en-US"),
+            Some(Command::SetLocale("en-US".into()))
+        );
+        // A locale the dictionary cannot render is refused rather than stored.
+        assert!(from_settings("https://tbrowser.invalid/language?lang=de-DE").is_none());
+        assert!(from_settings("https://tbrowser.invalid/language?lang=en-US&x=1").is_none());
+        // Only the settings page may change the language.
+        assert!(command(
+            "https://tbrowser.invalid/language?lang=en-US",
+            &crate::home_url(),
+            true,
+            true,
+            false,
+            "GET"
+        )
+        .is_none());
+    }
+
+    #[test]
     fn sync_script_carries_bookmarks_as_parsed_data() {
         let script = sync_script(
             StartupMode::Restore,
             "已删除",
             r#"[{"id":3,"title":"</li><script>alert(1)</script>","url":"https://e.example/"}]"#,
+            Some("zh-CN"),
         );
+        assert!(script.contains(r#"input.value==="zh-CN""#));
         assert!(script.contains("JSON.parse("));
         assert!(!script.contains("replaceChildren(...rows);alert"));
         assert!(script.contains("bookmark-list"));

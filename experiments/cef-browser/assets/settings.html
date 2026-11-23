@@ -28,6 +28,11 @@ button{font:inherit;font-size:14px;cursor:pointer;background:var(--green);color:
 <label><input type="radio" name="mode" value="restore" checked><span><strong>{{settings.restore}}</strong><small>{{settings.restore_help}}</small></span></label>
 <label><input type="radio" name="mode" value="new_tab"><span><strong>{{settings.new_tab}}</strong><small>{{settings.new_tab_help}}</small></span></label>
 </fieldset><div class="save"><button type="submit">{{settings.save}}</button><span id="save-status" class="status" role="status" aria-live="polite"></span></div></form>
+<form action="https://tbrowser.invalid/language" method="get"><fieldset><legend>{{settings.language}}</legend>
+<label><input type="radio" name="lang" value="follow"><span><strong>{{settings.lang_follow}}</strong><small>{{settings.lang_follow_help}}</small></span></label>
+<label><input type="radio" name="lang" value="zh-CN"><span><strong>简体中文</strong></span></label>
+<label><input type="radio" name="lang" value="en-US"><span><strong>English</strong></span></label>
+</fieldset><div class="save"><button type="submit">{{settings.save_language}}</button><span id="lang-status" class="status" role="status" aria-live="polite"></span></div></form>
 <form action="https://tbrowser.invalid/bookmarks/clear" method="get"><fieldset><legend>{{settings.bookmarks}}<span id="bookmark-count" class="count"></span></legend>
 <ul id="bookmark-list" class="bookmarks"></ul>
 <p id="bookmark-empty" class="empty">{{settings.bookmarks_empty}}</p>

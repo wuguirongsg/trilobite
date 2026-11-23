@@ -143,6 +143,10 @@ fn table_for(locale: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// Locales the dictionary can actually render. Anything else falls back to
+/// English, so the settings page only offers these two.
+pub const SUPPORTED: [&str; 2] = ["zh-CN", "en-US"];
+
 const ZH_CN: &[(&str, &str)] = &[
     // ---- home ----
     ("home.title", "新标签页 · Tbrowser"),
@@ -180,6 +184,18 @@ const ZH_CN: &[(&str, &str)] = &[
     ("settings.count_prefix", "共 "),
     ("settings.count_suffix", " 条"),
     ("settings.clear_confirm", "清空全部收藏？此操作不可撤销。"),
+    // ---- settings page, language choice ----
+    ("settings.language", "语言"),
+    ("settings.lang_follow", "跟随主应用"),
+    ("settings.lang_follow_help", "使用 Trilobite 当前界面语言。"),
+    ("settings.save_language", "保存语言"),
+    // ---- host status lines ----
+    ("settings.saved", "已保存，下次启动生效"),
+    ("settings.save_failed", "保存失败，请重试"),
+    ("settings.bookmark_removed", "已删除收藏"),
+    ("settings.bookmark_missing", "这条收藏已不存在"),
+    ("settings.bookmarks_cleared", "已清空收藏夹"),
+    ("settings.bookmarks_empty_already", "收藏夹已经是空的"),
     // ---- workspace ----
     ("workspace.title", "Trilobite · 浏览器控制"),
     ("workspace.headline", "浏览器控制"),
@@ -265,6 +281,18 @@ const ENGLISH: &[(&str, &str)] = &[
     ("settings.count_prefix", ""),
     ("settings.count_suffix", " bookmarks"),
     ("settings.clear_confirm", "Clear all bookmarks? This cannot be undone."),
+    // ---- settings page, language choice ----
+    ("settings.language", "Language"),
+    ("settings.lang_follow", "Follow the main app"),
+    ("settings.lang_follow_help", "Use whichever language Trilobite is in."),
+    ("settings.save_language", "Save language"),
+    // ---- host status lines ----
+    ("settings.saved", "Saved. Takes effect on the next launch."),
+    ("settings.save_failed", "Could not save. Try again."),
+    ("settings.bookmark_removed", "Bookmark removed"),
+    ("settings.bookmark_missing", "That bookmark is gone"),
+    ("settings.bookmarks_cleared", "All bookmarks cleared"),
+    ("settings.bookmarks_empty_already", "Bookmarks were already empty"),
     // ---- workspace ----
     ("workspace.title", "Trilobite · Browser control"),
     ("workspace.headline", "Browser control"),

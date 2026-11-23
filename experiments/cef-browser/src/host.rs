@@ -80,6 +80,15 @@ fn file_name_of(path: &str) -> String {
 
 pub fn configure_session(profile: &std::path::Path, explicit: Option<&str>, fixture: &str, port: Option<u16>) -> String {
     let store = SessionStore::load(profile);
+    // A language picked inside the browser wins; otherwise inherit whatever the
+    // main application passed. Set before any page URL is built, because the
+    // documents embed their own text.
+    let locale = store
+        .state
+        .locale
+        .clone()
+        .unwrap_or_else(|| std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
+    trilobite_cef_c0::i18n::set_locale(&locale);
     BOOKMARKS.with(|cell| *cell.borrow_mut() = Some(BookmarkStore::load(profile)));
     let (mut tabs, active) = store.state.startup(explicit, fixture, port);
     let first = tabs.remove(0);
@@ -118,9 +127,22 @@ fn sync_internal(browser: &Browser, status: &str) {
     if let Some(frame) = browser.main_frame() {
         let url = CefString::from(&frame.url()).to_string();
         if url == trilobite_cef_c0::home_url() || url == trilobite_cef_c0::settings_url() {
-            let mode = SESSION.with(|cell| cell.borrow().as_ref().map(|store| store.state.mode).unwrap_or_default());
+            let (mode, locale) = SESSION.with(|cell| {
+                let cell = cell.borrow();
+                let store = cell.as_ref();
+                (
+                    store.map(|store| store.state.mode).unwrap_or_default(),
+                    store.and_then(|store| store.state.locale.clone()),
+                )
+            });
             let marks = bookmarks_json();
-            frame.execute_java_script(Some(&CefString::from(trilobite_cef_c0::internal_pages::sync_script(mode, status, &marks).as_str())), None, 0);
+            let script = trilobite_cef_c0::internal_pages::sync_script(
+                mode,
+                status,
+                &marks,
+                locale.as_deref(),
+            );
+            frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     }
 }
@@ -822,6 +844,36 @@ fn clear_bookmarks() -> bool {
     })
 }
 
+/// Re-render the fixed pages after the language changed.
+///
+/// Their bytes embed the translated text, so a reload (not a script update) is
+/// the only way to switch languages; URLs are rebuilt from the new locale
+/// before loading.
+fn reload_local_pages() {
+    TOOLBAR_BROWSER.with(|cell| {
+        if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame()) {
+            frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
+        }
+    });
+    // Collect first: loading a page can re-enter the tab bookkeeping.
+    let pending: Vec<(Frame, String)> = TABS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .filter_map(|tab| {
+                let target = match tab.url.as_str() {
+                    trilobite_cef_c0::session::SETTINGS => trilobite_cef_c0::settings_url(),
+                    trilobite_cef_c0::session::HOME => trilobite_cef_c0::home_url(),
+                    _ => return None,
+                };
+                tab.browser.main_frame().map(|frame| (frame, target))
+            })
+            .collect()
+    });
+    for (frame, url) in pending {
+        frame.load_url(Some(&CefString::from(url.as_str())));
+    }
+}
+
 /// Refresh every local page that shows bookmark state, then the chrome.
 fn sync_all_internal(status: &str) {
     let browsers = TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
@@ -1413,15 +1465,54 @@ wrap_task! {
                         true
                     });
                     let browsers = TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
-                    for page in browsers { sync_internal(&page, if saved { "已保存，下次启动生效" } else { "保存失败，请重试" }); }
+                    let status = if saved {
+                        trilobite_cef_c0::i18n::lookup("settings.saved")
+                    } else {
+                        trilobite_cef_c0::i18n::lookup("settings.save_failed")
+                    };
+                    for page in browsers { sync_internal(&page, status); }
+                }
+                Command::SetLocale(requested) => {
+                    let stored = if requested == "follow" { None } else { Some(requested.clone()) };
+                    let saved = SESSION.with(|cell| {
+                        let mut cell = cell.borrow_mut();
+                        let Some(store) = cell.as_mut() else { return None; };
+                        let previous = store.state.locale.clone();
+                        store.state.locale = stored;
+                        if let Err(error) = store.save() {
+                            store.state.locale = previous;
+                            eprintln!("Tbrowser locale save failed: {error}");
+                            return None;
+                        }
+                        Some(store.state.locale.clone())
+                    });
+                    match saved {
+                        Some(locale) => {
+                            // The browser-scoped choice wins; "follow" hands the
+                            // decision back to whatever the main app passed in.
+                            let effective = locale
+                                .unwrap_or_else(|| std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
+                            trilobite_cef_c0::i18n::set_locale(&effective);
+                            reload_local_pages();
+                        }
+                        None => sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.save_failed")),
+                    }
                 }
                 Command::BookmarkRemove(id) => {
                     let removed = remove_bookmark(*id);
-                    sync_all_internal(if removed { "已删除收藏" } else { "这条收藏已不存在" });
+                    sync_all_internal(if removed {
+                        trilobite_cef_c0::i18n::lookup("settings.bookmark_removed")
+                    } else {
+                        trilobite_cef_c0::i18n::lookup("settings.bookmark_missing")
+                    });
                 }
                 Command::BookmarkClear => {
                     let cleared = clear_bookmarks();
-                    sync_all_internal(if cleared { "已清空收藏夹" } else { "收藏夹已经是空的" });
+                    sync_all_internal(if cleared {
+                        trilobite_cef_c0::i18n::lookup("settings.bookmarks_cleared")
+                    } else {
+                        trilobite_cef_c0::i18n::lookup("settings.bookmarks_empty_already")
+                    });
                 }
             }
         }
