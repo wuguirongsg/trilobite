@@ -1309,13 +1309,7 @@
       "source_builtin": "Built-in",
       "source_vault": "Local",
       "list_separator": ", ",
-      "marketing_repo_title": "Recommended skill repository",
-      "marketing_repo_hint": "Install in one click, or open GitHub to inspect before installing manually.",
-      "marketing_title": "Marketing Skills (curated install)",
-      "marketing_body": "Only research and content skills the current agent can actually execute with search, notes and writing; entries depending on site code, tracking or experimentation tooling are not installed by default.",
       "installing": "Installing…",
-      "install_selected": "Install {{count}} selected",
-      "view_repo": "View repository",
       "new_skill": "New skill",
       "install_skill": "Install skill",
       "refresh": "Refresh",
@@ -1349,22 +1343,11 @@
       "save": "Save",
       "delete_confirm": "Delete skill \"{{id}}\"? This cannot be undone.",
       "installed_alert": "Installed {{count}} skill(s): {{names}}",
-      "installed_marketing_alert": "Installed {{count}} curated marketing skill(s): {{names}}",
       "toggle": "Enabled",
       "action_preview_off": "View content",
       "action_preview_on": "Hide",
       "action_edit": "Edit",
-      "action_delete": "Delete",
-      "curated": {
-        "customer_research_name": "Customer research",
-        "customer_research_desc": "Synthesising evidence from interviews, reviews, communities and VoC",
-        "competitors_name": "Competitor research",
-        "competitors_desc": "Competitor comparison, alternatives and fact-checking",
-        "copywriting_name": "Marketing copy",
-        "copywriting_desc": "Evidence-based landing pages, value propositions and CTAs",
-        "content_strategy_name": "Content strategy",
-        "content_strategy_desc": "Topics, content pillars and publishing priorities"
-      }
+      "action_delete": "Delete"
     },
     "voice": {
       "title": "Voice",

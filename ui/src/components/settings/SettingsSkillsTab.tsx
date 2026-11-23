@@ -11,7 +11,6 @@ import {
   Trash2,
   X,
   Pencil,
-  ExternalLink,
 } from "lucide-react";
 import {
   fetchSkills,
@@ -32,15 +31,6 @@ const SOURCE_KEYS: Record<string, I18nKey> = {
   builtin: "settings.skills.source_builtin",
   vault: "settings.skills.source_vault",
 };
-
-const MARKETING_SKILLS_REPO = "https://github.com/coreyhaines31/marketingskills";
-
-const CURATED_MARKETING_SKILLS = [
-  { id: "customer-research", nameKey: "settings.skills.curated.customer_research_name", descKey: "settings.skills.curated.customer_research_desc" },
-  { id: "competitors", nameKey: "settings.skills.curated.competitors_name", descKey: "settings.skills.curated.competitors_desc" },
-  { id: "copywriting", nameKey: "settings.skills.curated.copywriting_name", descKey: "settings.skills.curated.copywriting_desc" },
-  { id: "content-strategy", nameKey: "settings.skills.curated.content_strategy_name", descKey: "settings.skills.curated.content_strategy_desc" },
-] as const;
 
 export function SettingsSkillsTab() {
   const t = useT();
@@ -64,9 +54,6 @@ export function SettingsSkillsTab() {
   const [showInstall, setShowInstall] = useState(false);
   const [githubUrl, setGithubUrl] = useState("");
   const [installing, setInstalling] = useState(false);
-  const [selectedMarketingSkills, setSelectedMarketingSkills] = useState<string[]>(
-    CURATED_MARKETING_SKILLS.map((skill) => skill.id),
-  );
 
   const load = async () => {
     setLoading(true);
@@ -196,25 +183,6 @@ export function SettingsSkillsTab() {
     await handleInstallFromUrl(githubUrl);
   };
 
-  const handleInstallCuratedMarketingSkills = async () => {
-    if (selectedMarketingSkills.length === 0) return;
-    setInstalling(true);
-    setError("");
-    try {
-      const vp = await getVaultPath();
-      const installed = await installSkills(MARKETING_SKILLS_REPO, vp, selectedMarketingSkills);
-      setSkills((prev) => {
-        const merged = prev.filter((s) => !installed.find((i) => i.id === s.id));
-        return [...merged, ...installed].sort((a, b) => a.id.localeCompare(b.id));
-      });
-      alert(t("settings.skills.installed_marketing_alert", { count: installed.length, names: installed.map((s) => s.name).join(t("settings.skills.list_separator")) }));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setInstalling(false);
-    }
-  };
-
   const builtinSkills = skills.filter((s) => s.source === "builtin");
   const vaultSkills = skills.filter((s) => s.source === "vault");
 
@@ -337,63 +305,6 @@ export function SettingsSkillsTab() {
         title={t("settings.skills.title")}
         description={t("settings.skills.subtitle")}
       />
-      {/* 推荐技能仓库 */}
-      <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-on-surface">{t("settings.skills.marketing_repo_title")}</h3>
-          <p className="mt-0.5 text-xs text-on-surface-variant/70">
-            {t("settings.skills.marketing_repo_hint")}
-          </p>
-        </div>
-        <div className="rounded-md border border-outline-variant/25 bg-surface px-3 py-2.5">
-          <div className="text-sm font-medium text-on-surface">{t("settings.skills.marketing_title")}</div>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-on-surface-variant">
-            {t("settings.skills.marketing_body")}
-          </p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {CURATED_MARKETING_SKILLS.map((skill) => {
-              const checked = selectedMarketingSkills.includes(skill.id);
-              return (
-                <label key={skill.id} className="flex cursor-pointer gap-2 rounded border border-outline-variant/15 p-2 hover:bg-surface-container-high">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => setSelectedMarketingSkills((current) => (
-                      checked ? current.filter((id) => id !== skill.id) : [...current, skill.id]
-                    ))}
-                    className="mt-0.5 h-4 w-4 accent-primary"
-                  />
-                  <span>
-                    <span className="block text-xs font-medium text-on-surface">{t(skill.nameKey)}</span>
-                    <span className="block text-[11px] leading-relaxed text-on-surface-variant">{t(skill.descKey)}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleInstallCuratedMarketingSkills()}
-              disabled={installing || selectedMarketingSkills.length === 0}
-              className="flex items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
-            >
-              <Download size={11} />
-              {installing ? t("settings.skills.installing") : t("settings.skills.install_selected", { count: selectedMarketingSkills.length })}
-            </button>
-            <a
-              href={MARKETING_SKILLS_REPO}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 text-[11px] text-on-surface-variant hover:text-primary"
-            >
-              {t("settings.skills.view_repo")}
-              <ExternalLink size={10} />
-            </a>
-          </div>
-        </div>
-      </div>
-
       {/* 操作按钮 */}
       <div className="flex gap-3">
         <button
