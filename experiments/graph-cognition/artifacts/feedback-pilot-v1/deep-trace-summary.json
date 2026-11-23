@@ -1,0 +1,177 @@
+{
+  "former_terminal_errors": 30,
+  "all_trials": 2878,
+  "unique_queries": 960,
+  "by_layer": {
+    "1": {
+      "cases": 390,
+      "baseline_wrong": 28,
+      "same": {
+        "repair": 0,
+        "spoil": 0,
+        "net": 0
+      },
+      "random": {
+        "repair": 0,
+        "spoil": 0,
+        "net": 0
+      },
+      "former_terminal_error_subset": {
+        "cases": 0,
+        "baseline_wrong": 0,
+        "same": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        },
+        "random": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        }
+      }
+    },
+    "2": {
+      "cases": 845,
+      "baseline_wrong": 106,
+      "same": {
+        "repair": 5,
+        "spoil": 1,
+        "net": 4
+      },
+      "random": {
+        "repair": 1,
+        "spoil": 2,
+        "net": -1
+      },
+      "former_terminal_error_subset": {
+        "cases": 0,
+        "baseline_wrong": 0,
+        "same": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        },
+        "random": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        }
+      }
+    },
+    "3": {
+      "cases": 852,
+      "baseline_wrong": 113,
+      "same": {
+        "repair": 2,
+        "spoil": 1,
+        "net": 1
+      },
+      "random": {
+        "repair": 1,
+        "spoil": 3,
+        "net": -2
+      },
+      "former_terminal_error_subset": {
+        "cases": 30,
+        "baseline_wrong": 30,
+        "same": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        },
+        "random": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        }
+      }
+    },
+    "4": {
+      "cases": 791,
+      "baseline_wrong": 128,
+      "same": {
+        "repair": 5,
+        "spoil": 4,
+        "net": 1
+      },
+      "random": {
+        "repair": 4,
+        "spoil": 7,
+        "net": -3
+      },
+      "former_terminal_error_subset": {
+        "cases": 30,
+        "baseline_wrong": 30,
+        "same": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        },
+        "random": {
+          "repair": 0,
+          "spoil": 0,
+          "net": 0
+        }
+      }
+    }
+  },
+  "by_edge_role": {
+    "A": {
+      "cases": 960,
+      "baseline_wrong": 142,
+      "same": {
+        "repair": 2,
+        "spoil": 1,
+        "net": 1
+      },
+      "random": {
+        "repair": 0,
+        "spoil": 1,
+        "net": -1
+      }
+    },
+    "B": {
+      "cases": 859,
+      "baseline_wrong": 133,
+      "same": {
+        "repair": 7,
+        "spoil": 3,
+        "net": 4
+      },
+      "random": {
+        "repair": 4,
+        "spoil": 7,
+        "net": -3
+      }
+    },
+    "bridge": {
+      "cases": 865,
+      "baseline_wrong": 100,
+      "same": {
+        "repair": 3,
+        "spoil": 1,
+        "net": 2
+      },
+      "random": {
+        "repair": 2,
+        "spoil": 1,
+        "net": 1
+      }
+    },
+    "target_input": {
+      "cases": 194,
+      "baseline_wrong": 0,
+      "same": {
+        "repair": 0,
+        "spoil": 1,
+        "net": -1
+      },
+      "random": {
+        "repair": 0,
+        "spoil": 3,
+        "net": -3
+      }
+    }
+  }
+}

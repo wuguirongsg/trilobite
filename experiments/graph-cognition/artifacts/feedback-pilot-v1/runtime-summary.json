@@ -1,0 +1,462 @@
+{
+  "cases_labeled": 16,
+  "failures": 4,
+  "unavailable": 0,
+  "unknown_runtime": 0,
+  "holdout_labeled": 4,
+  "holdout_failures": 1,
+  "holdout": {
+    "metadata": {
+      "brier": 0.25,
+      "correct": 3,
+      "failures_detected": 0
+    },
+    "retrieval": {
+      "brier": 0.015625,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "graph/0": {
+      "brier": 1.552102855976579e-05,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "logistic/0": {
+      "brier": 0.020256716401428246,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "mlp/0": {
+      "brier": 0.0005793402939048521,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "graph/1": {
+      "brier": 1.9361520627384082e-05,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "logistic/1": {
+      "brier": 0.020256716401428246,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "mlp/1": {
+      "brier": 0.18757910696260965,
+      "correct": 3,
+      "failures_detected": 0
+    },
+    "graph/2": {
+      "brier": 0.0009013567403794664,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "logistic/2": {
+      "brier": 0.020256716401428246,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "mlp/2": {
+      "brier": 0.18758119794734263,
+      "correct": 3,
+      "failures_detected": 0
+    },
+    "graph/3": {
+      "brier": 0.00021029713932486428,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "logistic/3": {
+      "brier": 0.020256716401428246,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "mlp/3": {
+      "brier": 0.18758986582373333,
+      "correct": 3,
+      "failures_detected": 0
+    },
+    "graph/4": {
+      "brier": 0.00026542552747908045,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "logistic/4": {
+      "brier": 0.020256716401428246,
+      "correct": 4,
+      "failures_detected": 1
+    },
+    "mlp/4": {
+      "brier": 0.005190726552966464,
+      "correct": 4,
+      "failures_detected": 1
+    }
+  },
+  "prequential": {
+    "metadata": {
+      "brier": 0.25,
+      "correct": 12,
+      "failures_detected": 0
+    },
+    "retrieval": {
+      "brier": 0.11414930555555555,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "graph/0": {
+      "brier": 0.12667637589847047,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "logistic/0": {
+      "brier": 0.13298232043698408,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "mlp/0": {
+      "brier": 0.16755270334461234,
+      "correct": 13,
+      "failures_detected": 3
+    },
+    "graph/1": {
+      "brier": 0.1442028104221064,
+      "correct": 13,
+      "failures_detected": 3
+    },
+    "logistic/1": {
+      "brier": 0.13298232043698408,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "mlp/1": {
+      "brier": 0.2621031104783606,
+      "correct": 11,
+      "failures_detected": 1
+    },
+    "graph/2": {
+      "brier": 0.15784972301082728,
+      "correct": 13,
+      "failures_detected": 3
+    },
+    "logistic/2": {
+      "brier": 0.13298232043698408,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "mlp/2": {
+      "brier": 0.2621469266403199,
+      "correct": 11,
+      "failures_detected": 1
+    },
+    "graph/3": {
+      "brier": 0.1880832839766216,
+      "correct": 12,
+      "failures_detected": 3
+    },
+    "logistic/3": {
+      "brier": 0.13298232043698408,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "mlp/3": {
+      "brier": 0.26267874790592677,
+      "correct": 11,
+      "failures_detected": 1
+    },
+    "graph/4": {
+      "brier": 0.1373051326999122,
+      "correct": 13,
+      "failures_detected": 3
+    },
+    "logistic/4": {
+      "brier": 0.13298232043698408,
+      "correct": 14,
+      "failures_detected": 4
+    },
+    "mlp/4": {
+      "brier": 0.15918284213241612,
+      "correct": 14,
+      "failures_detected": 3
+    }
+  },
+  "retention": [
+    {
+      "after_family": "pandas",
+      "previous_examples": 0,
+      "metrics": {}
+    },
+    {
+      "after_family": "h5py",
+      "previous_examples": 4,
+      "metrics": {
+        "metadata": {
+          "brier": 0.25,
+          "correct": 3,
+          "failures_detected": 0
+        },
+        "retrieval": {
+          "brier": 0.027777777777777773,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "graph/0": {
+          "brier": 6.253503162355532e-05,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "logistic/0": {
+          "brier": 0.04956943052722568,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "mlp/0": {
+          "brier": 0.0516571119079869,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "graph/1": {
+          "brier": 8.761395649044235e-05,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "logistic/1": {
+          "brier": 0.04956943052722568,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "mlp/1": {
+          "brier": 0.18754331773148292,
+          "correct": 3,
+          "failures_detected": 0
+        },
+        "graph/2": {
+          "brier": 0.008944979018669204,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "logistic/2": {
+          "brier": 0.04956943052722568,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "mlp/2": {
+          "brier": 0.18754739283047095,
+          "correct": 3,
+          "failures_detected": 0
+        },
+        "graph/3": {
+          "brier": 0.1230313563904787,
+          "correct": 3,
+          "failures_detected": 1
+        },
+        "logistic/3": {
+          "brier": 0.04956943052722568,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "mlp/3": {
+          "brier": 0.1875589468722325,
+          "correct": 3,
+          "failures_detected": 0
+        },
+        "graph/4": {
+          "brier": 0.0015833468476883065,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "logistic/4": {
+          "brier": 0.04956943052722568,
+          "correct": 4,
+          "failures_detected": 1
+        },
+        "mlp/4": {
+          "brier": 0.030919823959835793,
+          "correct": 4,
+          "failures_detected": 1
+        }
+      }
+    },
+    {
+      "after_family": "opencv-python-headless",
+      "previous_examples": 8,
+      "metrics": {
+        "metadata": {
+          "brier": 0.25,
+          "correct": 6,
+          "failures_detected": 0
+        },
+        "retrieval": {
+          "brier": 0.015625,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "graph/0": {
+          "brier": 1.552102855976579e-05,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "logistic/0": {
+          "brier": 0.020256716401428246,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "mlp/0": {
+          "brier": 0.0005793402939048521,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "graph/1": {
+          "brier": 1.9361520627384082e-05,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "logistic/1": {
+          "brier": 0.020256716401428246,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "mlp/1": {
+          "brier": 0.18757910696260965,
+          "correct": 6,
+          "failures_detected": 0
+        },
+        "graph/2": {
+          "brier": 0.0009013567403794664,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "logistic/2": {
+          "brier": 0.020256716401428246,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "mlp/2": {
+          "brier": 0.18758119794734263,
+          "correct": 6,
+          "failures_detected": 0
+        },
+        "graph/3": {
+          "brier": 0.00021029713932486428,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "logistic/3": {
+          "brier": 0.020256716401428246,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "mlp/3": {
+          "brier": 0.18758986582373333,
+          "correct": 6,
+          "failures_detected": 0
+        },
+        "graph/4": {
+          "brier": 0.00026542552747908045,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "logistic/4": {
+          "brier": 0.020256716401428246,
+          "correct": 8,
+          "failures_detected": 2
+        },
+        "mlp/4": {
+          "brier": 0.005190726552966464,
+          "correct": 8,
+          "failures_detected": 2
+        }
+      }
+    },
+    {
+      "after_family": "pyarrow",
+      "previous_examples": 12,
+      "metrics": {
+        "metadata": {
+          "brier": 0.25,
+          "correct": 9,
+          "failures_detected": 0
+        },
+        "retrieval": {
+          "brier": 0.01,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "graph/0": {
+          "brier": 6.307279339556825e-06,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "logistic/0": {
+          "brier": 0.009730837564280698,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "mlp/0": {
+          "brier": 0.00014840621314939008,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "graph/1": {
+          "brier": 7.5725613891931664e-06,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "logistic/1": {
+          "brier": 0.009730837564280698,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "mlp/1": {
+          "brier": 0.18752205840178704,
+          "correct": 9,
+          "failures_detected": 0
+        },
+        "graph/2": {
+          "brier": 0.00028998529258625496,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "logistic/2": {
+          "brier": 0.009730837564280698,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "mlp/2": {
+          "brier": 0.18752329740051044,
+          "correct": 9,
+          "failures_detected": 0
+        },
+        "graph/3": {
+          "brier": 3.557363453566958e-05,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "logistic/3": {
+          "brier": 0.009730837564280698,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "mlp/3": {
+          "brier": 0.18752613453887235,
+          "correct": 9,
+          "failures_detected": 0
+        },
+        "graph/4": {
+          "brier": 7.467097223502707e-05,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "logistic/4": {
+          "brier": 0.009730837564280698,
+          "correct": 12,
+          "failures_detected": 3
+        },
+        "mlp/4": {
+          "brier": 0.0017059792122137594,
+          "correct": 12,
+          "failures_detected": 3
+        }
+      }
+    }
+  ]
+}
