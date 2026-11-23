@@ -844,51 +844,11 @@ fn clear_bookmarks() -> bool {
     })
 }
 
-/// Re-render the fixed pages after the language changed.
-///
-/// Their bytes embed the translated text, so a reload (not a script update) is
-/// the only way to switch languages; URLs are rebuilt from the new locale
-/// before loading.
-// Reload the fixed pages once the language changed. Posted instead of run
-// inline: the change arrives from `on_before_browse`, which is still
-// dispatching that very navigation, and calling `load_url` there re-enters the
-// navigation state machine and wedges the whole window. Inside the task no cell
-// is borrowed across `load_url`, matching how `sync_toolbar` is written.
-wrap_task! {
-    struct ReloadLocalPages {}
-    impl Task {
-        fn execute(&self) {
-            let toolbar = TOOLBAR_BROWSER.with(|cell| {
-                cell.borrow().as_ref().and_then(|browser| browser.main_frame())
-            });
-            if let Some(frame) = toolbar {
-                frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
-            }
-            // Collect first: loading a page can re-enter the tab bookkeeping.
-            let pending: Vec<(Frame, String)> = TABS.with(|cell| {
-                cell.borrow()
-                    .iter()
-                    .filter_map(|tab| {
-                        let target = match tab.url.as_str() {
-                            trilobite_cef_c0::session::SETTINGS => trilobite_cef_c0::settings_url(),
-                            trilobite_cef_c0::session::HOME => trilobite_cef_c0::home_url(),
-                            _ => return None,
-                        };
-                        tab.browser.main_frame().map(|frame| (frame, target))
-                    })
-                    .collect()
-            });
-            for (frame, url) in pending {
-                frame.load_url(Some(&CefString::from(url.as_str())));
-            }
-        }
-    }
-}
-
-fn reload_local_pages() {
-    let mut task = ReloadLocalPages::new();
-    post_task(ThreadId::UI, Some(&mut task));
-}
+// Switching language mid-session was tried and reverted. The change arrives
+// inside the navigation callback that is still dispatching the form submit, and
+// asking other browsers to navigate from a task posted out of that callback
+// wedged the whole window. The stored choice is applied by `configure_session`
+// before the next launch builds any page.
 
 /// Refresh every local page that shows bookmark state, then the chrome.
 fn sync_all_internal(status: &str) {
@@ -1503,13 +1463,17 @@ wrap_task! {
                         Some(store.state.locale.clone())
                     });
                     match saved {
-                        Some(locale) => {
-                            // The browser-scoped choice wins; "follow" hands the
-                            // decision back to whatever the main app passed in.
-                            let effective = locale
-                                .unwrap_or_else(|| std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
-                            trilobite_cef_c0::i18n::set_locale(&effective);
-                            reload_local_pages();
+                        Some(_) => {
+                            // Store the choice and let the next start pick it up.
+                            // Reloading the open pages from here froze the window
+                            // twice over: this runs inside the navigation callback
+                            // that is still dispatching the form submit, and asking
+                            // several other browsers to navigate from one task
+                            // re-enters the same state machine the callback is in.
+                            // `configure_session` already applies the stored locale
+                            // before any page is built, so the switch is honoured on
+                            // the next launch.
+                            sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.saved_restart"));
                         }
                         None => sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.save_failed")),
                     }
