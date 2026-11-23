@@ -3804,6 +3804,46 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 tc["args"] = args
                 return _tool_needs_auth(name, args, req.session_id)
 
+            # request_confirmation 是模型主动请求人确认，不是工具授权：它必须在同批
+            # 其他动作之前生效，且同批其余调用一律不执行——不能「先做了再问」。
+            confirmation_call = next(
+                (tc for tc in response.tool_calls if tc["name"] == "request_confirmation"),
+                None,
+            )
+            if confirmation_call is not None:
+                for tc in response.tool_calls:
+                    if tc is confirmation_call:
+                        continue
+                    skipped = "本批未执行：request_confirmation 必须单独调用，需等用户确认后再发起。"
+                    yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
+                                "input": tc.get("args") or {}})
+                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
+                                "output": skipped, "ok": False})
+                    messages.append(ToolMessage(content=skipped, tool_call_id=tc["id"]))
+                payload = confirmation_call.get("args") or {}
+                reason = str(payload.get("reason") or "需要用户确认")
+                planned = str(payload.get("planned_action") or "")
+                yield _sse({"type": "tool_start", "name": confirmation_call["name"],
+                            "call_id": confirmation_call["id"], "input": payload})
+                if getattr(req, "origin", "user") != "user":
+                    # 无人值守：没有人能点确认，把本次运行停在需要确认的一步，
+                    # 由 runtime 登记待办（M4a 的 blocked → 待办链路）。
+                    yield _sse({
+                        "type": "auth_required",
+                        "request_id": str(uuid.uuid4()),
+                        "name": "request_confirmation",
+                        "reason": reason,
+                        "detail": planned or reason,
+                    })
+                    return
+                fn = tool_map.get(confirmation_call["name"])
+                output = (str(await fn.ainvoke(payload)) if fn is not None
+                          else "已登记待确认事项。")
+                yield _sse({"type": "tool_end", "name": confirmation_call["name"],
+                            "call_id": confirmation_call["id"], "output": output, "ok": True})
+                messages.append(ToolMessage(content=output, tool_call_id=confirmation_call["id"]))
+                continue
+
             _auth_flags = [(tc, await asyncio.to_thread(_needs_auth, tc)) for tc in response.tool_calls]
             auth_calls = [tc for tc, need in _auth_flags if need]
             non_auth_calls = [tc for tc, need in _auth_flags if not need]

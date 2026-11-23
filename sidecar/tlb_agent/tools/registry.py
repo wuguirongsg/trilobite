@@ -70,6 +70,7 @@ from tlb_agent.tools.search import (
 )
 from tlb_agent.tools.schedule import manage_schedule
 from tlb_agent.tools.inbox import manage_inbox
+from tlb_agent.tools.confirmation import request_confirmation
 
 # 始终加载的工具
 ALWAYS_ON_EXTRA: list[BaseTool] = [
@@ -112,6 +113,9 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     manage_schedule,
     # 应用内待办：单入口 manage_inbox（查看/关闭），让对话也能收尾。
     manage_inbox,
+    # 模型主动请求人确认（REQ-291）：订单、付款、删除、改设置、对外发送、
+    # 写工作区外路径这类动作，工具名和参数都看不出危险，只能由模型自己叫停。
+    request_confirmation,
 ]
 
 # 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）
