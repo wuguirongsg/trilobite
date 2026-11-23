@@ -1,0 +1,18 @@
+{
+  "archived_AB": {
+    "cold_errors": 90,
+    "all_direct_parents_read_correct": 40,
+    "all_other_ancestors_read_correct": 40,
+    "terminal_B": 31,
+    "B_value_matched": 11,
+    "B_value_repaired": 4,
+    "random_value_repaired": 3
+  },
+  "fresh_AB": {},
+  "fresh_BA": {
+    "cold_errors": 86,
+    "all_direct_parents_read_correct": 48,
+    "all_other_ancestors_read_correct": 42,
+    "terminal_B": 0
+  }
+}
