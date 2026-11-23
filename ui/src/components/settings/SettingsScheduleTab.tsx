@@ -64,6 +64,7 @@ export function SettingsScheduleTab() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [view, setView] = useState<"active" | "history">("active");
 
   const load = useCallback(async () => {
     try {
@@ -146,14 +147,33 @@ export function SettingsScheduleTab() {
           {data?.status?.running ? "调度循环运行中" : "调度循环未运行"}
           {data?.status?.last_error ? ` · 上次错误：${data.status.last_error}` : ""}
         </span>
-        <div className="ml-auto flex items-center gap-4 text-[11px] text-on-surface-variant">
-          <span>今日 {data?.stats.today ?? 0}</span>
-          <span>待处理 {data?.stats.blocked ?? 0}</span>
-          <span>错过 {data?.stats.missed ?? 0}</span>
+        <div className="ml-auto flex items-center gap-3">
+          <div className="flex items-center gap-0.5 rounded-lg bg-surface-container-high/60 p-0.5">
+            {(["active", "history"] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                  view === key
+                    ? "bg-surface text-on-surface shadow-sm"
+                    : "text-on-surface-variant/60 hover:text-on-surface"
+                }`}
+              >
+                {key === "active" ? "进行中" : "已结束"}
+                {key === "history" && (data?.history.length ?? 0) > 0 ? ` ${data?.history.length}` : ""}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-4 text-[11px] text-on-surface-variant">
+            <span>今日 {data?.stats.today ?? 0}</span>
+            <span>待处理 {data?.stats.blocked ?? 0}</span>
+            <span>错过 {data?.stats.missed ?? 0}</span>
+          </div>
         </div>
       </section>
 
-      {attention.length > 0 ? (
+      {view === "active" && attention.length > 0 ? (
         <section className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-error">
             <AlertTriangle size={14} /> 需要你处理
@@ -171,7 +191,11 @@ export function SettingsScheduleTab() {
         </section>
       ) : null}
 
-      {data && data.schedules.length === 0 ? (
+      {view === "history" ? (
+        <HistoryList items={data?.history ?? []} onDelete={(id) => void act("delete", id)} />
+      ) : null}
+
+      {view === "active" && data && data.schedules.length === 0 ? (
         <section className="rounded-xl border border-dashed border-outline-variant/40 px-5 py-8 text-center">
           <CalendarClock size={22} className="mx-auto mb-3 text-on-surface-variant/40" />
           <p className="text-sm text-on-surface">还没有任何日程</p>
@@ -183,6 +207,7 @@ export function SettingsScheduleTab() {
       ) : null}
 
       {GROUPS.map((group) => {
+        if (view !== "active") return null;
         const items = grouped.get(group.id) ?? [];
         if (items.length === 0) return null;
         return (
@@ -204,6 +229,63 @@ export function SettingsScheduleTab() {
         );
       })}
     </SettingsTabShell>
+  );
+}
+
+function HistoryList({ items, onDelete }: { items: ScheduleItem[]; onDelete: (id: string) => void }) {
+  if (items.length === 0) {
+    return (
+      <section className="rounded-xl border border-dashed border-outline-variant/40 px-5 py-8 text-center">
+        <CalendarClock size={22} className="mx-auto mb-3 text-on-surface-variant/40" />
+        <p className="text-sm text-on-surface">还没有已结束的日程</p>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-on-surface-variant/60">
+          一次性任务执行完会归档到这里，可以回看它什么时候跑的、结果是什么。
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold text-on-surface">已结束</h3>
+      {items.map((item) => {
+        const lastRun = item.recent_runs?.[0];
+        const when = lastRun?.finished_at ?? lastRun?.planned_at ?? null;
+        return (
+          <div
+            key={item.id}
+            className="rounded-xl border border-outline-variant/25 bg-surface-container-low/40 px-4 py-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm text-on-surface">{item.title}</span>
+                  <span className="rounded-md bg-surface-container-high/70 px-1.5 py-0.5 text-[10px] text-on-surface-variant/70">
+                    {item.status === "missed" ? "错过" : "已完成"}
+                  </span>
+                  <span className="text-[10px] text-on-surface-variant/50">
+                    {item.action_kind === "remind" ? "提醒" : "任务"}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-on-surface-variant/60">
+                  {when ? `执行于 ${formatTs(when)}` : "未执行"}
+                  {lastRun?.summary ? ` · ${lastRun.summary}` : ""}
+                </p>
+                {item.human_readable ? (
+                  <p className="mt-1 text-[11px] text-on-surface-variant/45">{item.human_readable}</p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => onDelete(item.id)}
+                className="shrink-0 rounded-lg px-2 py-1 text-xs text-on-surface-variant/50 transition-colors hover:bg-error/10 hover:text-error"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

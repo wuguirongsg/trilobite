@@ -116,6 +116,8 @@ def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
     data["recent_runs"] = [
         {
             "planned_at": r.get("planned_at"),
+            "started_at": r.get("started_at"),
+            "finished_at": r.get("finished_at"),
             "status": r.get("status"),
             "outcome": r.get("outcome"),
             "summary": (r.get("summary") or "")[:300],

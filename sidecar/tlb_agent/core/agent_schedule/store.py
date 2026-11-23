@@ -353,6 +353,23 @@ class AgentScheduleStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._row_to_schedule(r) for r in rows]
 
+    def list_history(self, *, limit: int = 30) -> list[dict[str, Any]]:
+        """已结束的日程（done / missed），按最近更新倒序。
+
+        与 list() 分开：进行中列表不该混入已经跑完的一次性任务，
+        但用户需要能回看它到底做了什么、什么时候做的。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM agent_schedules
+                WHERE status IN ('done', 'missed')
+                ORDER BY updated_at DESC LIMIT ?
+                """,
+                (max(1, min(limit, 200)),),
+            ).fetchall()
+        return [self._row_to_schedule(r) for r in rows]
+
     def due_candidates(self, now: float, *, window_grace: float = 0.0) -> list[dict[str, Any]]:
         """到点且仍在窗口内（含 grace 余量）的日程，按计划时刻升序。"""
         with self._connect() as conn:

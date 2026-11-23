@@ -136,11 +136,16 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
         if fire and now <= fire <= day_end and schedule.get("status") == "active":
             today += 1
         payload.append(data)
+    history = [
+        serialize_schedule(schedule, store.list_runs(schedule["id"], limit=1))
+        for schedule in store.list_history(limit=30)
+    ]
     return {
         "ok": True,
         "enabled": bool(store.get_flag("enabled", True)),
         "status": runtime.liveness(),
         "schedules": payload,
+        "history": history,
         "stats": {"today": today, "blocked": blocked, "missed": missed, "total": len(payload)},
     }
 

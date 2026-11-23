@@ -228,3 +228,19 @@ def test_default_tz_does_not_silently_fall_back_to_utc():
     # 无偏移的 ISO 必须按本机时区解释，而不是 UTC
     ts = parse_ts("2026-11-23T13:42:00", tz)
     assert fmt_ts(ts, tz).endswith("13:42")
+
+
+
+def test_list_history_separates_finished_from_active(store):
+    """跑完的一次性任务不该留在进行中列表，但必须能在历史里回看。"""
+    now = time.time()
+    active = store.create(fields=make_fields(store, not_before=now + 600))
+    finished = store.create(fields=make_fields(store, not_before=now + 900))
+    store.set_next_fire(finished["id"], None, status="done")
+
+    active_ids = {s["id"] for s in store.list()}
+    assert active["id"] in active_ids
+    assert finished["id"] not in active_ids
+
+    history = store.list_history()
+    assert [s["id"] for s in history] == [finished["id"]]

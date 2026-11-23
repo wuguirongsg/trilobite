@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 /** 与 sidecar 的 serialize_schedule 对齐；时间戳均为秒。 */
 export interface ScheduleRun {
   planned_at: number;
+  started_at?: number | null;
+  finished_at?: number | null;
   status: string;
   outcome?: string | null;
   summary?: string | null;
@@ -45,6 +47,7 @@ export interface ScheduleOverview {
   enabled: boolean;
   status: ScheduleStatus;
   schedules: ScheduleItem[];
+  history: ScheduleItem[];
   stats: { today: number; blocked: number; missed: number; total: number };
 }
 
