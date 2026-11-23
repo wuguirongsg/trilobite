@@ -348,6 +348,12 @@ function ScheduleCard({
             {item.allowed_actions?.length ? <Meta label="白名单" value={item.allowed_actions.join("、")} /> : null}
           </dl>
 
+          {item.interpretation ? (
+            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface">
+              我理解成：{item.interpretation}
+            </p>
+          ) : null}
+
           {item.execution_reason ? (
             <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
               为什么这么排：{item.execution_reason}

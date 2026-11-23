@@ -31,6 +31,7 @@ export interface ScheduleItem {
   announce_text: string | null;
   instant: boolean;
   execution_reason: string | null;
+  interpretation: string | null;
   not_before: number;
   not_after: number | null;
   trigger_policy: string;

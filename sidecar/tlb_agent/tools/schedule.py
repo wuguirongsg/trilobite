@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
 from tlb_agent.core.agent_schedule.format import (
-    default_tz, parse_ts, serialize_schedule,
+    default_tz, fmt_ts, human_readable, parse_ts, serialize_schedule,
 )
 from tlb_agent.core.agent_schedule.recurrence import RecurrenceError
 from tlb_agent.core.agent_schedule.store import (
@@ -25,8 +25,9 @@ from tlb_agent.core.agent_schedule.store import (
 
 class ManageScheduleArgs(BaseModel):
     action: Literal["create", "list", "update", "pause", "resume",
-                    "delete", "run_now", "history"] = Field(
+                    "delete", "run_now", "history", "preview"] = Field(
         description="create: 新建日程（title/intent_text/not_before 必填）；"
+                    "preview: 只做解析与校验、不落库，用于时间模糊时先回显确认；"
                     "list: 查看日程（默认不含已完成）；"
                     "update: 改期或改授权；pause/resume: 暂停或恢复；"
                     "delete: 删除；run_now: 立即执行一次（不改原计划）；"
@@ -58,6 +59,11 @@ class ManageScheduleArgs(BaseModel):
                                       "需要现场查信息的（如看天气）必须保持 false。")
     execution_reason: str = Field(default="", max_length=500,
                                   description="你为什么选这个执行体，一句话。会展示给用户。")
+    interpretation: str = Field(
+        default="", max_length=300,
+        description="你把用户那句话理解成了什么，写成一句人话，例如"
+                    "「11 月 26 日 09:00 到 11 月 28 日 23:59，周三开始做，周五还没完成就催你」。"
+                    "模糊时间必须填，会原样显示在确认卡和日程详情里。")
     trigger_policy: Literal["asap", "on_deadline"] = Field(
         default="asap",
         description="asap: 到达开始时间就做；on_deadline: 只在截止前提醒（倒计时型）。")
@@ -102,12 +108,20 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                         autonomy: str = "ask", allowed_actions: list[str] | None = None,
                         script_body: str = "", script_lang: str = "python",
                         announce_text: str = "", instant: bool = False,
-                        execution_reason: str = "", limit: int = 20) -> str:
+                        execution_reason: str = "", interpretation: str = "",
+                        limit: int = 20) -> str:
         """管理 Agent 自己的日程（定时任务）。
 
         用户说「每天/每周/某天做某事」「到时提醒我」时用它落库，不要只在回复里答应。
-        时间必须已经是确定值；用户说得模糊（如下周三、两天后）时先把你的理解讲给用户，
-        确认后再 create。创建后把 human_readable 复述给用户。
+
+        **时间怎么给**：把用户的话解析成确定的 ISO8601，不要含糊。
+        - 没给具体时刻时用可解释的默认值，并写进 interpretation：
+          上午=09:00，下午=14:00，晚上=19:00，整天=09:00 到 23:59。
+        - 「下周三到下周五」这类区间：not_before=周三 09:00，not_after=周五 23:59。
+        - 时间模糊（「下周」「过几天」「月底」）或跨度说不清时，**先调 preview**：
+          它只解析校验、不落库；拿它的 interpretation 出确认卡问用户，确认后再 create。
+        - 时间明确（「明天 9 点」「11 月 26 日」）可以直接 create，再把 human_readable 复述给用户。
+        - 解析不出来就直说哪部分不确定、转人工确认，**不要猜一个时间默默落库**。
 
         执行体由你判断，不要反问用户：
         - 内容在创建时已确定、到点只需说出来（如「提醒喝水」）→ prompt + instant=true + 写好 announce_text
@@ -119,7 +133,7 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
             schedule_store = _store()
             resolved_tz = (tz or "").strip() or default_tz()
 
-            if action == "create":
+            if action in ("create", "preview"):
                 fields = schedule_store.normalize(
                     title=title,
                     intent_text=intent_text,
@@ -129,6 +143,7 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     announce_text=announce_text or None,
                     instant=bool(instant),
                     execution_reason=execution_reason or None,
+                    interpretation=interpretation or None,
                     not_before=parse_ts(not_before, resolved_tz) or 0.0,
                     not_after=parse_ts(not_after, resolved_tz),
                     trigger_policy=trigger_policy,
@@ -137,6 +152,25 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     autonomy=autonomy,
                     allowed_actions=allowed_actions or [],
                 )
+                if action == "preview":
+                    # 只回显、不落库：让模型拿这句话出确认卡，用户点头后再 create。
+                    probe = dict(fields, next_fire_at=fields["not_before"])
+                    return json.dumps(
+                        {
+                            "ok": True,
+                            "preview": True,
+                            "interpretation": fields.get("interpretation")
+                            or human_readable(probe),
+                            "human_readable": human_readable(probe),
+                            "not_before": fmt_ts(fields["not_before"], resolved_tz),
+                            "not_after": fmt_ts(fields["not_after"], resolved_tz)
+                            if fields["not_after"]
+                            else None,
+                            "recurrence": fields["recurrence"],
+                            "note": "未落库。确认无误后再用 action=create 提交，参数保持一致。",
+                        },
+                        ensure_ascii=False,
+                    )
                 schedule = schedule_store.create(fields=fields)
                 _wake()
                 return json.dumps({"ok": True, "schedule": _payload(schedule, schedule_store)},
@@ -180,6 +214,8 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     patch["instant"] = False
                 if execution_reason:
                     patch["execution_reason"] = execution_reason
+                if interpretation:
+                    patch["interpretation"] = interpretation
                 if trigger_policy:
                     patch["trigger_policy"] = trigger_policy
                 if recurrence is not None:

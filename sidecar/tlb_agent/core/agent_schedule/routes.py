@@ -45,6 +45,7 @@ class ScheduleCreateBody(BaseModel):
     announce_text: str | None = None
     instant: bool = False
     execution_reason: str | None = None
+    interpretation: str | None = None
     trigger_policy: str = "asap"
     recurrence: dict | None = None
     tz: str = ""
@@ -66,6 +67,7 @@ class SchedulePatchBody(BaseModel):
     announce_text: str | None = None
     instant: bool | None = None
     execution_reason: str | None = None
+    interpretation: str | None = None
     trigger_policy: str | None = None
     recurrence: dict | None = None
     tz: str | None = None
@@ -209,6 +211,7 @@ def schedule_create(body: ScheduleCreateBody,
             announce_text=body.announce_text,
             instant=bool(body.instant),
             execution_reason=body.execution_reason,
+            interpretation=body.interpretation,
             not_before=parse_ts(body.not_before, tz) or 0.0,
             not_after=parse_ts(body.not_after, tz),
             trigger_policy=body.trigger_policy,
@@ -237,7 +240,7 @@ def schedule_update(schedule_id: str, body: SchedulePatchBody,
     def run() -> dict:
         patch: dict = {}
         for key in ("title", "intent_text", "action_kind", "script_body", "script_lang",
-                    "announce_text", "instant", "execution_reason", "trigger_policy",
+                    "announce_text", "instant", "execution_reason", "interpretation", "trigger_policy",
                     "recurrence", "autonomy", "allowed_actions"):
             value = getattr(body, key)
             if value is not None:

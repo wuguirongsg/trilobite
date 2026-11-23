@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS agent_schedules (
     announce_text TEXT,
     instant INTEGER NOT NULL DEFAULT 0,
     execution_reason TEXT,
+    interpretation TEXT,
     conversation_id TEXT,
     project_id TEXT,
     not_before REAL NOT NULL,
@@ -147,6 +148,7 @@ class AgentScheduleStore:
             "announce_text": "TEXT",
             "instant": "INTEGER NOT NULL DEFAULT 0",
             "execution_reason": "TEXT",
+            "interpretation": "TEXT",
         }
         for name, ddl in additions.items():
             if name not in sched_cols:
@@ -193,6 +195,7 @@ class AgentScheduleStore:
         announce_text: str | None = None,
         instant: bool = False,
         execution_reason: str | None = None,
+        interpretation: str | None = None,
     ) -> dict[str, Any]:
         title = (title or "").strip()
         if not title:
@@ -205,6 +208,14 @@ class AgentScheduleStore:
         if len(intent_text) > 4000:
             raise ScheduleValidationError("schedule_intent_too_long: 原话最多 4000 字。")
 
+        # 旧语义入口归一：新写入的行也直接是新语义，不依赖库迁移。
+        if action_kind == "task":
+            action_kind = "prompt"
+        elif action_kind == "remind":
+            action_kind = "prompt"
+            instant = True
+            announce_text = announce_text or title
+
         if action_kind not in ACTION_KINDS:
             raise ScheduleValidationError(f"schedule_action_kind_invalid: {action_kind}")
 
@@ -212,6 +223,7 @@ class AgentScheduleStore:
         script_lang = (script_lang or "python").strip() or "python"
         announce_text = (announce_text or "").strip() or None
         execution_reason = (execution_reason or "").strip() or None
+        interpretation = (interpretation or "").strip()[:300] or None
         instant = bool(instant)
 
         if action_kind == "script":
@@ -276,6 +288,7 @@ class AgentScheduleStore:
             "announce_text": announce_text,
             "instant": instant,
             "execution_reason": execution_reason,
+            "interpretation": interpretation,
             "not_before": not_before,
             "not_after": not_after,
             "trigger_policy": trigger_policy,
@@ -298,16 +311,18 @@ class AgentScheduleStore:
                 INSERT INTO agent_schedules (
                     id, title, intent_text, action_kind, conversation_id, project_id,
                     script_body, script_lang, announce_text, instant, execution_reason,
+                    interpretation,
                     not_before, not_after, trigger_policy, recurrence_json, tz,
                     autonomy, allowed_actions_json, status, next_fire_at,
                     run_count, enabled, created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?, 0, 1, ?, ?)
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active', ?, 0, 1, ?, ?)
                 """,
                 (
                     schedule_id, fields["title"], fields["intent_text"],
                     fields["action_kind"], conversation_id, project_id,
                     fields["script_body"], fields["script_lang"], fields["announce_text"],
                     1 if fields["instant"] else 0, fields["execution_reason"],
+                    fields["interpretation"],
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
@@ -336,6 +351,7 @@ class AgentScheduleStore:
             "announce_text": patch.get("announce_text", current.get("announce_text")),
             "instant": patch.get("instant", current.get("instant") or False),
             "execution_reason": patch.get("execution_reason", current.get("execution_reason")),
+            "interpretation": patch.get("interpretation", current.get("interpretation")),
             "not_before": patch.get("not_before", current["not_before"]),
             "not_after": patch.get("not_after", current["not_after"]),
             "trigger_policy": patch.get("trigger_policy", current["trigger_policy"]),
@@ -352,6 +368,7 @@ class AgentScheduleStore:
                 UPDATE agent_schedules SET
                     title=?, intent_text=?, action_kind=?,
                     script_body=?, script_lang=?, announce_text=?, instant=?, execution_reason=?,
+                    interpretation=?,
                     not_before=?, not_after=?,
                     trigger_policy=?, recurrence_json=?, tz=?, autonomy=?,
                     allowed_actions_json=?, next_fire_at=?, updated_at=?
@@ -361,6 +378,7 @@ class AgentScheduleStore:
                     fields["title"], fields["intent_text"], fields["action_kind"],
                     fields["script_body"], fields["script_lang"], fields["announce_text"],
                     1 if fields["instant"] else 0, fields["execution_reason"],
+                    fields["interpretation"],
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),

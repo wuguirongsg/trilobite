@@ -273,3 +273,59 @@ def test_voice_ready_degrades_when_service_missing(monkeypatch):
     monkeypatch.setattr(service, "get_voice_service", boom)
     ready, reason = mod.voice_ready()
     assert ready is False and reason == "voice_unavailable"
+
+
+
+# ---------- M3：解析回显与确认前不落库 ----------
+
+def test_legacy_action_kind_normalized_on_write(store):
+    """旧值入口要当场归一，不能指望库迁移——新写入的行不会走迁移。"""
+    now = time.time()
+    fields = make_fields(store, not_before=now + 60, action_kind="remind")
+    schedule = store.create(fields=fields)
+    assert schedule["action_kind"] == "prompt"
+    assert schedule["instant"] is True
+    assert schedule["announce_text"]  # 播报词以标题兜底
+
+
+def test_interpretation_roundtrip(store):
+    now = time.time()
+    fields = make_fields(store, not_before=now + 60, action_kind="prompt")
+    fields["interpretation"] = "明天 09:00 提醒一次"
+    schedule = store.create(fields=fields)
+    assert schedule["interpretation"] == "明天 09:00 提醒一次"
+    updated = store.update(schedule["id"], {"interpretation": "改成后天 09:00"})
+    assert updated["interpretation"] == "改成后天 09:00"
+
+
+def test_preview_does_not_persist(store):
+    import json
+
+    from tlb_agent.tools.schedule import build_schedule_tools
+
+    tool = {t.name: t for t in build_schedule_tools(store=store)}["manage_schedule"]
+    now = time.time()
+    res = json.loads(tool.invoke({
+        "action": "preview", "title": "准备材料",
+        "intent_text": "下周三到下周五把发布材料准备好",
+        "not_before": str(now + 3600), "not_after": str(now + 7200),
+        "interpretation": "今天 10:00 到 11:00 这个窗口",
+    }))
+    assert res["ok"] is True and res["preview"] is True
+    assert res["interpretation"] == "今天 10:00 到 11:00 这个窗口"
+    assert store.list(include_done=True, limit=10) == []
+
+
+def test_preview_rejects_past_without_persisting(store):
+    import json
+
+    from tlb_agent.tools.schedule import build_schedule_tools
+
+    tool = {t.name: t for t in build_schedule_tools(store=store)}["manage_schedule"]
+    past = time.time() - 86400
+    res = json.loads(tool.invoke({
+        "action": "preview", "title": "过期", "intent_text": "昨天提醒我",
+        "not_before": str(past),
+    }))
+    assert res["ok"] is False and "schedule_in_past" in res["error"]
+    assert store.list(include_done=True, limit=10) == []

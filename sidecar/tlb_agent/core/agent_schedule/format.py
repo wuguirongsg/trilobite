@@ -106,7 +106,7 @@ def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
     data = {
         key: schedule.get(key) for key in (
             "id", "title", "intent_text", "action_kind", "script_body", "script_lang",
-            "announce_text", "instant", "execution_reason", "not_before", "not_after",
+            "announce_text", "instant", "execution_reason", "interpretation", "not_before", "not_after",
             "trigger_policy", "recurrence", "tz", "autonomy", "allowed_actions",
             "status", "next_fire_at", "run_count", "enabled", "conversation_id",
         )
