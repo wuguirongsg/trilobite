@@ -192,7 +192,7 @@ const ZH_CN: &[(&str, &str)] = &[
     // ---- host status lines ----
     ("settings.saved", "已保存，下次启动生效"),
     ("settings.save_failed", "保存失败，请重试"),
-    ("settings.saved_restart", "已保存，重启浏览器后生效"),
+    ("settings.saved_restart", "已保存。请关闭浏览器后重新打开，新语言才会生效。"),
     ("settings.bookmark_removed", "已删除收藏"),
     ("settings.bookmark_missing", "这条收藏已不存在"),
     ("settings.bookmarks_cleared", "已清空收藏夹"),
@@ -290,7 +290,7 @@ const ENGLISH: &[(&str, &str)] = &[
     // ---- host status lines ----
     ("settings.saved", "Saved. Takes effect on the next launch."),
     ("settings.save_failed", "Could not save. Try again."),
-    ("settings.saved_restart", "Saved. Reopen the browser to apply."),
+    ("settings.saved_restart", "Saved. Close and reopen the browser for the new language to take effect."),
     ("settings.bookmark_removed", "Bookmark removed"),
     ("settings.bookmark_missing", "That bookmark is gone"),
     ("settings.bookmarks_cleared", "All bookmarks cleared"),

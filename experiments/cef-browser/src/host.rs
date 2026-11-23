@@ -844,40 +844,12 @@ fn clear_bookmarks() -> bool {
     })
 }
 
-// Reload the chrome after a language change. One task per browser on purpose:
-// the toolbar handler already documents that touching a second browser from a
-// navigation callback re-enters the same state machine, so each surface gets its
-// own queued task and the callback can return first.
-wrap_task! {
-    struct ReloadToolbar {}
-    impl Task {
-        fn execute(&self) {
-            let frame = TOOLBAR_BROWSER.with(|cell| {
-                cell.borrow().as_ref().and_then(|browser| browser.main_frame())
-            });
-            if let Some(frame) = frame {
-                frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
-            }
-        }
-    }
-}
-
-wrap_task! {
-    struct ReloadTab { id: i32, url: String }
-    impl Task {
-        fn execute(&self) {
-            let frame = TABS.with(|cell| {
-                cell.borrow()
-                    .iter()
-                    .find(|tab| tab.id == self.id)
-                    .and_then(|tab| tab.browser.main_frame())
-            });
-            if let Some(frame) = frame {
-                frame.load_url(Some(&CefString::from(self.url.as_str())));
-            }
-        }
-    }
-}
+// Switching language in place is not offered. Rebuilding the toolbar leaves it
+// holding a stale view of the tab bookkeeping: the tabs stay clickable, the page
+// area follows the new tab, but the strip and the address bar keep showing the
+// previous one, so the window misreports what it is displaying. The toolbar owns
+// all of that state and has to keep it in step with `TABS`; the stored locale is
+// instead applied by `configure_session` before the next start builds anything.
 
 /// Refresh every local page that shows bookmark state, then the chrome.
 fn sync_all_internal(status: &str) {
@@ -1502,32 +1474,12 @@ wrap_task! {
                         Some(store.state.locale.clone())
                     });
                     match saved {
-                        Some(locale) => {
-                            // Apply immediately: rebuild every internal page from
-                            // the new locale, one browser per task.
-                            let effective = locale
-                                .unwrap_or_else(|| std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
-                            trilobite_cef_c0::i18n::set_locale(&effective);
-                            let mut toolbar_task = ReloadToolbar::new();
-                            post_task(ThreadId::UI, Some(&mut toolbar_task));
-                            let targets: Vec<(i32, String)> = TABS.with(|cell| {
-                                cell.borrow()
-                                    .iter()
-                                    .filter_map(|tab| match tab.url.as_str() {
-                                        trilobite_cef_c0::session::SETTINGS => {
-                                            Some((tab.id, trilobite_cef_c0::settings_url()))
-                                        }
-                                        trilobite_cef_c0::session::HOME => {
-                                            Some((tab.id, trilobite_cef_c0::home_url()))
-                                        }
-                                        _ => None,
-                                    })
-                                    .collect()
-                            });
-                            for (id, url) in targets {
-                                let mut task = ReloadTab::new(id, url);
-                                post_delayed_task(ThreadId::UI, Some(&mut task), 60);
-                            }
+                        Some(_) => {
+                            // Stored, not applied: `configure_session` reads it before
+                            // the next start builds any page. Rebuilding the chrome in
+                            // place desynchronises it from the tab bookkeeping, so the
+                            // strip and address bar start lying about the visible tab.
+                            sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.saved_restart"));
                         }
                         None => sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.save_failed")),
                     }
