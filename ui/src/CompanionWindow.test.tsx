@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     messages: [] as { role: string; text: string }[],
     lastActivityAt: 0,
     toggle: vi.fn(),
+    start: vi.fn(),
     sendText: vi.fn(),
     touch: vi.fn(),
   },

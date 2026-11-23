@@ -127,6 +127,19 @@ export default function CompanionWindow() {
   const voiceActive = voice.active;
   useCompanionVoiceActivity(voiceActive);
   /**
+   * 打开即听（REQ-292）：语音窗口一出现就进入聆听，不必先点麦克风。
+   *
+   * 调的是 start(auto) 而不是 toggle：用户手动关过之后 hook 会拒绝自动开启，
+   * 所以窗口显隐这种被动事件可以放心重复调用，不会把刚关掉的麦克风又打开。
+   */
+  const startVoice = voice.start;
+  useEffect(() => {
+    startVoice(true);
+    const onVisible = () => { if (!document.hidden) startVoice(true); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [startVoice]);
+  /**
    * 工作台里的语音浮层（REQ-ROBOT-HEADER）：标题栏左侧的机器人头部负责开/停语音，
    * 转录与授权卡片落在标题栏下方这块浮层里。两者补齐后，「在工作台里说话」
    * 才有状态指示也有结束入口——原先「离开挂件就强停」的理由正在这里被消掉。

@@ -1622,6 +1622,24 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
         </group>
       </Canvas>
 
+      {/* 语音关闭态（REQ-292）：右上角一个带斜线的麦克风，点它就是把语音打开。
+          只在未激活时出现——正在听 / 在想 / 在说的状态由屏幕本身表达，不必再叠一个控件。 */}
+      {voiceState === "idle" ? (
+        <button
+          type="button"
+          className="companion-robot__mic-off"
+          onClick={onVoice}
+          aria-label={t("companion.bubble.dialog_label")}
+          title={t("companion.bubble.dialog_label")}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 3.6a2.9 2.9 0 0 1 2.9 2.9v5a2.9 2.9 0 0 1-5.8 0v-5A2.9 2.9 0 0 1 12 3.6Z" />
+            <path d="M6.6 11.4a5.4 5.4 0 0 0 10.8 0M12 16.9v2.9M9.4 19.8h5.2" />
+            <path className="companion-robot__mic-off-slash" d="M4.4 4.4 19.6 19.6" />
+          </svg>
+        </button>
+      ) : null}
+
       {/*
         屏内影片的播放器实体：不进布局、不接指针，只作为屏幕纹理的帧源。
         不静音——只在用户点「影片」页那一下起播，play() 落在手势里，WKWebView 才放行有声播放。

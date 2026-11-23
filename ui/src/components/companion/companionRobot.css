@@ -156,3 +156,55 @@ html.companion-compact body {
   outline: 2px solid rgb(92 176 255 / 85%);
   outline-offset: -2px;
 }
+
+
+/* 语音关闭态角标（REQ-292）。
+   挂件浮在桌面任意壁纸和窗口上，裸线条经常被背景吃掉，所以给它一个小圆底；
+   斜线单独加粗——它是「关掉了」的唯一线索，和麦克风本体同粗细就读不出来。 */
+.companion-robot__mic-off {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(7, 142, 158, 0.26);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #0b5c64;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.companion-robot__mic-off:hover {
+  background: #fff;
+  transform: scale(1.06);
+}
+
+.companion-robot__mic-off:focus-visible {
+  outline: 2px solid #078e9e;
+  outline-offset: 2px;
+}
+
+.companion-robot__mic-off svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.companion-robot__mic-off-slash {
+  stroke-width: 2.2;
+}
+
+/* 标题栏里的头部只有几十像素：再塞角标会把整张脸挤掉，
+   那种形态下「关着」由标题文案说明。 */
+.companion-robot--head .companion-robot__mic-off {
+  display: none;
+}

@@ -7,6 +7,7 @@ const { loops, dialogues, realtime, listeners } = vi.hoisted(() => ({
   loops: [] as { handlers: Record<string, (...args: never[]) => void>; start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>; setPlaying: ReturnType<typeof vi.fn> }[],
   dialogues: [] as { handlers: Record<string, (...args: never[]) => void>; reply: ReturnType<typeof vi.fn>;
+    replyProactive: ReturnType<typeof vi.fn>;
     interrupt: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; beginUserSpeech: ReturnType<typeof vi.fn>;
     respondToWait: ReturnType<typeof vi.fn>; responseWaitId?: string }[],
   realtime: vi.fn(), listeners: new Map<string, (event: { payload?: string }) => void>(),
@@ -22,7 +23,7 @@ vi.mock("../../lib/voice/loop", () => ({ VoiceLoop: class {
   constructor(_id: string, public handlers: Record<string, (...args: never[]) => void>) { loops.push(this); }
 } }));
 vi.mock("../../lib/voice/dialogue", () => ({ VoiceDialogue: class {
-  reply = vi.fn(); interrupt = vi.fn(); stop = vi.fn();
+  reply = vi.fn(); replyProactive = vi.fn(async () => {}); interrupt = vi.fn(); stop = vi.fn();
   beginUserSpeech = vi.fn(() => false); respondToWait = vi.fn(); responseWaitId?: string;
   setUserSpeaking = vi.fn(); startNotifications = vi.fn();
   constructor(_connection: unknown, _context: unknown, public handlers: Record<string, (...args: never[]) => void>) { dialogues.push(this); }
@@ -50,6 +51,40 @@ beforeEach(() => {
   loops.length = 0; dialogues.length = 0; listeners.clear(); realtime.mockClear(); });
 
 describe("window-owned voice session", () => {
+  it("用户手动关掉之后，自动开启不再把麦克风打开（REQ-292）", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => result.current.toggle());
+    expect(result.current.active).toBe(false);
+    // 窗口重新可见时走的就是这条自动路径：用户关过就不该再开。
+    act(() => result.current.start(true));
+    expect(dialogues).toHaveLength(1);
+    // 手动按下麦克风仍然能开。
+    act(() => result.current.start());
+    await waitFor(() => expect(dialogues).toHaveLength(2));
+  });
+
+  it("静默满 10 秒后主动开口，且不伪造一条用户消息（REQ-292）", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // 固定在白天：22:00–08:00 是静默时段，那时候本来就不该主动开口。
+    vi.setSystemTime(new Date(2026, 10, 23, 14, 0, 0));
+    try {
+      const { result } = renderHook(() => useCompanionVoiceSession());
+      act(() => result.current.toggle());
+      await waitFor(() => expect(dialogues).toHaveLength(1));
+      await waitFor(() => expect(result.current.state).toBe("listening"));
+      act(() => { vi.advanceTimersByTime(10_500); });
+      expect(dialogues[0].replyProactive).toHaveBeenCalledOnce();
+      // 新会话没有上文：指令要求自我介绍，而不是凭空编一段历史。
+      expect(dialogues[0].replyProactive.mock.calls[0][0]).toContain("自我介绍");
+      // 主动开口只有助手那一条，用户气泡里不能凭空多出一句。
+      expect(result.current.messages.some((message) => message.role === "user")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("routes wait responses from microphone and text without interrupting the lesson", async () => {
     const { result } = renderHook(() => useCompanionVoiceSession());
     act(() => result.current.toggle());

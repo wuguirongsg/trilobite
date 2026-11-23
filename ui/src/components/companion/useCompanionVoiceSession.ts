@@ -10,6 +10,7 @@ import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { INCOMPLETE_DEFER_MS, INCOMPLETE_TAIL_WAIT_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 import { mergeResultRefs, openVoiceResult, type VoiceResultRef } from "../../lib/voice/results";
+import { inQuietHours, proactiveDelay, proactiveInstruction } from "./companionProactive";
 import { useT } from "../../i18n";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
@@ -44,6 +45,11 @@ export interface CompanionVoiceSession {
   /** 最近一次有新内容的时刻（新转写、新回复、用户打字），30 秒空闲计时以此为准。 */
   lastActivityAt: number;
   toggle(): void;
+  /**
+   * 开启会话（REQ-292）。auto = true 表示「打开即听」：用户手动关过之后不再生效，
+   * 所以窗口显隐这种被动事件可以放心调用它。
+   */
+  start(auto?: boolean): void;
   /** 气泡输入框发一句话；会话尚未开始时静默忽略（提示由气泡自己给）。 */
   sendText(text: string, attachments?: readonly VoiceAttachment[]): void;
   /** 用户正在输入：只刷新活动时间，让自动收起不要打断打字。 */
@@ -114,6 +120,16 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const pendingAuthRef = useRef<VoiceAuthRequest | null>(null);
   pendingAuthRef.current = pendingAuth;
   const session = useRef<{ loop?: VoiceLoop; dialogue?: VoiceDialogue } | null>(null);
+  /**
+   * 用户是否手动关过麦（REQ-292）。关过就不再自动开启——否则用户按下关闭，
+   * 下一次窗口显隐又自动打开，「关闭」这个操作等于没生效。
+   */
+  const userClosed = useRef(false);
+  /** 本段会话已经主动开口几次（REQ-292）；用户一说话就归零。 */
+  const proactiveAttempt = useRef(0);
+  /** 主动开口要带最近几轮内容：渲染用的 messages 是状态值，回调里读不到最新的。 */
+  const messagesRef = useRef<CompanionVoiceMessage[]>([]);
+  messagesRef.current = messages;
   /**
    * 当前有几个系统文件面板开着（REQ-COMP-ATTACH）。打开期间「窗口不可见」不算用户离开：
    * macOS 的 NSOpenPanel 一盖上来，WebView 就把自己报成 hidden。
@@ -196,6 +212,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     const previous = session.current;
     session.current = null;
     continueCount.current = 0;
+    // 主动开口的次数按段算：这一段结束了，下一段重新从 10 秒起算。
+    proactiveAttempt.current = 0;
     interruptedRef.current = false;
     playingRef.current = false;
     speakingRef.current = false;
@@ -254,8 +272,15 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     }, FILE_PICKER_HIDE_GRACE_MS);
   }, [stop]);
 
-  const toggle = useCallback(() => {
-    if (session.current) { stop(); setError(""); return; }
+  /**
+   * 开启语音会话（REQ-292）。auto = 「打开即听」的自动开启：
+   * 这种情况下只有麦克风权限被拒值得打断用户，配置缺失就安静留在关闭态——
+   * 屏幕右上角的「麦克风带叉」已经说明它没在听。
+   */
+  const start = useCallback((auto = false) => {
+    if (session.current) return;
+    // 用户手动关过就不再自动开；手动点击（auto=false）当然照开。
+    if (auto && userClosed.current) return;
     const current: { loop?: VoiceLoop; dialogue?: VoiceDialogue } = {};
     session.current = current;
     const valid = () => session.current === current;
@@ -301,6 +326,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
             interruptedRef.current = false;
             const responseWaitId = current.dialogue?.responseWaitId;
             if (trimmed) {
+              // 用户回来了：主动开口的次数与服务端的「安静」判断都从头算。
+              proactiveAttempt.current = 0;
               appendMessage({ role: "user", text: trimmed });
               setLastActivityAt(Date.now());
             }
@@ -493,12 +520,31 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
       } catch (cause) {
         if (!valid()) return;
         stop();
-        setError(cause instanceof DOMException && cause.name === "NotAllowedError"
+        const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
+        // 自动开启时只有权限被拒值得报出来：未启用、未配置这类情况用户没点过麦克风，
+        // 弹一条红字只会像故障；留在关闭态、让叉号图标说明现状即可。
+        if (auto && !denied) {
+          console.debug("[voice] auto_start_failed", { error: String(cause) });
+          return;
+        }
+        setError(denied
           ? t("companion.voice_session.error_mic_denied")
           : cause instanceof Error ? cause.message : t("companion.voice_session.error_start"));
       }
     })();
   }, [appendMessage, mergeUserTail, stop, t]);
+
+  /** 用户手动开关麦克风：关掉之后本次运行内不再自动重开。 */
+  const toggle = useCallback(() => {
+    if (session.current) {
+      userClosed.current = true;
+      stop();
+      setError("");
+      return;
+    }
+    userClosed.current = false;
+    start();
+  }, [start, stop]);
 
   const sendText = useCallback((text: string, attachments: readonly VoiceAttachment[] = []) => {
     const trimmed = text.trim();
@@ -514,6 +560,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         ? { attachments: attachments.map((item) => ({ name: item.name, mimeType: item.mimeType })) }
         : {}),
     });
+    proactiveAttempt.current = 0;
     setLastActivityAt(Date.now());
     const waitId = attachments.length > 0 ? undefined : dialogue.responseWaitId;
     // 带附件时不走「回应等待中的一步」：那条通道只送一句话，附件会静默丢掉。
@@ -523,6 +570,46 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   }, [appendMessage, t]);
 
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
+
+  /**
+   * 主动开口（REQ-292）：把一段系统指令送进对话通道，回答按正常轮次播放。
+   *
+   * 走 replyProactive 而不是另接一条播报链路：TTS、打断与播放态基线都只有一套，
+   * 分叉出去就会出现「机器人说话时把自己当用户语音」的老问题；顺带也保证了
+   * 它不占语音工具额度——这条通道本来就不走工具。
+   */
+  const speakUp = useCallback(() => {
+    const dialogue = session.current?.dialogue;
+    if (!dialogue) return;
+    const attempt = proactiveAttempt.current;
+    if (proactiveDelay(attempt) === null) return;
+    proactiveAttempt.current = attempt + 1;
+    const recent = messagesRef.current
+      .filter((message) => message.text.trim())
+      .slice(-4)
+      .map((message) => ({ role: message.role, text: message.text }));
+    const english = typeof document !== "undefined" && document.documentElement.lang.startsWith("en");
+    void dialogue.replyProactive(proactiveInstruction({ attempt, recent, english })).catch(() => {
+      // 主动开口失败不弹错误：用户没请求过这一句，界面回到聆听态即可。
+      console.debug("[voice] proactive_failed");
+    });
+  }, []);
+
+  /**
+   * 静默主动开口的计时（REQ-292）。
+   *
+   * 只在「听着」时挂表：思考与播报期间不该再叠一句。用户任何新活动（说话、打字、
+   * 工具进度）都会刷新 lastActivityAt，计时随之从头开始——所以每次的间隔是从
+   * 上一次互动算起，而不是从会话开始算。
+   */
+  useEffect(() => {
+    if (state !== "listening" || !session.current) return;
+    if (inQuietHours(new Date().getHours())) return;
+    const delay = proactiveDelay(proactiveAttempt.current);
+    if (delay === null) return;
+    const timer = window.setTimeout(() => speakUp(), delay);
+    return () => window.clearTimeout(timer);
+  }, [state, lastActivityAt, messages.length, speakUp]);
 
   /**
    * 回传一次授权决定（REQ-204）。
@@ -614,7 +701,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), toolProgress, messages, lastActivityAt, toggle, sendText, touch,
+  return { state, error, active: isVoiceSessionActive(state), toolProgress, messages, lastActivityAt, toggle, start, sendText, touch,
     beginFilePicker, endFilePicker,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }
