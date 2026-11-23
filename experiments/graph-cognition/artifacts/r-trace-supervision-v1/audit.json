@@ -1,0 +1,156 @@
+{
+  "counts": {
+    "warm_nodes": 2764800,
+    "cold_targets": 38400
+  },
+  "gates": {
+    "B_first": {
+      "query": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "event_weight": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "matched_ancestors": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "change_trace": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "frozen": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      }
+    },
+    "B_last": {
+      "query": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "event_weight": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "matched_ancestors": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "AB/joint_sensitive_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "change_trace": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "AB/joint_sensitive_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      },
+      "frozen": {
+        "passed": false,
+        "failed": [
+          "AB/withdraw_changed_accuracy",
+          "BA/six_correct",
+          "BA/withdraw_changed_accuracy",
+          "BA/joint_sensitive_accuracy"
+        ]
+      }
+    }
+  },
+  "BA_changed_intermediate": {
+    "B_first": {
+      "query": {
+        "total": 685,
+        "correct": 639,
+        "all_changed_nodes_correct": 116
+      },
+      "event_weight": {
+        "total": 685,
+        "correct": 640,
+        "all_changed_nodes_correct": 117
+      },
+      "matched_ancestors": {
+        "total": 685,
+        "correct": 639,
+        "all_changed_nodes_correct": 116
+      },
+      "change_trace": {
+        "total": 685,
+        "correct": 640,
+        "all_changed_nodes_correct": 117
+      },
+      "frozen": {
+        "total": 685,
+        "correct": 636,
+        "all_changed_nodes_correct": 115
+      }
+    },
+    "B_last": {
+      "query": {
+        "total": 685,
+        "correct": 635,
+        "all_changed_nodes_correct": 114
+      },
+      "event_weight": {
+        "total": 685,
+        "correct": 636,
+        "all_changed_nodes_correct": 115
+      },
+      "matched_ancestors": {
+        "total": 685,
+        "correct": 639,
+        "all_changed_nodes_correct": 117
+      },
+      "change_trace": {
+        "total": 685,
+        "correct": 639,
+        "all_changed_nodes_correct": 117
+      },
+      "frozen": {
+        "total": 685,
+        "correct": 636,
+        "all_changed_nodes_correct": 113
+      }
+    }
+  }
+}
