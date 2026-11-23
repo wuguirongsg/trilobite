@@ -183,6 +183,19 @@ const ZH_CN: &[(&str, &str)] = &[
     ("workspace.privacy", "开启隐私模式"),
     ("workspace.stop", "停止浏览器操作"),
     ("workspace.offline", "未连接时，请从主应用重新打开浏览器。"),
+    // ---- native controls menu ----
+    ("menu.agent_connected", "主 Agent 已连接"),
+    ("menu.agent_disconnected", "主 Agent 未连接"),
+    ("menu.privacy", "隐私模式"),
+    ("menu.take_over", "我来操作"),
+    ("menu.hand_over", "交还给 Agent"),
+    ("menu.stop", "立即停止"),
+    ("menu.settings", "设置…"),
+    // ---- toolbar state ----
+    ("toolbar.state_privacy", "隐私模式"),
+    ("toolbar.state_handover", "你来操作"),
+    ("toolbar.state_operating", "Agent 操作中"),
+    ("toolbar.state_manual", "手动浏览"),
     // ---- toolbar ----
     ("toolbar.title", "浏览器导航"),
     ("toolbar.tabs", "标签页"),
@@ -246,6 +259,19 @@ const ENGLISH: &[(&str, &str)] = &[
     ("workspace.privacy", "Turn on privacy mode"),
     ("workspace.stop", "Stop browser operations"),
     ("workspace.offline", "If disconnected, reopen the browser from the main app."),
+    // ---- native controls menu ----
+    ("menu.agent_connected", "Main Agent connected"),
+    ("menu.agent_disconnected", "Main Agent not connected"),
+    ("menu.privacy", "Privacy mode"),
+    ("menu.take_over", "I'll take over"),
+    ("menu.hand_over", "Hand back to the Agent"),
+    ("menu.stop", "Stop now"),
+    ("menu.settings", "Settings…"),
+    // ---- toolbar state ----
+    ("toolbar.state_privacy", "Privacy"),
+    ("toolbar.state_handover", "You're in control"),
+    ("toolbar.state_operating", "Agent working"),
+    ("toolbar.state_manual", "Manual browsing"),
     // ---- toolbar ----
     ("toolbar.title", "Browser navigation"),
     ("toolbar.tabs", "Tabs"),

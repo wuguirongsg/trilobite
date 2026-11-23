@@ -856,18 +856,25 @@ pub fn set_controls_open(open: bool) {
     let handover = state["handover"].as_bool().unwrap_or(false);
     let mut delegate = ControlMenu::new();
     let Some(mut menu) = menu_model_create(Some(&mut delegate)) else { return; };
-    menu.add_item(100, Some(&CefString::from(if connected { "主 Agent 已连接" } else { "主 Agent 未连接" })));
+    menu.add_item(100, Some(&CefString::from(if connected {
+        trilobite_cef_c0::i18n::lookup("menu.agent_connected")
+    } else {
+        trilobite_cef_c0::i18n::lookup("menu.agent_disconnected")
+    })));
     menu.set_enabled(100, 0);
     menu.add_separator();
-    menu.add_check_item(1, Some(&CefString::from("隐私模式")));
+    menu.add_check_item(1, Some(&CefString::from(trilobite_cef_c0::i18n::lookup("menu.privacy"))));
     menu.set_checked(1, i32::from(privacy));
-    for (id, label, enabled) in [(2, "我来操作", connected && !handover),
-        (3, "交还给 Agent", connected && handover), (4, "立即停止", connected)] {
+    for (id, label, enabled) in [
+        (2, trilobite_cef_c0::i18n::lookup("menu.take_over"), connected && !handover),
+        (3, trilobite_cef_c0::i18n::lookup("menu.hand_over"), connected && handover),
+        (4, trilobite_cef_c0::i18n::lookup("menu.stop"), connected),
+    ] {
         menu.add_item(id, Some(&CefString::from(label)));
         menu.set_enabled(id, i32::from(enabled));
     }
     menu.add_separator();
-    menu.add_item(5, Some(&CefString::from("设置…")));
+    menu.add_item(5, Some(&CefString::from(trilobite_cef_c0::i18n::lookup("menu.settings"))));
     let mut point = Point { x: window.bounds().width - 12, y: CHROME_HEIGHT.with(Cell::get) };
     if window.convert_point_to_screen(Some(&mut point)) != 1 { return; }
     CONTROLS_OPEN.with(|cell| cell.set(true));

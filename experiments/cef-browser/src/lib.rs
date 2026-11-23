@@ -916,7 +916,21 @@ pub fn toolbar_notice_script(text: &str) -> String {
 
 pub fn toolbar_state_script(state: &serde_json::Value) -> String {
     let payload = STANDARD.encode(state.to_string());
-    format!("({})(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'), c => c.charCodeAt(0)))));", include_str!("../assets/toolbar-state.js"), payload)
+    // The state words are UI text, so they come from the dictionary instead of
+    // living inside the injected script.
+    let labels = serde_json::json!({
+        "privacy": i18n::lookup("toolbar.state_privacy"),
+        "handover": i18n::lookup("toolbar.state_handover"),
+        "operating": i18n::lookup("toolbar.state_operating"),
+        "manual": i18n::lookup("toolbar.state_manual"),
+        "offline": i18n::lookup("toolbar.disconnected"),
+    });
+    format!(
+        "({})(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'), c => c.charCodeAt(0)))), {});",
+        include_str!("../assets/toolbar-state.js"),
+        payload,
+        labels
+    )
 }
 
 /// JSON for the strip: titles truncated and the list capped, so neither the

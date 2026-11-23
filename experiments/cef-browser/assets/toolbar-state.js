@@ -1,6 +1,6 @@
-function toolbarState(state) {
+function toolbarState(state, labels) {
   const button = document.getElementById('controls');
   if (!button) return;
-  document.getElementById('control-state').textContent = state.privacy ? '隐私模式' : state.handover ? '你来操作' : state.operating ? 'Agent 操作中' : state.connected ? '手动浏览' : '未连接';
+  document.getElementById('control-state').textContent = state.privacy ? labels.privacy : state.handover ? labels.handover : state.operating ? labels.operating : state.connected ? labels.manual : labels.offline;
   button.setAttribute('aria-expanded', String(state.open));
 }
