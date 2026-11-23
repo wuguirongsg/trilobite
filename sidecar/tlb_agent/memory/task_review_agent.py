@@ -38,8 +38,10 @@ _SYSTEM_PROMPT = """你是任务复盘（Reflexion 的反思环节）的审查�
 2. 缺口必须是「用户明确要的、而这一轮确实没做」的事，并且能在执行记录或草稿里找到证据。不要替用户追加他没要求的工作。
 3. 以下算缺口：调用了工具但回答为空；回答只描述过程、没给出用户要的结果；声称做了却没有对应的执行记录。
 4. 用户只是问一句话、闲聊、或请求本身已被完整回答——判 ok。
-5. 「已经做完」类声称不属于「不确定」范围：回答里说已经改了文件/代码/配置、已经加上某个功能、已经提交、已经发布，而执行记录里没有对应的写入或命令动作时，必须判不通过（gaps 写清是哪一句声称、缺什么记录）。这是可核对的矛盾，不是语义猜测。
-6. 除第 5 条外，拿不准的语义判断判 ok，并在 summary 里写清不确定点。宁可漏报，不要凭猜测逼助手重做一遍。
+5. 「已经做完」类声称不属于「不确定」范围：回答里说已经改了文件/代码/配置、已经加上某个功能、已经提交、已经发布，而执行记录里没有对应的写入或命令动作（写文件、shell、python 都算）时，必须判不通过（gaps 写清是哪一句声称、缺什么记录）。这是可核对的矛盾，不是语义猜测。
+6. 工具记录里带「参数：」时，用它核对声称的落点：说了改了某个文件，就应能在参数或工作区产物证据里看到那个文件。声称改了 X、而产物证据显示 X 不在改动清单里，判不通过。
+7. 工作区产物证据只说明「有没有动过东西」，不说明做得好不好：它显示无改动而回答宣称已改完时以证据为准；它显示有改动也不能替回答的质量背书，质量仍按用户目标判断。
+8. 除第 5~7 条外，拿不准的语义判断判 ok，并在 summary 里写清不确定点。宁可漏报，不要凭猜测逼助手重做一遍。
 
 只输出单个 JSON 对象，不要解释文字，不要 Markdown 围栏：
 {"ok": true 或 false, "gaps": ["一句话缺口"], "continue_prompt": "ok 为 false 时给助手的具体补做指令（中文、简洁、可执行）", "summary": "一句话复盘结论（中文、给用户看、不要出现字段名）"}
@@ -61,8 +63,20 @@ def _normalize_records(tool_records: Any) -> list[dict[str, Any]]:
     return normalized
 
 
+def _format_args(record: dict[str, Any]) -> str:
+    """取出工具的关键参数摘要（path/command/query…），让复盘看到「改了什么」。"""
+    context = record.get("context")
+    if not isinstance(context, dict):
+        return ""
+    raw_args = context.get("args")
+    if not isinstance(raw_args, dict):
+        return ""
+    parts = [f"{key}={value}" for key, value in raw_args.items() if str(value or "").strip()]
+    return " ".join(parts)[:240]
+
+
 def format_tool_records(tool_records: Any) -> str:
-    """把本轮工具执行记录压成可读清单（聚合计数 + 截断输出）。"""
+    """把本轮工具执行记录压成可读清单（聚合计数 + 参数 + 截断输出）。"""
     records = _normalize_records(tool_records)
     if not records:
         return "（本轮没有执行任何工具）"
@@ -82,6 +96,9 @@ def format_tool_records(tool_records: Any) -> str:
             f"- {record.get('name')} [{record.get('status') or 'unknown'}]"
             f" 来源={record.get('source') or 'parent'}"
         )
+        args_text = _format_args(record)
+        if args_text:
+            line += f" 参数：{args_text}"
         if output:
             line += f" 输出：{output}"
         lines.append(line)
@@ -95,6 +112,7 @@ def build_review_messages(
     user_goal: str,
     draft_answer: str,
     tool_records: Any,
+    workspace_evidence: Any = None,
 ) -> list[Any]:
     draft = (draft_answer or "").strip()
     if len(draft) > _MAX_DRAFT_CHARS:
@@ -102,6 +120,11 @@ def build_review_messages(
     goal = (user_goal or "").strip()
     if len(goal) > _MAX_GOAL_CHARS:
         goal = goal[:_MAX_GOAL_CHARS] + "…（原话后文已截断）"
+    if workspace_evidence is None:
+        evidence_text = "（未采集：本轮没有出现完成声称，或当前无工作区）"
+    else:
+        summary_fn = getattr(workspace_evidence, "summary", None)
+        evidence_text = summary_fn() if callable(summary_fn) else str(workspace_evidence)
     body = "\n".join(
         [
             "【用户本轮原话】",
@@ -109,6 +132,9 @@ def build_review_messages(
             "",
             "【本轮工具执行记录】",
             format_tool_records(tool_records),
+            "",
+            "【工作区产物证据】",
+            evidence_text,
             "",
             "【助手准备发出的回答草稿】",
             draft or "（空）",
@@ -200,6 +226,7 @@ async def review_task_completion_with_model(
     user_goal: str,
     draft_answer: str,
     tool_records: Any,
+    workspace_evidence: Any = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, Any] | None:
     """让模型做一次反思；任何失败都返回 None（调用方回退确定性检查）。"""
@@ -207,6 +234,7 @@ async def review_task_completion_with_model(
         user_goal=user_goal,
         draft_answer=draft_answer,
         tool_records=tool_records,
+        workspace_evidence=workspace_evidence,
     )
     try:
         response = await asyncio.wait_for(llm.ainvoke(messages), timeout=timeout)

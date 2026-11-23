@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from tlb_agent.memory.tool_execution import ToolExecutionRecord
+from tlb_agent.memory.workspace_evidence import WorkspaceEvidence
 
 
 _GREETING_GOAL = re.compile(
@@ -67,8 +68,12 @@ _CLAIM_SENTENCE = re.compile(r"[^。！？；\n]+[。！？；\n]?")
 _WRITE_TOOL_NAMES = frozenset({
     "write_file",
     "edit_file",
+    # shell / python 都能落盘：工具名本身说明不了改了哪个文件，但它确实是
+    # 「本轮执行过可能产生副作用的动作」的证据，不能算作只读。
     "shell_exec",
     "shell_exec_global",
+    "python_repl",
+    "start_python_job",
     "curl_fetch",
     "wget_download",
     "save_local_image_to_vault",
@@ -87,6 +92,37 @@ _WRITE_TOOL_PREFIXES = (
 
 def _is_write_tool(name: str) -> bool:
     return bool(name) and (name in _WRITE_TOOL_NAMES or name.startswith(_WRITE_TOOL_PREFIXES))
+
+
+def _has_write_evidence(records: list[dict[str, Any]]) -> bool:
+    """本轮是否有成功的、可能产生落盘副作用的工具记录。"""
+    return any(
+        record.get("status") == "success" and _is_write_tool(str(record.get("name") or ""))
+        for record in records
+    )
+
+
+def _artifact_changed(
+    evidence: WorkspaceEvidence | dict[str, Any] | None,
+    run_started_at: float | None,
+) -> bool:
+    """本轮开始之后是否留下过提交痕迹。
+
+    只看「最近一次提交时间 ≥ 本轮开始时间」：工作区里本来就可能有历史脏文件，
+    把 ``dirty_paths`` 当成改动证据会让常驻脏仓库永远放行，反而制造漏判。
+    未提交的落盘改动由「成功的写类工具记录」覆盖（shell/python 已计入）。
+    """
+    if evidence is None:
+        return False
+    if isinstance(evidence, WorkspaceEvidence):
+        head_ts = evidence.head_commit_ts
+    elif isinstance(evidence, dict):
+        head_ts = evidence.get("head_commit_ts")
+    else:
+        return False
+    if run_started_at is None or not isinstance(head_ts, int):
+        return False
+    return head_ts >= int(run_started_at)
 
 
 def detect_completion_claim(draft_answer: str) -> str:
@@ -117,6 +153,8 @@ def review_task_completion(
     draft_answer: str,
     tool_names: list[str] | None = None,
     tool_executions: list[ToolExecutionRecord | dict[str, Any]] | None = None,
+    workspace_evidence: WorkspaceEvidence | dict[str, Any] | None = None,
+    run_started_at: float | None = None,
     enabled: bool = True,
 ) -> dict[str, Any]:
     """返回 {ok, issues, continue_prompt, summary, visible}。"""
@@ -167,15 +205,17 @@ def review_task_completion(
     # 声称已完成改动却没有执行证据：这是本轮可核对的事实矛盾，与用户原话
     # 是否在「要求写」无关——不需要猜意图，也不能被模型自评的「不确定判 ok」放过。
     #
-    # 只在「本轮一个工具都没执行」时做硬判定。只要本轮跑过工具（哪怕只读），
-    # 「已接入 16 个文件」这类句子很可能是在陈述审计到的现状而不是声称改动，
-    # 硬判会误伤；有工具活动时模型自评必定会被调用，交给它按证据判断。
+    # 证据链（任一成立即可放行）：
+    # 1) 本轮有成功的写类工具记录（含 shell / python，它们都可能落盘）；
+    # 2) 本轮开始后产生了新的 git 提交。
+    # 只读工具不构成证据：读了多少文件都不能证明「已经改完」。
     claim = detect_completion_claim(draft)
-    if claim and not normalized_records:
-        issues.append(
-            f"回答声称已完成改动（「{claim}」），但本轮没有任何工具执行记录，"
-            "属于未执行即宣称完成"
-        )
+    if claim and not _has_write_evidence(normalized_records):
+        if not _artifact_changed(workspace_evidence, run_started_at):
+            issues.append(
+                f"回答声称已完成改动（「{claim}」），但本轮既没有成功的写入类工具记录，"
+                "工作区也没有本轮产生的提交痕迹，属于未执行即宣称完成"
+            )
 
     analysis_records = [
         record for record in normalized_records
@@ -227,6 +267,20 @@ def review_task_completion(
             )
         else:
             basis = "本轮没有执行任何工具，结论仅基于对话内容与已加载上下文"
+        # 让用户看到复盘实际核对了什么：工具次数之外，工作区痕迹也一并说明。
+        if isinstance(workspace_evidence, WorkspaceEvidence):
+            evidence_is_git = workspace_evidence.is_git
+            evidence_dirty = len(workspace_evidence.dirty_paths)
+        elif isinstance(workspace_evidence, dict):
+            evidence_is_git = bool(workspace_evidence.get("is_git"))
+            evidence_dirty = len(workspace_evidence.get("dirty_paths") or [])
+        else:
+            evidence_is_git, evidence_dirty = False, 0
+        if evidence_is_git:
+            if evidence_dirty:
+                basis += f"；工作区当前有 {evidence_dirty} 个未提交改动"
+            elif _artifact_changed(workspace_evidence, run_started_at):
+                basis += "；本轮产生了新的提交"
         # 有实质任务且通过：展示轻量状态，前端默认折叠详情。
         return {
             "ok": True,

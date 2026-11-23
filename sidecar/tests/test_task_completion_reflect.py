@@ -7,7 +7,10 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
-from tlb_agent.memory.task_completion_reflect import review_task_completion
+from tlb_agent.memory.task_completion_reflect import (
+    detect_completion_claim,
+    review_task_completion,
+)
 from tlb_agent.memory.task_review_agent import (
     build_review_messages,
     format_tool_records,
@@ -438,11 +441,8 @@ def test_completion_claim_with_write_evidence_is_not_blocked() -> None:
     assert result["ok"] is True
 
 
-def test_read_only_activity_defers_claim_to_model_review() -> None:
-    """本轮跑过只读工具时，「已接入 16 个文件」可能是在陈述审计现状。
-
-    这种情况不做硬判定，交给必定会被调用的模型自评按证据判断。
-    """
+def test_status_statement_after_read_only_tools_is_not_a_claim() -> None:
+    """「16 个文件已接入」是审计到的现状，不是「我改完了」，不判缺口。"""
     result = review_task_completion(
         user_goal="设置里面有几个页面没有做多语言国际化，你检查一下看看。",
         tool_names=["search_files", "read_file"],
@@ -450,6 +450,21 @@ def test_read_only_activity_defers_claim_to_model_review() -> None:
         enabled=True,
     )
     assert result["ok"] is True
+
+
+def test_read_only_tools_do_not_satisfy_completion_claim() -> None:
+    """只读工具不能证明「已经改完」：读了多少文件都不是写入证据。"""
+    result = review_task_completion(
+        user_goal="把这个列表的空状态修一下",
+        tool_executions=[
+            {"name": "read_file", "source": "parent", "status": "success"},
+            {"name": "search_files", "source": "parent", "status": "success"},
+        ],
+        draft_answer="已经修复了列表的空状态，现在会提示「一次性任务执行完会归档到这里」。",
+        enabled=True,
+    )
+    assert result["ok"] is False
+    assert "未执行即宣称完成" in result["summary"]
 
 
 def test_conditional_and_question_claims_are_ignored() -> None:
@@ -507,3 +522,87 @@ def test_status_statistics_are_not_completion_claims() -> None:
         enabled=True,
     )
     assert result["ok"] is True
+
+
+
+def test_python_repl_write_is_accepted_as_evidence() -> None:
+    """执行侧用 python 脚本落盘时，工具名不是 write_file 也照样算写入证据。"""
+    result = review_task_completion(
+        user_goal="把这份数据清洗后写到 clean.csv",
+        tool_executions=[
+            {"name": "python_repl", "source": "parent", "status": "success"},
+        ],
+        draft_answer="已经把清洗结果写入了 clean.csv。",
+        enabled=True,
+    )
+    assert result["ok"] is True
+
+
+def test_new_commit_after_run_start_is_accepted_as_evidence() -> None:
+    """本轮产生了新提交（先改后提交、账本没覆盖到的路径）也算产物痕迹。"""
+    result = review_task_completion(
+        user_goal="把这个 bug 修掉",
+        tool_executions=[],
+        draft_answer="已经修复了列表空状态。",
+        workspace_evidence={
+            "root": "/tmp/repo",
+            "is_git": True,
+            "dirty_paths": [],
+            "head_commit_ts": 2_000,
+        },
+        run_started_at=1_000,
+        enabled=True,
+    )
+    assert result["ok"] is True
+
+
+def test_stale_dirty_workspace_is_not_evidence() -> None:
+    """工作区里本来就有的历史脏文件不能替本轮改动背书。"""
+    result = review_task_completion(
+        user_goal="把这个 bug 修掉",
+        tool_executions=[],
+        draft_answer="已经修复了列表空状态。",
+        workspace_evidence={
+            "root": "/tmp/repo",
+            "is_git": True,
+            "dirty_paths": ["old-unrelated.py"],
+            "head_commit_ts": 500,
+        },
+        run_started_at=1_000,
+        enabled=True,
+    )
+    assert result["ok"] is False
+
+
+def test_pass_summary_mentions_workspace_state() -> None:
+    result = review_task_completion(
+        user_goal="解释一下这个报错",
+        tool_names=[],
+        draft_answer="这个报错是权限问题，需要重新授权。",
+        workspace_evidence={
+            "root": "/tmp/repo",
+            "is_git": True,
+            "dirty_paths": ["a.py", "b.py"],
+            "head_commit_ts": 500,
+        },
+        enabled=True,
+    )
+    assert result["ok"] is True
+    assert "未提交改动" in result["summary"]
+
+
+def test_detect_completion_claim_reads_tool_args_semantics() -> None:
+    """参数摘要进入账本后，复盘能看出「改了哪个文件」。"""
+    ledger = ToolExecutionLedger()
+    ledger.record_result(
+        "edit_file",
+        source="parent",
+        output='{"ok": true}',
+        context={"args": {"path": "sidecar/tlb_agent/memory/x.py"}},
+    )
+    rendered = format_tool_records(ledger.snapshot())
+    assert "path=sidecar/tlb_agent/memory/x.py" in rendered
+
+
+def test_completion_claim_detector_ignores_plain_explanation() -> None:
+    assert detect_completion_claim("这个功能本来就有，在设置页第三栏。") == ""

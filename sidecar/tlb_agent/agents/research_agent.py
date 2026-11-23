@@ -2780,6 +2780,30 @@ def _context_probe_target(settings) -> tuple[str | None, str | None]:
     return base_url, api_key
 
 
+# 复盘要看「改了什么」，而不只是「调了哪个工具」：只保留可核对的关键参数，
+# 避免把整段参数（可能含长文本、二进制）塞进执行账本。
+_TOOL_ARG_KEYS = (
+    "path", "file_path", "filepath", "target", "dest", "pattern",
+    "command", "query", "url", "name", "title", "task_id", "schedule_id",
+)
+_MAX_TOOL_ARG_CHARS = 160
+
+
+def _summarize_tool_args(args: Any) -> dict[str, str]:
+    """抽取工具参数里可核对的字段（路径 / 命令 / 查询），供账本与复盘使用。"""
+    if not isinstance(args, dict):
+        return {}
+    summary: dict[str, str] = {}
+    for key in _TOOL_ARG_KEYS:
+        value = args.get(key)
+        if value is None or isinstance(value, (dict, list, tuple, set)):
+            continue
+        text = str(value).strip()
+        if text:
+            summary[key] = text[:_MAX_TOOL_ARG_CHARS]
+    return summary
+
+
 def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     """解析本次 run 的工作区根（REQ-61）。返回 (root, project_id, bound, title)。
 
@@ -2791,6 +2815,12 @@ def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     """
     from tlb_agent.core import workspace_context
     from tlb_agent.tools.project_tools import resolve_scope_for_session
+
+    # 复盘要用「本轮开始时间」判断工作区里是否出现了新的提交痕迹（只读取证）。
+    if getattr(req, "_run_started_at", None) is None:
+        import time as _time
+
+        setattr(req, "_run_started_at", _time.time())
 
     task_scoped = bool(getattr(req, "_project_scope_session_id", None))
     try:
@@ -3457,7 +3487,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 # The owner still has to load project rules and activate this grant.
                 return tc, output_str, True, None
             record = tool_execution_ledger.record_result(
-                tc["name"], source="parent", output=output_str
+                tc["name"],
+                source="parent",
+                output=output_str,
+                context={"args": _summarize_tool_args(tc.get("args") or {})},
             )
             ok = record.status == "success" if tc["name"] in {"shell_exec", "shell_exec_global", "render_ui", "speak_text"} else True
             return tc, output_str, ok, file_diff_channel.collect()
@@ -3591,11 +3624,29 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     # 先跑确定性事实层：它能直接抓到「声称改完了却没有写入记录」
                     # 这类矛盾。事实缺口不能被模型自评的宽容判据覆盖——真实事故里
                     # 零工具调用 + 「已经加上 XX 切换」被模型判 ok 后一路放行。
+                    #
+                    # 只有草稿出现「已完成」声称时才去核对工作区（只读 git，2 秒
+                    # 超时）：正常对话不做额外取证，避免每轮都付一次 git 开销。
+                    from tlb_agent.memory.task_completion_reflect import (
+                        detect_completion_claim,
+                        review_task_completion,
+                    )
+
+                    evidence = None
+                    if detect_completion_claim(final_preview):
+                        from tlb_agent.core import workspace_context
+                        from tlb_agent.memory import workspace_evidence as _ws_evidence
+
+                        evidence = _ws_evidence.collect(
+                            workspace_context.workspace_root_or_none()
+                        )
                     facts = review_task_completion(
                         user_goal=user_text,
                         draft_answer=final_preview,
                         tool_names=tool_execution_ledger.successful_tool_names(),
                         tool_executions=tool_snapshot,
+                        workspace_evidence=evidence,
+                        run_started_at=getattr(req, "_run_started_at", None),
                         enabled=True,
                     )
                     review = facts
@@ -3611,6 +3662,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             user_goal=user_text,
                             draft_answer=final_preview,
                             tool_records=tool_snapshot,
+                            workspace_evidence=evidence,
                         ) or facts
                     # 寒暄静默；实质任务展示通过状态或待补做缺口。
                     if review.get("visible"):
@@ -4001,6 +4053,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     if execution_error is None:
                         record = tool_execution_ledger.record_result(
                             tc["name"], source="parent", output=output,
+                            context={"args": _summarize_tool_args(tc.get("args") or {})},
                             status=(("success" if ok else "denied" if mcp_denial is not None or not approved else "error")
                                     if mcp_gate.is_mcp_tool(tc["name"]) else None),
                         )
