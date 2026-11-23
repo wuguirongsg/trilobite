@@ -60,12 +60,16 @@ def normalize(message, norm):
 
 
 def random_control(original, replacement, generator):
-    norm = original.norm()
-    axis = original / norm
-    cosine = torch.dot(axis, replacement / norm).clamp(-1, 1)
-    direction = torch.randn(original.shape, generator=generator)
+    original64 = original.double()
+    norm = original64.norm()
+    axis = original64 / norm
+    # The chord length avoids loss of precision from a near-unit dot product.
+    chord = (replacement.double() - original64).norm() / norm
+    cosine = (1 - chord.square() / 2).clamp(-1, 1)
+    direction = torch.randn(original.shape, generator=generator).double()
     orthogonal = direction - torch.dot(direction, axis) * axis
-    return norm * (cosine * axis + (1 - cosine.square()).sqrt() * normalize(orthogonal, 1))
+    perturbed = norm * (cosine * axis + (1 - cosine.square()).sqrt() * normalize(orthogonal, 1))
+    return perturbed.to(original.dtype)
 
 
 def select_cases(model, worlds, phase, inputs, output, states, messages, generator):
