@@ -789,10 +789,26 @@ pub fn validate_action_result(raw: &str) -> Option<(bool, String)> {
     Some((ok, note))
 }
 
-/// Only a gesture in the exact fixed toolbar main document can issue these
-/// bounded manual-navigation intents. These URLs are canceled before networking.
+/// Marker carried by the toolbar document itself.
+///
+/// The sender cannot be identified by comparing against `toolbar_url()`: that
+/// string embeds the active locale, so a language switch made every command look
+/// foreign and get cancelled — which reads as the whole window freezing. The
+/// marker is fixed text, so it survives any language.
+const TOOLBAR_DATA_PREFIX: &str = "data:text/html;charset=utf-8;base64,";
+const TOOLBAR_DOCUMENT_MARKER: &str = "tbrowser-surface:toolbar";
+
+fn is_toolbar_document(source: &str) -> bool {
+    source
+        .strip_prefix(TOOLBAR_DATA_PREFIX)
+        .and_then(|encoded| STANDARD.decode(encoded).ok())
+        .is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains(TOOLBAR_DOCUMENT_MARKER))
+}
+
+/// Only a gesture in the toolbar's main document can issue these bounded
+/// manual-navigation intents. These URLs are canceled before networking.
 pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redirect: bool, method: &str) -> Option<ToolbarCommand> {
-    if source != toolbar_url() || !main || !gesture || redirect || method != "GET" || raw.len() > 32768 { return None; }
+    if !is_toolbar_document(source) || !main || !gesture || redirect || method != "GET" || raw.len() > 32768 { return None; }
     let url = Url::parse(raw).ok()?;
     if url.scheme() != "https" || url.host_str() != Some("trilobite-chrome.invalid")
         || url.port().is_some() || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() { return None; }
@@ -1079,10 +1095,20 @@ pub fn fixture_port(raw: Option<&str>) -> Result<Option<u16>, &'static str> {
 mod tests {
     use super::*;
     #[test]
-    fn toolbar_intents_require_fixed_main_document_and_gesture() {
+    fn toolbar_intents_require_main_frame_gesture_and_get() {
         let local = toolbar_url();
         let raw = "https://trilobite-chrome.invalid/reload?";
         assert_eq!(toolbar_command(raw, &local, true, true, false, "GET"), Some(ToolbarCommand::Reload));
+        // A toolbar document built for another locale must still be believed: the
+        // URL embeds the translated text, so comparing it here cancelled every
+        // command the moment the language changed. The document marker does not
+        // change with the language.
+        let other_locale = format!(
+            "{TOOLBAR_DATA_PREFIX}{}",
+            STANDARD.encode(format!("<html><!--{TOOLBAR_DOCUMENT_MARKER}--><body>другой язык</body></html>"))
+        );
+        assert_eq!(toolbar_command(raw, &other_locale, true, true, false, "GET"), Some(ToolbarCommand::Reload));
+        // Nothing without the marker is the toolbar, whatever it claims.
         for source in ["https://example.com/", &trusted_pane_url(), "data:text/html,fake"] {
             assert!(toolbar_command(raw, source, true, true, false, "GET").is_none());
         }

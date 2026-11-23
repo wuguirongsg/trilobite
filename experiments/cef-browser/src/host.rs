@@ -844,11 +844,40 @@ fn clear_bookmarks() -> bool {
     })
 }
 
-// Switching language mid-session was tried and reverted. The change arrives
-// inside the navigation callback that is still dispatching the form submit, and
-// asking other browsers to navigate from a task posted out of that callback
-// wedged the whole window. The stored choice is applied by `configure_session`
-// before the next launch builds any page.
+// Reload the chrome after a language change. One task per browser on purpose:
+// the toolbar handler already documents that touching a second browser from a
+// navigation callback re-enters the same state machine, so each surface gets its
+// own queued task and the callback can return first.
+wrap_task! {
+    struct ReloadToolbar {}
+    impl Task {
+        fn execute(&self) {
+            let frame = TOOLBAR_BROWSER.with(|cell| {
+                cell.borrow().as_ref().and_then(|browser| browser.main_frame())
+            });
+            if let Some(frame) = frame {
+                frame.load_url(Some(&CefString::from(trilobite_cef_c0::toolbar_url().as_str())));
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct ReloadTab { id: i32, url: String }
+    impl Task {
+        fn execute(&self) {
+            let frame = TABS.with(|cell| {
+                cell.borrow()
+                    .iter()
+                    .find(|tab| tab.id == self.id)
+                    .and_then(|tab| tab.browser.main_frame())
+            });
+            if let Some(frame) = frame {
+                frame.load_url(Some(&CefString::from(self.url.as_str())));
+            }
+        }
+    }
+}
 
 /// Refresh every local page that shows bookmark state, then the chrome.
 fn sync_all_internal(status: &str) {
@@ -1473,17 +1502,32 @@ wrap_task! {
                         Some(store.state.locale.clone())
                     });
                     match saved {
-                        Some(_) => {
-                            // Store the choice and let the next start pick it up.
-                            // Reloading the open pages from here froze the window
-                            // twice over: this runs inside the navigation callback
-                            // that is still dispatching the form submit, and asking
-                            // several other browsers to navigate from one task
-                            // re-enters the same state machine the callback is in.
-                            // `configure_session` already applies the stored locale
-                            // before any page is built, so the switch is honoured on
-                            // the next launch.
-                            sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.saved_restart"));
+                        Some(locale) => {
+                            // Apply immediately: rebuild every internal page from
+                            // the new locale, one browser per task.
+                            let effective = locale
+                                .unwrap_or_else(|| std::env::var("TLB_CEF_LOCALE").unwrap_or_default());
+                            trilobite_cef_c0::i18n::set_locale(&effective);
+                            let mut toolbar_task = ReloadToolbar::new();
+                            post_task(ThreadId::UI, Some(&mut toolbar_task));
+                            let targets: Vec<(i32, String)> = TABS.with(|cell| {
+                                cell.borrow()
+                                    .iter()
+                                    .filter_map(|tab| match tab.url.as_str() {
+                                        trilobite_cef_c0::session::SETTINGS => {
+                                            Some((tab.id, trilobite_cef_c0::settings_url()))
+                                        }
+                                        trilobite_cef_c0::session::HOME => {
+                                            Some((tab.id, trilobite_cef_c0::home_url()))
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect()
+                            });
+                            for (id, url) in targets {
+                                let mut task = ReloadTab::new(id, url);
+                                post_delayed_task(ThreadId::UI, Some(&mut task), 60);
+                            }
                         }
                         None => sync_all_internal(trilobite_cef_c0::i18n::lookup("settings.save_failed")),
                     }
