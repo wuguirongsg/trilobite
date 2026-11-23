@@ -1,0 +1,9 @@
+{
+  "frozen_commit": "22ddb59c",
+  "deep_probe_replay_byte_exact": true,
+  "frozen_checkpoints_verified": 10,
+  "ordinary_logits_and_sham_exact": true,
+  "unrelated_logits_unchanged": true,
+  "previous_error_subset_all_30_matched": true,
+  "unittest_passed": 117
+}
