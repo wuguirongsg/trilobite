@@ -412,6 +412,7 @@ class AgentScheduleRuntime:
                 summary=f"已停在需要确认的一步：{blocked_reason}"[:500],
                 detail={**trace, "blocked_reason": blocked_reason, "draft": summary[:2000]},
             )
+            self._raise_inbox_item(schedule, run_id, blocked_reason, summary, trace)
             return
         if not completed:
             raise RuntimeError("日程执行未正常结束")
@@ -420,6 +421,38 @@ class AgentScheduleRuntime:
             summary=summary or "已完成（未留下文字结论）",
             detail={**trace, "chars": len(summary)},
         )
+
+    @staticmethod
+    def _raise_inbox_item(
+        schedule: dict[str, Any], run_id: str, blocked_reason: str,
+        draft: str, trace: dict[str, Any],
+    ) -> None:
+        """把「卡住了」登记成待办。
+
+        ref_id 用日程 id 而不是 run id：同一条日程反复重试都卡在同一步时，
+        列表里应该只有一条、内容刷新为最新一次，而不是堆成十行。
+        """
+        try:
+            from tlb_agent.core.inbox.store import ACTION, get_inbox_store
+
+            get_inbox_store().add(
+                kind=ACTION,
+                source="schedule",
+                ref_id=str(schedule.get("id") or ""),
+                title=f"「{schedule.get('title') or '日程'}」卡在需要你确认的一步",
+                summary=(blocked_reason or "")[:300],
+                detail={
+                    "schedule_id": schedule.get("id"),
+                    "schedule_title": schedule.get("title"),
+                    "run_id": run_id,
+                    "blocked_reason": blocked_reason,
+                    "draft": (draft or "")[:2000],
+                    "tool_calls": trace.get("tool_calls") or [],
+                },
+                project_id=schedule.get("project_id"),
+            )
+        except Exception:  # noqa: BLE001 - 待办登记失败不该影响运行记录
+            logger.exception("登记待办失败 schedule=%s run=%s", schedule.get("id"), run_id)
 
     # ---------- 推进 ----------
 

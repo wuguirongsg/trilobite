@@ -138,6 +138,15 @@ export const useI18n = create<I18nStore>((set, get) => ({
     if (!dict) return key;
     const raw = getNested(dict, key);
     if (raw === undefined) {
+      // 缺 key 时退回简中，而不是把 key 名抛到界面上。
+      // 新增文案只需补简中/英文两份，其余语言自动兜底，省去九份语言包同步。
+      const fallbackDict = dicts["zh-CN"];
+      const fallback = locale === "zh-CN" || !fallbackDict
+        ? undefined
+        : getNested(fallbackDict, key);
+      if (fallback !== undefined) {
+        return interpolate(fallback, vars, "zh-CN");
+      }
       if ((import.meta as any).env?.DEV) {
         console.warn(`[i18n] missing key for locale ${locale}: ${key}`);
       }

@@ -7,6 +7,7 @@ import {
   Boxes,
   Cpu,
   Globe,
+  Inbox,
   Minus,
   PanelLeft,
   PanelLeftClose,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
 import { browserClient } from "./browser/browserClient";
+import { inboxOverview } from "./inbox/inboxClient";
 import { useLocale, useT } from "../i18n";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
@@ -46,6 +48,7 @@ function viewLabel(view: AppView, t: ReturnType<typeof useT>) {
   if (view === "projects") return t("nav.projects");
   if (view === "agent") return t("nav.agent");
   if (view === "git") return t("nav.git");
+  if (view === "inbox") return t("nav.inbox");
   return t("nav.settings");
 }
 
@@ -83,6 +86,27 @@ export default function AppTitleBar() {
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
   const telemetry = useStatusTelemetryStore((s) => s.snapshot);
   const selfEvolutionPhase = useAgentStore(selectSelfEvolutionPhase);
+
+  // 待办角标：只统计 action 类（不处理事情就停在那的），info 不催人。
+  const [inboxBadge, setInboxBadge] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void inboxOverview("open", "", 1)
+        .then((res) => {
+          if (alive) setInboxBadge(res.counts?.badge ?? 0);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    // 角标只决定「要不要点进去看」，60 秒一次足够，不必高频轮询。
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [view]);
 
   const openWorkspaceHome = () => {
     setView("workspace");
@@ -362,6 +386,20 @@ export default function AppTitleBar() {
               </div>
             )}
           </div>
+          <button
+            className="app-titlebar-icon-btn relative"
+            title={inboxBadge > 0 ? t("inbox.badge_title", { n: inboxBadge }) : t("nav.inbox")}
+            aria-label={t("nav.inbox")}
+            aria-current={view === "inbox" ? "page" : undefined}
+            onClick={() => void setView("inbox")}
+          >
+            <Inbox size={15} />
+            {inboxBadge > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-0.5 text-[9px] font-bold leading-none text-on-primary">
+                {inboxBadge > 9 ? "9+" : inboxBadge}
+              </span>
+            )}
+          </button>
           <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
             <Search size={15} />
           </button>

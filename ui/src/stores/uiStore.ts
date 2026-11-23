@@ -6,7 +6,7 @@ import { useFileStore } from "./fileStore";
 import type { FileDisplay } from "../components/agent/types";
 import type { GitStatus, SyncResult } from "../types";
 
-export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
+export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "inbox" | "settings";
 export type GallerySection = "resources" | "knowledge" | "databases";
 
 export type EncryptionDialogMode = "encrypt" | "unlock" | "decrypt";

@@ -329,3 +329,40 @@ def test_preview_rejects_past_without_persisting(store):
     }))
     assert res["ok"] is False and "schedule_in_past" in res["error"]
     assert store.list(include_done=True, limit=10) == []
+
+
+
+# ---------- 卡住的运行要变成待办 ----------
+
+def test_blocked_run_raises_inbox_item(store, monkeypatch, tmp_path):
+    """卡住的运行必须变成待办：否则用户永远不知道有任务停在那。"""
+    import tlb_agent.core.chat_observer as chat_observer
+    import tlb_agent.core.inbox.store as inbox_store
+
+    inbox = inbox_store.InboxStore(tmp_path / "inbox.db")
+    monkeypatch.setattr(inbox_store, "_store", inbox)
+
+    async def fake_observe(_req):
+        yield {"type": "auth_required", "reason": "提交订单需要授权"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(chat_observer, "observe_chat", fake_observe)
+
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 0.5, not_after=now + 3, action_kind="prompt"))
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        runtime.start()
+        await asyncio.sleep(2.5)
+        await runtime.stop()
+
+    asyncio.run(run())
+
+    assert [r["status"] for r in store.list_runs(schedule["id"])] == ["blocked"]
+    items = inbox.list_items()
+    assert len(items) == 1
+    assert items[0]["kind"] == "action"
+    assert items[0]["detail"]["blocked_reason"] == "提交订单需要授权"
+    assert items[0]["detail"]["run_id"]

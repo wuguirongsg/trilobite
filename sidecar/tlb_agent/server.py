@@ -35,6 +35,7 @@ from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
 from tlb_agent.core.companion_routes import router as companion_router
 from tlb_agent.core.agent_schedule.routes import router as schedule_router
+from tlb_agent.core.inbox.routes import router as inbox_router
 from tlb_agent.judgment_routes import router as judgment_router
 from tlb_agent.core.companion_loop import (
     CompanionLoopController,
@@ -286,6 +287,7 @@ from tlb_agent.presentations.routes import router as presentation_router
 app.include_router(presentation_router)
 app.include_router(companion_router)
 app.include_router(schedule_router)
+app.include_router(inbox_router)
 app.include_router(judgment_router)
 from tlb_agent.mcp.routes import router as mcp_router  # noqa: E402
 

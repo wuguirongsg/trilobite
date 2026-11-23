@@ -13,7 +13,7 @@ export const SIDEBAR_DEFAULT_WIDTH = 260;
 /** 常驻图标栏宽度（px）。与 NavRail 的实际宽度保持一致。 */
 export const NAV_RAIL_WIDTH = 48;
 
-export type SidebarViewId = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
+export type SidebarViewId = "workspace" | "gallery" | "projects" | "agent" | "git" | "inbox" | "settings";
 
 export type SidebarPanelContent = "chats" | "files" | null;
 

@@ -36,12 +36,20 @@ export async function openConversation(
   goToAgentView();
 }
 
-export async function startNewConversation(t: TFunction): Promise<void> {
+export async function startNewConversation(
+  t: TFunction,
+  initialText?: string,
+): Promise<void> {
   const store = useAgentStore.getState();
   await saveConv(store.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
   const newId = genId();
   store.selectConversation(newId, [makeWelcomeMsg(t)]);
   await bindNewConversationIfNavigatingProject(newId);
+  // 从待办「接着做」进来时，把上下文放进输入框而不是直接发送：
+  // 发不发、怎么改，仍然由用户决定。
+  if (initialText) {
+    useAgentStore.getState().setDraft(newId, { text: initialText });
+  }
   emitNewConversation();
   goToAgentView();
 }

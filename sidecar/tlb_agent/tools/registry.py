@@ -69,6 +69,7 @@ from tlb_agent.tools.search import (
     web_search,
 )
 from tlb_agent.tools.schedule import manage_schedule
+from tlb_agent.tools.inbox import manage_inbox
 
 # 始终加载的工具
 ALWAYS_ON_EXTRA: list[BaseTool] = [
@@ -109,6 +110,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     # 工具名仍保留在 AUTH_REQUIRED_TOOLS / HIGH_PRIVILEGE 中，授权判定不受影响。
     # Agent 日程：单入口 manage_schedule（创建/查看/改期/暂停/立即执行/历史）。
     manage_schedule,
+    # 应用内待办：单入口 manage_inbox（查看/关闭），让对话也能收尾。
+    manage_inbox,
 ]
 
 # 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）

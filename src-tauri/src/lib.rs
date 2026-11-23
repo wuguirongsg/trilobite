@@ -1667,6 +1667,8 @@ pub fn run() {
             commands::conv_history::mutate_companion_goal,
             commands::conv_history::companion_runtime_settings,
             commands::schedule::schedule_overview,
+            commands::inbox::inbox_overview,
+            commands::inbox::inbox_command,
             commands::schedule::schedule_command,
             commands::conv_history::submit_companion_user_message,
             commands::conv_history::list_companion_messages,

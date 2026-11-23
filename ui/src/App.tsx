@@ -11,6 +11,7 @@ import AgentPanel from "./components/AgentPanel";
 import { CommitDialog } from "./components/CommitDialog";
 import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
+import InboxView from "./components/inbox/InboxView";
 import { GitDiffView } from "./components/GitDiffView";
 import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
@@ -286,6 +287,8 @@ function MainApp() {
                 <AgentPanel fullPage />
               ) : view === "git" ? (
                 <GitDashboard />
+              ) : view === "inbox" ? (
+                <InboxView />
               ) : (
                 <SettingsPage />
               )}
