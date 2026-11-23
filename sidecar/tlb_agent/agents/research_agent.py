@@ -493,6 +493,19 @@ def _request_tools(req: ChatRequest, tools: list) -> list:
     return tools
 
 
+def _drop_unattended_only_tools(tools: list, origin: str) -> list:
+    """去掉只在无人值守运行里才有意义的工具。
+
+    request_confirmation 的用途是「没人看着的时候主动叫停」：前台对话里用户就
+    在面前，模型直接问一句即可，多这个工具反而会让它在该继续的时候停下；内层
+    委派（inner_*）调用它会中断外层运行，语义也不对。只有 companion_loop——
+    日程触发与 B 伙伴自循环共用的来源——保留它。
+    """
+    if origin == "companion_loop":
+        return tools
+    return [tool for tool in tools if tool.name != "request_confirmation"]
+
+
 def _attach_visible_browser_tools(req: ChatRequest, tools: list) -> list:
     if not req.visible_browser or req.browser_readonly or req.browser_operate:
         return tools
@@ -3201,6 +3214,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             context_scope=authoritative_context_scope,
             user_text=user_text,
         )
+    tools = _drop_unattended_only_tools(tools, getattr(req, "origin", "user"))
     tools = _attach_visible_browser_tools(req, tools)
     # 工具白名单仅限制显式请求；A/B 均可使用其会话权限内的完整工具集。
     tools = _request_tools(req, tools)

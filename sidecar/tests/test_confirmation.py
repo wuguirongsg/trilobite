@@ -42,3 +42,19 @@ def test_invocation_has_no_side_effect_and_tells_model_to_stop() -> None:
     assert "提交订单或采购" in out
     assert "在 1688 下单 3 件" in out
     assert "等用户确认后再执行" in out
+
+
+
+def test_only_unattended_runs_get_the_tool() -> None:
+    """前台对话与内层委派都不该看到它，否则会打断正常流程。
+
+    companion_loop 是日程触发与 B 伙伴自循环共用的来源，只有它保留这个工具。
+    """
+    from tlb_agent.agents.research_agent import _drop_unattended_only_tools
+
+    tools = [request_confirmation]
+    assert _drop_unattended_only_tools(tools, "companion_loop") is tools
+    assert _drop_unattended_only_tools(tools, "user") == []
+    assert _drop_unattended_only_tools(tools, "inner_a") == []
+    assert _drop_unattended_only_tools(tools, "inner_b") == []
+    assert _drop_unattended_only_tools(tools, "inner_b_recon") == []
