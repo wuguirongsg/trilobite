@@ -12,6 +12,7 @@
     "core:window:allow-close",
     "core:window:allow-hide",
     "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-write-html"
+    "clipboard-manager:allow-write-html",
+    "notification:default"
   ]
 }

@@ -18,6 +18,7 @@ export interface ScheduleItem {
   trigger_policy: string;
   recurrence: Record<string, unknown> | null;
   tz: string;
+  tz_local?: string;
   autonomy: "notify_only" | "ask" | "auto" | string;
   allowed_actions: string[] | null;
   status: "active" | "paused" | "done" | "missed" | string;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -10,8 +11,43 @@ from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, describe a
 
 
 def default_tz() -> str:
+    """本机时区名（如 Asia/Shanghai）。
+
+    注意：`datetime.now().astimezone().tzinfo` 在 macOS 上通常是固定偏移对象，
+    **没有 key 属性**。早期实现写成 `getattr(local, "key", None) or "UTC"`，
+    于是一律回退成 UTC —— 2026-11-23 实测事故：用户说「五分钟后提醒我」，
+    13:42 的提醒被排到了 21:42，看起来像「没有执行」。
+    """
     local = datetime.now().astimezone().tzinfo
-    return getattr(local, "key", None) or "UTC"
+    key = getattr(local, "key", None)
+    if key:
+        return key
+    # macOS / Linux：/etc/localtime 是指向 zoneinfo 文件的符号链接
+    try:
+        target = os.path.realpath("/etc/localtime")
+        marker = "zoneinfo/"
+        idx = target.find(marker)
+        if idx >= 0:
+            name = target[idx + len(marker):].strip("/")
+            if name:
+                ZoneInfo(name)  # 确认可加载再返回
+                return name
+    except Exception:
+        pass
+    tz_env = (os.environ.get("TZ") or "").lstrip(":")
+    if tz_env:
+        try:
+            ZoneInfo(tz_env)
+            return tz_env
+        except Exception:
+            pass
+    # 最后回退：用固定偏移拼 Etc/GMT±N（注意 Etc 区符号与偏移相反）
+    offset = datetime.now().astimezone().utcoffset()
+    if offset is not None:
+        hours = int(offset.total_seconds() // 3600)
+        if hours:
+            return f"Etc/GMT{-hours:+d}"
+    return "UTC"
 
 
 def parse_ts(raw: str | float | int | None, tz: str) -> float | None:
@@ -45,8 +81,12 @@ def fmt_ts(ts: float | None, tz: str) -> str:
 
 
 def human_readable(schedule: dict) -> str:
-    """一句话人话描述，让模型直接复述，不用自己算时间。"""
-    tz = schedule.get("tz") or "UTC"
+    """一句话人话描述，让模型直接复述，不用自己算时间。
+
+    展示一律用本机时区：记录里的 tz 可能是错的（历史事故），
+    但用户在意的永远是「我手表上的几点」。
+    """
+    tz = default_tz()
     rule = schedule.get("recurrence")
     when = fmt_ts(schedule.get("next_fire_at") or schedule.get("not_before"), tz)
     if rule:
@@ -70,7 +110,9 @@ def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
         )
     }
     data["human_readable"] = human_readable(schedule)
-    data["next_fire_local"] = fmt_ts(schedule.get("next_fire_at"), schedule.get("tz") or "UTC")
+    local_tz = default_tz()
+    data["tz_local"] = local_tz
+    data["next_fire_local"] = fmt_ts(schedule.get("next_fire_at"), local_tz)
     data["recent_runs"] = [
         {
             "planned_at": r.get("planned_at"),

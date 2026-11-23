@@ -249,7 +249,7 @@ function ScheduleCard({
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] sm:grid-cols-3">
             <Meta label="授权" value={AUTONOMY_LABEL[item.autonomy] ?? item.autonomy} />
             <Meta label="模式" value={item.trigger_policy === "on_deadline" ? "截止前提醒" : "到点执行"} />
-            <Meta label="时区" value={item.tz} />
+            <Meta label="时区" value={item.tz_local ?? item.tz} />
             <Meta label="已执行" value={`${item.run_count} 次`} />
             <Meta
               label="区间"

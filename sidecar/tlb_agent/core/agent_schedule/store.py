@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS agent_schedule_runs (
     detail_json TEXT NOT NULL DEFAULT '{}',
     chat_run_id TEXT,
     attempt INTEGER NOT NULL DEFAULT 1,
+    notified INTEGER NOT NULL DEFAULT 0,
     UNIQUE(schedule_id, occurrence_key)
 );
 CREATE INDEX IF NOT EXISTS idx_agent_schedule_runs_schedule
@@ -117,6 +118,16 @@ class AgentScheduleStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            self._migrate(conn)
+
+    @staticmethod
+    def _migrate(conn) -> None:
+        """幂等补列：老库升级时不重建表。"""
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(agent_schedule_runs)")}
+        if "notified" not in cols:
+            conn.execute(
+                "ALTER TABLE agent_schedule_runs ADD COLUMN notified INTEGER NOT NULL DEFAULT 0"
+            )
 
     @contextmanager
     def _connect(self):
@@ -465,6 +476,39 @@ class AgentScheduleStore:
                  "missed", reason[:4000], _now()),
             )
             self._event(conn, schedule["id"], status, {"key": key, "reason": reason})
+
+    def pending_notifications(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        """取走尚未投递的提醒（remind 类且已成功）。
+
+        只取提醒类：任务类的结果在面板与会话里可见，不需要系统通知打扰。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.run_id, r.planned_at, r.summary, r.status,
+                       s.id AS schedule_id, s.title, s.action_kind
+                  FROM agent_schedule_runs r
+                  JOIN agent_schedules s ON s.id = r.schedule_id
+                 WHERE r.notified = 0
+                   AND s.action_kind = 'remind'
+                   AND r.status IN ('success', 'late')
+                 ORDER BY r.planned_at ASC
+                 LIMIT ?
+                """,
+                (max(1, min(limit, 50)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_notified(self, run_ids: list[str]) -> int:
+        if not run_ids:
+            return 0
+        marks = ",".join("?" * len(run_ids))
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"UPDATE agent_schedule_runs SET notified = 1 WHERE run_id IN ({marks})",
+                run_ids,
+            )
+            return cur.rowcount
 
     def list_runs(self, schedule_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as conn:

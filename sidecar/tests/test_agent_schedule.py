@@ -208,3 +208,23 @@ def test_human_readable_renders_clock_in_schedule_tz(tmp_path):
 
     once = {"tz": "Asia/Shanghai", "not_before": now, "not_after": now + 3600}
     assert human_readable(once).startswith("一次性")
+
+
+
+def test_default_tz_does_not_silently_fall_back_to_utc():
+    """回归：macOS 上 astimezone().tzinfo 无 key，曾一律回退 UTC，
+    导致「五分钟后」的提醒被推迟 8 小时（实测事故 2026-11-23）。"""
+    import datetime as _dt
+
+    from tlb_agent.core.agent_schedule.format import default_tz, fmt_ts, parse_ts
+
+    tz = default_tz()
+    assert tz
+
+    offset = _dt.datetime.now().astimezone().utcoffset()
+    if offset and offset.total_seconds() != 0:
+        assert tz != "UTC", f"本机偏移 {offset}，default_tz 却回退成 UTC"
+
+    # 无偏移的 ISO 必须按本机时区解释，而不是 UTC
+    ts = parse_ts("2026-11-23T13:42:00", tz)
+    assert fmt_ts(ts, tz).endswith("13:42")

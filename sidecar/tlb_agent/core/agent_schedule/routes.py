@@ -89,6 +89,20 @@ def schedule_status(x_tlb_host_token: str | None = Header(None)) -> dict:
     }
 
 
+@router.get("/pending_notifications")
+def schedule_pending_notifications(
+    limit: int = 20,
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    """取走尚未投递的提醒。Host 侧轮询后发系统通知，取走即标记，避免重复弹。"""
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    items = store.pending_notifications(limit=limit)
+    if items:
+        store.mark_notified([str(item["run_id"]) for item in items])
+    return {"ok": True, "items": items}
+
+
 @router.get("/overview")
 def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
     """设置面板一次拿全：开关、心跳、条目、待处理统计。

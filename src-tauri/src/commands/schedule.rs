@@ -79,3 +79,78 @@ pub async fn schedule_command(payload: Value, state: State<'_, AppState>) -> Res
         _ => Err(format!("未知的日程操作：{action}")),
     }
 }
+
+
+/// 取走尚未投递的提醒（sidecar 侧取走即标记，避免重复弹）。
+async fn fetch_pending_notifications(app: &tauri::AppHandle) -> Result<Vec<Value>, String> {
+    use tauri::Manager;
+
+    let state = app.state::<AppState>();
+    let port = state
+        .runtime
+        .sidecar_port()
+        .ok_or("sidecar is not running")?;
+    let token = state
+        .host_token
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or("host token is not ready")?;
+
+    let response = reqwest::Client::new()
+        .get(format!(
+            "http://127.0.0.1:{port}/internal/schedule/pending_notifications"
+        ))
+        .header("x-tlb-host-token", token)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("pending_notifications {}", response.status()));
+    }
+    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+    Ok(payload
+        .get("items")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default())
+}
+
+/// 后台轮询提醒队列并弹系统通知。
+///
+/// 放在 Host 侧而不是 UI：窗口隐藏到托盘后 webview 的定时器会被节流，
+/// 而 Rust 进程常驻不受影响。取走即标记，所以这里失败最多丢一条通知，不会重复骚扰。
+pub fn spawn_reminder_loop(app: tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+
+    tauri::async_runtime::spawn(async move {
+        // 给 sidecar 启动留时间，避免一开始刷日志
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        loop {
+            if let Ok(items) = fetch_pending_notifications(&app).await {
+                for item in items {
+                    let title = item
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("日程提醒");
+                    let summary = item
+                        .get("summary")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let body = if summary.is_empty() { "到点了" } else { summary };
+                    if let Err(err) = app
+                        .notification()
+                        .builder()
+                        .title(title)
+                        .body(body)
+                        .show()
+                    {
+                        eprintln!("schedule notification failed: {err}");
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+    });
+}

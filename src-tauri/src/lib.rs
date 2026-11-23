@@ -1110,6 +1110,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .register_uri_scheme_protocol(browser_workspace::DEMO_SCHEME, |_, request| browser_workspace::demo_response(request))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1173,7 +1174,8 @@ pub fn run() {
             }
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            app.manage(app_state);
+            app.manage(app_state);            // 日程提醒：Host 侧常驻轮询，窗口隐藏到托盘时也照常弹通知
+            commands::schedule::spawn_reminder_loop(app.handle().clone());
             if let Some(config) = ui_serving.as_ref() {
                 *app.state::<AppState>().ui_serving.lock().unwrap() = Some(config.clone());
             }
