@@ -13,6 +13,20 @@ mod mac;
 mod win;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // macOS maps the framework out of the .app bundle at runtime, and every CEF
+    // entry point below needs it loaded first — including the process dispatch,
+    // which reaches CEF before `initialize` runs. The loader must outlive `main`:
+    // its Drop unloads the framework, which would turn the first `initialize`
+    // call into a jump through a null API pointer. Windows binds libcef.dll at
+    // link time and needs nothing here.
+    #[cfg(target_os = "macos")]
+    {
+        let loader = cef::library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
+        if !loader.load() {
+            return Err("CEF framework missing; run the bundled app, not cargo run".into());
+        }
+        std::mem::forget(loader);
+    }
     // CEF relaunches this binary for renderer, GPU and utility processes with
     // `--type=...` switches. Dispatch those first: the switch guard below would
     // otherwise reject every one of them and leave the page without a renderer.
@@ -78,16 +92,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     trilobite_cef_c0::set_debug_port(debug_port.max(0) as u16);
 
     use cef::*;
-    // The macOS build loads the framework from inside the .app bundle at
-    // runtime; on Windows the import library binds libcef.dll directly, so
-    // there is nothing to load here.
-    #[cfg(target_os = "macos")]
-    {
-        let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
-        if !loader.load() {
-            return Err("CEF framework missing; run the bundled app, not cargo run".into());
-        }
-    }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     // AppKit protocol integration is macOS-only; on Windows the CEF Views
     // window is driven straight from the message loop below.
