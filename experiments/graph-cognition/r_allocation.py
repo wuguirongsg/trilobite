@@ -31,7 +31,7 @@ SOURCES = (*previous.SOURCES, "protocol-r-allocation.json", "r_allocation.py",
            "b_message_supervision.py", "diagnostic_worlds.py", "deep_message_trace.py",
            "message_intervention.py", "diagnostic_run.py")
 PARENT_RETENTION = ROOT / "artifacts/retention-v1"
-RETENTION_HASH = "a6af099e5d8b490cc03f2f6c64d1d54d961f1a3050b3fe7ab9eaa988d8122f2ee3d391736bc008d"
+RETENTION_HASH = "a6af099e5d8b490cc03f2f6c64d1d54d961f1a3050b3fe7ab6d8f818799fe08c"
 
 
 def config():
