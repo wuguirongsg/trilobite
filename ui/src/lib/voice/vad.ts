@@ -29,6 +29,14 @@ export interface VadOptions {
   onsetFrames: number;
   /** 连续多少帧低于门限才认为说完了。 */
   releaseFrames: number;
+  /**
+   * 播报刚开始的多少帧内只校准播放基线、不判「开口」。
+   *
+   * 切进播放态时播放基线是从静默底噪起步的，而 TTS 起音远高于「底噪×3」这条门限，
+   * 于是播报的第一个字几乎必然被判成用户开口——实测里这会让 ASR 把机器人自己
+   * 说的话转写回来当成用户发言。这段时间只喂基线，让门限先追上播报电平。
+   */
+  playbackGuardFrames?: number;
 }
 
 export const DEFAULT_VAD_OPTIONS: VadOptions = {
@@ -38,6 +46,9 @@ export const DEFAULT_VAD_OPTIONS: VadOptions = {
   onsetFrames: 3,
   // 12 帧 ≈ 600ms：中文自然停顿通常短于这个值，不会被切成两句。
   releaseFrames: 12,
+  // 8 帧 ≈ 400ms：起音阶段只校准播放基线。这段时间本来也没法插话，
+  // 之后门限已经跟上播报电平，正常打断不受影响。
+  playbackGuardFrames: 8,
 };
 
 export type VadEvent = "silence" | "started" | "speaking" | "ended";
@@ -61,6 +72,8 @@ export class VadGate {
   private hot = 0;
   private cold = 0;
   private speaking = false;
+  /** 播报起音还剩多少帧只校准基线不判开口。 */
+  private guard = 0;
 
   constructor(
     private readonly options: VadOptions = DEFAULT_VAD_OPTIONS,
@@ -98,6 +111,10 @@ export class VadGate {
       this.playingNoise = this.noise;
       // 播放切换本身会让能量跳变，不该被算成一次开口。
       this.hot = 0;
+      // 起音比任何房间校准都更极端：先用它把播放基线抬起来，别急着判开口。
+      this.guard = this.options.playbackGuardFrames ?? 8;
+    } else {
+      this.guard = 0;
     }
   }
 
@@ -108,6 +125,14 @@ export class VadGate {
    * 前者要立刻打断播报，后者只用来维持状态。
    */
   push(rms: number): VadEvent {
+    // 播报刚起音：只拿来校准播放基线。这一段若判成「开口」，ASR 就会把
+    // 机器人自己说的话转写回来，当成用户在说。
+    if (this.playing && this.guard > 0) {
+      this.guard -= 1;
+      this.absorb(rms);
+      return "silence";
+    }
+
     const base = this.playing ? this.playingNoise : this.noise;
     const open = base * this.options.speechFactor;
     const close = open * this.options.releaseRatio;

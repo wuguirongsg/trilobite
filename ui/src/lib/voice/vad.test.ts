@@ -88,6 +88,26 @@ describe("VadGate while the robot is speaking", () => {
     expect(last(feed(gate, FLOOR * 4, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
   });
 
+  it("absorbs the TTS onset instead of reporting an interruption", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    const guard = DEFAULT_VAD_OPTIONS.playbackGuardFrames ?? 8;
+    // 播报刚开始时播放基线还停在静默底噪上：起音（底噪 10 倍）必然超过门限，
+    // 但保护窗口内只能校准基线。这一条正是「把自己说的话当成用户」的来源。
+    expect(feed(gate, FLOOR * 10, guard).every((event) => event === "silence")).toBe(true);
+    // 保护窗口结束后同一电平已经被基线吸收，门限追上播报电平，不会补报开口。
+    expect(feed(gate, FLOOR * 10, 20).every((event) => event === "silence")).toBe(true);
+  });
+
+  it("still lets the user interrupt once the onset guard is over", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    const guard = DEFAULT_VAD_OPTIONS.playbackGuardFrames ?? 8;
+    feed(gate, FLOOR * 10, guard + 10);
+    // 比播报更响的插话仍然要能打断，保护窗口不能把打断能力一起关掉。
+    expect(last(feed(gate, FLOOR * 40, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+  });
+
   it("exposes a threshold that tracks the active baseline", () => {
     const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
     const quiet = gate.threshold;

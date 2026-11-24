@@ -61,11 +61,14 @@ function setup(readyExtra: Record<string, unknown> = {}) {
   };
 }
 
+// 这些用例验证的是「开口确认与分段」逻辑，不是播报起音保护，所以把起音窗口关掉
+// （playbackGuardFrames: 0）：否则 setPlaying 之后的头 400ms 会被正常地判成静音，
+// 让断言看起来像回归。起音保护本身由 vad.test.ts 单独覆盖。
 describe("continuous microphone integration", () => {
   it("accepts finals with the endpoint skew seen in the native missed-reply logs, once per utterance", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     expect(loop.connection.session_id).toBe("server-session");
     let audioMs = 0;
@@ -89,7 +92,7 @@ describe("continuous microphone integration", () => {
   it("bounds endpoint tolerance and still rejects unrelated text outside a local speech window", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     device.transcript("无本地开口", 100);
     for (let i = 0; i < 3; i++) device.frame(16000);
@@ -113,7 +116,7 @@ describe("continuous microphone integration", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     device.transcript("私密测试语句", 100);
     expect(warn).toHaveBeenCalledWith("[voice] recognition_dropped", expect.objectContaining({ reason: "no_local_onset", chars: 6 }));
@@ -128,10 +131,38 @@ describe("continuous microphone integration", () => {
     expect(debug.mock.calls).toHaveLength(count);
   });
 
+  it("uploads silence while the robot is speaking and recovers after the tail window", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
+    await loop.start();
+    loop.setPlaying(true);
+    device.frame(16000);
+    const during = device.socket().send.mock.calls.filter(([data]) => typeof data !== "string");
+    expect(during.length).toBeGreaterThan(0);
+    // 播报期把麦克风内容送去识别，就会被转写成「用户刚说的话」。
+    expect(during.every(([payload]) =>
+      Array.from(new Uint8Array(payload as ArrayBuffer)).every((byte) => byte === 0))).toBe(true);
+
+    loop.setPlaying(false);
+    // 残响窗口内仍然静音：这段尾巴同样不该变成用户发言。
+    device.frame(16000);
+    const tailCalls = device.socket().send.mock.calls;
+    const tail = tailCalls[tailCalls.length - 1]?.[0] as ArrayBuffer;
+    expect(Array.from(new Uint8Array(tail)).every((byte) => byte === 0)).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    device.frame(16000);
+    const resumedCalls = device.socket().send.mock.calls;
+    const resumed = resumedCalls[resumedCalls.length - 1]?.[0] as ArrayBuffer;
+    expect(Array.from(new Uint8Array(resumed)).some((byte) => byte !== 0)).toBe(true);
+    loop.stop();
+  });
+
   it("keeps one ASR connection and detects an interruption while playback is active", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     loop.setPlaying(true);
     for (let i = 0; i < 3; i++) device.frame(16000);
@@ -156,7 +187,7 @@ describe("continuous microphone integration", () => {
   it("does not cancel playback for energetic noise without recognized speech", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     loop.setPlaying(true);
     for (let i = 0; i < 6; i++) device.frame(16000); // 300ms chair/key noise
@@ -175,7 +206,7 @@ describe("continuous microphone integration", () => {
   it("can confirm a partial received before local onset, but ignores old text", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     loop.setPlaying(true);
     device.frame(16000);
@@ -213,7 +244,7 @@ describe("local (non-streaming) provider segmentation", () => {
   it("reports one boundary per utterance when the server asks for it", async () => {
     const device = setup({ segment_end_required: true });
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     speak(device);
 
@@ -225,7 +256,7 @@ describe("local (non-streaming) provider segmentation", () => {
   it("sends nothing extra when the server does not ask", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers);
+    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     speak(device);
 

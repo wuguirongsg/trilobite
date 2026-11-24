@@ -1,12 +1,19 @@
 /** Continuous microphone and streaming ASR. Playback never suspends capture. */
 import { claimVoice, voiceConfigPending, voiceConnection, voiceFetch, type VoiceConfig, type VoiceConnection, type VoiceStatus } from "./client";
-import { VadGate } from "./vad";
+import { DEFAULT_VAD_OPTIONS, VadGate, type VadOptions } from "./vad";
 
 const SAMPLE_RATE = 16000;
 // Local 50ms energy frames and ASR's endpoint estimates do not end at exactly
 // the same sample. Native logs showed 21–92ms skew rejecting six real finals.
 // Bound the matching tolerance; this does not wait or relax speech detection.
 const ASR_ENDPOINT_TOLERANCE_MS = 200;
+/**
+ * 播报结束后的残响保护窗口。
+ *
+ * 扬声器停下来的瞬间麦克风里还有几十毫秒的尾巴，这段时间若照常上传，
+ * ASR 会把它转写成一句很短的「用户发言」。窗口内同样只上传静音。
+ */
+const PLAYBACK_TAIL_MS = 200;
 /** 50ms 一块，与 VAD 的决策节奏对齐。 */
 const BYTES_PER_FRAME = (SAMPLE_RATE * 50) / 1000 * 2;
 export type VoiceLoopState = "connecting" | "listening" | "transcribing";
@@ -59,7 +66,7 @@ export class VoiceLoop {
   private socket?: WebSocket;
   private timer?: ReturnType<typeof setTimeout>;
   private rejectReady?: (error: Error) => void;
-  private readonly gate = new VadGate();
+  private readonly gate: VadGate;
   private playing = false;
   private stopped = false;
   private samples = 0;
@@ -68,6 +75,8 @@ export class VoiceLoop {
   private speechConfirmed = false;
   private lastTranscriptEndMs = -1;
   private partial?: { text: string; end: number };
+  /** 播报残响保护窗口的终点（performance.now 口径）。 */
+  private playbackTailUntil = 0;
   private resolved?: VoiceConnection;
   private readonly captureId = crypto.randomUUID();
   private healthTimer?: ReturnType<typeof setInterval>;
@@ -79,7 +88,17 @@ export class VoiceLoop {
   /** onSpeechEnd 只该发一次：豆包在 VAD 结束时发，本地要等 transcript 回来补发。 */
   private speechEndNotified = false;
 
-  constructor(private readonly conversationId: string, private readonly handlers: VoiceLoopHandlers) {}
+  /**
+   * vadOptions 只覆盖显式传入的字段：生产路径吃默认值；测试模拟「播报起音已过」
+   * 时可以传 playbackGuardFrames: 0，单独验证确认与分段逻辑。
+   */
+  constructor(
+    private readonly conversationId: string,
+    private readonly handlers: VoiceLoopHandlers,
+    vadOptions?: Partial<VadOptions>,
+  ) {
+    this.gate = new VadGate({ ...DEFAULT_VAD_OPTIONS, ...vadOptions });
+  }
 
   get audioContext(): AudioContext {
     if (!this.context) throw new Error("语音采集尚未启动");
@@ -95,6 +114,15 @@ export class VoiceLoop {
     if (playing === this.playing) return;
     this.playing = playing;
     this.gate.setPlaying(playing);
+    if (!playing) {
+      // 停下来的那一两帧还带扬声器残响，不该被当成用户说话。
+      this.playbackTailUntil = performance.now() + PLAYBACK_TAIL_MS;
+    }
+  }
+
+  /** 播报期与残响窗口内，麦克风收到的主要是机器人自己的声音。 */
+  private uploadSuppressed(): boolean {
+    return this.playing || performance.now() < this.playbackTailUntil;
   }
 
   async start() {
@@ -293,7 +321,10 @@ export class VoiceLoop {
           this.handlers.onSpeechEnd();
         }
       }
-      this.socket.send(frame);
+      // 播报期不把麦克风内容送去识别：外放时这里收到的几乎全是机器人自己的声音，
+      // 转写回来就成了一条「用户刚说的话」，还会顺手把这一轮播报打断。
+      // 发等长静音既不给 ASR 素材，又保持音频流连续（直接不发会被当成断流）。
+      this.socket.send(this.uploadSuppressed() ? new ArrayBuffer(frame.byteLength) : frame);
     }
   }
 }
