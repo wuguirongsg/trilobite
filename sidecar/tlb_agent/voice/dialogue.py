@@ -167,7 +167,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             # 主动开口：这轮不是用户在提问，让它顺着最近对话自然接一句（REQ-292）。
             from .react import _proactive_system_note
 
-            system += "\n\n" + await asyncio.to_thread(_proactive_system_note, req.thread_id or "")
+            system += "\n\n" + await asyncio.to_thread(
+                _proactive_system_note,
+                req.thread_id or "",
+                int(getattr(req, "proactive_attempt", 0) or 0),
+            )
     messages = [SystemMessage(content=system)] + [
         HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
         for m in req.messages

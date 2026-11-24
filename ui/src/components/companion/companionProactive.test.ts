@@ -9,8 +9,9 @@ import {
 describe("主动开口的节奏（REQ-292）", () => {
   it("按 10 秒 / 30 秒 / 2 分钟退避", () => {
     expect(proactiveDelay(0)).toBe(10_000);
-    expect(proactiveDelay(1)).toBe(30_000);
-    expect(proactiveDelay(2)).toBe(120_000);
+    expect(proactiveDelay(1)).toBe(90_000);
+    // 只用两次：用户没回话，第二次是收尾，之后彻底安静。
+    expect(proactiveDelay(2)).toBeNull();
     expect(PROACTIVE_DELAYS_MS).toHaveLength(PROACTIVE_MAX_ATTEMPTS);
   });
 

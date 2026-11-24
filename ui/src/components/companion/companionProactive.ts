@@ -8,8 +8,11 @@
  * 必须有单测兜住。
  */
 
-/** 首次 10 秒，之后 30 秒、2 分钟：用户安静越久，越可能不是在等机器人说话。 */
-export const PROACTIVE_DELAYS_MS = [10_000, 30_000, 120_000] as const;
+/**
+ * 首次 10 秒；用户还没回就 90 秒后再给一次，而且第二次只许收尾、不许追问。
+ * 再往后彻底安静：沉默是要被尊重的，不是要被填满的。
+ */
+export const PROACTIVE_DELAYS_MS = [10_000, 90_000] as const;
 /** 一段会话最多主动开口几次。用完就安静，等用户先说话。 */
 export const PROACTIVE_MAX_ATTEMPTS = PROACTIVE_DELAYS_MS.length;
 /** 与日程播报同一时段口径：夜里只让用户主动开口。 */

@@ -117,6 +117,8 @@ class DialogueRequest(VoiceRequest):
     # 用户轮，否则下次回到这段历史时会显示一条用户没说过的话；模型也据此
     # 走「自然接一句」而不是「回答一条消息」。
     proactive: bool = False
+    # 第几次主动开口（0 起）：第二次起只许收尾，不许继续追问同一件事。
+    proactive_attempt: int = 0
 
     @model_validator(mode="after")
     def session_and_revision(self):

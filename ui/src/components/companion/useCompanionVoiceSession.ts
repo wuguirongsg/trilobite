@@ -583,7 +583,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     proactiveAttempt.current = attempt + 1;
     // 说什么是后端的事：这里只告诉它「用户这轮没说话」，素材由后端取最近几轮
     // 真实对话。前端拼提示词会变成一条用户消息，也让回答变成「回一条指令」。
-    void dialogue.replyProactive().catch(() => {
+    void dialogue.replyProactive(attempt).catch(() => {
       // 主动开口失败不弹错误：用户没请求过这一句，界面回到聆听态即可。
       console.debug("[voice] proactive_failed");
     });

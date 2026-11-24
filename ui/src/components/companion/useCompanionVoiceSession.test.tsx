@@ -51,6 +51,31 @@ beforeEach(() => {
   loops.length = 0; dialogues.length = 0; listeners.clear(); realtime.mockClear(); });
 
 describe("window-owned voice session", () => {
+  it("用户一直不回话时最多主动两次，之后彻底安静（REQ-292）", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // 固定在白天：22:00 起是静默时段，那时候本来就不该主动开口。
+    vi.setSystemTime(new Date(2026, 10, 24, 14, 0, 0));
+    try {
+      const { result } = renderHook(() => useCompanionVoiceSession());
+      act(() => result.current.toggle());
+      await waitFor(() => expect(dialogues).toHaveLength(1));
+      await waitFor(() => expect(result.current.state).toBe("listening"));
+      act(() => { vi.advanceTimersByTime(10_500); });
+      expect(dialogues[0].replyProactive).toHaveBeenCalledTimes(1);
+      // 播报结束回到聆听：touch 会刷新 lastActivityAt，计时器按第二次的间隔重挂。
+      act(() => result.current.touch());
+      act(() => { vi.advanceTimersByTime(95_000); });
+      expect(dialogues[0].replyProactive).toHaveBeenCalledTimes(2);
+      expect(dialogues[0].replyProactive.mock.calls[1]).toEqual([1]);
+      // 两次用完后再怎么等都不该再开口：沉默不是要被填满的东西。
+      act(() => result.current.touch());
+      act(() => { vi.advanceTimersByTime(600_000); });
+      expect(dialogues[0].replyProactive).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("用户手动关掉之后，自动开启不再把麦克风打开（REQ-292）", async () => {
     const { result } = renderHook(() => useCompanionVoiceSession());
     act(() => result.current.toggle());
@@ -76,8 +101,8 @@ describe("window-owned voice session", () => {
       await waitFor(() => expect(result.current.state).toBe("listening"));
       act(() => { vi.advanceTimersByTime(10_500); });
       expect(dialogues[0].replyProactive).toHaveBeenCalledOnce();
-      // 前端不再拼提示词：主动开口不带任何参数，说什么由后端按最近对话决定。
-      expect(dialogues[0].replyProactive.mock.calls[0]).toEqual([]);
+      // 前端不再拼提示词：只告诉后端这是第几次主动开口（0 起），说什么由后端按最近对话决定。
+      expect(dialogues[0].replyProactive.mock.calls[0]).toEqual([0]);
       // 主动开口只有助手那一条，用户气泡里不能凭空多出一句。
       expect(result.current.messages.some((message) => message.role === "user")).toBe(false);
     } finally {
