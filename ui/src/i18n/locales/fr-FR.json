@@ -1770,7 +1770,6 @@
       },
       "groups": {
         "cloud": "Modèles cloud",
-        "china": "Modèles chinois",
         "gateway": "Passerelle compatible",
         "self_hosted": "Inférence auto-hébergée",
         "local": "Applications locales",

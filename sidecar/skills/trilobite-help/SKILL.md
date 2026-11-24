@@ -58,9 +58,9 @@ version: "1.0.0"
 
 ### LLM 服务详细规则
 
-主聊天模型分为云端模型、国内模型、兼容网关、自托管推理和本地应用：
+主聊天模型分为云端模型、兼容网关、自托管推理和本地应用：
 
-- 云端/国内 Provider 包括 Anthropic、Gemini、OpenAI、DeepSeek、阿里云通义、豆包、智谱 GLM、KIMI、MiniMax 等。
+- 云端 Provider 包括 Anthropic、Gemini、OpenAI、DeepSeek、阿里云通义、豆包、智谱 GLM、KIMI、MiniMax 等。
 - 兼容网关包括 OpenRouter、自定义 OpenAI 兼容接口、LiteLLM、OpenCode、OneAPI/New API。
 - 自托管/本地包括 vLLM、SGLang、Ollama、llama.cpp、LM Studio。通常不需要 API Key，但 Endpoint 和模型 ID 必须与本地服务一致。
 - **API Key**：保存后不再显示明文，删除 Key 会使依赖该 Provider 的能力失效。

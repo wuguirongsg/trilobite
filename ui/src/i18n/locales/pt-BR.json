@@ -1770,7 +1770,6 @@
       },
       "groups": {
         "cloud": "Modelos na nuvem",
-        "china": "Modelos chineses",
         "gateway": "Gateway compatível",
         "self_hosted": "Inferência auto-hospedada",
         "local": "Aplicativos locais",

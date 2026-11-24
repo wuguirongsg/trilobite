@@ -1771,7 +1771,6 @@
       },
       "groups": {
         "cloud": "雲端模型",
-        "china": "國內模型",
         "gateway": "兼容網關",
         "self_hosted": "自托管推理",
         "local": "本地應用",

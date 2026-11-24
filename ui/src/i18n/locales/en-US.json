@@ -1771,7 +1771,6 @@
       },
       "groups": {
         "cloud": "Cloud",
-        "china": "China",
         "gateway": "Gateways",
         "self_hosted": "Self-hosted",
         "local": "Local apps",

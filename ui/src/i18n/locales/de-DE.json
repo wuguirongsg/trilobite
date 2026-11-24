@@ -1770,7 +1770,6 @@
       },
       "groups": {
         "cloud": "Cloud-Modelle",
-        "china": "Chinesische Modelle",
         "gateway": "Kompatibles Gateway",
         "self_hosted": "Selbst gehostete Inferenz",
         "local": "Lokale Anwendungen",
