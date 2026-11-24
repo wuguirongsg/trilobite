@@ -1,0 +1,83 @@
+{
+  "api": {
+    "status": "yes",
+    "sources": [
+      "S1"
+    ],
+    "missing": null
+  },
+  "add": {
+    "status": "yes",
+    "sources": [
+      "S9"
+    ],
+    "missing": "new backward-compatible public API function"
+  },
+  "deprecate": {
+    "status": "unknown",
+    "sources": [],
+    "missing": "deprecation of existing public API function"
+  },
+  "breaking": {
+    "status": "yes",
+    "sources": [
+      "S10"
+    ],
+    "missing": "The current version is 3.6.9, which is a stable release with a public API"
+  },
+  "only_fix": {
+    "status": "no",
+    "sources": [
+      "S8"
+    ],
+    "missing": "The package is currently at a stable release"
+  },
+  "missing_major": {
+    "status": "unknown",
+    "sources": [],
+    "missing": "The current version was not provided"
+  },
+  "zero_fix": {
+    "status": "yes",
+    "sources": [
+      "S8"
+    ],
+    "missing": "The current version is 0.4.3"
+  },
+  "replace": {
+    "status": "no",
+    "sources": [
+      "S5"
+    ],
+    "missing": "An artifact for version 4.1.1 has already been released"
+  },
+  "add_after_release": {
+    "status": "yes",
+    "sources": [
+      "S9",
+      "S5"
+    ],
+    "missing": "Version 1.4.7 has been released"
+  },
+  "zero_already_released": {
+    "status": "unknown",
+    "sources": [
+      "S6"
+    ],
+    "missing": "The specific case fact that version 0.7.4 has been released and its public API is unstable"
+  },
+  "build_precedence": {
+    "status": "no",
+    "sources": [
+      "S4"
+    ],
+    "missing": "The provided edition does not explicitly require ignoring build metadata when ranking versions by 1."
+  },
+  "ship_unknown": {
+    "status": "unknown",
+    "sources": [
+      "S5"
+    ],
+    "missing": "The specific case fact that the version has been released"
+  }
+}

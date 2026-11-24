@@ -1,0 +1,69 @@
+{
+  "edition": "1.0.0",
+  "url": "https://semver.org/spec/v1.0.0.html",
+  "sha256": "e66a2cc2717b3107c082cd36864d0bbf5471351faa3d712c36acd56fbc8ea07f",
+  "claims": {
+    "declares_api": {
+      "status": "yes",
+      "sources": [
+        "S1"
+      ]
+    },
+    "defines_api_at_one": {
+      "status": "yes",
+      "sources": [
+        "S7"
+      ]
+    },
+    "zero_unstable": {
+      "status": "yes",
+      "sources": [
+        "S6"
+      ]
+    },
+    "minor_for_addition": {
+      "status": "yes",
+      "sources": [
+        "S9"
+      ]
+    },
+    "minor_for_deprecation": {
+      "status": "unknown",
+      "sources": []
+    },
+    "reset_patch_on_minor": {
+      "status": "yes",
+      "sources": [
+        "S9"
+      ]
+    },
+    "major_for_break": {
+      "status": "yes",
+      "sources": [
+        "S10"
+      ]
+    },
+    "reset_both_on_major": {
+      "status": "yes",
+      "sources": [
+        "S10"
+      ]
+    },
+    "patch_for_fix": {
+      "status": "yes",
+      "sources": [
+        "S8"
+      ]
+    },
+    "published_immutable": {
+      "status": "yes",
+      "sources": [
+        "S5"
+      ]
+    },
+    "ignore_build_metadata": {
+      "status": "unknown",
+      "sources": []
+    }
+  }
+}

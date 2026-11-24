@@ -1,0 +1,65 @@
+{
+  "edition": "1.0.0",
+  "document": "https://semver.org/spec/v1.0.0.html",
+  "question_input": {
+    "target": "deprecation_zero_patch",
+    "facts": {
+      "major_positive": true,
+      "deprecation": true
+    }
+  },
+  "status": "unknown",
+  "sources": [
+    "S7",
+    "S9"
+  ],
+  "missing": [
+    "minor_for_deprecation"
+  ],
+  "trace": {
+    "major_positive": {
+      "status": "yes"
+    },
+    "defines_api_at_one": {
+      "status": "yes",
+      "sources": [
+        "S7"
+      ]
+    },
+    "stable_api": {
+      "status": "yes",
+      "depends_on": [
+        "major_positive",
+        "defines_api_at_one"
+      ]
+    },
+    "deprecation": {
+      "status": "yes"
+    },
+    "minor_for_deprecation": {
+      "status": "unknown",
+      "sources": []
+    },
+    "minor_deprecation": {
+      "status": "unknown",
+      "depends_on": [
+        "stable_api",
+        "deprecation",
+        "minor_for_deprecation"
+      ]
+    },
+    "reset_patch_on_minor": {
+      "status": "yes",
+      "sources": [
+        "S9"
+      ]
+    },
+    "deprecation_zero_patch": {
+      "status": "unknown",
+      "depends_on": [
+        "minor_deprecation",
+        "reset_patch_on_minor"
+      ]
+    }
+  }
+}

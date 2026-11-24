@@ -1,0 +1,19 @@
+{
+  "model": "qwen3:4b",
+  "section": "semantic-versioning-specification-semver",
+  "max_output_tokens": 480,
+  "seed": 733,
+  "sources": {
+    "1.0.0": {
+      "url": "https://semver.org/spec/v1.0.0.html",
+      "sha256": "e66a2cc2717b3107c082cd36864d0bbf5471351faa3d712c36acd56fbc8ea07f"
+    },
+    "2.0.0": {
+      "url": "https://semver.org/spec/v2.0.0.html",
+      "sha256": "f9d4b8b1a5e9a0de6621dbbc70d69fdf05310b7a737509317b94a7bddfb9409e"
+    }
+  },
+  "fixture_sha256": "e6a48708ef92506a4ffcd0bd8ef4b194e36f5c02f91ee89f970ab55941170f68",
+  "script_sha256": "81d2cc7c813f4e4c129c339e83830415db628d803b0cdc6bc18fb820f250aed5",
+  "extraction_script_sha256": "c7d4159229c9875317ecdf9a778fc988b661b6b379601691e5d2a516c2a2ca00"
+}

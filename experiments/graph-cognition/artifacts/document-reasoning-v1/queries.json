@@ -1,0 +1,77 @@
+{
+  "api": {
+    "target": "declares_api",
+    "facts": {
+      "already_released": true
+    }
+  },
+  "add": {
+    "target": "addition_zero_patch",
+    "facts": {
+      "new_feature": true,
+      "already_released": true
+    }
+  },
+  "deprecate": {
+    "target": "deprecation_zero_patch",
+    "facts": {
+      "deprecation": true,
+      "already_released": true
+    }
+  },
+  "breaking": {
+    "target": "breaking_zero_both",
+    "facts": {
+      "already_released": true
+    }
+  },
+  "only_fix": {
+    "target": "case_patch_required",
+    "facts": {
+      "only_bugfix": true
+    }
+  },
+  "missing_major": {
+    "target": "case_immutable",
+    "facts": {
+      "major_zero": true
+    }
+  },
+  "zero_fix": {
+    "target": "case_patch_required",
+    "facts": {
+      "already_released": true
+    }
+  },
+  "replace": {
+    "target": "case_immutable",
+    "facts": {
+      "already_released": true
+    }
+  },
+  "add_after_release": {
+    "target": "safe_add_next_release",
+    "facts": {
+      "new_feature": true,
+      "already_released": true
+    }
+  },
+  "zero_already_released": {
+    "target": "case_zero_unstable",
+    "facts": {
+      "already_released": true
+    }
+  },
+  "build_precedence": {
+    "target": "ignore_build_metadata",
+    "facts": {
+      "major_zero": false
+    }
+  },
+  "ship_unknown": {
+    "target": "case_immutable",
+    "facts": {
+      "already_released": false
+    }
+  }
+}

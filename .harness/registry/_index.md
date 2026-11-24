@@ -1,3 +1,5 @@
+[2026-11-24 22:15] VERIFY experimental 0.4.131→0.4.132。SemVer 两版资料小试，自动抽取断言22/22；核对案例后图计算24/24，自然提问9/24，直接阅读15/24。真实版本切换和回执重放通过；增加经确认案例入口，问题解析仍待改进。117回归。 → ../../docs/testing/2026-11-24-graph-cognition-document-pilot.md
+
 [2026-11-24 21:49] DESIGN 用户将首个应用转向书籍或资料推理。提出短手册端到端切片与同模型阅读对照，复用已有图规则核对虚构案例的三种状态。真实导入、产品和训练均待验证。 → ../../docs/design/2026-11-24-graph-cognition-document-pilot.md
 
 [2026-11-24 21:06] RETRO 复盘神经式图计算历轮，提出先试用只读 Python 依赖升级检查，按探针回执积累证据和驱动神经旁路实验。实查 Torch，旧三包快照逐字节重放；本轮为方案与现有入口核验。 → decisions/retro-2026-11-24-graph-cognition-application-first.md

@@ -1,0 +1,81 @@
+{
+  "api": {
+    "status": "yes",
+    "sources": [
+      "S1"
+    ],
+    "missing": "null"
+  },
+  "add": {
+    "status": "yes",
+    "sources": [
+      "S7"
+    ],
+    "missing": "null"
+  },
+  "deprecate": {
+    "status": "yes",
+    "sources": [
+      "S7"
+    ],
+    "missing": "null"
+  },
+  "breaking": {
+    "status": "yes",
+    "sources": [
+      "S8"
+    ],
+    "missing": "The current version is 3.6.9, but the question does not specify whether the change is backward-incom"
+  },
+  "only_fix": {
+    "status": "no",
+    "sources": [
+      "S6"
+    ],
+    "missing": "The current version is 5.1.2, but the question does not specify whether the fix is backward-compatib"
+  },
+  "missing_major": {
+    "status": "unknown",
+    "sources": [],
+    "missing": "The current version was not provided, so the stable-release patch increment requirement cannot be"
+  },
+  "zero_fix": {
+    "status": "yes",
+    "sources": [
+      "S6"
+    ],
+    "missing": "The current version is 0.y.z (major version 0) and the change is a backward-compatible bug fix."
+  },
+  "replace": {
+    "status": "no",
+    "sources": [
+      "S3"
+    ],
+    "missing": "The artifact for version 4.1.1 has already been released."
+  },
+  "add_after_release": {
+    "status": "yes",
+    "sources": [
+      "S7",
+      "S3"
+    ],
+    "missing": "Version 1.4.7 has been released."
+  },
+  "zero_already_released": {
+    "status": "unknown",
+    "sources": [],
+    "missing": "Whether version 0.y.z is considered unstable after release"
+  },
+  "build_precedence": {
+    "status": "yes",
+    "sources": [
+      "S10"
+    ],
+    "missing": null
+  },
+  "ship_unknown": {
+    "status": "unknown",
+    "sources": [],
+    "missing": "Whether the version has been released"
+  }
+}

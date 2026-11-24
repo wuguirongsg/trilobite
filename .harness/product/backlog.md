@@ -888,6 +888,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-11-24] [VERIFY·experimental] 两版真实短规范的自动抽取图在人工核对案例下24/24，自动提问9/24，直接阅读15/24。模型漏掉版本和案例前提且有把未知填为否定。保留确认案例入口，下一批资料要单独验证自由提问的事实解析与纠错。见 `docs/testing/2026-11-24-graph-cognition-document-pilot.md`。
+
 - [2026-11-24] [VERIFY·experimental] 已知规则变更时重新学习 B 的前期及末尾均低于沿用旧参数，重置 Adam 收益不足 1 点。真实顶层包留出仍可复用完全相同的 pandas/NumPy 边，案例检索 8/8。继续寻找同边档位下由其他依赖链导致不同结局的真实组合，再评价图推理的增益。见 `docs/testing/2026-11-24-graph-cognition-online-revision.md`。
 
 - [2026-11-24] [VERIFY·experimental] 在线局部反馈更新提升合成新组合，逐反馈比每八条按顺序等步更新早期差异不足 0.3 点。规则再修订后前 32 条反馈的快照均值低于冻结组，B→A 撤销仍未达标。在线服务要另测真实反馈时延、恢复和语义检索/规则基线。见 `docs/testing/2026-11-24-graph-cognition-online-feedback.md`。
