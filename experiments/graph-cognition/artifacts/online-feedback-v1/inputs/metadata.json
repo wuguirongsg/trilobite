@@ -1,0 +1,117 @@
+{
+  "data_sha256": "60e1b55b0804ee03d16e06264be78e6318cbd925707bb9b68e3c9eee37b8509a",
+  "checkpoint_manifest": "47ac0a20cba37150e48ea1fa2634827d8c5f68c0c27331d2c670af2e57d60cb8",
+  "sources": {
+    "r_consistency_composition.py": "21a45d7f479a9edfca4eb82326ae27891cc3e56def9be8a37c8d1ff6d6d2ce49",
+    "r_retraction_trace.py": "536cb4b0e8485248289228284125e042be0fc08d5a11acf14b69a024490fced9",
+    "attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "evidence_run.py": "6625fb98190f70a5c94b418b59580c689426728c35655db5b25ebeed30ac957c",
+    "retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b",
+    "diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "r_allocation.py": "fdd580a04a228770967779ed1b61d21aa6bbe4ab7e08856568e95db3658496b5",
+    "retention_run.py": "8cbc1816a4a665d4c066e7280e20693f0e755759c01c6e43c47633e007c2e893",
+    "continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2",
+    "r_trace_supervision.py": "366eadc181602d8e17e28f438d819b41ed73c0918fabc401c30989302b4ffff4",
+    "online_feedback.py": "81e29d014f271a58e7c1123fd90e0ae00d3e962abe6b082286d37ab07d49165d"
+  },
+  "rules_b": [
+    [
+      0,
+      2,
+      3,
+      1
+    ],
+    [
+      0,
+      3,
+      2,
+      1
+    ]
+  ],
+  "feedback_lag_queries": 2,
+  "delayed_block": 8,
+  "checkpoints": [
+    0,
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    28,
+    32,
+    48,
+    72,
+    96
+  ],
+  "torch": "2.5.1",
+  "coverage": [
+    {
+      "groups": {
+        "feedback": {
+          "rule_changed": [
+            57,
+            39,
+            57
+          ],
+          "withdraw_changed": 20
+        },
+        "AB": {
+          "rule_changed": [
+            38,
+            26,
+            38
+          ],
+          "withdraw_changed": 13
+        },
+        "BA": {
+          "rule_changed": [
+            35,
+            25,
+            35
+          ],
+          "withdraw_changed": 12
+        }
+      },
+      "feedback_rule_changed": 53
+    },
+    {
+      "groups": {
+        "feedback": {
+          "rule_changed": [
+            54,
+            34,
+            54
+          ],
+          "withdraw_changed": 29
+        },
+        "AB": {
+          "rule_changed": [
+            35,
+            21,
+            35
+          ],
+          "withdraw_changed": 16
+        },
+        "BA": {
+          "rule_changed": [
+            33,
+            16,
+            33
+          ],
+          "withdraw_changed": 17
+        }
+      },
+      "feedback_rule_changed": 51
+    }
+  ],
+  "gates": {
+    "early_vs_delayed_pp": 2,
+    "final_vs_memory_pp": 3,
+    "positive_seeds_per_order": 4,
+    "withdraw_mean": 0.8,
+    "withdraw_min": 0.7,
+    "old_regression_limit_pp": 5
+  }
+}

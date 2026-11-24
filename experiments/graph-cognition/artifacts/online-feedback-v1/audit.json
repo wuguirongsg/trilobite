@@ -1,0 +1,18 @@
+{
+  "independent_replay": {
+    "B_first-0/results.json.gz": "1109ad395d384a9e8f63dfb3f47bfb816129d5afd6254ab90c196c0b5e021cfe",
+    "B_first-0/memory.jsonl": "3f620c8ffb08f6f4a29f3dac9416e6be940be847cb80aef5c7a01eab9d32f632",
+    "B_first-0/immediate.jsonl": "579798e9e393f439e581c94abacaad3dfb961cd2d592a177218af65ddfc3bdc4",
+    "B_first-0/delayed.jsonl": "dbd39a67605e3e307aa6da0a3eddb2af26d132f45dd904f5cc6f36bc95162b14",
+    "B_last-0/results.json.gz": "68f87f226495d8d25c098991d0b09ab7c9f154c4659fc54091f20c8d8a1d13a2",
+    "B_last-0/memory.jsonl": "7bd825b2046aa4fa8c6cf20a1a094e142d74a1d4c9a0cc109600d7ecfcfcec4c",
+    "B_last-0/immediate.jsonl": "d375a7c716c832b83cd1073d0c6d220f9d5b11beb9e96587210dc43557945b6c",
+    "B_last-0/delayed.jsonl": "a7918a61badb567fd1e5d476887b578a87124834bf20892804a1d385a4eed45c"
+  },
+  "rejected_receipt_mutations": [
+    "premature-feedback",
+    "duplicate-update"
+  ],
+  "graph_regr_tests": 117,
+  "protocol_commit": "e6aeb22b"
+}

@@ -1,0 +1,14 @@
+{
+  "memory": {
+    "prediction_median_ms": 4.4771875,
+    "update_median_ms": null
+  },
+  "immediate": {
+    "prediction_median_ms": 4.8871875,
+    "update_median_ms": 13.3569375
+  },
+  "delayed": {
+    "prediction_median_ms": 4.4770415,
+    "update_median_ms": 13.1117915
+  }
+}
