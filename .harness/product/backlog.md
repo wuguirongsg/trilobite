@@ -884,6 +884,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-11-24] [VERIFY·experimental] 已知规则变更时重新学习 B 的前期及末尾均低于沿用旧参数，重置 Adam 收益不足 1 点。真实顶层包留出仍可复用完全相同的 pandas/NumPy 边，案例检索 8/8。继续寻找同边档位下由其他依赖链导致不同结局的真实组合，再评价图推理的增益。见 `docs/testing/2026-11-24-graph-cognition-online-revision.md`。
+
 - [2026-11-24] [VERIFY·experimental] 在线局部反馈更新提升合成新组合，逐反馈比每八条按顺序等步更新早期差异不足 0.3 点。规则再修订后前 32 条反馈的快照均值低于冻结组，B→A 撤销仍未达标。在线服务要另测真实反馈时延、恢复和语义检索/规则基线。见 `docs/testing/2026-11-24-graph-cognition-online-feedback.md`。
 
 - [2026-11-23] [VERIFY·experimental] 变化证据路径上的节点分类监督对 B→A 撤销几乎无独立增益，且六题低于同档只训答案。普通节点对照与变化节点约54%重叠，等量监督下须同时报告重叠、恢复、联合敏感和最差种子。完整R与E未通过，详见 `docs/testing/2026-11-23-graph-cognition-r-trace-supervision.md`。

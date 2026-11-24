@@ -1,0 +1,70 @@
+{
+  "data_sha256": "8a8e1ab0d2beb75df261e5f3900cbe2cfa02428d394b4691eebac8882a5f5826",
+  "sources": {
+    "attention_models.py": "78637cdb528c475c50abafeca60acc0f766a9e28ad9c196f60d9ba3c01553cf3",
+    "continual_models.py": "22f7f025ea6eaa595aabaab5f7b00cab8f2501debc96307b7c4fd3de0d46afb2",
+    "deep_message_trace.py": "0ac23db6e8fbaa8e48b4fc7affeb1cb94c816ee08013a7ee631086a67acf5005",
+    "diagnostic_run.py": "f5eea19308fef1f1f978e90867bf0df54220636e6f947354a4e11927faec1ee0",
+    "diagnostic_worlds.py": "bb74c834e3f02a0c1d8076d36791b449ed5460a827b6881ab7f1900965c66ccd",
+    "evidence_run.py": "6625fb98190f70a5c94b418b59580c689426728c35655db5b25ebeed30ac957c",
+    "evidence_worlds.py": "8c95693fd9ae074afc13514071fcbbfd70173021ba6fc14b3c00dfe526f3f3bd",
+    "online_feedback.py": "81e29d014f271a58e7c1123fd90e0ae00d3e962abe6b082286d37ab07d49165d",
+    "online_revision.py": "9111e88cd3b99b92b4d00a7934b013db7951f2a9badc8803d1203f55c7b182bf",
+    "r_allocation.py": "fdd580a04a228770967779ed1b61d21aa6bbe4ab7e08856568e95db3658496b5",
+    "r_consistency_composition.py": "21a45d7f479a9edfca4eb82326ae27891cc3e56def9be8a37c8d1ff6d6d2ce49",
+    "r_retraction_trace.py": "536cb4b0e8485248289228284125e042be0fc08d5a11acf14b69a024490fced9",
+    "r_trace_supervision.py": "366eadc181602d8e17e28f438d819b41ed73c0918fabc401c30989302b4ffff4",
+    "retention_run.py": "8cbc1816a4a665d4c066e7280e20693f0e755759c01c6e43c47633e007c2e893",
+    "retention_worlds.py": "3cd84abc5ac82f4d6e47d3f329c40d8d1d9d875b9962f903431f70b3983dc61b"
+  },
+  "rules": [
+    [
+      0,
+      3,
+      3,
+      2
+    ],
+    [
+      0,
+      2,
+      1,
+      1
+    ]
+  ],
+  "coverage": [
+    {
+      "feedback": {
+        "changed_rule_queries": 134,
+        "changed_withdrawals": 29
+      },
+      "AB": {
+        "changed_rule_queries": 88,
+        "changed_withdrawals": 19
+      },
+      "BA": {
+        "changed_rule_queries": 87,
+        "changed_withdrawals": 15
+      }
+    },
+    {
+      "feedback": {
+        "changed_rule_queries": 160,
+        "changed_withdrawals": 20
+      },
+      "AB": {
+        "changed_rule_queries": 128,
+        "changed_withdrawals": 13
+      },
+      "BA": {
+        "changed_rule_queries": 96,
+        "changed_withdrawals": 13
+      }
+    }
+  ],
+  "torch": "2.5.1",
+  "early_gain_pp": 3,
+  "early_positive_seeds": 4,
+  "allowed_final_drop_pp": 2,
+  "withdraw_mean": 0.8,
+  "withdraw_min": 0.7
+}
