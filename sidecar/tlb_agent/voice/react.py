@@ -60,6 +60,51 @@ TOOL_PROMPT = """你是小T，正在实时语音对话。用用户本轮语言�
 用结构化工具调用，不朗读参数、内部思考、Markdown或长链接。只按实际回执说完成；加载工具不代表授权，执行按用户意图及应用规则。失败、超时、取消、截断和无匹配分开说明。已有回执先查状态，提交未知不重发。旧证据按引用回读，范围改变后重新核对。
 连续讲解用speak_text，页面确认打开后才讲，实际播完才推进。插话后以用户当前要求为准，播放失败先停。语音中断不撤销已提交的导航或B任务。长步骤可短报真实进度，运行时已有播报则不重复。"""
 
+def _proactive_system_note(thread_id: str, limit: int = 6) -> str:
+    """主动开口要说什么（REQ-292）。
+
+    用户这轮没说话，靠本轮消息推不出该说什么，所以把最近几轮真实对话直接给它；
+    当前段没有内容时退到最近一次别的段。不用 ``previous()``——那条会切换活跃段，
+    只是取素材不该改掉用户的会话归属。
+    """
+
+    def usable(turns):
+        # 旧实现把主动开口的长提示存成了用户发言：那是提示词的自我引用，喂回去
+        # 只会让模型越说越像在答题，不能当对话素材。
+        return [turn for turn in turns
+                if str(turn.content or "").strip()
+                and not str(turn.content).startswith(("（这是系统提示", "（主动开口）"))]
+
+    lines: list[str] = []
+    try:
+        from tlb_agent.core.paths import data_root
+
+        from .threads import VoiceThreadStore
+
+        store = VoiceThreadStore(data_root())
+        turns = usable(store.turns(thread_id)) if thread_id else []
+        if not turns:
+            for summary in store.list_threads(limit=6):
+                if summary.thread_id == thread_id:
+                    continue
+                turns = usable(store.turns(summary.thread_id))
+                if turns:
+                    break
+        for turn in turns[-limit:]:
+            text = (turn.content or "").strip().replace("\n", " ")
+            if text:
+                lines.append(f"{'用户' if turn.role == 'user' else '你'}：{text[:120]}")
+    except Exception:  # noqa: BLE001 - 取不到历史不影响开口
+        lines = []
+    block = ("【你们最近聊过的内容】\n" + "\n".join(lines) + "\n\n") if lines else ""
+    return block + (
+        "【本轮是主动开口】用户这会儿没说话，只是安静了一会儿，不是提问。"
+        "就当闲聊里的一小段沉默：顺着上面最近聊的事自然接一句，或问一句之前没说完的事要不要接着弄；"
+        "上面没有任何历史时，简单介绍一下你自己。"
+        "只用一两句话，像平时说话，不要问「你怎么了」「你还在吗」，不说「我在」这类空话，也不要提这段说明。"
+    )
+
+
 def _history_block() -> str:
     """语音只注入全局历史概览：语音会话没有默认项目，预算 300 字符。"""
     try:
@@ -256,6 +301,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     history = await asyncio.to_thread(_history_block)
     if history:
         system += "\n\n" + history
+    if getattr(req, "proactive", False):
+        # 主动开口放在最后拼：它每轮都可能变，不能挡住前面的前缀缓存。
+        system += "\n\n" + await asyncio.to_thread(_proactive_system_note, req.thread_id or "")
     messages[0] = SystemMessage(content=system)
     user_messages = [str(message.content or "")[:1500] for message in messages
                      if getattr(message, "type", "") == "human"]

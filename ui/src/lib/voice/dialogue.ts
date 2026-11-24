@@ -434,7 +434,7 @@ export class VoiceDialogue {
     return [...turns.slice(0, -1), { ...last, attachments: wire }];
   }
 
-  async reply(text: string, notificationId?: string, continuation = false, attachments: readonly VoiceAttachment[] = [], systemNote?: string) {
+  async reply(text: string, notificationId?: string, continuation = false, attachments: readonly VoiceAttachment[] = [], proactive = false) {
     if (this.stopped || (!text.trim() && !notificationId)) return;
     this.lastActivity = Date.now();
     this.interrupt();
@@ -465,17 +465,12 @@ export class VoiceDialogue {
       await this.cancellation;
       if (!current()) return;
       stage = "request";
-      // 主动开口的完整指令只进请求、不进历史：历史里那条是短标记，
-      // 否则每次主动都会把两百字提示累积进上下文。
-      const outgoing = notificationId
-        ? [{ role: "user" as const, content: "播报B的公开进展" }]
-        : this.turnsWithAttachments(attachments);
-      const wireMessages = systemNote && !notificationId && outgoing.length > 0
-        ? [...outgoing.slice(0, -1), { ...outgoing[outgoing.length - 1], content: systemNote }]
-        : outgoing;
       const response = await voiceFetch(this.connection, "/dialogue", {
         ...requestIdentity(this.connection, turn.id),
-        messages: wireMessages,
+        messages: notificationId
+          ? [{ role: "user", content: "播报B的公开进展" }]
+          : this.turnsWithAttachments(attachments),
+        ...(proactive ? { proactive: true } : {}),
         ...(notificationId ? { notification_id: notificationId } : {}),
         ...(this.threadId ? { thread_id: this.threadId } : {}),
         ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: turn.revision } : {}),
@@ -655,8 +650,15 @@ export class VoiceDialogue {
    * 走对话通道而不是播报通道：播报（announceText）在实时语音进行中会被直接拒绝，
    * 而这里恰恰就是实时语音会话期间。历史里只留一条短标记，完整指令随请求发送。
    */
-  async replyProactive(instruction: string): Promise<void> {
-    await this.reply("（主动开口）", undefined, false, [], instruction);
+  /**
+   * 主动开口（REQ-292）。
+   *
+   * 用户轮只放一个省略号，真正的意图走 proactive 字段：塞长提示会被后端当成
+   * 用户发言落库，下次回到这段历史就显示一条用户没说过的话，模型也会把它当成
+   * 「回答一条消息」。该说什么由后端结合最近几轮真实对话决定。
+   */
+  async replyProactive(): Promise<void> {
+    await this.reply("……", undefined, false, [], true);
   }
 
   async decideAuth(authId: string, approved: boolean): Promise<void> {

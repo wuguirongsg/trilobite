@@ -76,8 +76,8 @@ describe("window-owned voice session", () => {
       await waitFor(() => expect(result.current.state).toBe("listening"));
       act(() => { vi.advanceTimersByTime(10_500); });
       expect(dialogues[0].replyProactive).toHaveBeenCalledOnce();
-      // 新会话没有上文：指令要求自我介绍，而不是凭空编一段历史。
-      expect(dialogues[0].replyProactive.mock.calls[0][0]).toContain("自我介绍");
+      // 前端不再拼提示词：主动开口不带任何参数，说什么由后端按最近对话决定。
+      expect(dialogues[0].replyProactive.mock.calls[0]).toEqual([]);
       // 主动开口只有助手那一条，用户气泡里不能凭空多出一句。
       expect(result.current.messages.some((message) => message.role === "user")).toBe(false);
     } finally {

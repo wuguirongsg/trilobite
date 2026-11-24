@@ -10,7 +10,7 @@ import { isReplyGateEnabled } from "../../lib/voice/addresseeSettings";
 import { INCOMPLETE_DEFER_MS, INCOMPLETE_TAIL_WAIT_MS, looksIncomplete } from "../../lib/voice/incomplete";
 import { isVoiceSessionActive, reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 import { mergeResultRefs, openVoiceResult, type VoiceResultRef } from "../../lib/voice/results";
-import { inQuietHours, proactiveDelay, proactiveInstruction } from "./companionProactive";
+import { inQuietHours, proactiveDelay } from "./companionProactive";
 import { useT } from "../../i18n";
 
 /** 接话判定结果（REQ-195），挂在用户那条消息上，界面据此标出「旁听 / 对你说」。 */
@@ -127,9 +127,6 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const userClosed = useRef(false);
   /** 本段会话已经主动开口几次（REQ-292）；用户一说话就归零。 */
   const proactiveAttempt = useRef(0);
-  /** 主动开口要带最近几轮内容：渲染用的 messages 是状态值，回调里读不到最新的。 */
-  const messagesRef = useRef<CompanionVoiceMessage[]>([]);
-  messagesRef.current = messages;
   /**
    * 当前有几个系统文件面板开着（REQ-COMP-ATTACH）。打开期间「窗口不可见」不算用户离开：
    * macOS 的 NSOpenPanel 一盖上来，WebView 就把自己报成 hidden。
@@ -572,7 +569,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const touch = useCallback(() => setLastActivityAt(Date.now()), []);
 
   /**
-   * 主动开口（REQ-292）：把一段系统指令送进对话通道，回答按正常轮次播放。
+   * 主动开口（REQ-292）：让后端接着说一句，回答按正常轮次播放。
    *
    * 走 replyProactive 而不是另接一条播报链路：TTS、打断与播放态基线都只有一套，
    * 分叉出去就会出现「机器人说话时把自己当用户语音」的老问题；顺带也保证了
@@ -584,12 +581,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     const attempt = proactiveAttempt.current;
     if (proactiveDelay(attempt) === null) return;
     proactiveAttempt.current = attempt + 1;
-    const recent = messagesRef.current
-      .filter((message) => message.text.trim())
-      .slice(-4)
-      .map((message) => ({ role: message.role, text: message.text }));
-    const english = typeof document !== "undefined" && document.documentElement.lang.startsWith("en");
-    void dialogue.replyProactive(proactiveInstruction({ attempt, recent, english })).catch(() => {
+    // 说什么是后端的事：这里只告诉它「用户这轮没说话」，素材由后端取最近几轮
+    // 真实对话。前端拼提示词会变成一条用户消息，也让回答变成「回一条指令」。
+    void dialogue.replyProactive().catch(() => {
       // 主动开口失败不弹错误：用户没请求过这一句，界面回到聆听态即可。
       console.debug("[voice] proactive_failed");
     });

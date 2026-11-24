@@ -113,6 +113,10 @@ class DialogueRequest(VoiceRequest):
     # 会话段（REQ-196）：由 /thread/resume 给出。缺省时后端自己解析一段，
     # 保证老客户端也能把轮次落到某个段里，而不是散成无主记录。
     thread_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # 主动开口（REQ-292）：用户这轮没有新发言，是机器人自己接话。它不能落成
+    # 用户轮，否则下次回到这段历史时会显示一条用户没说过的话；模型也据此
+    # 走「自然接一句」而不是「回答一条消息」。
+    proactive: bool = False
 
     @model_validator(mode="after")
     def session_and_revision(self):

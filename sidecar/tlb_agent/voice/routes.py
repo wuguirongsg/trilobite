@@ -32,6 +32,13 @@ router = APIRouter(prefix="/voice")
 # Transport liveness only: never speech, playback completion, or task progress.
 DIALOGUE_HEARTBEAT_SECONDS = 2.0
 
+# 旧实现把「主动开口」的长提示当成用户发言落了库（REQ-292 修正前）。那不是用户
+# 说过的话，回到历史里只会显示成一条看不懂的气泡，恢复与详情都跳过它。
+def _is_prompt_leak(turn) -> bool:
+    from .threads import is_prompt_leak
+
+    return is_prompt_leak(turn.role, turn.content)
+
 
 def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "",
                          tools: list[dict] | None = None) -> None:
@@ -83,7 +90,8 @@ def thread_view_payload(view) -> dict:
     return {
         "thread_id": view.thread_id,
         "resumed": view.resumed,
-        "recent": [{"role": turn.role, "content": turn.content} for turn in view.recent],
+        "recent": [{"role": turn.role, "content": turn.content} for turn in view.recent
+                   if not _is_prompt_leak(turn)],
         "has_previous": view.has_previous,
     }
 
@@ -255,7 +263,7 @@ async def thread_detail(req: ThreadDetailRequest):
     return {"thread_id": req.thread_id, "turns": [
         {"role": turn.role, "content": turn.content, "created_at": turn.created_at,
          "tools": list(turn.tools), "turn_id": turn.turn_id, "results": list(turn.results)}
-        for turn in turns
+        for turn in turns if not _is_prompt_leak(turn)
     ]}
 
 
@@ -450,7 +458,12 @@ async def dialogue(req: DialogueRequest):
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
     thread_id, carry_over = resolve_thread(req)
-    record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
+    if getattr(req, "proactive", False):
+        # 主动开口不是用户发言（REQ-292）：不落用户轮，否则下次进历史会显示成
+        # 一条用户没说过的话。thread_id 回写给下游，它要靠这段历史决定说什么。
+        req = req.model_copy(update={"thread_id": thread_id}) if thread_id else req
+    else:
+        record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
 
     def current():
         if req.session_id:

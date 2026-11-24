@@ -24,6 +24,14 @@ IDLE_SECONDS = 1800.0
 MAX_TURNS = 60
 # 恢复时带回的最近轮次：够接住话头，又不把首字延迟拖长。
 RECENT_TURNS = 6
+
+# 旧版本把「主动开口」的长提示当成用户发言存过（REQ-292 修正前）。那不是用户
+# 说过的话：历史列表的标题、恢复的最近几轮、历史详情都不该拿它当内容。
+_PROMPT_LEAK_PREFIXES = ("（这是系统提示", "（主动开口）")
+
+
+def is_prompt_leak(role: str, text: str) -> bool:
+    return role == "user" and str(text or "").startswith(_PROMPT_LEAK_PREFIXES)
 # 交接摘要预算（字符）：core 记忆占 700，语音 prompt 还要放当前轮，
 # 400 是「交代清楚在聊什么、说到哪」而不挤占当前问题的量级。
 CARRY_OVER_CHARS = 400
@@ -245,7 +253,10 @@ class VoiceThreadStore:
             turns = grouped.get(entry["id"]) or []
             if not turns:
                 continue  # 没有轮次的段是「打开就关」的残留，不该出现在历史里
-            opening = next((turn.content for turn in turns if turn.role == "user"), turns[0].content)
+            opening = next((turn.content for turn in turns
+                            if turn.role == "user" and not is_prompt_leak(turn.role, turn.content)),
+                           next((turn.content for turn in turns
+                                 if not is_prompt_leak(turn.role, turn.content)), ""))
             collected.append(
                 ThreadSummary(
                     thread_id=entry["id"],
