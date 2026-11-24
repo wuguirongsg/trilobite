@@ -1,3 +1,5 @@
+[2026-11-24 21:49] DESIGN 用户将首个应用转向书籍或资料推理。提出短手册端到端切片与同模型阅读对照，复用已有图规则核对虚构案例的三种状态。真实导入、产品和训练均待验证。 → ../../docs/design/2026-11-24-graph-cognition-document-pilot.md
+
 [2026-11-24 21:06] RETRO 复盘神经式图计算历轮，提出先试用只读 Python 依赖升级检查，按探针回执积累证据和驱动神经旁路实验。实查 Torch，旧三包快照逐字节重放；本轮为方案与现有入口核验。 → decisions/retro-2026-11-24-graph-cognition-application-first.md
 
 [2026-11-24 20:55] VERIFY experimental 0.4.130→0.4.131。图规则修订双顺序三组，重置优化器早期+0.78/+0.70点，从先前起点分支低2.93/3.71点；B→A撤销新族过线而整体仍不足。seaborn/xarray真实8格全部声明通过、两格运行失败，精确检索8/8，小图均值6.4/8。双顺序复跑和8格探针复跑一致，117回归，R/E未验收。 → ../../docs/testing/2026-11-24-graph-cognition-online-revision.md
