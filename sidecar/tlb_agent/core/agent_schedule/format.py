@@ -109,6 +109,7 @@ def serialize_schedule(schedule: dict, runs: list[dict] | None = None) -> dict:
             "announce_text", "instant", "execution_reason", "interpretation", "not_before", "not_after",
             "trigger_policy", "recurrence", "tz", "autonomy", "allowed_actions",
             "status", "next_fire_at", "run_count", "enabled", "conversation_id",
+            "retryable", "retry_reason", "retry_max",
         )
     }
     data["human_readable"] = human_readable(schedule)
@@ -140,6 +141,7 @@ def _serialize_run(run: dict) -> dict:
         "finished_at": run.get("finished_at"),
         "status": run.get("status"),
         "outcome": run.get("outcome"),
+        "attempt": int(run.get("attempt") or 1),
         "summary": (run.get("summary") or "")[:300],
         "mode": detail.get("mode"),
         "tool_count": detail.get("tool_count") or len(calls),

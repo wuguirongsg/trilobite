@@ -51,6 +51,9 @@ class ScheduleCreateBody(BaseModel):
     tz: str = ""
     autonomy: str = "ask"
     allowed_actions: list[str] = Field(default_factory=list)
+    retryable: bool = False
+    retry_reason: str | None = None
+    retry_max: int = 2
     project_id: str | None = None
 
 
@@ -73,6 +76,9 @@ class SchedulePatchBody(BaseModel):
     tz: str | None = None
     autonomy: str | None = None
     allowed_actions: list[str] | None = None
+    retryable: bool | None = None
+    retry_reason: str | None = None
+    retry_max: int | None = None
 
 
 class EnabledBody(BaseModel):
@@ -152,12 +158,27 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
         serialize_schedule(schedule, store.list_runs(schedule["id"], limit=1))
         for schedule in store.list_history(limit=30)
     ]
+    recent_runs = [
+        {
+            "run_id": run["run_id"],
+            "schedule_id": run["schedule_id"],
+            "schedule_title": run.get("schedule_title") or "",
+            "planned_at": run.get("planned_at"),
+            "finished_at": run.get("finished_at"),
+            "status": run.get("status"),
+            "outcome": run.get("outcome"),
+            "attempt": int(run.get("attempt") or 1),
+            "summary": run.get("summary") or "",
+        }
+        for run in store.list_all_runs(limit=40)
+    ]
     return {
         "ok": True,
         "enabled": bool(store.get_flag("enabled", True)),
         "status": runtime.liveness(),
         "schedules": payload,
         "history": history,
+        "recent_runs": recent_runs,
         "stats": {"today": today, "blocked": blocked, "missed": missed, "total": len(payload)},
     }
 
@@ -219,6 +240,9 @@ def schedule_create(body: ScheduleCreateBody,
             tz=tz,
             autonomy=body.autonomy,
             allowed_actions=body.allowed_actions,
+            retryable=body.retryable,
+            retry_reason=body.retry_reason,
+            retry_max=body.retry_max,
         )
         return store.create(fields=fields, project_id=body.project_id)
 
@@ -241,7 +265,8 @@ def schedule_update(schedule_id: str, body: SchedulePatchBody,
         patch: dict = {}
         for key in ("title", "intent_text", "action_kind", "script_body", "script_lang",
                     "announce_text", "instant", "execution_reason", "interpretation", "trigger_policy",
-                    "recurrence", "autonomy", "allowed_actions"):
+                    "recurrence", "autonomy", "allowed_actions",
+                    "retryable", "retry_reason", "retry_max"):
             value = getattr(body, key)
             if value is not None:
                 patch[key] = value

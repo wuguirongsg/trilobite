@@ -14,11 +14,25 @@ export interface ScheduleRun {
   finished_at?: number | null;
   status: string;
   outcome?: string | null;
+  attempt?: number;
   summary?: string | null;
   /** prompt | script | instant，来自运行记录 detail。 */
   mode?: string | null;
   tool_count?: number;
   tool_calls?: ScheduleToolCall[];
+}
+
+/** 跨日程的执行流水（「已结束」下段），带来源日程标题。 */
+export interface ScheduleRunLog {
+  run_id: string;
+  schedule_id: string;
+  schedule_title: string;
+  planned_at: number;
+  finished_at?: number | null;
+  status: string;
+  outcome?: string | null;
+  attempt: number;
+  summary: string;
 }
 
 export interface ScheduleItem {
@@ -43,6 +57,9 @@ export interface ScheduleItem {
   status: "active" | "paused" | "done" | "missed" | string;
   next_fire_at: number | null;
   run_count: number;
+  retryable: boolean;
+  retry_reason: string | null;
+  retry_max: number;
   conversation_id: string | null;
   human_readable: string;
   next_fire_local: string | null;
@@ -65,6 +82,8 @@ export interface ScheduleOverview {
   status: ScheduleStatus;
   schedules: ScheduleItem[];
   history: ScheduleItem[];
+  /** 跨日程执行流水：循环任务的每次运行都在这，归档日程看不到的那些失败。 */
+  recent_runs: ScheduleRunLog[];
   stats: { today: number; blocked: number; missed: number; total: number };
 }
 

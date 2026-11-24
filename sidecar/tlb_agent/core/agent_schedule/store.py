@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS agent_schedules (
     last_run_at REAL,
     run_count INTEGER NOT NULL DEFAULT 0,
     enabled INTEGER NOT NULL DEFAULT 1,
+    retryable INTEGER NOT NULL DEFAULT 0,
+    retry_reason TEXT,
+    retry_max INTEGER NOT NULL DEFAULT 2,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -149,6 +152,9 @@ class AgentScheduleStore:
             "instant": "INTEGER NOT NULL DEFAULT 0",
             "execution_reason": "TEXT",
             "interpretation": "TEXT",
+            "retryable": "INTEGER NOT NULL DEFAULT 0",
+            "retry_reason": "TEXT",
+            "retry_max": "INTEGER NOT NULL DEFAULT 2",
         }
         for name, ddl in additions.items():
             if name not in sched_cols:
@@ -196,6 +202,9 @@ class AgentScheduleStore:
         instant: bool = False,
         execution_reason: str | None = None,
         interpretation: str | None = None,
+        retryable: bool = False,
+        retry_reason: str | None = None,
+        retry_max: int = 2,
     ) -> dict[str, Any]:
         title = (title or "").strip()
         if not title:
@@ -289,6 +298,9 @@ class AgentScheduleStore:
             "instant": instant,
             "execution_reason": execution_reason,
             "interpretation": interpretation,
+            "retryable": bool(retryable),
+            "retry_reason": retry_reason,
+            "retry_max": max(0, min(int(retry_max or 0), 5)),
             "not_before": not_before,
             "not_after": not_after,
             "trigger_policy": trigger_policy,
@@ -314,8 +326,9 @@ class AgentScheduleStore:
                     interpretation,
                     not_before, not_after, trigger_policy, recurrence_json, tz,
                     autonomy, allowed_actions_json, status, next_fire_at,
-                    run_count, enabled, created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active', ?, 0, 1, ?, ?)
+                    run_count, enabled, retryable, retry_reason, retry_max,
+                    created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active', ?, 0, 1, ?, ?, ?, ?, ?)
                 """,
                 (
                     schedule_id, fields["title"], fields["intent_text"],
@@ -326,7 +339,9 @@ class AgentScheduleStore:
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
-                    next_fire, now, now,
+                    next_fire,
+                    1 if fields["retryable"] else 0, fields["retry_reason"], fields["retry_max"],
+                    now, now,
                 ),
             )
             self._event(conn, schedule_id, "created", {
@@ -359,6 +374,9 @@ class AgentScheduleStore:
             "tz": patch.get("tz", current["tz"]),
             "autonomy": patch.get("autonomy", current["autonomy"]),
             "allowed_actions": patch.get("allowed_actions", current["allowed_actions"]),
+            "retryable": patch.get("retryable", current.get("retryable") or False),
+            "retry_reason": patch.get("retry_reason", current.get("retry_reason")),
+            "retry_max": patch.get("retry_max", current.get("retry_max") or 2),
         }
         fields = self.normalize(**merged)
         now = _now()
@@ -371,7 +389,8 @@ class AgentScheduleStore:
                     interpretation=?,
                     not_before=?, not_after=?,
                     trigger_policy=?, recurrence_json=?, tz=?, autonomy=?,
-                    allowed_actions_json=?, next_fire_at=?, updated_at=?
+                    allowed_actions_json=?, retryable=?, retry_reason=?, retry_max=?,
+                    next_fire_at=?, updated_at=?
                 WHERE id=?
                 """,
                 (
@@ -382,6 +401,7 @@ class AgentScheduleStore:
                     fields["not_before"], fields["not_after"], fields["trigger_policy"],
                     _dumps(fields["recurrence"]) if fields["recurrence"] else None,
                     fields["tz"], fields["autonomy"], _dumps(fields["allowed_actions"]),
+                    1 if fields["retryable"] else 0, fields["retry_reason"], fields["retry_max"],
                     fields["not_before"] if current["status"] != "done" else current["next_fire_at"],
                     now, schedule_id,
                 ),
@@ -428,6 +448,8 @@ class AgentScheduleStore:
         data["enabled"] = bool(data.get("enabled", 1))
         data["instant"] = bool(data.get("instant", 0))
         data["script_lang"] = data.get("script_lang") or "python"
+        data["retryable"] = bool(data.get("retryable", 0))
+        data["retry_max"] = int(data.get("retry_max") or 0)
         return data
 
     def get(self, schedule_id: str) -> dict[str, Any] | None:
@@ -504,7 +526,8 @@ class AgentScheduleStore:
             return "once"
         return str(int(planned_at // 60 * 60))
 
-    def claim(self, schedule: dict[str, Any], planned_at: float) -> dict[str, Any] | None:
+    def claim(self, schedule: dict[str, Any], planned_at: float,
+              *, attempt: int = 1) -> dict[str, Any] | None:
         """认领一次执行；已被认领过则返回 None。"""
         key = self.occurrence_key(schedule, planned_at)
         run_id = f"run_{uuid.uuid4().hex}"
@@ -512,10 +535,10 @@ class AgentScheduleStore:
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO agent_schedule_runs
-                    (run_id, schedule_id, occurrence_key, planned_at, status)
-                VALUES (?,?,?,?, 'queued')
+                    (run_id, schedule_id, occurrence_key, planned_at, status, attempt)
+                VALUES (?,?,?,?, 'queued', ?)
                 """,
-                (run_id, schedule["id"], key, planned_at),
+                (run_id, schedule["id"], key, planned_at, max(1, int(attempt))),
             )
             claimed = cur.rowcount == 1
             if not claimed:
@@ -632,6 +655,33 @@ class AgentScheduleStore:
                 (schedule_id, max(1, min(limit, 100))),
             ).fetchall()
         return [self._row_to_run(r) for r in rows]
+
+    def list_all_runs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        """跨日程的执行记录，用于「已结束」里的运行流水。
+
+        与 list_history 分开：那边是日程终态（一次性任务跑完归档），
+        这边是每一次实际执行的流水——循环日程永远不进归档，但它的失败
+        必须能被看见，否则用户只能从卡片上那句摘要猜发生了什么。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*, s.title AS schedule_title
+                FROM agent_schedule_runs r
+                LEFT JOIN agent_schedules s ON s.id = r.schedule_id
+                WHERE r.status NOT IN ('queued', 'running')
+                ORDER BY COALESCE(r.finished_at, r.planned_at) DESC LIMIT ?
+                """,
+                (max(1, min(limit, 200)),),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            data = dict(row)
+            title = data.pop("schedule_title", None)
+            run = self._row_to_run(row)
+            run["schedule_title"] = title or ""
+            out.append(run)
+        return out
 
     def has_running(self, schedule_id: str) -> bool:
         with self._connect() as conn:

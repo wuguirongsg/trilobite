@@ -127,8 +127,14 @@ class AgentScheduleRuntime:
     def start(self) -> None:
         if self._task is not None and not self._task.done():
             return
-        self._recover_stale()
+        retries = self._recover_stale()
         self._task = asyncio.create_task(self._loop(), name="agent-schedule-loop")
+        for schedule, run, planned in retries:
+            task = asyncio.create_task(
+                self._dispatch(schedule, run, planned, advance=False),
+                name=f"agent-schedule-retry-{run['run_id']}",
+            )
+            self.track(schedule["id"], task)
 
     async def stop(self) -> None:
         task, self._task = self._task, None
@@ -171,26 +177,48 @@ class AgentScheduleRuntime:
 
     # ---------- 启动恢复 ----------
 
-    def _recover_stale(self) -> None:
-        """上次进程退出时残留的 queued/running：标失败并推进，避免卡死同一 occurrence。"""
+    def _recover_stale(self) -> list[tuple[dict[str, Any], dict[str, Any], float]]:
+        """上次进程退出时残留的 queued/running：标失败并推进，避免卡死同一 occurrence。
+
+        标记完再看这条日程要不要补跑。被进程退出切断是唯一「任务压根没做完」的
+        失败，也只有这种值得重启后立刻重来一次；执行内部报错的重试留给任务本身。
+        """
         try:
             stale = self.store.stale_runs()
         except Exception:
             logger.warning("schedule stale run scan failed", exc_info=True)
-            return
+            return []
+        retries: list[tuple[dict[str, Any], dict[str, Any], float]] = []
         for run in stale:
             try:
                 self.store.finish_run(
-                    run["run_id"], status="failed", outcome="failed",
+                    run["run_id"], status="failed", outcome="interrupted",
                     summary="上次运行未结束时进程已退出",
                 )
                 schedule = self.store.get(run["schedule_id"])
-                if schedule is not None:
-                    self._advance(schedule, run["planned_at"])
+                if schedule is None:
+                    continue
+                self._advance(schedule, run["planned_at"])
+                if not schedule.get("retryable"):
+                    continue
+                limit = int(schedule.get("retry_max") or 0)
+                attempt = int(run.get("attempt") or 1)
+                if limit <= 0 or attempt >= limit:
+                    continue
+                planned = time.time()
+                retry_run = self.store.claim(schedule, planned, attempt=attempt + 1)
+                if retry_run is None:
+                    continue
+                retries.append((schedule, retry_run, planned))
+                logger.info(
+                    "schedule retry queued id=%s attempt=%d/%d",
+                    schedule["id"], attempt + 1, limit,
+                )
             except Exception:
                 logger.warning("schedule stale run recovery failed", exc_info=True)
         if stale:
             logger.info("schedule recovered %d stale runs", len(stale))
+        return retries
 
     # ---------- 循环 ----------
 
@@ -288,9 +316,8 @@ class AgentScheduleRuntime:
                 summary=f"执行超过 {RUN_TIMEOUT_SECONDS // 60} 分钟未结束，已中止",
             )
         except asyncio.CancelledError:
-            self.store.finish_run(
-                run_id, status="failed", outcome="failed", summary="执行被中断（应用退出）",
-            )
+            # 不写终态：留给下次启动的 recovery，才判得出这是「被打断」而不是「执行报错」；
+            # 补跑只认前者。写死 failed 会让这条 run 永远不经由 stale 扫描。
             raise
         except Exception as exc:
             logger.warning("schedule run failed", exc_info=True)

@@ -21,6 +21,7 @@ import {
   scheduleOverview,
   type ScheduleItem,
   type ScheduleOverview,
+  type ScheduleRunLog,
 } from "./scheduleClient";
 
 const GROUPS = [
@@ -73,6 +74,30 @@ function executionLabel(item: ScheduleItem, t: TFunction): string {
   if (item.action_kind === "script") return t("schedule.executor_script");
   if (item.instant || item.action_kind === "remind") return t("schedule.executor_announce");
   return t("schedule.executor_agent");
+}
+
+/** 运行记录状态。「被打断」与「执行报错」都是 failed，靠 outcome 区分。 */
+const RUN_STATUS_KEY: Record<string, I18nKey> = {
+  success: "schedule.run_status_success",
+  late: "schedule.run_status_late",
+  failed: "schedule.run_status_failed",
+  blocked: "schedule.run_status_blocked",
+  skipped_busy: "schedule.run_status_skipped_busy",
+  missed: "schedule.run_status_missed",
+};
+
+function runStatusLabel(run: ScheduleRunLog, t: TFunction): string {
+  if (run.status === "failed" && run.outcome === "interrupted") {
+    return t("schedule.run_status_interrupted");
+  }
+  const key = RUN_STATUS_KEY[run.status];
+  return key ? t(key) : run.status;
+}
+
+function runBadgeClass(run: ScheduleRunLog): string {
+  if (run.status === "failed" || run.status === "blocked") return "text-error";
+  if (run.status === "success") return "text-primary/80";
+  return "text-on-surface-variant/55";
 }
 
 export function SettingsScheduleTab() {
@@ -211,7 +236,11 @@ export function SettingsScheduleTab() {
       ) : null}
 
       {view === "history" ? (
-        <HistoryList items={data?.history ?? []} onDelete={(id) => void act("delete", id)} />
+        <HistoryList
+          items={data?.history ?? []}
+          runs={data?.recent_runs ?? []}
+          onDelete={(id) => void act("delete", id)}
+        />
       ) : null}
 
       {view === "active" && data && data.schedules.length === 0 ? (
@@ -250,10 +279,18 @@ export function SettingsScheduleTab() {
   );
 }
 
-function HistoryList({ items, onDelete }: { items: ScheduleItem[]; onDelete: (id: string) => void }) {
+function HistoryList({
+  items,
+  runs,
+  onDelete,
+}: {
+  items: ScheduleItem[];
+  runs: ScheduleRunLog[];
+  onDelete: (id: string) => void;
+}) {
   const t = useT();
   const locale = useLocale();
-  if (items.length === 0) {
+  if (items.length === 0 && runs.length === 0) {
     return (
       <section className="rounded-xl border border-dashed border-outline-variant/40 px-5 py-8 text-center">
         <CalendarClock size={22} className="mx-auto mb-3 text-on-surface-variant/40" />
@@ -265,6 +302,8 @@ function HistoryList({ items, onDelete }: { items: ScheduleItem[]; onDelete: (id
     );
   }
   return (
+    <div className="space-y-6">
+      {items.length ? (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold text-on-surface">{t("schedule.history_title")}</h3>
       {items.map((item) => {
@@ -308,6 +347,37 @@ function HistoryList({ items, onDelete }: { items: ScheduleItem[]; onDelete: (id
         );
       })}
     </section>
+      ) : null}
+
+      {runs.length ? (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-on-surface">{t("schedule.runs_title")}</h3>
+          <p className="text-[11px] text-on-surface-variant/50">{t("schedule.runs_hint")}</p>
+          <div className="divide-y divide-outline-variant/15 overflow-hidden rounded-xl border border-outline-variant/25 bg-surface-container-low/40">
+            {runs.map((run) => (
+              <div
+                key={run.run_id}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5"
+              >
+                <span className="w-32 shrink-0 tabular-nums text-[11px] text-on-surface-variant/55">
+                  {formatTs(run.finished_at ?? run.planned_at, locale)}
+                </span>
+                <span className={`shrink-0 text-[11px] ${runBadgeClass(run)}`}>
+                  {runStatusLabel(run, t)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs text-on-surface-variant/75">
+                  {run.summary || "-"}
+                </span>
+                <span className="shrink-0 text-[11px] text-on-surface-variant/45">
+                  {run.schedule_title}
+                  {run.attempt > 1 ? ` · ${t("schedule.run_attempt", { n: run.attempt })}` : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -387,6 +457,14 @@ function ScheduleCard({
                 value={item.allowed_actions.join(listSep)}
               />
             ) : null}
+            <Meta
+              label={t("schedule.meta_retry")}
+              value={
+                item.retryable
+                  ? t("schedule.retry_on", { n: item.retry_max })
+                  : t("schedule.retry_off")
+              }
+            />
           </dl>
 
           {item.interpretation ? (
@@ -398,6 +476,12 @@ function ScheduleCard({
           {item.execution_reason ? (
             <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
               {t("schedule.execution_reason", { text: item.execution_reason })}
+            </p>
+          ) : null}
+
+          {item.retryable && item.retry_reason ? (
+            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
+              {t("schedule.retry_reason", { text: item.retry_reason })}
             </p>
           ) : null}
 

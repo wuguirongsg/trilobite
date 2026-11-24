@@ -109,7 +109,8 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                         script_body: str = "", script_lang: str = "python",
                         announce_text: str = "", instant: bool = False,
                         execution_reason: str = "", interpretation: str = "",
-                        limit: int = 20) -> str:
+                        retryable: bool = False, retry_reason: str = "",
+                        retry_max: int = 2, limit: int = 20) -> str:
         """管理 Agent 自己的日程（定时任务）。
 
         用户说「每天/每周/某天做某事」「到时提醒我」时用它落库，不要只在回复里答应。
@@ -128,6 +129,14 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
         - 要看当下信息才能决定说不说、做什么（如「天气好才提醒打球」）→ prompt + instant=false
         - 步骤稳定、重复执行、不需要现场判断 → script + 写好 script_body
         判断理由写进 execution_reason，用户会在日程详情里看到，也能改。
+
+        失败重试由你判断，默认关闭：
+        - 只读或幂等（查订单、磁盘清理、读文件）→ retryable=true：
+          被进程退出打断后，下次启动会补跑一次（最多 retry_max 次）
+        - 有副作用（下单、发信、转账、提交）→ 保持 false：
+          第一次可能其实已经生效，重试就是重复执行
+        - 一次性提醒不必重试
+        判断理由写进 retry_reason，用户能看见也能改。
         """
         try:
             schedule_store = _store()
@@ -151,6 +160,9 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     tz=resolved_tz,
                     autonomy=autonomy,
                     allowed_actions=allowed_actions or [],
+                    retryable=bool(retryable),
+                    retry_reason=retry_reason or None,
+                    retry_max=retry_max,
                 )
                 if action == "preview":
                     # 只回显、不落库：让模型拿这句话出确认卡，用户点头后再 create。
@@ -226,6 +238,10 @@ def build_schedule_tools(store: AgentScheduleStore | None = None) -> list[BaseTo
                     patch["autonomy"] = autonomy
                 if allowed_actions is not None:
                     patch["allowed_actions"] = allowed_actions
+                if retry_reason or retryable:
+                    patch["retryable"] = bool(retryable)
+                    patch["retry_reason"] = retry_reason or None
+                    patch["retry_max"] = retry_max
                 if not patch:
                     return json.dumps({"ok": False, "error": "schedule_patch_empty: 没有要修改的字段。"},
                                       ensure_ascii=False)
