@@ -1,7 +1,0 @@
-{
-  "independent_truth": true,
-  "all_observed_outputs_exact": true,
-  "checkpoints_unchanged": 10,
-  "queries": 11520,
-  "causal_mechanism": "inconclusive; readouts/attention are diagnostic evidence, not proof"
-}

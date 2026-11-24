@@ -1,9 +1,0 @@
-{"replayed": "frozen", "seed": 0, "five_states": true, "learning_resume_exact": true}
-{"replayed": "naive", "seed": 0, "five_states": true, "learning_resume_exact": true}
-{"replayed": "replay", "seed": 0, "five_states": true, "learning_resume_exact": true}
-Traceback (most recent call last):
-  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/continual_review.py", line 156, in <module>
-    main()
-  File "/Users/wuguirong/sourceCode/trilobite/experiments/graph-cognition/continual_review.py", line 142, in main
-    raise ValueError('Learning-state continuation mismatch')
-ValueError: Learning-state continuation mismatch

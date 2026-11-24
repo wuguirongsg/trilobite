@@ -1,3 +1,0 @@
-# Generation-stage amendment
-
-The original 20000-attempt rejection sampler exhausted its cap at combined/24 before confirmation training or model prediction. J7 alone increased this cap to 200000, preserving seeds, semantics, rejection conditions and all model/training/gate settings; the earlier J6 files are unchanged. The sampler AST audit differs only in this constant. The original and amended development sets and all four selected seed0 states match. Original freeze: 5a3bd503ba86619793073bb7b8b9881141fbbcf7. Amended freeze: ee21ad5bbafc596c090f11cced769028a5215f21. Original development is superseded and does not add independent seeds.

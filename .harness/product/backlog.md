@@ -38,7 +38,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-11-24] [用户授权·BUILD/VERIFY] 在 `/Users/wuguirong/sourceCode/graph-cognition` 初始化独立 Python 图计算项目。代码、文档与实验档案共 2217 项复制并校验，独立环境通过资料重放、在线实验抽样复现、117 回归及真实模型换版验证。原数据保留供旧来源审计，见 `.harness/registry/sessions/2026-11-24-2315.md`。
+- [2026-11-24] [用户授权·BUILD/VERIFY] 在 `/Users/wuguirong/sourceCode/graph-cognition` 初始化独立 Python 图计算项目。代码、文档与实验档案共 2217 项复制并校验，独立环境通过资料重放、在线实验抽样复现、117 回归及真实模型换版验证。初次迁移见 `.harness/registry/sessions/2026-11-24-2315.md`。旧副本归档清理及历史恢复方法见 `.harness/registry/sessions/2026-11-24-2337.md`。
 
 - [2026-11-24] [用户·DESIGN/proposed] 首个应用优先改为资料导入与跨章节推理。用短手册验证抽取条件和例外、图内组合、出处、缺失前提及新版修订，与同模型直接读资料对照。已用手工输入核对三种结论，真实导入及端到端待验。见 `docs/design/2026-11-24-graph-cognition-document-pilot.md`。
 
