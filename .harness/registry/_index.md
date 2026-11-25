@@ -1,3 +1,5 @@
+[2026-11-25 22:47] BUILD/VERIFY experimental 0.4.133→0.4.134。语音机器人接入 manage_schedule（REQ-296）：ScheduleArgs 继承主 Agent 定义、按需 schedule 包 + 提醒关键词预加载、与主对话共用同一 store；11 新用例与 462 语音回归、92 定向通过。真实麦克风与真实模型未验，feat-voice-schedule 保持 false。 → sessions/2026-11-25-2247.md
+
 [2026-11-24 23:37] DONE/VERIFY 图计算旧副本归档清理。339 项本地结果逐项校验，1,877 项 Git 文件移除，原实验 README 改为迁移索引，旧文档及决策路径可在源提交中查阅。0.4.132 → 0.4.133。 → sessions/2026-11-24-2337.md
 
 [2026-11-24 23:15] DONE/VERIFY 按授权初始化独立 Graph Cognition 项目。2217原文件校验，24资料重放、117回归、在线样例逐字节及现场两版条款重抽通过；原文件保留。 → sessions/2026-11-24-2315.md
