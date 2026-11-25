@@ -3187,6 +3187,18 @@
       "plan": "docs/testing/2026-11-23-graph-cognition-r-allocation.md",
       "evidence": "docs/testing/2026-11-23-graph-cognition-r-allocation.md",
       "note": "20轨迹均分与定向均未整体过R，单关系取得、保持、修订和J7均通过；未见组合与撤销/恢复未通过，定向深层变化−1.09/+1.88百分点不足3点。100阶段快照、17602560输出重放一致，117回归，E未开始。"
+    },
+    {
+      "id": "feat-voice-schedule",
+      "priority": "P1",
+      "description": "语音机器人（小T）接入主 Agent 的日程工具，能与主对话共用同一批定时任务与提醒",
+      "acceptance": "语音侧 schema 继承主 Agent 的 ManageScheduleArgs（字段集合一致，不复制定义）；可通过 load_tool_pack 的 schedule 包或提醒/日程类关键词自动加载；voice invoke 能执行 create/preview/list/update/pause/resume/delete/run_now/history，落库到与主 Agent 相同的 store；时间模糊先 preview 不落库，校验错误如实回传；授权口径与主 Agent 一致（不另加弹窗）；自动化测试覆盖以上分支并维持既有语音回归；真实麦克风 + 真实模型的端到端语音验收另行完成。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-23-agent-schedule.md",
+      "evidence": "docs/testing/2026-11-25-voice-schedule.md",
+      "note": "11 项新增用例与 462 项语音回归、92 项定向回归通过；schema 与主 Agent 同源、preview 不落库、create/pause/resume/delete 落同一 store、错误如实回传均由测试锁定。真实麦克风与真实模型的原生语音（模型是否自动加载 schedule 包、相对时间换算质量）未验，故 passes 保持 false。"
     }
   ]
 }

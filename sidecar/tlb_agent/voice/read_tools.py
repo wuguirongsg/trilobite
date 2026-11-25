@@ -27,6 +27,7 @@ from .speech import SpeakTextArgs
 from .user_response import WaitForUserArgs
 from .results import ListResults, PresentMarkdown, ReadResult, ResultReference, ResultStore
 from .app_tools import APP_ACTIONS, APP_READS, action_identity, action_status, read_app, run_action
+from tlb_agent.tools.schedule import ManageScheduleArgs
 
 
 class Arguments(BaseModel):
@@ -141,6 +142,18 @@ class DocumentRead(Arguments):
     limit: int = Field(default=2000, ge=1, le=2500)
 
 
+class ScheduleArgs(ManageScheduleArgs):
+    """日程工具参数（REQ-296）。
+
+    字段直接继承主 Agent 的 ``ManageScheduleArgs``：日程是同一张表、同一套语义，
+    两份 schema 各自演化迟早会让语音侧写出主 Agent 读不懂的字段。
+    只额外收紧「未知字段」，与语音侧其余工具保持一致；类型宽容度维持主 Agent 原样，
+    因为语音模型的输出常把数字与布尔说成字符串。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class Recall(Arguments):
     query: str = Field(min_length=1, max_length=200)
     k: int = Field(default=3, ge=1, le=5)
@@ -205,7 +218,8 @@ LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_lo
 
 
 class LoadVoiceToolPack(Arguments):
-    pack: Literal["web", "files", "app", "tasks", "history", "results", "vision", "knowledge", "execution", "mcp"]
+    pack: Literal["web", "files", "app", "tasks", "schedule", "history", "results", "vision", "knowledge",
+                  "execution", "mcp"]
 
 
 class ReadVoiceToolContext(Arguments):
@@ -229,6 +243,9 @@ VOICE_TOOL_PACKS = {
             APP_READS | APP_ACTIONS),
     "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
               B_TOOLS | {"list_projects"}),
+    "schedule": ("定时任务与提醒：创建、查看、改期、暂停、恢复、删除、立即执行、运行历史；"
+                 "时间模糊先用preview预览再落库",
+                 {"manage_schedule"}),
     "history": ("回读命中原文；语音账本和主智能体历史分开，partial或缺索引应说明覆盖限制",
                 {"read_conversation_history"}),
     "results": ("查找、回读、重开已有展示结果，适合延续讲解",
@@ -250,6 +267,7 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "load_presentation": NoArguments, "presentation": PresentationRequest,
              "read_voice_result": ReadResult, "show_voice_result": ResultReference,
              "b_followup": BFollowup, "list_projects": ProjectList, "switch_project": SwitchProject,
+             "manage_schedule": ScheduleArgs,
              "list_dir": ListDir, "read_file": ReadFile,
              "read_image": ImageRead, "search_files": SearchFiles,
              "shell_exec": ShellRun, "shell_exec_global": ShellRun, "python_repl": PythonRun,
@@ -285,6 +303,14 @@ DESCRIPTIONS = {
     "b_task_status": "查询语音委托的持久账本、B公开回复和A任务状态/版本，空handle分页列出全部语音委托（跨项目及未绑定）。按next_task_offset/next_reply_offset分页续查同一handle的任务及公开回复原文；续读时传回reply_message_id，防止混合新旧回复。标记truncated表示不完整。不打断B/A；不包含其他既有目标的任务，不将A完成说成B验收完成。",
     "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
     "b_followup": "用户明确补充/修订某个已选委托时，将必要的新要求作为用户消息交给原B会话，让B核对任务及版本；也可回答B追问。不直接伪造B→A指令，不保证已修订，需查询B回执。暂停任务要先由用户明确恢复。",
+    "manage_schedule": "管理定时任务与提醒：create新建、list查看、update改期或改授权、pause/resume暂停恢复、delete删除、run_now立即执行一次、history看运行记录、preview只解析不落库。"
+                       "用户说「每天/每周/某天做某事」「到时提醒我」时用它落库，不能只在口头答应。"
+                       "时间说不清（下周、过几天、月底）先action=preview，用返回的human_readable复述确认后再create；时间明确可直接create并复述human_readable。"
+                       "「明天九点」「下周三」这类相对说法要你自己换算成带时区偏移的ISO8601（如2027-03-03T09:00:00+08:00），工具不解析自然语言时间；换算没把握就先问一句。"
+                       "解析不出来就说哪部分不确定，不猜一个时间默默落库。"
+                       "到点只需说出来的（喝水、休息）用instant=true并写好announce_text；要看当下信息才决定的保持false。"
+                       "有副作用的执行体把retryable保持false，避免重试变成重复执行。"
+                       "口头只说结论（什么时候做什么、已改期或已暂停），不朗读JSON，也不把accepted说成已完成。",
 
     "list_dir": "分页列出当前语音工作项目目录，未显式选择时沿用Host当前应用项目；空path为项目根。只读，不跟随符号链接。",
     "read_file": "按行读取当前项目或已获准目录的文本，返回版本及next_line/next_char_offset；长行截断时按这两个游标继续。不读凭据目录。",
@@ -861,6 +887,17 @@ class VoiceReadTools:
                                         self.req.session_id, self.current)
             if name == "current_time":
                 return json.dumps({"time": datetime.now(ZoneInfo(args["timezone"])).isoformat(), "timezone": args["timezone"]})
+            if name == "manage_schedule":
+                from tlb_agent.tools.schedule import manage_schedule as schedule_tool
+
+                # 与主 Agent 共用同一 store（同一数据根、同一张表），语音和主对话看到
+                # 的是同一批日程。不走 worker 线程：run_now 需要在运行中的事件循环里
+                # 派发执行任务，本地 SQLite 写入本身是毫秒级，不必为它开进程。
+                try:
+                    return schedule_tool.func(**args)
+                except Exception as error:  # noqa: BLE001 - 失败原因必须回给模型
+                    return json.dumps({"ok": False, "error": "schedule_failed",
+                                       "message": str(error)[:200]}, ensure_ascii=False)
             # Recheck immediately before reading; also recheck after completion
             # before making potentially stale/revoked file evidence available.
             if name in FILE_TOOLS and (await self.resolved_scope() != (scope.project_id, scope.roots)

@@ -274,3 +274,14 @@ GET    /schedule/status            {enabled, running, queued, last_tick_at, last
 3. **"提醒"的触达方式**：当前没有 Outbox。M1 先用"面板红点 + 若窗口在前台则推 Agent 消息"，系统级通知留接口不做。
 4. **循环任务的重复副作用**：靠对话记忆 + 上次结果摘要降低，但不能根除；写操作受 `ask` 档位兜底。
 5. **时区**：先只支持本地时区，字段留好。
+
+## 15. 语音侧接入（experimental，2026-11-25）
+
+小T（语音机器人）通过独立的按需工具包使用同一个 `manage_schedule`，与主对话共用同一张表、同一份参数定义：
+
+- **schema 同源**：`voice/read_tools.py` 的 `ScheduleArgs` 继承本工具的 `ManageScheduleArgs`，只额外收紧未知字段。不做第二份定义。
+- **按需加载**：不进语音常驻核心工具（字段多、每轮 prefill 有成本），改为 `schedule` 包，并在 `_PACK_HINTS` 里加“提醒 / 日程 / 每天 / 每周 / schedule / remind”等关键词自动预加载。
+- **授权口径一致**：`approval_rules` 未覆盖该工具，语音侧也不加弹窗，与主 Agent 相同。日后若要求“脚本型日程必须点按”，改 `_VOICE_AUTH_REQUIRED` 或审批表即可，`tests/test_voice_schedule.py` 会提示口径变化。
+- **自然语言时间**：`parse_ts` 只认 ISO8601 与 Unix 时间戳，语音场景的“明天九点”“下周三”由模型换算；换算没把握时先 `preview` 复述确认，不猜。
+
+证据：`docs/testing/2026-11-25-voice-schedule.md`（自动化通过，真实麦克风与真实模型未验）。
