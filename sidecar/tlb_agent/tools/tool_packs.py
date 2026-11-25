@@ -13,6 +13,7 @@ from tlb_agent.tools.academic import (
     save_data_file,
     search_academic,
 )
+from tlb_agent.tools.search import search_arxiv, search_github, search_wikipedia
 from tlb_agent.tools.browser import playwright_browse, playwright_interact
 from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_tabs
 from tlb_agent.tools.device_capture import (
@@ -39,7 +40,12 @@ GAME_THEORY_ASYNC_TOOLS = (start_openspiel_job,)
 
 
 ACADEMIC_TOOLS = (
+    # 学术文献库
     search_academic,
+    # 三个专项检索源（REQ-297）：从常驻迁入，随包按需挂载。
+    search_arxiv,
+    search_github,
+    search_wikipedia,
     save_data_file,
     get_world_bank_indicator,
 )
@@ -67,6 +73,10 @@ ACADEMIC_PACK_PROMPT = (
     "学术检索统一用 search_academic(query, source=...)："
     "openalex / crossref / datacite / semantic_scholar / europe_pmc 五个库，其余参数一致；"
     "国家发展指标用 get_world_bank_indicator。API 细节见 `open-data-apis` 技能。"
+    "专项来源按需挑：arXiv 预印本（含 PDF 链接）用 search_arxiv（五库里没有 arXiv，"
+    "计算机/物理/数学新论文优先它）；找开源实现、现成库或工具用 search_github"
+    "（可按语言过滤）；查概念定义、人物、事件等背景用 search_wikipedia"
+    "（中文查不到自动转英文）。"
 )
 
 MEDIA_PACK_PROMPT = """## 媒体工具（本对话已加载）
@@ -322,8 +332,8 @@ PACK_CATALOG: dict[str, ToolPack] = {
     ),
     "academic": ToolPack(
         id="academic",
-        name="学术 API",
-        description="论文/数据集/开放指标（OpenAlex、DataCite、Semantic Scholar 等）",
+        name="学术与资料检索",
+        description="论文/百科/开源仓库/数据集/开放指标（arXiv、GitHub、Wikipedia、OpenAlex 等）",
         tools=ACADEMIC_TOOLS,
         keywords=(
             "论文",
@@ -340,6 +350,19 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "引用",
             "bibliography",
             "dataset",
+            # 专项来源关键词（REQ-297）：三者从常驻迁出后，靠这些词触发预加载，
+            # 否则用户点名 arXiv / GitHub / 维基百科时工具面里没有对应工具。
+            "arxiv",
+            "预印本",
+            "preprint",
+            "github",
+            "代码仓库",
+            "开源项目",
+            "开源库",
+            "维基",
+            "百科",
+            "wikipedia",
+            "wiki",
         ),
         prompt=ACADEMIC_PACK_PROMPT,
     ),

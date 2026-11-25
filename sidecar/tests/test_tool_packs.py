@@ -16,6 +16,18 @@ def test_catalog_lists_five_packs():
     assert "load_tool_pack" in md
 
 
+def test_tools_for_academic_includes_specialty_sources():
+    """REQ-297：arXiv / GitHub / 维基百科检索随 academic 包按需挂载。"""
+    names = {t.name for t in tools_for_packs(["academic"], tier="full")}
+    for required in ("search_academic", "search_arxiv", "search_github", "search_wikipedia"):
+        assert required in names
+
+
+def test_specialty_sources_preload_academic_pack():
+    """点名这三类来源时必须命中 academic，否则工具面里看不到对应工具。"""
+    for text in ("arXiv 上最近的 GraphRAG 论文", "维基百科怎么说", "GitHub 上有没有现成的库"):
+        assert "academic" in match_pack_ids(text)
+
 def test_tools_for_database():
     names = {t.name for t in tools_for_packs(["database"], tier="full")}
     assert "query_database" in names
@@ -91,6 +103,8 @@ def test_always_on_excludes_pack_tools():
         "search_datacite", "generate_image", "list_databases",
         "note_graph_status", "generate_video_script", "query_database",
         "solve_with_z3", "start_z3_job",
+        # REQ-297：专项检索改随 academic 包按需挂载，不得回流常驻。
+        "search_arxiv", "search_github", "search_wikipedia",
     ):
         assert banned not in names
     # 异步 job 管理（含 python 长任务）属于 always-on

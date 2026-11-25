@@ -4,7 +4,7 @@
   get_current_time, calculator, search_workspace_semantic
   list_dir, read_file, search_files, write_file, edit_file
   fetch_webpage, read_document（PDF/Word/Excel/PPT/文本统一入口）
-  web_search, search_arxiv, search_github, search_wikipedia
+  web_search
   shell_exec        — vault 内 shell（无需授权）
   python_repl       — Python 执行（高权限；不是隔离沙箱）
   search_tools      — 在按需包里检索具体工具（工具级发现）
@@ -16,7 +16,8 @@
   playwright_interact / capture_* / inspect_* — 已移入按需包 browser / capture，仍属授权类
 
 按需加载的工具包（tool_packs，见 tool_packs.py）：
-  academic  — search_academic, save_data_file, get_world_bank_indicator
+  academic  — search_academic, search_arxiv, search_github, search_wikipedia,
+              save_data_file, get_world_bank_indicator
   media     — generate_image, search_image, generate_video_script
   browser   — browser_observe/act/tabs, playwright_browse/interact
   capture   — capture_screen/inspect_screen, capture_camera/inspect_camera
@@ -62,12 +63,7 @@ from tlb_agent.tools.device_capture import (
     inspect_camera,
     inspect_screen,
 )
-from tlb_agent.tools.search import (
-    search_arxiv,
-    search_github,
-    search_wikipedia,
-    web_search,
-)
+from tlb_agent.tools.search import web_search
 from tlb_agent.tools.schedule import manage_schedule
 from tlb_agent.tools.inbox import manage_inbox
 from tlb_agent.tools.confirmation import request_confirmation
@@ -90,10 +86,9 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     read_document,
     read_image,
     # 网络搜索
+    # 专项检索（arXiv / GitHub / Wikipedia）已迁入按需包 academic（REQ-297）：
+    # 三者实测占常驻 schema 的 5.6%，而日常提问主要落在 web_search 上。
     web_search,
-    search_arxiv,
-    search_github,
-    search_wikipedia,
     # shell（vault 内，无需授权）
     shell_exec,
     # Python 沙箱（同步短任务 + 异步长任务）

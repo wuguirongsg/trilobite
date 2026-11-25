@@ -1,3 +1,4 @@
+[2026-11-25 23:11] BUILD 0.4.134→0.4.135。REQ-297：arXiv/GitHub/Wikipedia 三个专项检索工具从常驻迁入 academic 按需包，包名改「学术与资料检索」并补齐来源关键词。常驻工具 27→24、schema 20538→19392 字符（-5.6%），定向回归 76 passed；test_logic_routing 一条既有失败（要求 load_tool_pack 描述列英文包 id）未处理，全量测试 600s 未跑完。 → sessions/2026-11-25-2311.md
 [2026-11-25 22:47] BUILD/VERIFY experimental 0.4.133→0.4.134。语音机器人接入 manage_schedule（REQ-296）：ScheduleArgs 继承主 Agent 定义、按需 schedule 包 + 提醒关键词预加载、与主对话共用同一 store；11 新用例与 462 语音回归、92 定向通过。真实麦克风与真实模型未验，feat-voice-schedule 保持 false。 → sessions/2026-11-25-2247.md
 
 [2026-11-24 23:37] DONE/VERIFY 图计算旧副本归档清理。339 项本地结果逐项校验，1,877 项 Git 文件移除，原实验 README 改为迁移索引，旧文档及决策路径可在源提交中查阅。0.4.132 → 0.4.133。 → sessions/2026-11-24-2337.md
