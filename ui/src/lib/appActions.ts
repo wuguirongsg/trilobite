@@ -18,7 +18,11 @@ import {
   resolvePresentationStep,
 } from "./documentControl";
 import {
+  addAgentAttachment,
+  appendAgentDraftText,
   inheritGlobalModel,
+  removeAgentAttachment,
+  replaceAgentDraftText,
   selectAgentConversation,
   setAgentEffort,
   setAgentModel,
@@ -285,6 +289,56 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         return outcome("completed", "ok", "conversation inherits the global model", {
           ...inherited.snapshot,
         } as Record<string, unknown>);
+      }
+
+      if (kind === "add_attachment") {
+        const path = typeof action.args.path === "string" ? action.args.path : "";
+        if (!path) return outcome("rejected", "invalid_args", "add_attachment requires path");
+        const added = await addAgentAttachment(path, conversationId);
+        if (!added.ok) {
+          return outcome("rejected", editorReceiptCode(added.code), added.summary ?? "附件未添加");
+        }
+        return outcome("completed", "ok", added.summary ?? `attached ${path}`, {
+          attachment: added.attachment,
+        });
+      }
+
+      if (kind === "remove_attachment") {
+        const target = typeof action.args.path === "string" ? action.args.path : "";
+        if (!target) return outcome("rejected", "invalid_args", "remove_attachment requires path");
+        const removed = await removeAgentAttachment(target, conversationId);
+        if (!removed.ok) {
+          return outcome("rejected", editorReceiptCode(removed.code), removed.summary ?? "附件未移除");
+        }
+        return outcome("completed", "ok", removed.summary ?? `removed ${target}`);
+      }
+
+      if (kind === "append_text") {
+        const text = typeof action.args.text === "string" ? action.args.text : "";
+        if (!text) return outcome("rejected", "invalid_args", "append_text requires text");
+        const appended = await appendAgentDraftText(text, conversationId);
+        if (!appended.ok) {
+          return outcome("rejected", editorReceiptCode(appended.code), appended.summary ?? "草稿未修改");
+        }
+        return outcome("completed", "ok", appended.summary ?? "draft appended", {
+          ...appended.snapshot,
+        });
+      }
+
+      if (kind === "replace_text") {
+        const text = typeof action.args.text === "string" ? action.args.text : "";
+        const expectedRevision =
+          typeof action.args.expected_revision === "string" ? action.args.expected_revision : "";
+        if (!expectedRevision) {
+          return outcome("rejected", "invalid_args", "replace_text requires expected_revision");
+        }
+        const replaced = await replaceAgentDraftText(text, expectedRevision, conversationId);
+        if (!replaced.ok) {
+          return outcome("rejected", editorReceiptCode(replaced.code), replaced.summary ?? "草稿未替换");
+        }
+        return outcome("completed", "ok", replaced.summary ?? "draft replaced", {
+          ...replaced.snapshot,
+        });
       }
 
       return outcome("rejected", "invalid_args", "agent action is not registered");

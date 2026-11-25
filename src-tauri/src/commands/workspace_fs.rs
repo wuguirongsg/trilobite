@@ -280,6 +280,51 @@ pub fn resolve_workspace_path(
 }
 
 
+/// 工作区文件的元信息：解析后的绝对路径、文件名、字节数。
+///
+/// 附件校验要的三件事——存在、是文件、多大——都不该由前端猜：前端拿不到真实路径边界，
+/// 也无法判断符号链接指向哪里。这里复用 `resolve_workspace_path` 同一套
+/// `resolve_in_vault` 校验，只多返回一个 size，**不读文件内容**；
+/// 读内容会把「添加附件」变成一次全文传输，大文件直接卡住输入框。
+#[derive(Debug, serde::Serialize)]
+pub struct WorkspaceFileMeta {
+    pub absolute_path: String,
+    pub name: String,
+    pub size: u64,
+}
+
+#[tauri::command]
+pub fn workspace_file_meta(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<WorkspaceFileMeta, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let absolute = resolve_in_vault(&root, &path)?;
+    if !absolute.is_file() {
+        return Err(if absolute.is_dir() {
+            "is a directory".into()
+        } else {
+            "not a file".into()
+        });
+    }
+    let metadata = std::fs::metadata(&absolute).map_err(|e| e.to_string())?;
+    // 与 resolve_workspace_path 同一处理：放行给 asset protocol，图片附件才能出缩略图。
+    app.asset_protocol_scope()
+        .allow_file(&absolute)
+        .map_err(|e| e.to_string())?;
+    Ok(WorkspaceFileMeta {
+        name: absolute
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone()),
+        absolute_path: absolute.to_string_lossy().into_owned(),
+        size: metadata.len(),
+    })
+}
+
+
 /// 单个内嵌预览文件的字节上限（REQ-83）。超过则由前端回落到「外部打开」。
 const MAX_EMBEDDED_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
 

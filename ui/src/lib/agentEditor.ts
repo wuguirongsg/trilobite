@@ -6,14 +6,16 @@
  * 若在动作侧另存一份，就会出现两个真相源（用户改了一半、动作改了一半）。
  * 这里只读写既有的 agentStore 与 Host 命令，**不新建第二份输入框状态**。
  *
- * 本期不含附件增删与提交：前者要 Host 解析真实路径与 opaque 引用，后者属 S4
- * （提交受理与队列）。两者都会改动草稿 revision 语义，混在一起会把边界搅乱。
+ * 本期含附件增删（S3 第二段），仍不含提交：提交属 S4（受理与队列），
+ * 那条链路要冻结快照、清草稿、进待发队列，与"改选择"不是一个风险量级。
  */
 
 import { invoke } from "@tauri-apps/api/core";
 
 import { useAgentStore } from "../stores/agentStore";
+import { useFileStore } from "../stores/fileStore";
 import { conversationOwner } from "./conversationOwner";
+import { guessMime } from "./fileAttachments";
 import { getLlmCapabilities, resolveSidecarPort } from "./sidecar";
 import {
   api,
@@ -46,6 +48,7 @@ export type AgentEditorCode =
   | "invalid_args"
   | "unsupported"
   | "policy_denied"
+  | "revision_conflict"
   | "internal_error";
 
 export interface AgentEditorOutcome {
@@ -53,6 +56,16 @@ export interface AgentEditorOutcome {
   code?: AgentEditorCode;
   summary?: string;
   snapshot?: AgentEditorSnapshot;
+  /**
+   * 附件身份：名称、类型、大小、引用。**不回正文**——
+   * 设计 8.2 要求状态里不出现内容，否则一次「添加附件」就把文件读进了模型上下文。
+   */
+  attachment?: {
+    path: string;
+    name: string;
+    mimeType: string;
+    size: number;
+  };
 }
 
 /**
@@ -298,5 +311,230 @@ export async function inheritGlobalModel(conversationId?: string): Promise<Agent
   return {
     ok: true,
     snapshot: snapshotOf(cid, overrideFromActive(active), caps?.efforts ?? null),
+  };
+}
+
+
+/** 主 Agent 草稿的附件上限。伙伴气泡另有 5 的限额，语义不同，不要合并成同一个常量。 */
+const MAX_AGENT_ATTACHMENTS = 10;
+
+/** 单个附件上限，与内嵌预览的 32 MB 对齐：超过这个体积本来也预览不了。 */
+const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
+
+function isAbsoluteOrUrl(value: string): boolean {
+  return (
+    value.startsWith("/") ||
+    value.startsWith("\\") ||
+    /^[A-Za-z]:[\\/]/.test(value) ||
+    value.includes("://")
+  );
+}
+
+/**
+ * 添加附件。只接受**工作区相对路径**。
+ *
+ * 为什么拒绝绝对路径：这条通道由模型触发，收绝对路径等于把整个文件系统变成可读区。
+ * 用户自己在文件对话框里挑文件不走这里（那是显式授权的一次性动作），
+ * 工具通道必须守在项目根内。真实路径、符号链接、是不是文件都由 Host 判定，
+ * 前端只负责把结果说清楚。
+ */
+export async function addAgentAttachment(
+  sourcePath: string,
+  conversationId?: string,
+): Promise<AgentEditorOutcome> {
+  const cid = conversationId ?? currentConversationId();
+  const raw = sourcePath.trim();
+  if (!raw) {
+    return { ok: false, code: "invalid_args", summary: "路径为空" };
+  }
+  if (isAbsoluteOrUrl(raw)) {
+    return {
+      ok: false,
+      code: "policy_denied",
+      summary: "只接受工作区相对路径；绝对路径与 URL 不作为本地附件",
+    };
+  }
+
+  const projectId = useFileStore.getState().projectId;
+  let meta: { absolute_path: string; name: string; size: number };
+  try {
+    meta = await api.workspaceFileMeta(raw, projectId);
+  } catch (error) {
+    // Host 的错误文本比前端猜得准（not a file / is a directory / 越出项目根），原样转述。
+    return { ok: false, code: "not_found", summary: String(error) };
+  }
+  if (meta.size > MAX_ATTACHMENT_BYTES) {
+    const limit = MAX_ATTACHMENT_BYTES / 1024 / 1024;
+    return {
+      ok: false,
+      code: "invalid_args",
+      summary: `${meta.name} 有 ${(meta.size / 1024 / 1024).toFixed(1)} MB，超过 ${limit} MB 上限`,
+    };
+  }
+
+  const current = useAgentStore.getState().conversationsById[cid]?.draft?.attachments ?? [];
+  // 名称与类型取 Host 解析后的真实文件名：入参可能带着多余分隔符，拼出来的名字会误导用户。
+  const mimeType = guessMime(meta.name);
+  if (current.some((item) => item.path === meta.absolute_path)) {
+    // 幂等：同一次动作重放不该变成两份附件，也不该报失败。
+    return {
+      ok: true,
+      summary: `${meta.name} 已在附件里`,
+      attachment: { path: meta.absolute_path, name: meta.name, mimeType, size: meta.size },
+    };
+  }
+  if (current.length >= MAX_AGENT_ATTACHMENTS) {
+    return {
+      ok: false,
+      code: "invalid_args",
+      summary: `附件已达 ${MAX_AGENT_ATTACHMENTS} 个上限，先移除再添加`,
+    };
+  }
+
+  useAgentStore.getState().setDraft(cid, {
+    attachments: [...current, { path: meta.absolute_path, name: meta.name, mimeType }],
+  });
+  selectionRevision += 1;
+  return {
+    ok: true,
+    summary: `已添加附件 ${meta.name}（${Math.max(1, Math.round(meta.size / 1024))} KB）`,
+    attachment: { path: meta.absolute_path, name: meta.name, mimeType, size: meta.size },
+  };
+}
+
+/**
+ * 移除附件。先按完整路径精确匹配，再按名称匹配；同名歧义不猜。
+ *
+ * 按路径而不是按下标记事：动作在组件树之外执行，索引在两次动作之间可能已经变了。
+ */
+export async function removeAgentAttachment(
+  target: string,
+  conversationId?: string,
+): Promise<AgentEditorOutcome> {
+  const cid = conversationId ?? currentConversationId();
+  const raw = target.trim();
+  if (!raw) {
+    return { ok: false, code: "invalid_args", summary: "要移除的附件路径或名称为空" };
+  }
+  const current = useAgentStore.getState().conversationsById[cid]?.draft?.attachments ?? [];
+  let index = current.findIndex((item) => item.path === raw);
+  if (index < 0) {
+    const matches = current
+      .map((item, position) => ({ item, position }))
+      .filter((entry) => entry.item.name === raw);
+    if (matches.length > 1) {
+      return {
+        ok: false,
+        code: "invalid_args",
+        summary: `有 ${matches.length} 个同名附件，请用完整路径指定`,
+      };
+    }
+    index = matches.length === 1 ? matches[0].position : -1;
+  }
+  if (index < 0) {
+    return { ok: false, code: "not_found", summary: `草稿里没有这个附件：${raw}` };
+  }
+  const removed = current[index];
+  useAgentStore.getState().setDraft(cid, {
+    attachments: current.filter((_, position) => position !== index),
+  });
+  selectionRevision += 1;
+  return { ok: true, summary: `已移除附件 ${removed.name}` };
+}
+
+
+/**
+ * 草稿文本指纹：内容一变，就不是同一个 revision。
+ *
+ * 设计 8.1 要求「替换文本必须携带精确 revision」。这里用内容指纹而不是递增计数，
+ * 是因为**用户手动打字不会经过本模块**——计数只在工具写入时自增，用户改过之后
+ * 模型手里的旧计数仍然"匹配"，替换就会覆盖掉用户刚写的内容。
+ * 指纹对写入来源无要求：谁改的都会让指纹变。
+ */
+export function draftRevisionOf(text: string): string {
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) | 0;
+  }
+  return `${text.length}:${(hash >>> 0).toString(36)}`;
+}
+
+export function currentDraftRevision(conversationId?: string): string {
+  const cid = conversationId ?? currentConversationId();
+  const text = useAgentStore.getState().conversationsById[cid]?.draft?.text ?? "";
+  return draftRevisionOf(text);
+}
+
+/**
+ * 追加草稿文本（默认行为）。
+ *
+ * 追加不要求 revision：它不会覆盖用户已有的内容。两段之间自动补一个换行，
+ * 否则「第一句」+「第二句」会粘成「第一句第二句」。
+ */
+export async function appendAgentDraftText(
+  text: string,
+  conversationId?: string,
+): Promise<AgentEditorOutcome> {
+  const cid = conversationId ?? currentConversationId();
+  if (!text.trim()) {
+    return { ok: false, code: "invalid_args", summary: "文本为空" };
+  }
+  const current = useAgentStore.getState().conversationsById[cid]?.draft?.text ?? "";
+  const next = current ? (current.endsWith("\n") ? `${current}${text}` : `${current}\n${text}`) : text;
+  useAgentStore.getState().setDraft(cid, { text: next });
+  return {
+    ok: true,
+    summary: `已追加 ${text.length} 个字符到草稿（未发送）`,
+    snapshot: {
+      conversationId: cid,
+      draftTextLength: next.length,
+      attachments: useAgentStore.getState().conversationsById[cid]?.draft?.attachments?.length ?? 0,
+      provider: null,
+      model: null,
+      effort: null,
+      efforts: null,
+      selectionRevision,
+    },
+  };
+}
+
+/**
+ * 整段替换草稿文本。必须带 expectedRevision，且必须与当前指纹一致。
+ *
+ * 设计 8.1：不因打开页面或执行动作而清空草稿。用户在本模块之外改了内容，
+ * 这里就拒绝——宁可让模型重读一次，也不能把用户刚写的顶掉。
+ */
+export async function replaceAgentDraftText(
+  text: string,
+  expectedRevision: string,
+  conversationId?: string,
+): Promise<AgentEditorOutcome> {
+  const cid = conversationId ?? currentConversationId();
+  const current = useAgentStore.getState().conversationsById[cid]?.draft?.text ?? "";
+  const actual = draftRevisionOf(current);
+  if (!expectedRevision) {
+    return { ok: false, code: "invalid_args", summary: "替换草稿必须携带 expected_revision" };
+  }
+  if (expectedRevision !== actual) {
+    return {
+      ok: false,
+      code: "revision_conflict",
+      summary: "草稿在此期间被改过，未替换；请按当前内容重试",
+    };
+  }
+  useAgentStore.getState().setDraft(cid, { text });
+  return {
+    ok: true,
+    summary: `已替换草稿（${text.length} 个字符，未发送）`,
+    snapshot: {
+      conversationId: cid,
+      draftTextLength: text.length,
+      attachments: useAgentStore.getState().conversationsById[cid]?.draft?.attachments?.length ?? 0,
+      provider: null,
+      model: null,
+      effort: null,
+      efforts: null,
+      selectionRevision,
+    },
   };
 }

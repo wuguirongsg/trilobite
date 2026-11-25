@@ -85,3 +85,79 @@ def test_inherit_global_needs_no_extra_fields(monkeypatch):
     json.loads(module.agent_control.invoke({"action": "inherit_global"}))
 
     assert captured["action"]["args"] == {"action": "inherit_global"}
+
+
+
+def test_add_attachment_requires_path(monkeypatch):
+    submitted = []
+    monkeypatch.setattr(module, "submit_and_wait", lambda *a: submitted.append(a) or "{}")
+
+    out = json.loads(module.agent_control.invoke({"action": "add_attachment"}))
+    assert out["code"] == "invalid_args"
+    assert "path" in out["summary"]
+    assert submitted == []
+
+
+def test_add_attachment_submits_relative_path(monkeypatch):
+    captured = {}
+
+    def fake_submit(action, id_source):
+        captured["action"] = action
+        return json.dumps({"status": "completed", "code": "ok"})
+
+    monkeypatch.setattr(module, "submit_and_wait", fake_submit)
+    json.loads(module.agent_control.invoke({"action": "add_attachment", "path": " docs/a.pdf "}))
+
+    # 首尾空白要收敛：带空格的路径会被 Host 判成不存在，报错信息就指不到真问题。
+    assert captured["action"]["args"] == {"action": "add_attachment", "path": "docs/a.pdf"}
+
+
+def test_remove_attachment_submits_path(monkeypatch):
+    captured = {}
+
+    def fake_submit(action, id_source):
+        captured["action"] = action
+        return json.dumps({"status": "completed", "code": "ok"})
+
+    monkeypatch.setattr(module, "submit_and_wait", fake_submit)
+    json.loads(module.agent_control.invoke({"action": "remove_attachment", "path": "docs/a.pdf"}))
+
+    assert captured["action"]["actionType"] == "agent.control"
+    assert captured["action"]["args"]["path"] == "docs/a.pdf"
+
+
+
+def test_append_text_rejects_blank(monkeypatch):
+    submitted = []
+    monkeypatch.setattr(module, "submit_and_wait", lambda *a: submitted.append(a) or "{}")
+
+    out = json.loads(module.agent_control.invoke({"action": "append_text", "text": "   "}))
+    assert out["code"] == "invalid_args"
+    assert submitted == []
+
+
+def test_replace_text_requires_expected_revision(monkeypatch):
+    submitted = []
+    monkeypatch.setattr(module, "submit_and_wait", lambda *a: submitted.append(a) or "{}")
+
+    out = json.loads(module.agent_control.invoke({"action": "replace_text", "text": "x"}))
+    assert out["code"] == "invalid_args"
+    assert "expected_revision" in out["summary"]
+    assert submitted == []
+
+
+def test_replace_text_can_clear_the_draft(monkeypatch):
+    captured = {}
+
+    def fake_submit(action, id_source):
+        captured["action"] = action
+        return json.dumps({"status": "completed", "code": "ok"})
+
+    monkeypatch.setattr(module, "submit_and_wait", fake_submit)
+    # 空串是"清空草稿"的合法表达，不能在这一层被当成"没给 text"。
+    json.loads(
+        module.agent_control.invoke(
+            {"action": "replace_text", "text": "", "expected_revision": "0:0"}
+        )
+    )
+    assert captured["action"]["args"]["text"] == ""

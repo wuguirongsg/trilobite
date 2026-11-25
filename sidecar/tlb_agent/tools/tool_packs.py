@@ -211,12 +211,25 @@ result.pageTextUnavailable 表示该格式不给页级文本（表格、纯图�
 一次往返接近一秒，而且只能靠元素变化猜结果。
 
 ### 会话控制
-`agent_control(action, ...)` 管 Agent 页的会话选择与模型配置：select_conversation /
-set_model / set_effort / inherit_global。它**不发送消息**，也没有 send 这个 action。
-回执 result 带回 provider / model / effort / efforts / selectionRevision 快照，可直接据它汇报。
+`agent_control(action, ...)` 管 Agent 页的会话选择、模型配置与草稿：select_conversation /
+set_model / set_effort / inherit_global / add_attachment / remove_attachment /
+append_text / replace_text。它**不发送消息**，也没有 send 这个 action。
+回执 result 带回 provider / model / effort / efforts / selectionRevision / draftTextLength 快照，
+可直接据它汇报。
 档位不被支持时返回 invalid_args 并列出合法选项——照实转述，不要自己猜一个近似档位。
 sidecar 未就绪时返回 not_ready：那是「无法确认能力」，不是「该模型没有档位」。
 跨域会话会被拒绝（伙伴窗口与主 Agent 不互通），不要靠猜 id 绕过。
+
+改草稿默认用 append_text（追加，不覆盖）。要整段替换必须用 replace_text 并带上
+当前的 expected_revision（上一次草稿回执的 snapshot 或读取结果里有）。
+返回 revision_conflict 说明用户在这期间自己改了草稿——**不要重试同一段文本**，
+先重新读取当前内容再决定。改写草稿不等于发送：用户没让它发，就停在这里。
+
+附件只收**工作区相对路径**（如 `docs/report.pdf`）。绝对路径、`file://` 与 URL 一律拒绝：
+这条通道由你触发，收绝对路径等于把整个文件系统变成可读区。用户问「能不能加桌面上那个文件」，
+让他自己在文件对话框里选，不要拼 `../` 试图绕过。
+回执只给 name / mimeType / size / path，**不含正文**；要看内容用文档读取工具，
+不要把附件回执当文件内容汇报。同一文件重复添加是幂等的，会返回「已在附件里」而不是变成两份。
 
 不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"""
 

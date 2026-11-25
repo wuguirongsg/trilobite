@@ -287,6 +287,12 @@ export const api = {
     }),
   resolveWorkspacePath: (path: string, projectId?: string | null) =>
     invoke<string>("resolve_workspace_path", { path, projectId: projectId ?? null }),
+  // 附件校验用：只取绝对路径/名称/大小，不读内容（读内容会把添加附件变成全文传输）。
+  workspaceFileMeta: (path: string, projectId?: string | null) =>
+    invoke<{ absolute_path: string; name: string; size: number }>("workspace_file_meta", {
+      path,
+      projectId: projectId ?? null,
+    }),
   // REQ-96：文件树右键菜单的条目操作（重命名 / 删除 / 复制 / 移动 / 定位 / 绝对路径）。
   renameWorkspaceEntry: (path: string, newName: string, projectId?: string | null) =>
     invoke<string>("rename_workspace_entry", { path, newName, projectId: projectId ?? null }),

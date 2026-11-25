@@ -1112,10 +1112,17 @@ fn validate_agent_control(args: &Map<String, Value>) -> Result<(), &'static str>
     for key in args.keys() {
         if !matches!(
             key.as_str(),
-            "action" | "conversation_id" | "provider" | "model" | "effort"
+            "action"
+                | "conversation_id"
+                | "provider"
+                | "model"
+                | "effort"
+                | "path"
+                | "text"
+                | "expected_revision"
         ) {
             return Err(
-                "agent.control accepts only action, conversation_id, provider, model and effort",
+                "agent.control accepts only action, conversation_id, provider, model, effort, path, text and expected_revision",
             );
         }
     }
@@ -1124,13 +1131,32 @@ fn validate_agent_control(args: &Map<String, Value>) -> Result<(), &'static str>
         Some(action) => action,
         None => return Err("action is required"),
     };
-    if !["select_conversation", "set_model", "set_effort", "inherit_global"].contains(&action) {
+    if ![
+        "select_conversation",
+        "set_model",
+        "set_effort",
+        "inherit_global",
+        "add_attachment",
+        "remove_attachment",
+        "append_text",
+        "replace_text",
+    ]
+    .contains(&action)
+    {
         return Err("agent action is not registered");
     }
 
     // 空串不是"未提供"：界面侧若拿到空 conversation_id 会去查一个不可能存在的会话，
     // 报错信息就会变成找不到会话，掩盖真正的参数问题。
-    for key in ["conversation_id", "provider", "model", "effort"] {
+    // text 例外：清空草稿是合法意图，空串在这里有意义，交给界面侧判断。
+    for key in [
+        "conversation_id",
+        "provider",
+        "model",
+        "effort",
+        "path",
+        "expected_revision",
+    ] {
         if let Some(value) = args.get(key) {
             match value.as_str() {
                 Some(text) if !text.trim().is_empty() => {}
@@ -1147,6 +1173,24 @@ fn validate_agent_control(args: &Map<String, Value>) -> Result<(), &'static str>
             Err("set_model requires provider and model")
         }
         "set_effort" if args.get("effort").is_none() => Err("set_effort requires effort"),
+        "add_attachment" | "remove_attachment" if args.get("path").is_none() => {
+            Err("attachment actions require path")
+        }
+        "append_text"
+            if args
+                .get("text")
+                .and_then(Value::as_str)
+                .map_or(true, |text| text.trim().is_empty()) =>
+        {
+            Err("append_text requires non-empty text")
+        }
+        // 替换必须带 revision：没有它就等于允许覆盖用户刚输入的内容。
+        "replace_text" if args.get("expected_revision").is_none() => {
+            Err("replace_text requires expected_revision")
+        }
+        "replace_text" if args.get("text").and_then(Value::as_str).is_none() => {
+            Err("replace_text requires text")
+        }
         _ => Ok(()),
     }
 }
@@ -1555,6 +1599,46 @@ mod tests {
 
         args.insert("effort".into(), Value::String("high".into()));
         assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("action".into(), Value::String("add_attachment".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "attachment actions require path"
+        );
+
+        args.insert("path".into(), Value::String("docs/report.pdf".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("action".into(), Value::String("append_text".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "append_text requires non-empty text"
+        );
+
+        args.insert("text".into(), Value::String("   ".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "whitespace-only text is not an append"
+        );
+
+        args.insert("text".into(), Value::String("hello".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        args.insert("action".into(), Value::String("replace_text".into()));
+        assert!(
+            validate_agent_control(&args).is_err(),
+            "replace_text requires expected_revision"
+        );
+
+        args.insert("expected_revision".into(), Value::String("3:abc".into()));
+        assert!(validate_agent_control(&args).is_ok());
+
+        // 空 text 是合法的"清空草稿"，不能被当成没给。
+        args.insert("text".into(), Value::String(String::new()));
+        assert!(
+            validate_agent_control(&args).is_ok(),
+            "empty text is a legal clear"
+        );
 
         args.insert("unexpected".into(), Value::from(1));
         assert!(
