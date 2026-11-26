@@ -51,7 +51,11 @@ PRESENTATION_STAGES = {
 class VoiceProgress:
     def __init__(self, req, emit):
         self.emit = emit
-        self.english = detect_speech_language(req.messages[-1].content) == "en"
+        # 语言以本轮算好的 req.language 为准（REQ-299）：主动开口没有本轮用户话语，
+        # 按消息现猜只会猜成中文，进度播报就会和正式回答说两种语言。
+        self.lang = (str(getattr(req, "language", "") or "")
+                     or detect_speech_language(req.messages[-1].content))
+        self.english = self.lang == "en"
         self.step = 0
         self.state = None
         self.since = time.monotonic()

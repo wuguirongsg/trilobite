@@ -119,6 +119,12 @@ class DialogueRequest(VoiceRequest):
     proactive: bool = False
     # 第几次主动开口（0 起）：第二次起只许收尾，不许继续追问同一件事。
     proactive_attempt: int = 0
+    # 界面语言（REQ-299）：用户还没说过话时，语音回答靠它兜底。
+    # 只用来决定「说什么语言」，不改变界面本身的渲染语言。
+    locale: str = Field(default="", max_length=16)
+    # 本轮该用的语言（REQ-299）：由后端按「本轮话语 > 本段语种 > 界面语言」算好
+    # 写回，不接受客户端指定——否则等于让前端决定模型用什么语言回答。
+    language: str = Field(default="", max_length=8)
 
     @model_validator(mode="after")
     def session_and_revision(self):

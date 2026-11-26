@@ -1,4 +1,5 @@
 import { requestIdentity, voiceFetch, voiceDecideAuth, type VoiceConnection } from "./client";
+import { useI18n } from "../../i18n";
 import { PcmPlayer } from "./pcmPlayer";
 import type { VoiceResultRef } from "./results";
 
@@ -468,6 +469,9 @@ export class VoiceDialogue {
       stage = "request";
       const response = await voiceFetch(this.connection, "/dialogue", {
         ...requestIdentity(this.connection, turn.id),
+        // 界面语言（REQ-299）：用户还没说过话时，回答语言靠它兜底。
+        // 只决定「说什么语言」，不改变界面自身的渲染语言。
+        locale: useI18n.getState().locale,
         messages: notificationId
           ? [{ role: "user", content: "播报B的公开进展" }]
           : this.turnsWithAttachments(attachments),

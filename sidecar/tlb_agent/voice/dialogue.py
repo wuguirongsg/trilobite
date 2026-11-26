@@ -17,7 +17,7 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
-from .speech_lang import SPEECH_LANGUAGE_NAMES, detect_speech_language, speech_language_directive
+from .speech_lang import SPEECH_LANGUAGE_NAMES, detect_speech_language, language_lock_directive, speech_language_directive
 from .speech_text import spoken_text
 
 logger = logging.getLogger(__name__)
@@ -172,6 +172,8 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 req.thread_id or "",
                 int(getattr(req, "proactive_attempt", 0) or 0),
             )
+        # 语言锁排在最后（REQ-299）：前面全是中文上下文，规则放前面等于没写。
+        system += language_lock_directive(str(getattr(req, "language", "") or ""))
     messages = [SystemMessage(content=system)] + [
         HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
         for m in req.messages

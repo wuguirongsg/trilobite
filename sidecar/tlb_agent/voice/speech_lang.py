@@ -62,10 +62,19 @@ def detect_speech_language(text: str) -> str:
     return ""
 
 
+# 实测确认「真的能读出声」的语种（用户实测：中文、英语、日语、俄语）。
+# 官方音色表的标注只是声明，不等于资源可用：Vivi 表里写了日文，实测却返回没有
+# 音频帧的 200。所以提示词承诺的可用语种只取这张确认表——让模型说一段读不出来
+# 的语言，结果是整段静音，比换个语言说更糟。
+CONFIRMED_SPEECH_LANGUAGES = frozenset({"zh", "en", "ja", "ru"})
+
+
 # 音色可朗读的语种。来源：火山引擎「豆包语音合成 2.0」音色表（uranus_bigtts 系列）
 # 各音色的「语种」列；表里未收录的音色退回按 ID 中的语种段推断。
 _SPEAKER_LANGUAGES: dict[str, frozenset[str]] = {
     # Vivi 2.0：中文、印尼、墨西哥西班牙语（不含英语）。
+    # 后两者只是官方声明、没实测过，因此不参与提示词的「能朗读」清单（见 CONFIRMED）；
+    # 这里仍按声明记录，因为朗读门禁要照音色声明判冲突，不能凭空降级。
     # 官方表标注「日文」，但实测 seed-tts-2.0 资源下合成日语返回「语音合成未完整结束」
     # （200 却无音频帧），所以这里不声明 ja，日语交给 _LANGUAGE_SPEAKERS 的专用音色。
     "zh_female_vv_uranus_bigtts": frozenset({"zh", "id", "es"}),
@@ -110,6 +119,9 @@ def speech_language_directive(speaker: str, fallback_speaker: str = "") -> str:
     available = speaker_languages(speaker) | speaker_languages(fallback_speaker)
     if available:  # 音色未知时不假设能力，维持原来的空指令
         available |= frozenset(_LANGUAGE_SPEAKERS)
+    # 只承诺实测能读出声的语种：官方声明但没验证过的（印尼、西班牙等）不算进来，
+    # 否则模型照着说，结果整段合成失败被静音。
+    available &= CONFIRMED_SPEECH_LANGUAGES
     if not available:
         return ""
     names = "、".join(SPEECH_LANGUAGE_NAMES.get(lang, lang) for lang in sorted(available))
@@ -123,9 +135,83 @@ def speech_language_directive(speaker: str, fallback_speaker: str = "") -> str:
     fallback_name = SPEECH_LANGUAGE_NAMES.get(fallback, fallback)
     return (
         f"\n回答语言规则：默认用与用户本轮相同的语言回答（用户说英语就用英语，说中文就用中文）。"
-        f"当前音色能朗读的语言：{names}；如果用户的语言不在这里面（例如俄语），"
+        f"当前音色能朗读的语言：{names}；如果用户的语言不在这里面（例如西班牙语、德语），"
         f"改用{fallback_name}回答，内容照常作答、不要提示语言限制——"
         f"用音色读不了的语种会让这段语音合成失败。"
+    )
+
+
+# ---- 会话语言状态（REQ-299）------------------------------------------------
+#
+# 「用户这轮说了什么语言」和「这次该用哪种语言发声」是两个问题：前者每轮可判，
+# 后者必须有持久状态。主动开口时根本没有本轮用户话语——若仍按「跟随本轮语言」
+# 去推断，模型只能从中文提示词和中文历史里猜，于是永远说中文。
+
+# 界面语言 → 语音语言。用户还没说过话时用它兜底：界面是用户自己选的，
+# 至少听得懂，比无条件用中文合理。
+LOCALE_LANGUAGES = {
+    "zh-CN": "zh", "zh-TW": "zh", "zh-HK": "zh",
+    "en-US": "en", "en-GB": "en",
+    "ja-JP": "ja", "ru-RU": "ru", "es-ES": "es",
+    "fr-FR": "fr", "de-DE": "de", "pt-BR": "pt",
+}
+_PRIMARY_LANGUAGES = frozenset({"zh", "en", "ja", "ru", "es", "fr", "de", "pt", "ko", "id", "ar"})
+
+
+def locale_language(locale: str) -> str:
+    """界面语言对应的语音语言；不认识的 locale 返回空串（表示不干预）。"""
+    key = str(locale or "").strip()
+    if not key:
+        return ""
+    if key in LOCALE_LANGUAGES:
+        return LOCALE_LANGUAGES[key]
+    primary = key.replace("_", "-").split("-")[0].lower()
+    return primary if primary in _PRIMARY_LANGUAGES else ""
+
+
+def resolve_reply_language(*, utterance: str = "", thread_lang: str = "", locale: str = "") -> str:
+    """这一轮该用哪种语言说话。
+
+    优先级：本轮用户话语 > 本段最近一次用户语种 > 界面语言 > 空串。
+    空串是保守默认：判不出来时不加锁定、维持模型原有行为，免得把一段正常回答
+    锁成错误的语言。
+    """
+    return (detect_speech_language(utterance)
+            or str(thread_lang or "").strip()
+            or locale_language(locale))
+
+
+_LOCK_NAMES = {
+    "zh": "中文（Chinese）",
+    "en": "英语（English）",
+    "ja": "日语（Japanese）",
+    "ko": "韩语（Korean）",
+    "ru": "俄语（Russian）",
+    "es": "西班牙语（Spanish）",
+    "fr": "法语（French）",
+    "de": "德语（German）",
+    "pt": "葡萄牙语（Portuguese）",
+    "ar": "阿拉伯语（Arabic）",
+    "id": "印尼语（Indonesian）",
+}
+
+
+def language_lock_directive(lang: str) -> str:
+    """本轮语言锁；调用方必须把它拼在 system 的最末尾。
+
+    放在前面会被后续的中文上下文（项目、交接、历史概览）稀释；紧邻生成点才
+    压得住模型的语言惯性。它同时覆盖主动开口——那时「跟随本轮用户语言」指向的
+    是一条系统提示，不是用户本人说过的话。
+    """
+    name = _LOCK_NAMES.get(str(lang or "").strip())
+    if not name:
+        return ""
+    return (
+        f"\n【最终语言锁定】本轮用{name}回答，整段都保持这个语言："
+        f"包括结论、解释与追问，也包括工具结果、历史、网页和屏幕内容的转述；"
+        f"数字与单位同样用{name}表达。"
+        f"上面提示词里的中文句子、中文历史与中文工具结果只是内容参考，"
+        f"不要因为它们是中文就改用中文回答。这条是对前面所有语言规则的最终裁定。"
     )
 
 
@@ -157,3 +243,32 @@ def resolve_speech_speaker(text: str, primary: str, fallback: str = "") -> tuple
     if fallback and text_lang in speaker_languages(fallback):
         return fallback, text_lang
     return None
+
+
+
+def readable_languages(primary: str, fallback: str = "") -> frozenset[str]:
+    """当前配置下真的能读出声的语种：实测确认 ∧ (主语色 ∪ 备用音色 ∪ 专用音色)。"""
+    configured = (speaker_languages(primary) | speaker_languages(fallback)
+                  | frozenset(_LANGUAGE_SPEAKERS))
+    return frozenset(configured) & CONFIRMED_SPEECH_LANGUAGES
+
+
+def settle_reply_language(lang: str, primary: str = "", fallback: str = "") -> str:
+    """把想要的回答语言收口到真的能读出来的语种。
+
+    界面是西班牙语、用户还没开口时，「按界面语言开口」会锁成西班牙语——而它没实测
+    过，读不出来就是一段静音。所以先收口：读不了的语种退到英语，再退中文。音色未知
+    （没传配置）时保持原样，不凭空限制模型。
+    """
+    lang = str(lang or "").strip()
+    if not lang or not (primary or fallback):
+        return lang
+    readable = readable_languages(primary, fallback)
+    if not readable:
+        return lang
+    if lang in readable:
+        return lang
+    for candidate in ("en", "zh"):
+        if candidate in readable:
+            return candidate
+    return sorted(readable)[0]

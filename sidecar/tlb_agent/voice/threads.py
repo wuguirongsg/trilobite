@@ -64,6 +64,8 @@ class ThreadSummary:
     turns: int
     preview: str
     has_tools: bool
+    # 这一段最近一次用户说话的语言（REQ-299）；旧索引没有这个键，缺省即空。
+    lang: str = ""
 
 
 @dataclass
@@ -265,6 +267,7 @@ class VoiceThreadStore:
                     turns=len(turns),
                     preview=_clip(opening, 60),
                     has_tools=any(turn.tools for turn in turns),
+                    lang=str(entry.get("lang") or ""),
                 )
             )
         collected.sort(key=lambda item: item.last_at, reverse=True)
@@ -354,7 +357,7 @@ class VoiceThreadStore:
         )
 
     def record(
-        self, thread_id: str, role: str, text: str, now: float | None = None
+        self, thread_id: str, role: str, text: str, now: float | None = None, lang: str = ""
     ) -> int:
         """把一轮记进段内，返回该段累计轮次。正文由调用方写进 voice-turns.jsonl。"""
         if role not in {"user", "assistant"} or not str(text or "").strip():
@@ -369,7 +372,24 @@ class VoiceThreadStore:
             index["threads"].append(entry)
         entry["last_at"] = moment
         entry["turns"] = int(entry.get("turns") or 0) + 1
+        # 只记用户轮的语言（REQ-299）：助理说过的话是结果，不是用户偏好。
+        # 主动开口不是用户发言，不会走到这里，所以这段语言不会被自己污染。
+        if role == "user" and str(lang or "").strip():
+            entry["lang"] = str(lang).strip()[:8]
         # 记一轮就把它设为活跃段：用户主动接着上一段说时，后续轮次自然归到这里。
         index["active"] = thread_id
         self._write_index(index)
         return entry["turns"]
+
+    def thread_language(self, thread_id: str) -> str:
+        """这段最近一次用户说话的语言（REQ-299）；没有记录就返回空串。
+
+        主动开口就靠它决定说什么语言：用户这会儿没说话，本轮推不出语言，
+        但这段对话里他上一次是用哪种语言开口的，是现成且可靠的依据。
+        """
+        if not thread_id:
+            return ""
+        entry = self._entry(self._read_index(), thread_id)
+        if entry is None:
+            return ""
+        return str(entry.get("lang") or "").strip()

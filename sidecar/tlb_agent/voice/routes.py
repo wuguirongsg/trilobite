@@ -41,7 +41,7 @@ def _is_prompt_leak(turn) -> bool:
 
 
 def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: str = "",
-                         tools: list[dict] | None = None) -> None:
+                         tools: list[dict] | None = None, lang: str = "") -> None:
     """持久化语音轮次的可见文本（不含音频）；失败不得影响语音链路。
 
     未持久化的旧语音历史无法回填，这里只保证从此以后可查。thread_id 让这些轮次
@@ -61,7 +61,7 @@ def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: 
                           tools=tools)
         if thread_id:
             # 先正文后索引：正文丢了而计数先涨，恢复时会读到「有段没内容」。
-            VoiceThreadStore(root).record(thread_id, role, text)
+            VoiceThreadStore(root).record(thread_id, role, text, lang=lang)
     except Exception:  # noqa: BLE001 - 记忆失败不影响对话
         logger.warning("voice turn not recorded in memory", exc_info=True)
 
@@ -84,6 +84,31 @@ def resolve_thread(req: DialogueRequest) -> tuple[str, str]:
     except Exception:  # noqa: BLE001 - 线程不可用不影响本轮对话
         logger.warning("voice thread resolve failed", exc_info=True)
         return thread_id, ""
+
+
+def reply_language(req: DialogueRequest, thread_id: str, speaker: str = "",
+                   fallback_speaker: str = "") -> str:
+    """这一轮该用哪种语言回答（REQ-299）。
+
+    主动开口没有本轮用户话语，直接落到「本段最近一次用户语种」；全新会话再退到
+    界面语言；都判不出来返回空串，由调用方不加锁定（保守，不硬猜）。最后按当前
+    音色收口：读不出来的语种换成英语，避免回答对了却整段没有声音。
+    """
+    from .speech_lang import resolve_reply_language, settle_reply_language
+
+    proactive = bool(getattr(req, "proactive", False))
+    utterance = "" if proactive else req.messages[-1].content
+    thread_lang = ""
+    if thread_id:
+        try:
+            from tlb_agent.core.paths import data_root
+            from .threads import VoiceThreadStore
+
+            thread_lang = VoiceThreadStore(data_root()).thread_language(thread_id)
+        except Exception:  # noqa: BLE001 - 读不到语种就当这段没记录过
+            thread_lang = ""
+    lang = resolve_reply_language(utterance=utterance, thread_lang=thread_lang, locale=req.locale)
+    return settle_reply_language(lang, speaker, fallback_speaker)
 
 
 def thread_view_payload(view) -> dict:
@@ -458,12 +483,19 @@ async def dialogue(req: DialogueRequest):
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
     thread_id, carry_over = resolve_thread(req)
-    if getattr(req, "proactive", False):
-        # 主动开口不是用户发言（REQ-292）：不落用户轮，否则下次进历史会显示成
-        # 一条用户没说过的话。thread_id 回写给下游，它要靠这段历史决定说什么。
-        req = req.model_copy(update={"thread_id": thread_id}) if thread_id else req
-    else:
-        record_dialogue_turn(req, "user", req.messages[-1].content, thread_id)
+    # 本轮语言在这里一次算清并写回请求（REQ-299）：下游拼提示词、播报进度都读
+    # req.language，不再各自按「最后一条消息」猜一遍，也就不会两处判出两个答案。
+    language = reply_language(
+        req, thread_id, service.config.doubao.speaker, service.config.doubao.fallback_speaker
+    )
+    proactive = bool(getattr(req, "proactive", False))
+    updates: dict = {"language": language}
+    if proactive and thread_id:
+        updates["thread_id"] = thread_id
+    req = req.model_copy(update=updates)
+    if not proactive:
+        # 主动开口不落用户轮（REQ-292）：否则下次进历史会显示成一条用户没说过的话。
+        record_dialogue_turn(req, "user", req.messages[-1].content, thread_id, lang=language)
 
     def current():
         if req.session_id:

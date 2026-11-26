@@ -86,7 +86,12 @@ from tlb_agent.core.reasoning import (
     visible_text_from_content as _content_str,
 )
 from tlb_agent.core.settings import AgentSettings
-from tlb_agent.voice.commentary import COMMENTARY_PROMPT, CommentaryRound, commentary_enabled
+from tlb_agent.voice.commentary import (
+    COMMENTARY_PROMPT,
+    CommentaryRound,
+    commentary_enabled,
+    commentary_language_directive,
+)
 from tlb_agent.context.project_instructions import (
     format_instruction_section,
     format_instruction_stub,
@@ -3366,7 +3371,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     # Put the current public speech contract after project/skill/process context.
     if live_commentary:
-        system_prompt += "\n\n" + COMMENTARY_PROMPT
+        # 旁白语言按本轮提问的语种写死：代码类任务里工具输出、报错、测试结果全是
+        # 英文，只写「跟随用户语言」时模型会跟着最近的英文输出漂过去。
+        turn_text = next((m.content for m in reversed(req.messages) if m.role == "user"), "")
+        system_prompt += "\n\n" + COMMENTARY_PROMPT + commentary_language_directive(turn_text)
     context_msg = await asyncio.to_thread(
         _build_context_message,
         req,

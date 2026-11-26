@@ -6,6 +6,7 @@ import time
 
 from tlb_agent.core.settings import AgentSettings
 from .models import VoiceConfig
+from .speech_lang import detect_speech_language
 
 COMMENTARY_MAX_AGE_MS = 10_000
 TONE_INSTRUCTIONS = {
@@ -25,6 +26,32 @@ COMMENTARY_PROMPT = """【公开进展】用户已开启任务语音解说。工
 不输出内部推演、代码、路径或长报告，不复述前一条；没有新进展可省略，不要求每个工具都说明。
 口语措辞和语气由独立表达步骤生成，你不需要添加语气标签或调用说话工具。继续照常执行，不等待播放。
 无工具调用的最终答复正常输出完整正文。"""
+
+
+_COMMENTARY_LANGUAGE_NAMES = {
+    "zh": "中文（Chinese）",
+    "en": "英语（English）",
+    "ja": "日语（Japanese）",
+    "ru": "俄语（Russian）",
+}
+
+
+def commentary_language_directive(user_text: str) -> str:
+    """把本轮的旁白语言写成确定的一句，不让模型看上下文自己猜。
+
+    b60dc589 把「简短中文进展」改成「跟随用户提问的语言」之后，代码类任务里
+    工具输出、报错、测试结果、路径全是英文，模型常把这条读成「跟随最近一条
+    上下文语言」，于是同一个回合里从中文漂到英文（正文仍守规则，只有旁白跑偏）。
+    这里按用户本轮提问的语种直接写死，并点明那条规则指的不是工具输出。
+    """
+    name = _COMMENTARY_LANGUAGE_NAMES.get(detect_speech_language(str(user_text or "")))
+    if not name:
+        return ""
+    return (
+        f"\n【旁白语言锁定】本轮旁白必须用{name}书写。"
+        f"即使工具输出、报错、代码、文件路径、测试结果都是英文，也不要因此改用英文——"
+        f"「跟随用户语言」指的是用户这轮提问用的语言，不是最近一条工具输出的语言。"
+    )
 
 
 def normalize_tone(tone: object) -> str:

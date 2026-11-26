@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessageChunk, SystemMessage
 
 from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
-from .speech_lang import speech_language_directive
+from .speech_lang import language_lock_directive, speech_language_directive
 from .read_tools import ARGUMENTS, FILE_TOOLS, VOICE_CORE_TOOLS, VOICE_TOOL_PACKS, VoiceReadTools, tool_schemas
 from .app_tools import APP_ACTIONS, APP_READS
 from .mcp_tools import MCP_TOOLS, VoiceMcpTools
@@ -322,6 +322,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             req.thread_id or "",
             int(getattr(req, "proactive_attempt", 0) or 0),
         )
+    # 语言锁必须排在所有动态块之后（REQ-299）：它每轮都可能变，放在中间既挡
+    # 前缀缓存，又会被后面的中文上下文稀释掉——那正是「说英语答中文」的成因。
+    system += language_lock_directive(str(getattr(req, "language", "") or ""))
     messages[0] = SystemMessage(content=system)
     user_messages = [str(message.content or "")[:1500] for message in messages
                      if getattr(message, "type", "") == "human"]
