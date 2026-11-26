@@ -410,7 +410,8 @@ def _doubao_generate(prompt: str, settings: AgentSettings) -> tuple[bytes, str]:
         json={
             "model": model,
             "prompt": prompt,
-            "sequential_image_generation": "disabled",
+            # 不传 sequential_image_generation：Seedream 5.0 Flash 等模型不支持该参数，
+            # 省略时方舟默认输出单图，语义与 "disabled" 一致。
             "response_format": "url",
             "size": image_size,
             "stream": False,
