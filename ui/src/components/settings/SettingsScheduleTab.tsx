@@ -142,6 +142,8 @@ export function SettingsScheduleTab() {
   const grouped = useMemo(() => {
     const map = new Map<GroupId, ScheduleItem[]>();
     for (const item of data?.schedules ?? []) {
+      // 已经在「需要你处理」里点名过，时间轴再列一次会让同一件事看着像两个问题。
+      if (item.needs_attention || item.status === "missed") continue;
       const key = groupOf(item);
       const list = map.get(key) ?? [];
       list.push(item);

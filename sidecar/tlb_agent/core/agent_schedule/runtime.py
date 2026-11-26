@@ -258,7 +258,11 @@ class AgentScheduleRuntime:
         if not self.store.get_flag("enabled", True):
             return
         now = time.time()
-        for schedule in self.store.due_candidates(now):
+        # 窗口已过且超出宽限的：先结算掉。否则它永远停在 active、next_fire 不动，
+        # 面板还显示「已启用」，实际再也不会执行——比直接报错更难发现。
+        for stale in self.store.overdue_candidates(now - GRACE_SECONDS):
+            self._expire_one(stale, now)
+        for schedule in self.store.due_candidates(now, window_grace=GRACE_SECONDS):
             if len(self._inflight) >= max(1, self.max_concurrent):
                 break
             schedule_id = schedule["id"]
@@ -266,6 +270,11 @@ class AgentScheduleRuntime:
                 continue
             planned = schedule.get("next_fire_at")
             if planned is None:
+                continue
+            if planned < now - GRACE_SECONDS:
+                # 没有窗口的日程不会被 overdue_candidates 选中，但同样不能逐次补跑：
+                # 关三天再开会连跑三轮，每轮都真调模型。
+                self._expire_one(schedule, now)
                 continue
             if self.store.has_running(schedule_id):
                 # 上一轮还没结束：不并发，记一次占用并推进，避免同一 occurrence 卡住。
@@ -284,6 +293,85 @@ class AgentScheduleRuntime:
             task.add_done_callback(
                 lambda _t, sid=schedule_id: self._inflight.pop(sid, None)
             )
+
+    # ---------- 过期结算 ----------
+
+    def _expire_one(self, schedule: dict[str, Any], now: float) -> None:
+        """把一条已经错过可补跑窗口的日程结算掉。
+
+        - 一次性任务：标 missed，留一条 run。
+        - 循环任务：不逐次补跑，只记一条汇总，下一次直接推进到未来。
+        """
+        schedule_id = schedule["id"]
+        planned = schedule.get("next_fire_at")
+        if planned is None:
+            return
+        if schedule_id in self._inflight or self.store.has_running(schedule_id):
+            return
+        rule = schedule.get("recurrence")
+        if not rule:
+            self.store.skip_occurrence(
+                schedule, planned, status="missed",
+                reason="错过可补跑窗口（应用未运行），未执行",
+            )
+            self.store.set_next_fire(schedule_id, None, status="missed")
+            logger.info("schedule expired id=%s planned=%s", schedule_id, planned)
+            return
+        following, missed = self._skip_to_future(schedule, planned, now)
+        self.store.skip_occurrence(
+            schedule, planned, status="missed",
+            reason=(
+                f"错过 {missed} 次未执行（应用未运行），已跳到下一次"
+                if missed > 1 else "错过可补跑窗口（应用未运行），未执行"
+            ),
+        )
+        if following is None:
+            # 规则已用尽（count/until 到上限）：正确终态是 done，不是 missed。
+            self.store.set_next_fire(schedule_id, None, status="done")
+            return
+        width = None
+        if schedule.get("not_after") is not None:
+            width = schedule["not_after"] - schedule["not_before"]
+        self.store.advance_occurrence(
+            schedule_id,
+            not_before=following,
+            not_after=(following + width) if width is not None else None,
+            next_fire_at=following,
+        )
+        logger.info(
+            "schedule skipped to future id=%s missed=%d next=%s",
+            schedule_id, missed, following,
+        )
+
+    @staticmethod
+    def _skip_to_future(schedule: dict[str, Any], planned: float,
+                        now: float) -> tuple[float | None, int]:
+        """从错过的时刻推进到第一个未来时刻，返回 (下一次, 错过次数)。
+
+        上限保护：规则异常或跨度极大时最多推进 1000 次，不会无限转。
+        """
+        rule = schedule.get("recurrence") or {}
+        tz = schedule.get("tz") or "UTC"
+        # count 上限由 run_count 判定（next_after 只看 until），漏掉这里
+        # 规则带 count 时会一直往后推，永远判不出「已用尽」。
+        count = rule.get("count")
+        if count is not None and (schedule.get("run_count") or 0) >= count:
+            return None, 1
+        missed = 1
+        cursor = planned
+        for _ in range(1000):
+            try:
+                following = next_after(rule, cursor, tz)
+            except RecurrenceError:
+                logger.warning("schedule recurrence invalid", exc_info=True)
+                return None, missed
+            if following is None:
+                return None, missed
+            if following > now:
+                return following, missed
+            missed += 1
+            cursor = following
+        return None, missed
 
     # ---------- 执行 ----------
 

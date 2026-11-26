@@ -230,3 +230,5 @@
 - [2026-11-20] 图认知后续训练的语义不变增强也计入训练覆盖：若保留四/五输入，增强后入度不得超过已允许的三；manifest早期files_sha256和后期files格式不同，不能统一猜键。见docs/research/graph-cognition-lab-handbook.md。
 
 - [2026-11-22] E3b实验环境在沙箱导入OpenMP时可能报SHM错误（启动前退出，无正式数据/模型）；保留失败日志后，同一冻结源码在允许本机共享内存的环境运行。不得借环境恢复修改正式种子、诊断分布、预算或门槛。当前学习状态只支持梯度清空的完整步边界，非任意半次反传恢复。
+
+- [2026-11-26] Tauri 平台配置按 RFC 7396 merge patch 合并，`app.windows` 是数组、整体替换而非按 label 合并：`tauri.macos.conf.json` 里的 `main` 条目必须重复 `width/height/minWidth/minHeight`，否则主窗口退回默认 800×600 且没有最小尺寸（曾可无限缩小）。改主窗口几何要在 `tauri.conf.json` 与各平台配置两处同时改。

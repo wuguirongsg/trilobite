@@ -366,3 +366,147 @@ def test_blocked_run_raises_inbox_item(store, monkeypatch, tmp_path):
     assert items[0]["kind"] == "action"
     assert items[0]["detail"]["blocked_reason"] == "提交订单需要授权"
     assert items[0]["detail"]["run_id"]
+
+
+
+# ---------- 待处理对账 ----------
+
+def test_pending_schedule_ids_drops_after_todo_resolved(tmp_path, monkeypatch):
+    """待办处理后，日程概览不能再报「待处理」。
+
+    回归：needs_attention 原先只看 run.status='blocked'，而待办被 resolve/dismiss
+    后日程侧收不到通知，用户处理完待办、界面还一直挂着「需要你处理」。
+    """
+    from tlb_agent.core.agent_schedule import routes as schedule_routes
+    from tlb_agent.core.inbox import store as inbox_store_mod
+
+    box = inbox_store_mod.InboxStore(tmp_path / "inbox.db")
+    monkeypatch.setattr(inbox_store_mod, "get_inbox_store", lambda: box)
+
+    item = box.add(
+        kind="action",
+        source="schedule",
+        ref_id="sch_x",
+        title="磁盘清理停在需要确认的一步",
+        detail={"schedule_id": "sch_x", "run_id": "run_x"},
+    )
+    assert schedule_routes._pending_schedule_ids() == {"sch_x"}
+
+    box.resolve(item["id"], "已处理")
+    assert schedule_routes._pending_schedule_ids() == set()
+
+
+def test_pending_schedule_ids_ignores_dismissed(tmp_path, monkeypatch):
+    """忽略（dismiss）也不算还在等用户，同样要摘掉提醒。"""
+    from tlb_agent.core.agent_schedule import routes as schedule_routes
+    from tlb_agent.core.inbox import store as inbox_store_mod
+
+    box = inbox_store_mod.InboxStore(tmp_path / "inbox.db")
+    monkeypatch.setattr(inbox_store_mod, "get_inbox_store", lambda: box)
+
+    item = box.add(
+        kind="action",
+        source="schedule",
+        ref_id="sch_y",
+        title="等你确认",
+        detail={"schedule_id": "sch_y", "run_id": "run_y"},
+    )
+    box.dismiss(item["id"])
+    assert schedule_routes._pending_schedule_ids() == set()
+
+
+
+# ---------- 过期结算与宽限 ----------
+
+def _move_to(store: AgentScheduleStore, schedule: dict, fire: float,
+             width: float | None) -> None:
+    """把一条已创建的日程挪到过去的某个时刻，用于构造「错过」场景。"""
+    store.advance_occurrence(
+        schedule["id"], not_before=fire,
+        not_after=(fire + width) if width is not None else None,
+        next_fire_at=fire,
+    )
+
+
+def test_expired_once_task_marked_missed(store):
+    """窗口过太久的一次性任务：标 missed，不能静默卡在 active。"""
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=now + 120))
+    _move_to(store, schedule, now - 3 * 86400, width=60)
+
+    asyncio.run(AgentScheduleRuntime(store=store).tick())
+
+    after = store.get(schedule["id"])
+    assert after["status"] == "missed"
+    assert after["next_fire_at"] is None
+    assert [r["status"] for r in store.list_runs(schedule["id"])] == ["missed"]
+
+
+def test_missed_recurring_merges_into_one_record(store):
+    """关三天再打开：只留一条汇总，不逐次补跑三轮。"""
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=None,
+        recurrence={"freq": "daily"}))
+    store.set_next_fire(schedule["id"], now - 3 * 86400)
+
+    asyncio.run(AgentScheduleRuntime(store=store).tick())
+
+    after = store.get(schedule["id"])
+    assert after["status"] == "active"
+    assert after["next_fire_at"] > now
+    runs = store.list_runs(schedule["id"])
+    assert [r["status"] for r in runs] == ["missed"]
+    assert "次未执行" in runs[0]["summary"]
+
+
+def test_grace_window_still_runs_late(store):
+    """刚过窗口 30 分钟、仍在宽限内：照常补跑并标 late。"""
+    from tlb_agent.core.agent_schedule.runtime import GRACE_SECONDS
+
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=now + 120))
+    fire = now - 30 * 60
+    _move_to(store, schedule, fire, width=60)
+
+    # 宽限没接线时它压根不会被选中
+    assert schedule["id"] not in {s["id"] for s in store.due_candidates(now)}
+    assert schedule["id"] in {
+        s["id"] for s in store.due_candidates(now, window_grace=GRACE_SECONDS)
+    }
+
+    runtime = AgentScheduleRuntime(store=store)
+
+    async def fake_task(schedule_, run_id, late):  # 不真调模型
+        store.finish_run(
+            run_id, status="late" if late else "success", outcome="done", summary="ok",
+        )
+
+    async def run() -> None:
+        runtime._execute_task = fake_task  # type: ignore[method-assign]
+        await runtime.tick()
+        await asyncio.sleep(0.2)
+
+    asyncio.run(run())
+    assert [r["status"] for r in store.list_runs(schedule["id"])] == ["late"]
+    assert store.get(schedule["id"])["status"] == "done"
+
+
+
+def test_expired_recurrence_exhausted_marks_done(store):
+    """循环规则次数已用尽：终态是 done，不该误标 missed。"""
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 60, not_after=None,
+        recurrence={"freq": "daily", "count": 1}))
+    store.set_next_fire(schedule["id"], now - 3 * 86400)
+    with store._connect() as conn:  # 模拟这条已经跑满次数
+        conn.execute(
+            "UPDATE agent_schedules SET run_count=1 WHERE id=?", (schedule["id"],),
+        )
+
+    asyncio.run(AgentScheduleRuntime(store=store).tick())
+
+    assert store.get(schedule["id"])["status"] == "done"

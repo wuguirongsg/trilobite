@@ -7,9 +7,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import secrets
 import time
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -121,6 +124,27 @@ def schedule_pending_notifications(
     return {"ok": True, "items": items}
 
 
+def _pending_schedule_ids() -> set[str]:
+    """仍在等用户处理的日程。
+
+    日程把「停在确认」记成 run.status='blocked'，但待办被处理（resolve/dismiss）后
+    日程侧收不到通知——只按 run 状态判断的话，用户处理完待办这里还会一直报「待处理」。
+    所以以「有没有 pending 的 action 待办」为真源，run.status 只作为历史痕迹保留。
+    """
+    try:
+        from tlb_agent.core.inbox.store import get_inbox_store
+
+        items = get_inbox_store().list_items(status="pending", kind="action", limit=200)
+    except Exception:  # noqa: BLE001 - 对账失败不该让整个概览不可用
+        logger.warning("日程待办对账失败", exc_info=True)
+        return set()
+    return {
+        str(item.get("ref_id"))
+        for item in items
+        if item.get("source") == "schedule" and item.get("ref_id")
+    }
+
+
 @router.get("/overview")
 def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
     """设置面板一次拿全：开关、心跳、条目、待处理统计。
@@ -136,6 +160,7 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
     payload = []
     blocked = missed = today = 0
     day_end = now + 86400
+    waiting = _pending_schedule_ids()
     for schedule in items:
         runs = store.list_runs(schedule["id"], limit=3)
         data = serialize_schedule(schedule, runs)
@@ -143,7 +168,7 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
             schedule.get("next_fire_at") and schedule["next_fire_at"] < now
             and schedule.get("status") == "active"
         )
-        data["needs_attention"] = any(r.get("status") == "blocked" for r in runs) or any(
+        data["needs_attention"] = schedule["id"] in waiting or any(
             r.get("status") == "missed" for r in runs
         )
         if data["needs_attention"]:
@@ -201,6 +226,7 @@ def schedule_list(include_done: bool = False, limit: int = 200,
     now = time.time()
     items = store.list(include_done=include_done, limit=limit)
     payload = []
+    waiting = _pending_schedule_ids()
     for schedule in items:
         runs = store.list_runs(schedule["id"], limit=3)
         data = serialize_schedule(schedule, runs)
@@ -208,7 +234,7 @@ def schedule_list(include_done: bool = False, limit: int = 200,
             schedule.get("next_fire_at") and schedule["next_fire_at"] < now
             and schedule.get("status") == "active"
         )
-        data["needs_attention"] = any(r.get("status") == "blocked" for r in runs) or any(
+        data["needs_attention"] = schedule["id"] in waiting or any(
             r.get("status") == "missed" for r in runs
         )
         payload.append(data)
