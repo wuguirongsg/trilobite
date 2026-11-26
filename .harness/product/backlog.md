@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-26] [用户·DESIGN/proposed] 发布许可选型：允许个人及企业免费使用、二次开发及软件自身迭代，保留原作者版权，限制第三方打包转售和其他对外商业化。建议优先评估 Sustainable Use License（SUL）＋另行商业授权；限制转售不符合 OSI 开源定义，应准确标为源码可用。企业内部经营使用、商业产出、对外软件服务与收费部署/咨询的边界待明确，未采纳或写入正式 LICENSE。发布前须核对导入代码/依赖/贡献者权利，未做完整许可审计。参考：https://github.com/n8n-io/n8n/blob/master/LICENSE.md 、https://opensource.org/osd 。
+
 - [2026-11-24] [用户授权·BUILD/VERIFY] 在 `/Users/wuguirong/sourceCode/graph-cognition` 初始化独立 Python 图计算项目。代码、文档与实验档案共 2217 项复制并校验，独立环境通过资料重放、在线实验抽样复现、117 回归及真实模型换版验证。初次迁移见 `.harness/registry/sessions/2026-11-24-2315.md`。旧副本归档清理及历史恢复方法见 `.harness/registry/sessions/2026-11-24-2337.md`。
 
 - [2026-11-24] [用户·DESIGN/proposed] 首个应用优先改为资料导入与跨章节推理。用短手册验证抽取条件和例外、图内组合、出处、缺失前提及新版修订，与同模型直接读资料对照。已用手工输入核对三种结论，真实导入及端到端待验。见 `docs/design/2026-11-24-graph-cognition-document-pilot.md`。
