@@ -1,8 +1,11 @@
 import { open } from "@tauri-apps/plugin-shell";
 import { Children, type ComponentPropsWithoutRef, isValidElement, type ReactNode, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { useT } from "../../i18n";
+import { markdownSanitizeSchema } from "../../lib/markdownSanitize";
 import { ChatD2 } from "../agent/ChatD2";
 import { ChatMermaid } from "../agent/ChatMermaid";
 import { MarkdownMathCode } from "../agent/MarkdownMath";
@@ -78,7 +81,11 @@ export function ResultMarkdown({ content }: { content: string }) {
   );
 
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm, remarkChatMath]} skipHtml components={components}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkChatMath]}
+      rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]]}
+      components={components}
+    >
       {content}
     </ReactMarkdown>
   );

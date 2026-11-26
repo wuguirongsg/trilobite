@@ -1235,6 +1235,10 @@ h3 {
   max-width: 980px;
   margin: 0 auto;
 }
+.workspace-markdown img {
+  max-width: 100%;
+  height: auto;
+}
 .workspace-markdown table {
   width: 100%;
   border-collapse: collapse;

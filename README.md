@@ -1,120 +1,128 @@
-# Trilobite
+<p align="center">
+  <img src="assets/banner.svg" alt="Trilobite — a super agent that lives on your machine" width="100%">
+</p>
 
-Trilobite 是一个面向长期运行的通用智能体实验项目。它从 InkNote 的 Agent 能力分叉而来，但产品目标不再是笔记或知识库，而是研究并实现一种能够持续感知、主动形成探索目标、积累经验并版本化改进自身的智能体。
+<p align="center">
+  <b>A super agent that lives on your machine — it drives itself, perceives its environment, and evolves.</b>
+</p>
 
-## 北极星
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License: MIT"></a>
+  <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/Lang-中文-red?style=for-the-badge" alt="中文"></a>
+  <a href="#status"><img src="https://img.shields.io/badge/Status-Active%20Development-orange?style=for-the-badge" alt="Status"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey?style=for-the-badge" alt="Platform"></a>
+</p>
 
-> 在没有用户逐条下达任务的情况下，Trilobite 仍能从真实环境与自身运行历史中发现值得处理的问题，选择有价值且有边界的行动，并通过可验证、可回退的迭代持续提高完成长期目标的能力。
+Trilobite is not a chat wrapper around an API. It is a local runtime — a Rust host,
+a Python agent sidecar, and a React UI — built for work that takes minutes or hours
+rather than one turn. It reads your screen, drives a real browser alongside you,
+reads and writes files, runs shell commands, and keeps its context across sessions.
 
-自主不等于不停调用模型，也不等于随机浏览。我们把它定义为：
+## Evolution, the biological way
 
-`自主性 = 内生目标形成 × 真实环境感知 × 跨时间持续性 × 反馈驱动适应`
+Most self-improving agents optimize against a reward function someone invented.
+Trilobite doesn't have one.
 
-任意一项为零，系统都只是另一种定时任务或聊天机器人。
+Its evolution borrows from biology instead. There is no fitness formula, no reward
+model, no gradient to climb. **The environment is the judge** — and that means you,
+plus the machine it runs on.
 
-## 当前状态：Generation 0
+A change that works survives and is inherited by the next generation. A change that
+fails is rolled back, and a different branch is tried. That is the entire algorithm.
+Nothing decides what "good" means in the abstract: a generation is good when the
+person using it finds it good.
 
-当前仓库从 InkNote 分叉而来。为保持 Agent 主流程可运行，Generation 0 保留部分导入的 UI 与产品域；**笔记域核心已退场**（笔记编辑、手写笔记、笔记图谱、文章采集链与 `note_operations` 已删除）。
+Evolution starts from either side. You can ask for it — *"make the browser faster"*,
+*"handle email this way instead"* — or the companion agent can initiate it on its own
+when it notices something worth improving.
 
-- **已具备**：多模型 ReAct 对话、工作区文件工具、技能/工具包/计划/记忆、Chat 跨会话并行与可重连账本、统一日志与 `read_logs`、自主闭环（调度器 → 测试失败传感器 → 有界观察 → Outcome → 情境图 → 网络观察 → 对话式 Plan）。
-- **推进中**：软件工程运行时（当前 Sprint）；项目开发过程模型（下一阶段）。
-- **重新定位中**：伙伴智能体当前保留普通对话基线；旧 OrganismCore/伙伴/委派方案已归档，不再作为直接实施依据。
-- **暂停/阻塞**：Phase 4 发布运行时（依赖外部环境）。
+What the agent cannot do is rewrite the guardrails that make this safe. Credentials,
+the generation pointer, rollback logic, and the evaluation baseline live in the Rust
+host, outside the region the agent is allowed to modify. Evolution is open-ended in
+what it explores, not in what it can override.
 
-**文档真相源**：实时功能状态以 `.harness/state/features.json` 为唯一权威，阶段目标见 `.harness/state/current-sprint.md`。本 README 只做产品与开发入口，不复制生命周期状态。
+## What it does
 
-## 核心原则
+| | |
+|---|---|
+| **Self-directed** | Forms its own goals from real events, unfinished work, and evidence gaps — not only from your next message. |
+| **Perceives its environment** | Screen, camera, files, terminal, and a real Chromium browser it can navigate, fill, and read. |
+| **Human-in-the-loop browser** | Opens a CEF-based window you can watch and take over at any moment. It works next to you, not behind your back. |
+| **Tool packs, not one giant tool list** | Academic search, user databases, image/video generation, Z3 constraint solving, OR-Tools optimization, OpenSpiel game analysis. Loaded on demand. |
+| **Skills** | Markdown skills compatible with the [agentskills.io](https://agentskills.io) standard. Write your own, or let the agent author one for a recurring task. |
+| **Memory that persists** | Resident memory plus a daily archive with semantic search. Decisions, pitfalls, and your preferences survive across conversations. |
+| **Schedules** | Periodic work described in natural language, turned into structured schedules. Unattended runs with an explicit misfire policy and full run history. |
+| **Versioned self-improvement** | Prompt, skill, and UI changes build into isolated generations, evaluated and promoted or rolled back by a supervisor the agent cannot overwrite. |
 
-- **Agent-first**：先验证自主循环，再逐步删除旧产品域；不为改名重写成熟 UI。
-- **Grounded**：主动探索必须由事件、目标、证据缺口或失败触发，不能把模型自己的输出当成外部事实。
-- **Event-driven**：低成本反射层持续在线；只有通过价值阈值时才唤醒昂贵的 LLM 推理。
-- **Versioned evolution**：允许智能体较自由地修改可进化区域，但每次变化形成独立代际，可评测、可比较、可回退。
-- **Minimal immutable core**：监督器、凭据、版本指针和评测基线不能由被评测的智能体直接覆盖。
-- **No fake autonomy**：没有长期循环、外部输入和自主目标形成，就不宣称“自主进化”。
+## Status
 
-## 目标架构
+Trilobite is under active development. Capabilities are labeled honestly:
 
-```text
-外部事件 / 用户输入 / 执行结果 / 定时信号
-                    │
-                    ▼
-          Perception Event Bus
-                    │
-                    ▼
-     Reflex & Drive Engine（低成本常驻）
-                    │
-          形成 Exploration Candidate
-                    │
-                    ▼
-       Cognitive Agent（现有 Agent 内核）
-                    │
-            工具调用与环境行动
-                    │
-                    ▼
-       Outcome / Memory / Evaluation
-                    │
-                    ▼
- Evolution Lab（生成变体、隔离评测、晋升或回退）
-```
+| Capability | Status |
+|---|---|
+| Multi-model chat (OpenAI, Anthropic, Google, DeepSeek, local GGUF) | Stable |
+| Tool packs, skills, memory, plans, deep analysis | Stable |
+| Project workspace (requirements, tasks, materials, whiteboards) | Stable |
+| Generated UI surfaces (lists, comparisons, forms) | Beta |
+| Voice input/output (zh, en, ja, ru) | Beta |
+| Schedules and unattended runs | Beta |
+| Human-in-the-loop CEF browser | Beta |
+| Self-evolution (generation build/promote/rollback) | Experimental |
+| Email (IMAP/SMTP with trusted contacts) | Planned |
 
-如果未来引入 SNN，它只位于 `Perception Event Bus` 与 `Cognitive Agent` 之间，承担时序事件聚合、阈值触发和唤醒控制；它不是语言理解、目标规划或代码修改的大脑。Generation 0 使用更轻、更透明的规则反射引擎。
+## Quick start
 
-> **2026-10-08 变更**：Generation-0 反射自主层（世界观察）与 SNN（OrganismCore）自驱探索已整体退役——判为未收敛的半成品，维护成本高于价值。上图中的 Perception Event Bus / Reflex & Drive Engine 与 SNN 均不在当前实现范围内。详见 `.harness/registry/decisions/2026-10-08-retire-autonomy-and-organism.md`。
-
-详细设计：
-
-- [核心目标与度量](docs/architecture/core-goals.md)
-- [版本化自我进化](docs/architecture/evolution-system.md)
-- [SNN 决策记录](docs/research/snn-decision.md)
-- [相关项目与可复用模式](docs/research/agent-landscape.md)
-- [渐进式迁移路线](docs/architecture/migration-roadmap.md)
-
-## 保留与退出范围
-
-长期保留的能力：
-
-- 多模型与本地模型适配
-- 流式 ReAct 与工具授权
-- 网页、浏览器、文件等外部感知工具
-- Skills 与按需工具包
-- 长期记忆、运行轨迹、任务复盘
-- 计划、Deep Analysis、逻辑/运筹/博弈/科学工具
-- Rust + Python Sidecar 的桌面运行架构
-- 项目工作区与敏捷协同（需求 / 任务 / 资料 / 白板）：当前活跃产品域，**不在退出范围**
-
-已退场的产品域：
-
-- Markdown 笔记编辑、手写笔记和笔记图库
-- 笔记知识图谱与 `note_operations`
-- 文章采集并写入笔记的工作流
-- 与上述领域绑定的 Rust 存储、菜单和 UI
-
-仍保留、待评估：ZIM 知识库与笔记 RAG（`sidecar/tlb_agent/rag/`）是否随笔记域进一步收敛，后续按需决定。
-
-网页搜索、浏览器和文档读取不会作为“采集功能”一起删除，因为它们是通用智能体感知真实世界的传感器。
-
-## 本地开发
+Requires Rust, Node.js 20+, pnpm 9+, Python 3.11+, and [uv](https://github.com/astral-sh/uv).
 
 ```bash
+git clone https://github.com/<your-org>/trilobite.git
+cd trilobite
 pnpm install
-cd sidecar
-uv sync
-cd ..
+cd sidecar && uv sync && cd ..
 pnpm dev
 ```
 
-需要 Rust、Node.js 20+、pnpm 9+、Python 3.11 和 uv。LLM API Key 仍通过应用设置写入系统 Keychain。
+Model API keys are entered in the app settings and stored in the system keychain,
+never in the repository.
 
-> **Windows / 受限 agent 会话**：DSH、Codex 这类受限会话会给工作区打**可继承的 Low 完整性标签**
-> （它们做写沙箱授权的一部分）。仓库内构建出的 `tlb-tauri.exe` 会继承该标签，Windows 从 Low 标签
-> 映像启动时会把进程降为 Low，于是应用写不了数据根，启动即报
-> `attempt to write a readonly database`。用 `.\scripts\dev.ps1` 在仓库之外构建即可规避（Windows
-PowerShell 5.1 即可，不需要 `pwsh`）。
-> 机制与判别方式见 `.harness/state/constraints.md`。
+On Windows, build outside the repository to avoid inherited integrity labels from
+restricted agent sessions:
 
-## 仓库策略
+```powershell
+.\scripts\dev.ps1
+```
 
-- `main` 指向当前可运行代际。
-- 导入提交 `9cd6df8` 是从 InkNote 分叉的完整回退基线。
-- 每次结构性删除前先证明主流程和替代能力可用。
-- 自主进化生成的变体不得直接覆盖当前稳定代际；先进入隔离工作树和评测，再移动代际指针。
+## Architecture
+
+```mermaid
+flowchart TB
+  UI["React UI<br/>chat · workspace · browser view"] <--> Host["Tauri Host (Rust)<br/>windows · storage · keychain · git"]
+  Host <--> Sidecar["Python Sidecar<br/>agent loop · tools · memory"]
+  Sidecar --> Packs["Tool Packs<br/>academic · database · solvers · media"]
+  Sidecar --> Skills["Skills<br/>agentskills.io"]
+  Sidecar --> Memory["Memory<br/>resident + daily archive"]
+  Host --> CEF["CEF Browser<br/>human-in-the-loop"]
+  Host --> Gen["Generations<br/>baseline · active · previous-good"]
+```
+
+The Rust host owns everything the agent must not be able to rewrite: credentials,
+the generation pointer, rollback, and the evaluation baseline. The Python sidecar
+holds the agent loop and is the part designed to evolve.
+
+## Documentation
+
+- [Development guide](DEVELOPMENT.md) — product goals, architecture decisions, repository policy
+- [Architecture notes](docs/architecture/) — evolution system, migration roadmap
+- [Design docs](docs/design/) — UI and interaction decisions
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first —
+it covers the development workflow, the evidence standard we hold changes to, and
+how to run the test suites.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Third-party components are listed in [NOTICE](NOTICE).

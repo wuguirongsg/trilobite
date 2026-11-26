@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { ChatD2 } from "../agent/ChatD2";
 import { ChatMermaid } from "../agent/ChatMermaid";
@@ -17,6 +19,7 @@ import { MarkdownMathCode } from "../agent/MarkdownMath";
 import { remarkChatMath } from "../agent/remarkChatMath";
 import { isExternalHttpLink } from "../../lib/fileLinkRouting";
 import { resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
+import { markdownSanitizeSchema } from "../../lib/markdownSanitize";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
 
@@ -31,6 +34,7 @@ function WorkspaceMarkdownImage({
   alt,
   ...props
 }: MarkdownImageProps) {
+  const projectId = useFileStore((s) => s.projectId);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -51,7 +55,7 @@ function WorkspaceMarkdownImage({
 
     let active = true;
     void api
-      .resolveWorkspacePath(workspacePath)
+      .resolveWorkspacePath(workspacePath, projectId)
       .then((absolutePath) => {
         if (active) setResolvedSrc(convertFileSrc(absolutePath));
       })
@@ -61,7 +65,7 @@ function WorkspaceMarkdownImage({
     return () => {
       active = false;
     };
-  }, [markdownPath, src]);
+  }, [markdownPath, projectId, src]);
 
   if (!resolvedSrc) {
     return alt ? <span className="workspace-markdown-image-missing">{alt}</span> : null;
@@ -146,7 +150,11 @@ export function MarkdownPreview({ content, relativePath }: MarkdownPreviewProps)
 
   return (
     <div className="workspace-markdown history-rendered h-full overflow-auto px-8 py-6">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkChatMath]} components={components} skipHtml>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkChatMath]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]]}
+        components={components}
+      >
         {content}
       </ReactMarkdown>
     </div>
