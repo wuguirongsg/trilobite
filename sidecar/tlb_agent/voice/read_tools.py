@@ -136,6 +136,20 @@ class OpenWorkspaceFile(Arguments):
     reason: str = Field(default="", max_length=200)
 
 
+class AgentControl(Arguments):
+    """语音只开放会话切换：模型、档位、附件与草稿都留在主界面做。"""
+
+    action: Literal["select_conversation"]
+    conversation_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(default="", max_length=200)
+
+
+class AgentSubmit(Arguments):
+    text: str = Field(min_length=1, max_length=32000)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="", max_length=200)
+
+
 class DocumentRead(Arguments):
     file_path: str = Field(min_length=1, max_length=1024)
     offset: int = Field(default=0, ge=0, le=10000000)
@@ -239,7 +253,8 @@ VOICE_TOOL_PACKS = {
     "files": ("项目选择、目录、文件与文档；跨项目先核对项目再单独切换",
               {"list_projects", "switch_project", "list_dir", "read_file", "search_files",
                "search_workspace_semantic"} | DOCUMENT_TOOLS),
-    "app": ("应用感知和明确要求的页面/文件/设置导航；unknown只查询，accepted只表示入队",
+    "app": ("应用感知、页面/文件/设置导航，以及切换 Agent 会话、向会话提交消息；"
+            "unknown只查询，accepted只表示入队，提交后不等回复",
             APP_READS | APP_ACTIONS),
     "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
               B_TOOLS | {"list_projects"}),
@@ -280,6 +295,7 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
              "get_app_config": NoArguments, "get_app_state": NoArguments, "calculator": Calculation,
              "open_view": OpenView, "open_workspace_file": OpenWorkspaceFile, "open_settings_tab": OpenSettings,
+             "agent_control": AgentControl, "agent_submit": AgentSubmit,
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
@@ -338,6 +354,8 @@ DESCRIPTIONS = {
     "get_app_config": "读取Host核对的当前应用脱敏配置，包含当前projectId/workspacePath。仅表示当前应用项目，不是B目标或项目任务进度。",
     "get_app_state": "读取当前应用脱敏状态：页面/文件/设置/未保存提示及ui.workspaceProjectId（工作区实际选中项目）。不要求绑定项目；不是读屏或文件正文。",
     "open_view": "仅当用户明确要求时打开指定应用页面。必须按Host真实回执反馈，accepted仅入队，completed才完成；不修改业务数据。",
+    "agent_control": "切换 Agent 页当前会话（只支持 action=select_conversation）。conversation_id 必须来自界面或既有结果，不能猜；会话内容另用 read 类工具读。",
+    "agent_submit": "把一句话提交给 Agent 页的某个会话（省略 conversation_id 即当前会话）。回执 started 是已开始生成、queued 是该会话正忙已排队，两者都只代表已受理、不代表有回复；提交后不要等待或轮询回复，让用户在界面看结果。",
     "open_workspace_file": "按用户明确要求打开实际选中工作区项目的相对路径文件，可指定line。不能传绝对路径/越界路径；未保存内容沿用应用保护。不读取文件正文。",
     "open_settings_tab": "按用户明确要求打开指定设置栏目，不修改设置值。回执needs_user表示需先处理未保存内容；不能声称已经打开。",
     "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",

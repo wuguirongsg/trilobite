@@ -14,7 +14,8 @@ from tlb_agent.tools.app_control import POLL_SECONDS, build_user_action
 from .models import VoiceError
 
 APP_READS = {"get_app_state", "get_app_config"}
-APP_ACTIONS = {"open_view", "open_workspace_file", "open_settings_tab"}
+APP_ACTIONS = {"open_view", "open_workspace_file", "open_settings_tab",
+               "agent_control", "agent_submit"}
 
 
 async def host_call(function, *args):
@@ -66,6 +67,19 @@ async def run_action(name: str, args: dict, identity: str, session_id: str, befo
         action_type, values = "navigation.open_view", {"view": args["view"]}
     elif name == "open_settings_tab":
         action_type, values = "settings.open_tab", {"tab": args["tab"]}
+    elif name == "agent_control":
+        # 语音只开放「切会话」：模型、档位、附件和草稿都属于精细编辑，
+        # 让用户在界面上做，不在语音里开这个口子。
+        action_type = "agent.control"
+        values = {"action": args["action"], "conversation_id": args["conversation_id"]}
+    elif name == "agent_submit":
+        text = args["text"].strip()
+        if not text:
+            raise VoiceError("invalid_args", "要提交的消息不能为空")
+        action_type = "agent.submit"
+        values = {"text": text}
+        if args.get("conversation_id"):
+            values["conversation_id"] = args["conversation_id"]
     else:
         path = args["path"]
         if (not path or "\\" in path or ":" in path or PurePosixPath(path).is_absolute()

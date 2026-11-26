@@ -262,3 +262,48 @@ def test_refreshed_completed_receipt_allows_a_later_explicit_navigation(tmp_path
         assert posts[0]['idempotencyKey'] != posts[1]['idempotencyKey']
         await service.shutdown()
     asyncio.run(exercise())
+
+
+
+def test_agent_tools_bind_and_only_accept_the_voice_subset():
+    names = {s['function']['name'] for s in read_tools.tool_schemas()}
+    assert {'agent_control', 'agent_submit'} <= names
+    # 语音只开放切会话；模型、档位、附件、草稿都属于精细编辑，必须在校验层就被拒，
+    # 而不是等在 Host 那边报未知字段。
+    for values in [{'action': 'set_model', 'conversation_id': 'c1'},
+                   {'action': 'select_conversation'},
+                   {'action': 'select_conversation', 'conversation_id': 'c1', 'model': 'x'}]:
+        with pytest.raises(ValueError):
+            read_tools.ARGUMENTS['agent_control'].model_validate(values)
+    with pytest.raises(ValueError):
+        read_tools.ARGUMENTS['agent_submit'].model_validate({'text': ''})
+
+
+def test_agent_actions_build_their_action_types(tmp_path, monkeypatch):
+    async def exercise():
+        service, req, tools = setup(tmp_path, monkeypatch)
+        posts = []
+
+        def post(action, **kwargs):
+            posts.append(action)
+            return receipt(action['id'])
+
+        monkeypatch.setattr(host_client, 'submit_app_action', post)
+        monkeypatch.setattr(host_client, 'get_app_action', lambda identity, **_: receipt(identity))
+
+        selected = await finish(tools, 'agent_control',
+                                {'action': 'select_conversation', 'conversation_id': 'conv-1'}, 'ctl')
+        assert json.loads(selected['result'])['ok']
+        assert posts[0]['actionType'] == 'agent.control'
+        assert posts[0]['args'] == {'action': 'select_conversation', 'conversation_id': 'conv-1'}
+        assert posts[0]['sessionId'] == 'voice:session'
+
+        submitted = await finish(tools, 'agent_submit', {'text': '  问一下进度  '}, 'sub')
+        assert json.loads(submitted['result'])['ok']
+        assert posts[1]['actionType'] == 'agent.submit'
+        # 不带 conversation_id 就不传这个键：由界面落到当前选中会话，
+        # 传空串反而会让 Host 判成非法参数。
+        assert posts[1]['args'] == {'text': '问一下进度'}
+        await service.shutdown()
+
+    asyncio.run(exercise())
