@@ -930,25 +930,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     );
   }
 
-  // 待发队列的唯一 flush 触发点：本会话 run 终态。
-  // 只有本次页面会话内提交的项会自动补发；刷新恢复的项必须显式确认。
-  const flushingRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!convId || streaming || sendDisabled) return;
-    const next = pendingSends.find((item) => !item.restored);
-    if (!next || flushingRef.current) return;
-    flushingRef.current = next.id;
-    removePendingSend(convId, next.id);
-    void dispatchMessage(
-      { text: next.text, mentions: next.mentions, attachments: next.attachments },
-      { keepDraft: true },
-    ).finally(() => {
-      flushingRef.current = null;
-    });
-    // dispatchMessage 每渲染都是新闭包，纳入依赖会让 effect 反复进入；
-    // 真正的触发条件是 streaming / 队列 / 在线状态变化。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convId, streaming, sendDisabled, pendingSends]);
+  // 待发队列的自动推进已提升到应用级（lib/agentSubmit.ts，S4）：
+  // 它订阅 run 终态、并在离线恢复后重试，组件卸载不再让排队项停摆。
+  // 这里只保留「立即发送」——那是用户对某一条的显式动作，必须留在面板里。
 
   /**
    * L2 提交型交互：宿主侧接住按钮上报的意图。

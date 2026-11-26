@@ -1069,6 +1069,7 @@ const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>
     ("workspace.open_file", validate_open_file),
     ("document.control", validate_document_control),
     ("agent.control", validate_agent_control),
+    ("agent.submit", validate_agent_submit),
     ("settings.open_tab", validate_settings_tab),
     ("voice.speak_text", validate_speech),
     ("voice.announce", validate_announce),
@@ -1193,6 +1194,37 @@ fn validate_agent_control(args: &Map<String, Value>) -> Result<(), &'static str>
         }
         _ => Ok(()),
     }
+}
+
+/// 提交流程动作：把一句话交给某个会话。
+///
+/// 与 `agent.control` 分开是刻意的：控制类动作只改界面状态，这条会**真的发起一轮 run**，
+/// 权限与审计粒度不同。这里也刻意不提供 `wait` / `watch` 参数——
+/// 调用方若等这一轮的终态，就会和自己正在跑的这轮互相等待。
+fn validate_agent_submit(args: &Map<String, Value>) -> Result<(), &'static str> {
+    for key in args.keys() {
+        if !matches!(key.as_str(), "text" | "conversation_id") {
+            return Err("agent.submit accepts only text and conversation_id");
+        }
+    }
+
+    let text = match args.get("text").and_then(Value::as_str) {
+        Some(text) if !text.trim().is_empty() => text,
+        _ => return Err("agent.submit requires non-empty text"),
+    };
+    // 上限不是防大文件（附件走 add_attachment），是防一次动作把整段会话灌进去。
+    if text.chars().count() > 32_000 {
+        return Err("agent.submit text is too long (max 32000 chars)");
+    }
+
+    if let Some(value) = args.get("conversation_id") {
+        match value.as_str() {
+            Some(id) if !id.trim().is_empty() => {}
+            _ => return Err("conversation_id must be a non-empty string"),
+        }
+    }
+
+    Ok(())
 }
 
 fn validate_document_control(args: &Map<String, Value>) -> Result<(), &'static str> {
@@ -1645,6 +1677,38 @@ mod tests {
             validate_agent_control(&args).is_err(),
             "unknown keys are rejected rather than ignored"
         );
+    }
+
+    #[test]
+    fn agent_submit_requires_bounded_text() {
+        let mut args = Map::new();
+        assert!(validate_agent_submit(&args).is_err(), "text is required");
+
+        args.insert("text".into(), Value::String("   ".into()));
+        assert!(validate_agent_submit(&args).is_err(), "blank text is not a message");
+
+        args.insert("text".into(), Value::String("你好".into()));
+        assert!(validate_agent_submit(&args).is_ok());
+
+        args.insert("conversation_id".into(), Value::String("  ".into()));
+        assert!(
+            validate_agent_submit(&args).is_err(),
+            "blank conversation_id is not 'unset'"
+        );
+
+        args.insert("conversation_id".into(), Value::String("conv-1".into()));
+        assert!(validate_agent_submit(&args).is_ok());
+
+        // wait / watch 这类必须报错而不是被忽略：等终态会和本轮互相阻塞。
+        args.insert("wait".into(), Value::Bool(true));
+        assert!(
+            validate_agent_submit(&args).is_err(),
+            "waiting for the new run is rejected, not silently ignored"
+        );
+        args.remove("wait");
+
+        args.insert("text".into(), Value::String("x".repeat(32_001)));
+        assert!(validate_agent_submit(&args).is_err(), "oversized text is rejected");
     }
 
     #[test]

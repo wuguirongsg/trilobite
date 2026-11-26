@@ -28,6 +28,7 @@ import {
   setAgentModel,
   type AgentEditorCode,
 } from "./agentEditor";
+import { submitAgentMessage } from "./agentSubmit";
 
 export interface ActionOutcome {
   status: Exclude<ActionStatus, "accepted">;
@@ -51,6 +52,7 @@ const SUPPORTED_ACTIONS = [
   "workspace.open_file",
   "document.control",
   "agent.control",
+  "agent.submit",
   "settings.open_tab",
   "voice.speak_text",
   "voice.announce",
@@ -216,6 +218,31 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
       }
 
       return outcome("rejected", "invalid_args", "document action is not registered");
+    }
+
+    case "agent.submit": {
+      const text = typeof action.args.text === "string" ? action.args.text : "";
+      const conversationId =
+        typeof action.args.conversation_id === "string" ? action.args.conversation_id : undefined;
+      if (!text.trim()) {
+        return outcome("rejected", "invalid_args", "agent.submit requires non-empty text");
+      }
+      const submitted = await submitAgentMessage({
+        text,
+        conversationId,
+        // 动作发的是它自己那句话，不该顺手动用户输入框里的草稿。
+        keepDraft: true,
+      });
+      if (submitted.status === "rejected") {
+        return outcome("rejected", "not_ready", submitted.summary);
+      }
+      // started 与 queued 都算「已受理」，回执据实区分：一个在跑，一个在排队。
+      return outcome("completed", "ok", submitted.summary, {
+        status: submitted.status,
+        runId: submitted.runId ?? null,
+        queueItemId: submitted.queueItemId ?? null,
+        conversationId: submitted.conversationId ?? null,
+      });
     }
 
     case "agent.control": {

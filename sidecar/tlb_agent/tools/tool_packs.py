@@ -195,6 +195,7 @@ from tlb_agent.tools.app_control import (  # noqa: E402
 )
 from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
 from tlb_agent.tools.agent_control import agent_control  # noqa: E402
+from tlb_agent.tools.agent_submit import agent_submit  # noqa: E402
 from tlb_agent.tools.document_control import document_control  # noqa: E402
 
 APP_PACK_PROMPT = """## 应用控制（本对话已加载）
@@ -204,6 +205,7 @@ APP_PACK_PROMPT = """## 应用控制（本对话已加载）
 - open_workspace_file：打开项目工作区文件；列目录传 kind="directory"
 - open_settings_tab：打开设置并切到指定栏目（tools / llm / runtime / appearance）
 - document_control：文档翻页与放映（show_page / present / exit_present / next / prev）
+- agent_submit：把一条消息提交给某个会话（只确认「已受理」，不等回复）
 
 每次调用返回 JSON：status / code / executionKnown / actionId / intentLedger。
 status=accepted 表示已收件但界面尚未确认；executionKnown=false 表示可能已执行也可能没有，
@@ -241,6 +243,15 @@ sidecar 未就绪时返回 not_ready：那是「无法确认能力」，不是�
 回执只给 name / mimeType / size / path，**不含正文**；要看内容用文档读取工具，
 不要把附件回执当文件内容汇报。同一文件重复添加是幂等的，会返回「已在附件里」而不是变成两份。
 
+### 提交
+`agent_submit(text, conversation_id?)` 把一条消息交给某个会话；回执 status 是
+started（已开始生成）或 queued（该会话正在运行，已进入待发队列）——**两者都只代表已受理**，
+不表示已经有回复。
+
+提交后不要等回复、不要轮询该会话：这条调用本身就在某一轮对话里，
+等待会和正在跑的那一轮互相阻塞。用户想「发完再看看它怎么答」，那个回复会出现在目标会话里，
+由用户自己查看；你如实汇报提交到了哪个会话即可。
+
 不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"""
 
 
@@ -268,6 +279,7 @@ PACK_CATALOG: dict[str, ToolPack] = {
             open_settings_tab,
             document_control,
             agent_control,
+            agent_submit,
         ),
         keywords=(
             "打开页面",

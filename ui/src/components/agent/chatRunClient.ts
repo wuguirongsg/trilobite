@@ -605,7 +605,28 @@ async function consumeRunStream(args: {
   }
 }
 
-export async function startChatRun(args: StartChatRunArgs): Promise<void> {
+export interface PreparedChatRun {
+  runId: string;
+  conversationId: string;
+  targetMessageId: string;
+  turnId: string;
+  /** 已确认可达的 sidecar 端口：受理之后才消费，端口不会再变。 */
+  port: number;
+  /** `/chat` 返回的 SSE 响应。拿到它就等于「服务端已受理」。 */
+  response: Response;
+}
+
+/**
+ * 第一阶段：把消息交出去，拿到受理。
+ *
+ * 返回 null 表示**没有发出去**——sidecar 没起来、连不上、或被服务端拒收。
+ * 这种情况下占位消息已经写成错误并收尾，调用方不需要再做清理。
+ *
+ * 为什么要单独暴露这一阶段：应用内动作只需要「发出去了」这个事实。
+ * 让它 await 到终态就会和本轮对话互相等待——工具在等新回复，
+ * 新回复要等这一轮结束，而这一轮正卡在工具上。
+ */
+export async function prepareChatRun(args: StartChatRunArgs): Promise<PreparedChatRun | null> {
   const {
     conversationId,
     userMessage,
@@ -674,7 +695,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
         ? t("agent.err_no_port")
         : t("agent.err_not_started");
     await appendError(message);
-    return;
+    return null;
   }
   run.port = port;
   store.updateRun(runId, { port });
@@ -714,13 +735,40 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   } catch (e) {
     if (!run.stopped) {
       await appendError(t("agent.err_connect", { error: String(e) }));
-      return;
+      return null;
     }
     await finalizeRun(conversationId, targetMessageId, runId, t, true);
-    return;
+    return null;
   }
 
-  await consumeRunStream({ runId, conversationId, targetMessageId, response, t, voiceLive: true });
+  return { runId, conversationId, targetMessageId, turnId, port, response };
+}
+
+/** 第二阶段：消费事件流直到终态。受理之后调用，调用方不 await 即可后台推进。 */
+export async function consumePreparedChatRun(
+  prepared: PreparedChatRun,
+  t: TFunction,
+): Promise<void> {
+  await consumeRunStream({
+    runId: prepared.runId,
+    conversationId: prepared.conversationId,
+    targetMessageId: prepared.targetMessageId,
+    response: prepared.response,
+    t,
+    voiceLive: true,
+  });
+}
+
+/**
+ * 提交一条用户消息并等它跑完——UI 一直以来的用法，行为保持不变。
+ *
+ * 需要「只提交不等待」的调用方（应用内动作）用 prepareChatRun，
+ * 不要在这里加超时来假装受理：那只是把 deadlock 变成「超时后重复发送」。
+ */
+export async function startChatRun(args: StartChatRunArgs): Promise<void> {
+  const prepared = await prepareChatRun(args);
+  if (!prepared) return;
+  await consumePreparedChatRun(prepared, args.t);
 }
 
 async function ensureConversationMessages(conversationId: string): Promise<Message[]> {
