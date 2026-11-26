@@ -22,6 +22,7 @@ import {
 import {
   api,
   type ActiveLlm,
+  type ApprovalMode,
   type CustomProvider,
   type ImageGenerationConfig,
   type LlmGenerationOptions,
@@ -371,6 +372,13 @@ function aliyunEndpointForModel(model: string, current: string): string {
 
 type ActionState = "idle" | "saving" | "success" | "error";
 
+/** 三档执行审批；选项文案复用输入区下拉的同一套键，避免两处口径漂移。 */
+const APPROVAL_MODE_OPTIONS: { id: ApprovalMode; nameKey: I18nKey; descKey: I18nKey }[] = [
+  { id: "user", nameKey: "topbar.approval_name_user", descKey: "topbar.approval_user_desc" },
+  { id: "auto_review", nameKey: "topbar.approval_name_auto", descKey: "topbar.approval_auto_desc" },
+  { id: "full", nameKey: "topbar.approval_name_full", descKey: "topbar.approval_full_desc" },
+];
+
 function isValidUrl(value: string) {
   return /^https?:\/\/.+/.test(value);
 }
@@ -497,6 +505,9 @@ export function SettingsLlmTab() {
   const [visionFeedback, setVisionFeedback] = useState("");
   const [maxToolRounds, setMaxToolRounds] = useState(100);
   const [reflectionBeforeSave, setReflectionBeforeSave] = useState(true);
+  const [defaultApprovalMode, setDefaultApprovalMode] = useState<ApprovalMode>("auto_review");
+  const [defaultApprovalState, setDefaultApprovalState] = useState<ActionState>("idle");
+  const [defaultApprovalFeedback, setDefaultApprovalFeedback] = useState("");
   const [agentBehaviorState, setAgentBehaviorState] = useState<ActionState>("idle");
   const [agentBehaviorFeedback, setAgentBehaviorFeedback] = useState("");
   const imageSizeOptions = useMemo(() => imageSizeOptionsFor(imageProvider), [imageProvider]);
@@ -515,7 +526,7 @@ export function SettingsLlmTab() {
           ...PROVIDERS.map((provider) => provider.id),
           ...platforms.map((platform) => platform.id),
         ];
-        const [active, savedProfiles, imageGen, vision, online, statuses, rounds, reflectSave, history] = await Promise.all([
+        const [active, savedProfiles, imageGen, vision, online, statuses, rounds, reflectSave, history, approvalDefault] = await Promise.all([
           api.getActiveLlm(),
           api.getLlmProfiles(),
           api.getImageGenerationConfig(),
@@ -530,6 +541,8 @@ export function SettingsLlmTab() {
           api.getMaxToolRounds().catch(() => 24),
           api.getReflectionBeforeSave().catch(() => true),
           api.getLlmModelHistory().catch(() => ({}) as Record<string, string[]>),
+          // 新会话默认审批档：读不到就按产品默认的「帮我批准」显示，不阻塞整页加载。
+          api.getDefaultApprovalMode().catch(() => "auto_review" as ApprovalMode),
         ]);
         if (cancelled) return;
         setActiveLlm(active);
@@ -555,6 +568,7 @@ export function SettingsLlmTab() {
         setSelectedId(active.provider || PROVIDERS[0].id);
         setMaxToolRounds(rounds);
         setReflectionBeforeSave(reflectSave);
+        setDefaultApprovalMode(approvalDefault);
       } catch (error) {
         console.error("Failed to load LLM settings", error);
       } finally {
@@ -997,6 +1011,29 @@ export function SettingsLlmTab() {
     } catch (error) {
       setImageFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
       setImageActionState("error");
+    }
+  }
+
+  /**
+   * 新会话默认审批档：改完立即写 `_approval_default.json`，不并入「保存 Agent 行为」——
+   * 那一项会重启 sidecar，而档位只影响下一次新建对话，没必要打断正在跑的任务。
+   */
+  async function changeDefaultApprovalMode(next: ApprovalMode) {
+    const previous = defaultApprovalMode;
+    if (next === previous) return;
+    setDefaultApprovalMode(next);
+    setDefaultApprovalState("saving");
+    setDefaultApprovalFeedback("");
+    try {
+      const saved = await api.setDefaultApprovalMode(next);
+      setDefaultApprovalMode(saved);
+      setDefaultApprovalFeedback(t("settings.llm.default_approval_saved"));
+      setDefaultApprovalState("success");
+    } catch (error) {
+      // 写失败要回到原档位：不能让人以为默认已经放宽。
+      setDefaultApprovalMode(previous);
+      setDefaultApprovalFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
+      setDefaultApprovalState("error");
     }
   }
 
@@ -1737,6 +1774,37 @@ export function SettingsLlmTab() {
               <span className="mt-0.5 block text-2xs text-on-surface-variant/40">{t("settings.llm.reflection_before_save_hint")}</span>
             </span>
           </label>
+
+          <CompactField
+            label={t("settings.llm.default_approval_label")}
+            hint={t("settings.llm.default_approval_hint")}
+          >
+            <select
+              value={defaultApprovalMode}
+              onChange={(event) => void changeDefaultApprovalMode(event.target.value as ApprovalMode)}
+              className="h-10 w-full text-xs bg-surface-container border border-outline-variant/25 rounded-md px-3 outline-none focus:border-primary/45"
+            >
+              {APPROVAL_MODE_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{t(option.nameKey)}</option>
+              ))}
+            </select>
+          </CompactField>
+          <p className="text-2xs leading-relaxed text-on-surface-variant/40 -mt-2">
+            {t(
+              APPROVAL_MODE_OPTIONS.find((option) => option.id === defaultApprovalMode)?.descKey
+                ?? "topbar.approval_auto_desc",
+            )}
+          </p>
+          {defaultApprovalFeedback && (
+            <p
+              className={`text-2xs leading-relaxed ${
+                defaultApprovalState === "error" ? "text-error" : "text-primary"
+              }`}
+              role="status"
+            >
+              {defaultApprovalFeedback}
+            </p>
+          )}
 
         </div>
 
