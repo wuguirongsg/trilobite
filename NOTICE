@@ -1,0 +1,64 @@
+Trilobite
+Copyright (c) 2026 Trilobite
+
+This product includes or depends on the following third-party components.
+Each component remains under its own license, as listed below.
+
+## Runtime components
+
+### Chromium Embedded Framework (CEF)
+- License: BSD 3-Clause
+- Copyright (c) 2008-2024 Marshall A. Greenblatt. All rights reserved.
+- Project: https://bitbucket.org/chromiumembedded/cef
+- Used by: `experiments/cef-browser` (the human-in-the-loop browser host).
+  CEF binaries are fetched or built locally and are not redistributed in this
+  repository.
+
+### cef-rs
+- License: MIT
+- Copyright (c) 2023 Wu Yuwei
+- Full text: `experiments/cef-browser/LICENSE.cef-rs-MIT`
+
+## Application framework
+
+### Tauri
+- License: MIT OR Apache-2.0
+- Project: https://github.com/tauri-apps/tauri
+
+### React
+- License: MIT
+- Project: https://github.com/facebook/react
+
+## Editor and rendering
+
+- Monaco Editor — MIT — https://github.com/microsoft/monaco-editor
+- Mermaid — MIT — https://github.com/mermaid-js/mermaid
+- three.js — MIT — https://github.com/mrdoob/three.js
+- @react-three/fiber — MIT — https://github.com/pmndrs/react-three-fiber
+- Excalidraw — MIT — https://github.com/excalidraw/excalidraw
+- AntV X6 — MIT — https://github.com/antvis/X6
+- Radix UI — MIT — https://github.com/radix-ui/primitives
+
+## Python sidecar
+
+- FastAPI — MIT — https://github.com/fastapi/fastapi
+- Uvicorn — BSD 3-Clause — https://github.com/encode/uvicorn
+- Pydantic — MIT — https://github.com/pydantic/pydantic
+- LangChain / LangGraph — MIT — https://github.com/langchain-ai/langchain
+- Playwright — Apache-2.0 — https://github.com/microsoft/playwright-python
+- LanceDB — Apache-2.0 — https://github.com/lancedb/lancedb
+- fastembed — Apache-2.0 — https://github.com/qdrant/fastembed
+- trafilatura — Apache-2.0 — https://github.com/adbar/trafilatura
+
+## Solvers and optional tool packs
+
+- Z3 — MIT — https://github.com/Z3Prover/z3
+- OR-Tools — Apache-2.0 — https://github.com/google/or-tools
+- OpenSpiel — Apache-2.0 — https://github.com/google-deepmind/open_spiel
+
+---
+
+The MIT license text above applies to Trilobite's own source code. Third-party
+components are governed by their respective licenses. If you redistribute a
+build of this software, keep the copyright notices and license texts of the
+components you ship.

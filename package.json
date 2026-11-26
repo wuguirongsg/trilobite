@@ -2,6 +2,8 @@
   "name": "trilobite",
   "version": "0.4.135",
   "private": true,
+  "license": "MIT",
+  "description": "A desktop agent that perceives, plans, acts, and improves itself on your own machine.",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
