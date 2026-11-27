@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from typing import Any
 
 import requests
@@ -870,3 +871,62 @@ def install_local_model(url: str, display_name: str = "") -> dict[str, Any]:
 def remove_local_model(model_id: str) -> dict[str, Any]:
     """删除用户自添加的模型文件与注册表条目。"""
     return _post("/local-ai/models/remove", {"model_id": model_id})
+
+
+
+# ── 事件总线（REQ-EVENT-1）──────────────────────────────────────────────────
+
+
+def record_app_event(
+    *,
+    kind: str,
+    key: str,
+    actor: str = "runtime",
+    project_id: str = "",
+    conversation_id: str = "",
+    refs: dict[str, Any] | None = None,
+    payload: dict[str, Any] | None = None,
+    causation_id: str = "",
+    correlation_id: str = "",
+) -> dict[str, Any]:
+    """上报一条系统事件到 Host 的事件日志（发布端写入）。
+
+    ``key`` 是稳定来源键：同一动作重复上报（网络重试）命中幂等，不产生重复行。
+    """
+    body: dict[str, Any] = {
+        "kind": kind,
+        "key": key,
+        "actor": actor,
+        "refs": refs or {},
+        "payload": payload or {},
+    }
+    if project_id:
+        body["projectId"] = project_id
+    if conversation_id:
+        body["conversationId"] = conversation_id
+    if causation_id:
+        body["causationId"] = causation_id
+    if correlation_id:
+        body["correlationId"] = correlation_id
+    return _post("/events", body, timeout=10, label="事件写入")
+
+
+def record_app_event_safe(**kwargs: Any) -> None:
+    """事件写入的 best-effort 版本：失败只记日志，绝不影响调用方的真实动作。"""
+    try:
+        record_app_event(**kwargs)
+    except Exception:
+        logging.getLogger(__name__).debug("记录应用事件失败", exc_info=True)
+
+
+def list_app_events(
+    *, after_seq: int = 0, limit: int = 200, type_prefix: str = ""
+) -> dict[str, Any]:
+    """按位点增量拉取事件（订阅端驱动用）。"""
+    query = f"/events?afterSeq={int(after_seq)}&limit={int(limit)}"
+    if type_prefix:
+        query += f"&typePrefix={type_prefix}"
+    data = _get(query, timeout=10)
+    if not isinstance(data, dict):
+        raise RuntimeError("events 响应格式错误")
+    return data

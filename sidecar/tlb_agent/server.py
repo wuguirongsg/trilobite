@@ -235,12 +235,21 @@ async def _lifespan(_app: FastAPI):
         get_schedule_runtime().start()
     except Exception:
         logger.warning("agent schedule loop disabled", exc_info=True)
+    # 事件总线（REQ-EVENT-1）：Host 是权威日志，这里按位点拉取并在进程内分发。
+    # 现阶段只挂内置自检订阅者，不接任何会自主行动的智能体。
     try:
-        from tlb_agent.memory.event_capture import get_capture_service
+        from tlb_agent.core.event_bus import start_event_bus
 
-        get_capture_service().start()
+        await start_event_bus()
     except Exception:
-        logger.warning("memory event capture disabled", exc_info=True)
+        logger.warning("event bus disabled", exc_info=True)
+    if LEGACY_EVENT_CAPTURE_ENABLED:
+        try:
+            from tlb_agent.memory.event_capture import get_capture_service
+
+            get_capture_service().start()
+        except Exception:
+            logger.warning("memory event capture disabled", exc_info=True)
     try:
         from tlb_agent.memory.daily_digest import DailyDigestService
 
@@ -262,6 +271,12 @@ async def _lifespan(_app: FastAPI):
     from tlb_agent.memory.event_capture import reset_capture_service
 
     reset_capture_service()
+    try:
+        from tlb_agent.core.event_bus import stop_event_bus
+
+        await stop_event_bus()
+    except Exception:
+        pass
     from tlb_agent.voice.service import shutdown_voice_service
 
     await shutdown_voice_service()
@@ -450,8 +465,16 @@ def _run_memory_capture_once() -> None:
             _memory_kick_running = False
 
 
+# 旧「扫描历史文本 + 模型归纳」的事件采集已由系统事件总线（REQ-EVENT-1）取代：
+# 生产端不再做语义归纳（否则等于替订阅者下结论）。历史事件保留不删，
+# 设置页的「历史归纳」Tab 仍可查。需要临时回滚时把它改回 True 即可。
+LEGACY_EVENT_CAPTURE_ENABLED = False
+
+
 def _schedule_memory_capture() -> None:
     global _memory_kick_running
+    if not LEGACY_EVENT_CAPTURE_ENABLED:
+        return
     with _memory_kick_lock:
         if _memory_kick_running:
             return
@@ -472,6 +495,18 @@ async def health() -> dict:
     from tlb_agent.core.snn_prefetch import runtime_status
 
     return {"status": "ok", "snn_prefetch": await asyncio.to_thread(runtime_status, AgentSettings())}
+
+
+@app.get("/events/bus")
+async def events_bus_stats() -> dict:
+    """事件总线自检视图：拉取位点、发布数、每个订阅者的投递与失败数。
+
+    只读、无副作用。没有它就无法区分布线正确与「拉取其实断了」——
+    只能看到一张正在写入的表。
+    """
+    from tlb_agent.core.event_bus import event_bus_stats
+
+    return event_bus_stats()
 
 
 @app.get("/latex/environment")
@@ -1489,6 +1524,8 @@ async def pause_memory_backfill(scope: str = Query("")) -> dict:
 async def retry_event_memory_capture(background: BackgroundTasks, source_kind: str = Query(""),
                                      source_id: str = Query("")) -> dict:
     """重试抽取失败的来源：可单条，也可一次全部。"""
+    if not LEGACY_EVENT_CAPTURE_ENABLED:
+        return {"state": "disabled", "retried": 0}
     from tlb_agent.memory.event_capture import get_capture_service
 
     service = get_capture_service()

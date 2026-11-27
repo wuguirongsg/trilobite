@@ -569,6 +569,34 @@ class AgentScheduleStore:
                 "UPDATE agent_schedule_runs SET status='running', started_at=? WHERE run_id=?",
                 (_now(), run_id),
             )
+            self._report_run_started(conn, run_id)
+
+    def _report_run_started(self, conn: sqlite3.Connection, run_id: str) -> None:
+        """事件：定时任务开始执行。发布端记录事实，不判断该不该提醒。"""
+        try:
+            row = conn.execute(
+                "SELECT r.schedule_id, s.title FROM agent_schedule_runs r "
+                "LEFT JOIN agent_schedules s ON s.id = r.schedule_id WHERE r.run_id=?",
+                (run_id,),
+            ).fetchone()
+            if row is None:
+                return
+            from tlb_agent.core.event_bus import get_event_reporter
+
+            get_event_reporter().submit(
+                kind="schedule.run_started",
+                key=f"schedule-run:{run_id}",
+                actor="schedule",
+                refs={
+                    "scheduleId": row["schedule_id"],
+                    "scheduleRunId": run_id,
+                },
+                payload={"title": row["title"] or ""},
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).debug("日程开始事件上报失败", exc_info=True)
 
     def finish_run(self, run_id: str, *, status: str, outcome: str = "",
                    summary: str = "", detail: dict | None = None,
@@ -593,6 +621,48 @@ class AgentScheduleStore:
             self._event(conn, row["schedule_id"], "run_finished", {
                 "run_id": run_id, "status": status, "outcome": outcome,
             })
+            self._report_run_finished(
+                conn, row["schedule_id"], run_id, status, outcome, chat_run_id
+            )
+
+    def _report_run_finished(
+        self,
+        conn: sqlite3.Connection,
+        schedule_id: str,
+        run_id: str,
+        status: str,
+        outcome: str,
+        chat_run_id: str | None,
+    ) -> None:
+        """事件：定时任务执行结束。key 与 start 区分开，否则会被幂等去重掉。"""
+        try:
+            title = ""
+            row = conn.execute(
+                "SELECT title FROM agent_schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+            if row is not None:
+                title = row["title"] or ""
+            from tlb_agent.core.event_bus import get_event_reporter
+
+            get_event_reporter().submit(
+                kind="schedule.run_finished",
+                key=f"schedule-finished:{run_id}",
+                actor="schedule",
+                refs={
+                    "scheduleId": schedule_id,
+                    "scheduleRunId": run_id,
+                    "chatRunId": chat_run_id or "",
+                },
+                payload={
+                    "title": title,
+                    "status": status,
+                    "outcome": outcome or status,
+                },
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).debug("日程结束事件上报失败", exc_info=True)
 
     def skip_occurrence(self, schedule: dict[str, Any], planned_at: float, *,
                         status: str, reason: str) -> None:

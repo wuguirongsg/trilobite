@@ -1086,6 +1086,11 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         "#,
     )
     .map_err(|e| format!("迁移 projects.db 失败: {e}"))?;
+
+    // 事件日志（发布端权威存储）。与项目数据同库，便于文件/需求事件与实体同事务写入。
+    conn.execute_batch(crate::app_event_log::DDL)
+        .map_err(|e| format!("迁移 app_events 失败: {e}"))?;
+
     let _ = conn.execute("ALTER TABLE context_items ADD COLUMN cover_path TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE context_items ADD COLUMN source_material_ids TEXT NOT NULL DEFAULT '[]'",
@@ -3018,7 +3023,24 @@ pub fn create_project_requirement(
 ) -> Result<RequirementItem, String> {
     let conn = open_projects_db(&state)?;
     let _ = load_project(&conn, &project_id)?;
-    insert_requirement(&conn, &project_id, input)
+    let item = insert_requirement(&conn, &project_id, input)?;
+    // 事件是发布端产物：失败只记日志，不能让一次成功的落库因为记录失败而报错。
+    if let Err(warn) = crate::app_event_log::record_requirement_event(
+        &conn,
+        crate::app_event_log::Actor::User,
+        true,
+        &project_id,
+        &item.id,
+        &item.req_no,
+        &item.title,
+        &item.status,
+        &item.priority,
+        &[],
+        "",
+    ) {
+        tracing::warn!("记录需求创建事件失败: {warn}");
+    }
+    Ok(item)
 }
 
 #[tauri::command]
@@ -3029,7 +3051,23 @@ pub fn update_project_requirement(
     state: State<'_, AppState>,
 ) -> Result<RequirementItem, String> {
     let conn = open_projects_db(&state)?;
-    update_requirement_in_db(&conn, &project_id, &requirement_id, input)
+    let item = update_requirement_in_db(&conn, &project_id, &requirement_id, input)?;
+    if let Err(warn) = crate::app_event_log::record_requirement_event(
+        &conn,
+        crate::app_event_log::Actor::User,
+        false,
+        &project_id,
+        &item.id,
+        &item.req_no,
+        &item.title,
+        &item.status,
+        &item.priority,
+        &[],
+        &item.updated_at,
+    ) {
+        tracing::warn!("记录需求更新事件失败: {warn}");
+    }
+    Ok(item)
 }
 
 /// 直接更新已有需求（供 Tauri 命令与 Host HTTP 端点共用）。REQ-23。
@@ -3694,7 +3732,22 @@ pub fn create_project_task(
 ) -> Result<ProjectTask, String> {
     let conn = open_projects_db(&state)?;
     let _ = load_project(&conn, &project_id)?;
-    insert_task(&conn, &project_id, input)
+    let item = insert_task(&conn, &project_id, input)?;
+    if let Err(warn) = crate::app_event_log::record_task_event(
+        &conn,
+        crate::app_event_log::Actor::User,
+        true,
+        &project_id,
+        &item.id,
+        &item.title,
+        &item.status,
+        item.req_id.as_deref(),
+        &[],
+        "",
+    ) {
+        tracing::warn!("记录任务创建事件失败: {warn}");
+    }
+    Ok(item)
 }
 
 #[tauri::command]
@@ -3705,7 +3758,22 @@ pub fn update_project_task(
     state: State<'_, AppState>,
 ) -> Result<ProjectTask, String> {
     let conn = open_projects_db(&state)?;
-    update_task_in_db(&conn, &project_id, &task_id, input)
+    let item = update_task_in_db(&conn, &project_id, &task_id, input)?;
+    if let Err(warn) = crate::app_event_log::record_task_event(
+        &conn,
+        crate::app_event_log::Actor::User,
+        false,
+        &project_id,
+        &item.id,
+        &item.title,
+        &item.status,
+        item.req_id.as_deref(),
+        &[],
+        &item.updated_at,
+    ) {
+        tracing::warn!("记录任务更新事件失败: {warn}");
+    }
+    Ok(item)
 }
 
 /// 直接更新已有任务（供 Tauri 命令与 Host HTTP 端点共用）。REQ-23。

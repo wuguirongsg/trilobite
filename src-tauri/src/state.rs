@@ -191,8 +191,36 @@ impl AppState {
         }
     }
 
-    /// 读取配置并持久化
+    /// 读取配置并持久化（用户动作：比对前后快照，记一条设置变更事件）。
     pub fn update_config<F>(&self, f: F) -> Result<(), String>
+    where
+        F: FnOnce(&mut AppConfig),
+    {
+        let mut cfg = self.config.write().map_err(|e| e.to_string())?;
+        let before = serde_json::to_value(&*cfg).ok();
+        f(&mut cfg);
+        let after = serde_json::to_value(&*cfg).ok();
+        let saved = cfg.save(&self.config_path);
+        // 事件是旁路观测：记录失败只留日志，不能影响设置是否保存成功。
+        // 只记变更的 key 与脱敏后的 before→after，不进模型、不落任何密钥明文。
+        if let (Some(before), Some(after)) = (before, after) {
+            match self.open_db() {
+                Ok(conn) => {
+                    if let Err(err) =
+                        crate::app_event_log::record_settings_change(&conn, &before, &after)
+                    {
+                        tracing::warn!("记录设置变更事件失败: {err}");
+                    }
+                }
+                Err(err) => tracing::warn!("记录设置变更事件失败（打开事件库）: {err}"),
+            }
+        }
+        saved
+    }
+
+    /// 不产生设置变更事件的配置写入：启动初始化、迁移等非用户动作走这里，
+    /// 否则每次启动都会凭空多出一条「用户修改了设置」。
+    pub fn update_config_quiet<F>(&self, f: F) -> Result<(), String>
     where
         F: FnOnce(&mut AppConfig),
     {

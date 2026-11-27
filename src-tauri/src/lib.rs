@@ -3,6 +3,7 @@ mod companion_watchdog;
 mod voice_results;
 mod companion_source_variants;
 pub mod app_control;
+pub mod app_event_log;
 pub mod browser_workspace;
 pub mod cef_helper;
 mod browser_chat;
@@ -1174,6 +1175,40 @@ pub fn run() {
             }
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            // 事件日志归档（REQ-EVENT-1）：180 天热日志 + 按天 NDJSON。
+            // 后台线程执行，失败只记日志；归档是「先落盘再校验再删」，绝不阻塞启动。
+            {
+                let archive_data_dir = app_state.app_data_dir.clone();
+                std::thread::spawn(move || {
+                    let conn =
+                        match crate::commands::projects::open_trilobite_db(&archive_data_dir) {
+                            Ok(conn) => conn,
+                            Err(error) => {
+                                tracing::warn!("事件归档跳过（打不开事件库）: {error}");
+                                return;
+                            }
+                        };
+                    let dir = archive_data_dir.join("events").join("archive");
+                    let mut total = 0usize;
+                    for _ in 0..20 {
+                        match crate::app_event_log::archive(
+                            &conn,
+                            &dir,
+                            crate::app_event_log::DEFAULT_RETENTION_DAYS,
+                        ) {
+                            Ok(stats) if stats.archived > 0 => total += stats.archived,
+                            Ok(_) => break,
+                            Err(error) => {
+                                tracing::warn!("事件归档中止: {error}");
+                                break;
+                            }
+                        }
+                    }
+                    if total > 0 {
+                        tracing::info!("事件归档完成：{total} 条写入 events/archive");
+                    }
+                });
+            }
             app.manage(app_state);            // 日程提醒：Host 侧常驻轮询，窗口隐藏到托盘时也照常弹通知
             commands::schedule::spawn_reminder_loop(app.handle().clone());
             if let Some(config) = ui_serving.as_ref() {
@@ -1322,7 +1357,9 @@ pub fn run() {
                     all_keys.get(&vision_config.provider).cloned()
                 };
                 if api_key.is_some() || image_api_key.is_some() {
-                    let _ = app_state.update_config(|cfg| {
+                    // 启动时把已存密钥的 provider 回写进配置：这是运行时同步，不是用户动作，
+                    // 走 quiet 版本以免每次启动都凭空多一条「用户修改了设置」。
+                    let _ = app_state.update_config_quiet(|cfg| {
                         if api_key.is_some() {
                             cfg.api_key_providers.insert(active_provider.clone());
                         }
@@ -1556,6 +1593,11 @@ pub fn run() {
             set_companion_window_mode,
             get_companion_screen_metrics,
             set_companion_bubble_frame,
+            commands::events::list_app_events,
+            commands::events::app_events_latest_seq,
+            commands::events::app_events_stats,
+            commands::events::app_event_kinds,
+            commands::events::archive_app_events,
             commands::app_logs::write_ui_logs,
             commands::app_logs::read_logs,
             crate::app_control::ack_app_action,

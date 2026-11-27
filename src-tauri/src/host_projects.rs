@@ -1456,6 +1456,21 @@ pub async fn post_requirements(
     for req_in in input.requirements {
         let item = insert_requirement(&conn, &project_id, req_in)
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_requirement_failed", &e))?;
+        if let Err(warn) = crate::app_event_log::record_requirement_event(
+            &conn,
+            crate::app_event_log::Actor::Agent,
+            true,
+            &project_id,
+            &item.id,
+            &item.req_no,
+            &item.title,
+            &item.status,
+            &item.priority,
+            &[],
+            "",
+        ) {
+            tracing::warn!("记录需求创建事件失败: {warn}");
+        }
         created.push(item);
     }
     let _ = host.app.emit("tlb:projects-changed", ());
@@ -1497,6 +1512,20 @@ pub async fn post_project_tasks(
     for task_in in input.tasks {
         let item = insert_task(&conn, &project_id, task_in)
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_task_failed", &e))?;
+        if let Err(warn) = crate::app_event_log::record_task_event(
+            &conn,
+            crate::app_event_log::Actor::Agent,
+            true,
+            &project_id,
+            &item.id,
+            &item.title,
+            &item.status,
+            item.req_id.as_deref(),
+            &[],
+            "",
+        ) {
+            tracing::warn!("记录任务创建事件失败: {warn}");
+        }
         // REQ-AGENT-AUTO-DONE：Agent 通过本端点建的任务，自动为当前 session
         // 建立 active DelegationGrant，免去手动委派。校验逻辑一行不改——
         // 仍是「有 grant 才能改」，只是 grant 在创建时由系统自动授予。
@@ -1552,6 +1581,21 @@ pub async fn post_update_requirement(
     let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
     let updated = update_requirement_in_db(&conn, &project_id, &requirement_id, input.patch)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "update_requirement_failed", &e))?;
+    if let Err(warn) = crate::app_event_log::record_requirement_event(
+        &conn,
+        crate::app_event_log::Actor::Agent,
+        false,
+        &project_id,
+        &updated.id,
+        &updated.req_no,
+        &updated.title,
+        &updated.status,
+        &updated.priority,
+        &[],
+        &updated.updated_at,
+    ) {
+        tracing::warn!("记录需求更新事件失败: {warn}");
+    }
     let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(UpdateRequirementDirectResult {
         requirement: updated,
@@ -1588,6 +1632,20 @@ pub async fn post_update_task(
     let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
     let updated = update_task_in_db(&conn, &project_id, &task_id, input.patch)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "update_task_failed", &e))?;
+    if let Err(warn) = crate::app_event_log::record_task_event(
+        &conn,
+        crate::app_event_log::Actor::Agent,
+        false,
+        &project_id,
+        &updated.id,
+        &updated.title,
+        &updated.status,
+        updated.req_id.as_deref(),
+        &[],
+        &updated.updated_at,
+    ) {
+        tracing::warn!("记录任务更新事件失败: {warn}");
+    }
     let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(UpdateTaskDirectResult {
         task: updated,

@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{header::AUTHORIZATION, Request, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::Response;
@@ -139,6 +139,45 @@ struct WorkspaceWriteRequest {
     project_id: Option<String>,
 }
 
+/// 智能体经 Host HTTP 写文件时记事件：actor=agent，与界面写入区分开。
+fn record_agent_file_event(
+    state: &AppState,
+    result: &trilobite_capability::WorkspaceWriteResult,
+    project_id: Option<&str>,
+    content: &str,
+) {
+    let kind = if result.created {
+        crate::app_event_log::kind::WORKSPACE_FILE_CREATED
+    } else {
+        crate::app_event_log::kind::WORKSPACE_FILE_UPDATED
+    };
+    let conn = match state.open_db() {
+        Ok(conn) => conn,
+        Err(err) => {
+            tracing::warn!("记录文件事件失败（打开事件库）: {err}");
+            return;
+        }
+    };
+    let content_hash = crate::app_event_log::content_key(content);
+    let mut event = crate::app_event_log::NewEvent::new(
+        kind,
+        crate::app_event_log::Actor::Agent,
+        format!("agent:{}:{content_hash}", result.path),
+    )
+    .payload(serde_json::json!({
+        "path": result.path,
+        "bytes": result.bytes,
+        "contentHash": content_hash,
+    }))
+    .refs(serde_json::json!({ "path": result.path }));
+    if let Some(pid) = project_id.map(str::trim).filter(|v| !v.is_empty()) {
+        event = event.project(pid);
+    }
+    if let Err(err) = crate::app_event_log::record(&conn, event) {
+        tracing::warn!("记录文件事件失败: {err}");
+    }
+}
+
 async fn workspace_write(
     State(host): State<HostState>,
     Json(req): Json<WorkspaceWriteRequest>,
@@ -157,6 +196,7 @@ async fn workspace_write(
         &result.path,
         &req.content,
     );
+    record_agent_file_event(&state, &result, req.project_id.as_deref(), &req.content);
     Ok(Json(result))
 }
 
@@ -542,6 +582,9 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/workspace/write", post(workspace_write))
         .route("/workspace/write-scoped", post(workspace_write_scoped))
         .route("/app/state", get(crate::app_control::state_snapshot))
+        // 事件总线（REQ-EVENT-1）：POST 供 sidecar 上报对话/日程等 Host 之外产生的事件，
+        // GET 供订阅者按 afterSeq 增量拉取（发布端唯一入口，订阅端不直连数据库）。
+        .route("/events", get(app_events_list).post(app_events_ingest))
         .route(
             "/app/protocol",
             get(crate::app_control::protocol_capabilities),
@@ -690,4 +733,116 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
 
     tracing::info!("host api ready on port {port} (bearer auth enabled)");
     Ok((port, token))
+}
+
+
+// ── 事件总线（REQ-EVENT-1）──────────────────────────────────────────────────
+
+/// sidecar 上报事件的请求体。`key` 是稳定来源键，与 `kind` 一起算 event_id；
+/// 网络重试导致重复上报时命中幂等，不会产生重复行。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppEventIngest {
+    pub kind: String,
+    pub key: String,
+    pub actor: Option<String>,
+    pub project_id: Option<String>,
+    pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub refs: serde_json::Value,
+    #[serde(default)]
+    pub payload: serde_json::Value,
+    pub causation_id: Option<String>,
+    pub correlation_id: Option<String>,
+}
+
+/// POST /events —— 发布端写入。Host 内部产生的事件直接写库，此端点只服务
+/// sidecar 侧生产（对话、日程），保证两条通道进同一张表、同一个 seq 序列。
+pub async fn app_events_ingest(
+    State(host): State<HostState>,
+    Json(input): Json<AppEventIngest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let conn = state
+        .open_db()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let actor = match input.actor.as_deref().unwrap_or("runtime") {
+        "user" => crate::app_event_log::Actor::User,
+        "agent" => crate::app_event_log::Actor::Agent,
+        "schedule" => crate::app_event_log::Actor::Schedule,
+        "system" => crate::app_event_log::Actor::System,
+        _ => crate::app_event_log::Actor::Runtime,
+    };
+    let mut ev = crate::app_event_log::NewEvent::new(&input.kind, actor, input.key)
+        .refs(input.refs)
+        .payload(input.payload);
+    if let Some(pid) = input.project_id.filter(|v| !v.trim().is_empty()) {
+        ev = ev.project(pid);
+    }
+    if let Some(cid) = input.conversation_id.filter(|v| !v.trim().is_empty()) {
+        ev = ev.conversation(cid);
+    }
+    ev.causation_id = input.causation_id;
+    ev.correlation_id = input.correlation_id;
+    match crate::app_event_log::record(&conn, ev) {
+        Ok(Some(event)) => Ok(Json(serde_json::json!({
+            "recorded": true,
+            "seq": event.seq,
+            "eventId": event.event_id,
+        }))),
+        Ok(None) => Ok(Json(serde_json::json!({
+            "recorded": false,
+            "duplicate": true,
+        }))),
+        Err(err) => Err((StatusCode::BAD_REQUEST, err)),
+    }
+}
+
+/// GET /events —— 订阅端按 afterSeq 增量拉取；面板用 order=desc 取最新。
+pub async fn app_events_list(
+    State(host): State<HostState>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let conn = state
+        .open_db()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let order = q.get("order").map(|v| v.to_ascii_lowercase());
+    let filter = crate::app_event_log::EventFilter {
+        after_seq: q.get("afterSeq").and_then(|v| v.parse().ok()),
+        types: q
+            .get("types")
+            .map(|v| {
+                v.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        type_prefix: non_empty_param(q.get("typePrefix")),
+        project_id: non_empty_param(q.get("projectId")),
+        actor: non_empty_param(q.get("actor")),
+        since: q.get("since").and_then(|v| v.parse().ok()),
+        until: q.get("until").and_then(|v| v.parse().ok()),
+        limit: q.get("limit").and_then(|v| v.parse().ok()),
+        order: match order.as_deref() {
+            Some("desc") => Some("desc".to_string()),
+            Some("asc") => Some("asc".to_string()),
+            _ => None,
+        },
+    };
+    let events = crate::app_event_log::list(&conn, &filter)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let latest = crate::app_event_log::latest_seq(&conn)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::json!({
+        "events": events,
+        "latestSeq": latest,
+    })))
+}
+
+fn non_empty_param(value: Option<&String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }

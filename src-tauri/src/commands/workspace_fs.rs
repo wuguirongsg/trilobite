@@ -11,6 +11,38 @@ use trilobite_capability::{
 
 use crate::state::AppState;
 
+/// 记录一条工作区文件事件（发布端）。
+///
+/// 为什么 fire-and-forget：事件是旁路观测，写入失败绝不能让一次真实文件写入回滚。
+/// `actor` 区分用户（界面命令）与智能体（sidecar 经 Host HTTP 写入），
+/// 否则 Agent 自己产生的大量写入会淹没用户的操作记录。
+fn record_file_event(
+    state: &AppState,
+    kind: &str,
+    actor: crate::app_event_log::Actor,
+    project_id: Option<&str>,
+    key: String,
+    payload: serde_json::Value,
+    refs: serde_json::Value,
+) {
+    let conn = match state.open_db() {
+        Ok(conn) => conn,
+        Err(err) => {
+            tracing::warn!("记录文件事件失败（打开事件库）: {err}");
+            return;
+        }
+    };
+    let mut event = crate::app_event_log::NewEvent::new(kind, actor, key)
+        .payload(payload)
+        .refs(refs);
+    if let Some(pid) = project_id.map(str::trim).filter(|v| !v.is_empty()) {
+        event = event.project(pid);
+    }
+    if let Err(err) = crate::app_event_log::record(&conn, event) {
+        tracing::warn!("记录文件事件失败: {err}");
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct TrustedRootArg {
     pub path: String,
@@ -168,6 +200,20 @@ pub fn write_workspace_file(
         &path,
         &content,
     );
+    let content_hash = crate::app_event_log::content_key(&content);
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_UPDATED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("write:{path}:{content_hash}"),
+        serde_json::json!({
+            "path": path,
+            "bytes": content.chars().count(),
+            "contentHash": content_hash,
+        }),
+        serde_json::json!({ "path": path }),
+    );
     Ok(())
 }
 
@@ -215,6 +261,18 @@ pub fn create_workspace_file(
         &absolute,
         &path,
         &content,
+    );
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_CREATED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("create:{path}:{}", crate::app_event_log::content_key(&content)),
+        serde_json::json!({
+            "path": path,
+            "bytes": content.chars().count(),
+        }),
+        serde_json::json!({ "path": path }),
     );
     Ok(())
 }
@@ -425,6 +483,15 @@ pub fn rename_workspace_entry(
     let root = state.resolve_workspace_root(project_id.as_deref())?;
     let new_path = rename_entry(&root, &path, &new_name)?;
     reindex_entry_change(&state, &root, project_id.as_deref(), Some(&path), &new_path);
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_RENAMED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("rename:{path}->{new_path}"),
+        serde_json::json!({ "path": new_path, "from": path, "to": new_path }),
+        serde_json::json!({ "path": new_path, "from": path }),
+    );
     Ok(new_path)
 }
 
@@ -438,6 +505,15 @@ pub fn delete_workspace_entry(
     let root = state.resolve_workspace_root(project_id.as_deref())?;
     delete_entry(&root, &path)?;
     schedule_semantic_delete(&state, path.clone(), project_id.as_deref());
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_DELETED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("delete:{path}"),
+        serde_json::json!({ "path": path }),
+        serde_json::json!({ "path": path }),
+    );
     if state.is_active_workspace_root(&root) {
         if let Ok(mut index) = state.search.lock() {
             let _ = index.delete_document(&path);
@@ -458,6 +534,15 @@ pub fn copy_workspace_entry(
     let target = target_dir.unwrap_or_default();
     let created = copy_entry(&root, &path, &target)?;
     reindex_entry_change(&state, &root, project_id.as_deref(), None, &created);
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_CREATED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("copy:{path}->{created}"),
+        serde_json::json!({ "path": created, "from": path, "copied": true }),
+        serde_json::json!({ "path": created, "from": path }),
+    );
     Ok(created)
 }
 
@@ -473,6 +558,15 @@ pub fn move_workspace_entry(
     let target = target_dir.unwrap_or_default();
     let created = move_entry(&root, &path, &target)?;
     reindex_entry_change(&state, &root, project_id.as_deref(), Some(&path), &created);
+    record_file_event(
+        &state,
+        crate::app_event_log::kind::WORKSPACE_FILE_RENAMED,
+        crate::app_event_log::Actor::User,
+        project_id.as_deref(),
+        format!("move:{path}->{created}"),
+        serde_json::json!({ "path": created, "from": path, "to": created }),
+        serde_json::json!({ "path": created, "from": path }),
+    );
     Ok(created)
 }
 

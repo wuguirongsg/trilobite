@@ -198,6 +198,62 @@ class ChatRunStore:
                     record.task_id,
                 ),
             )
+        # 事件：对话开始（key=run_id，重复创建幂等）。发布端先于订阅端存在——
+        # 阶段目标是先把「真实动作被记录并发布」跑通。
+        self._report_started(record)
+
+    def _report_started(self, record: ChatRunRecord) -> None:
+        try:
+            from tlb_agent.core.event_bus import get_event_reporter
+
+            get_event_reporter().submit(
+                kind="conversation.started",
+                key=f"chat:{record.run_id}",
+                actor="user",
+                conversation_id=record.conversation_id,
+                refs={
+                    "conversationId": record.conversation_id,
+                    "runId": record.run_id,
+                    "turnId": record.turn_id,
+                },
+                payload={
+                    "channel": record.lane_kind or "chat",
+                    "taskId": record.task_id or "",
+                },
+            )
+        except Exception:
+            logger.debug("对话开始事件上报失败", exc_info=True)
+
+    def _report_terminal(self, run_id: str, updates: dict) -> None:
+        """只在终态上报一次：同一 run 的中间状态（running/awaiting_auth）不算「运行完成」。"""
+        status = updates.get("status")
+        if status not in ("completed", "failed", "cancelled"):
+            return
+        try:
+            record = self.get_run(run_id)
+            if record is None:
+                return
+            from tlb_agent.core.event_bus import get_event_reporter
+
+            started = record.started_at or record.created_at
+            finished = record.finished_at or time.time()
+            get_event_reporter().submit(
+                kind="conversation.finished",
+                key=f"chat-finished:{run_id}",
+                actor="runtime",
+                conversation_id=record.conversation_id,
+                refs={
+                    "conversationId": record.conversation_id,
+                    "runId": run_id,
+                },
+                payload={
+                    "outcome": status,
+                    "durationSeconds": round(max(0.0, finished - started), 1),
+                    "error": (record.error or "")[:200],
+                },
+            )
+        except Exception:
+            logger.debug("对话结束事件上报失败", exc_info=True)
 
     def update_run(self, run_id: str, **fields) -> None:
         updates = {key: value for key, value in fields.items() if key in _UPDATABLE_COLUMNS}
@@ -210,6 +266,7 @@ class ChatRunStore:
                 f"UPDATE chat_runs SET {assignments} WHERE run_id = ?",
                 (*values, run_id),
             )
+        self._report_terminal(run_id, updates)
 
     def get_run(self, run_id: str) -> ChatRunRecord | None:
         with self._connect() as conn:

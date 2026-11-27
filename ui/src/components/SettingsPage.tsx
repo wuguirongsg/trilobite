@@ -34,7 +34,7 @@ import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
 import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
 import { SettingsMcpTab } from "./settings/SettingsMcpTab";
-import { EventMemorySection } from "./settings/EventMemorySection";
+import { EventsPanel } from "./settings/EventsPanel";
 
 import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
 import { SettingsScheduleTab } from "./settings/SettingsScheduleTab";
@@ -138,7 +138,7 @@ export default function SettingsPage() {
             {active === "solvers" && <SettingsSolversTab />}
             {active === "skills" && <SettingsSkillsTab />}
             {active === "memory" && <SettingsMemoryTab />}
-            {active === "events" && <EventMemorySection />}
+            {active === "events" && <EventsPanel />}
             {active === "archived" && <SettingsArchivedTab />}
             {active === "tools" && <SettingsToolsTab />}
             {active === "mcp" && <SettingsMcpTab />}
