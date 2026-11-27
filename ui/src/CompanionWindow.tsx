@@ -371,6 +371,7 @@ export default function CompanionWindow() {
                   onShowBubble={() => void openBubble()}
                   voiceState={voice.state}
                   voiceProgress={voice.toolProgress}
+                  emotion={voice.emotion}
                 />
               </Suspense>
               {voiceNotice && (

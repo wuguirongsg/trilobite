@@ -22,6 +22,10 @@ const TONE_KEYS: Record<VoiceTone, I18nKey> = {
   "惊喜": "settings.voice.tone_surprise",
   "轻松": "settings.voice.tone_relaxed",
   "认真": "settings.voice.tone_serious",
+  // 情绪派生的三档（REQ-EMO-2）：只用于试听，正常对话里由后端按情绪选。
+  "不悦": "settings.voice.tone_upset",
+  "低落": "settings.voice.tone_low",
+  "兴奋": "settings.voice.tone_excited",
 };
 
 export function SettingsVoiceTab() {

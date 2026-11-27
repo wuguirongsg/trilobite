@@ -25,7 +25,7 @@ const explicitSpeechRuns = new Set<string>();
 const cancelledSpeechRuns = new Set<string>();
 const heard = new Set<string>();
 export type NarrationKind = "commentary" | "start" | "done" | "error" | "auth_required";
-export type VoiceTone = "自然" | "疑问" | "惊喜" | "轻松" | "认真";
+export type VoiceTone = "自然" | "疑问" | "惊喜" | "轻松" | "认真" | "不悦" | "低落" | "兴奋";
 interface NarrationItem { runId: string; conversationId: string; sourceSeq: number; kind: NarrationKind; createdAtMs: number; owner: NarrationOwner }
 /** agent：主对话窗口；companion：伙伴窗口。两者各有自己的当前会话，不能互相代判。 */
 type NarrationOwner = "agent" | "companion";

@@ -17,8 +17,12 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
+from . import affect
+from .affect_store import affect_store_for
+from .expression import judge_sentiment
 from .speech_lang import SPEECH_LANGUAGE_NAMES, detect_speech_language, language_lock_directive, speech_language_directive
 from .speech_text import spoken_text
+from .expression import EXPRESSION_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +84,15 @@ def _wav_to_pcm(wav: bytes) -> bytes:
     return frames
 
 
-async def _local_pcm(service, text: str) -> bytes:
+async def _local_pcm(service, text: str, *, tone: str = "自然") -> bytes:
     """整句本地合成，返回 PCM16。
 
     语种超出模型能力或引擎不可用时抛 VoiceError，由调用方按 SKIPPABLE_TTS_ERRORS
     只跳过这一段。
+
+    `tone` 必须一路传到 local_synthesize：本地引擎没有情绪参数，语气完全靠
+    那张「音色 + 语速」表近似（REQ-EMO-2）。早期这里没接 tone，导致本地部署下
+    情绪只能改文字、改不了声音——听起来像同一个人在念不同的稿子。
     """
     lang = _foreign_script(text) or detect_speech_language(text)
     text = spoken_text(text)
@@ -103,7 +111,7 @@ async def _local_pcm(service, text: str) -> bytes:
         raise VoiceError("local_engine_unavailable", "本地语音未配置解释器或模型目录", 409)
     from .local_provider import local_synthesize
 
-    return _wav_to_pcm(await local_synthesize(engine, text))
+    return _wav_to_pcm(await local_synthesize(engine, text, tone=tone))
 
 PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自然的口语回答，通常一到三句，语言必须和用户本轮说话的语言一致。
 第一句尽量简短、直接切入回答（用中文时约 8 到 16 字），不说空泛的等待提示；使用短句和正常标点，不用 Markdown、代码块或列表。
@@ -180,6 +188,24 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     ]
     if req.messages[-1].role != "user":
         raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
+
+    # ---- 情绪状态（REQ-EMO-2）------------------------------------------------
+    # 本轮的语气与温度在开头就定格：整轮一致，不会说着说着换人格。
+    # 刺激只给增量、时间按半衰期衰减；状态按会话段落盘，重启后按经过时间
+    # 自然平复（关两小时再回来就是基线，不需要「该不该记仇」的额外规则）。
+    thread_key = str(getattr(req, "thread_id", "") or "")
+    store = affect_store_for(service)
+    mood_at = time.time()
+    mood = store.load(thread_key, now=mood_at)
+    if notification_text is None:
+        mood = affect.stimulate(mood, "user_spoke", mood_at)
+    mood_tone = affect.tone(mood)
+    mood_temperature = affect.temperature(mood)
+    mood_hint = affect.hint(mood)
+    if mood_hint:
+        # 并入首条 system（与附件同样的理由：本地 llama.cpp 只允许 system 在首位）。
+        messages[0] = SystemMessage(content=f"{messages[0].content}\n\n{mood_hint}")
+    store.save(thread_key, mood)
     # 本轮附件（REQ-COMP-ATTACH）：内容在这里就读好，两条链路的模型输入都能看见。
     # 只认最后一条用户消息里的附件——历史轮次再带附件会让上一轮的图反复重读。
     if notification_text is None:
@@ -192,8 +218,16 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             messages[0] = SystemMessage(
                 content=f"{messages[0].content}\n\n{attachment_block}"
             )
+    # 工具轮不做发散（REQ-EMO-2）：语音 Agent 一旦挂了工具，温度永不高于基线。
+    # 理由不是保守，而是代价不对称——正面情绪想要的是「话更活」，可模型在 0.85
+    # 下产出的一次错误工具参数会直接写文件、执行命令、发消息；而负面情绪把温度
+    # 压低只会让它更确定，对工具是安全的。所以工具会话取 min(情绪温度, 基线)：
+    # 负面方向完整生效，正面方向止步于基线。纯对话（未挂工具）用完整情绪温度。
+    reply_temperature = mood_temperature if not req.session_id else min(mood_temperature, affect.TEMP_BASE)
     llm = None if notification_text is not None else get_llm(
-        service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=4096 if req.session_id else 512),
+        service.settings, InferenceOptions(reasoning_effort="none",
+                                          max_output_tokens=4096 if req.session_id else 512,
+                                          temperature=reply_temperature),
         session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
@@ -207,23 +241,87 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     progress = VoiceProgress(req, None)
     speech = None
     user_wait = None
+    # 本轮工具成败的情绪计数（见 emit_event：成功最多两步、失败最多三次）。
+    tool_mood = {"ok": 0, "failed": 0}
 
     async def emit_event(event: dict) -> None:
         """把非语音事件插进输出流（REQ-204）。
 
-        目前只有 ``auth_required``：它必须先于对应工具执行到达前端，所以走和
-        sentence/audio 同一个队列，由同一条 NDJSON 流按序送出。
+        目前有 ``auth_required``（必须先于对应工具执行到达前端）与 ``tool_progress``。
+        工具成败在这里顺手转成情绪刺激（REQ-EMO-2）：这是全链路唯一一处既能看见
+        「每一步工具结果」又不需要改 react 循环的位置。
+
+        计数上限是有意的：一个任务跑十来步工具是常态，如果每步都全额计入，
+        顺利时亲和会瞬间顶格、失败时一次任务就永久黑脸。所以成功最多计两步
+        （第二步全额、第一步半额），失败最多计三次——「连续失败会明显不高兴」
+        仍然成立，但不会被步数放大成失真。
         """
+        nonlocal mood
+        if event.get("type") == "tool_progress":
+            status = event.get("status")
+            moment = time.time()
+            if status == "failed" and tool_mood["failed"] < 3:
+                tool_mood["failed"] += 1
+                mood = affect.stimulate(mood, "tool_failed", moment)
+            elif status == "completed" and tool_mood["ok"] < 2:
+                tool_mood["ok"] += 1
+                mood = affect.stimulate(mood, "tool_completed", moment, weight=0.6)
         await events.put(event)
 
     progress.emit = emit_event
+
+    async def settle_mood() -> None:
+        """本轮结束后补一笔「用户态度」刺激，并把新快照同步给前端。
+
+        判定跑在回答已经开始播放之后，且有 4 秒硬超时：它只影响下一轮的情绪，
+        不参与本轮说什么，所以慢一点可以，阻塞不行。失败就当作「没有态度」，
+        绝不让一次情绪判定影响对话本身。
+
+        这里的 put 一律非阻塞：情绪是「尽力而为」的附加信息，若它因为队列满
+        把整轮回答卡住，那就从锦上添花变成了新故障点。
+        """
+        nonlocal mood
+        if notification_text is None:
+            try:
+                async with asyncio.timeout(EXPRESSION_TIMEOUT_SECONDS + 1):
+                    stimulus = await judge_sentiment(
+                        settings=service.settings,
+                        override=None,
+                        conversation_id=f"voice:{req.window_id}",
+                        user_text=req.messages[-1].content,
+                        assistant_text=next(
+                            (m.content for m in reversed(req.messages[:-1]) if m.role == "assistant"), ""
+                        ),
+                    )
+            except Exception:
+                stimulus = None
+            pick = stimulus.strongest() if stimulus is not None else None
+            if pick is not None:
+                mood = affect.stimulate(mood, pick[0], time.time(), weight=pick[1])
+        try:
+            store.save(thread_key, mood)
+        except Exception:
+            pass
+        # 即使这一轮没有新刺激也发一次：时间已经推进，前端要的是当前值。
+        try:
+            events.put_nowait({"type": "emotion", "state": affect.snapshot(mood),
+                               "tone": affect.tone(mood), "temperature": affect.temperature(mood)})
+        except asyncio.QueueFull:
+            pass
+
+    # 情绪快照先于任何语音送出：前端据此画表情，语气与表情来自同一份状态。
+    try:
+        events.put_nowait({"type": "emotion", "state": affect.snapshot(mood), "tone": mood_tone,
+                           "temperature": reply_temperature})
+    except asyncio.QueueFull:
+        pass
 
     async def generate():
         nonlocal first_token_ms, public_text_ms
         buffer, total = "", 0
         buffer_kind = "answer"
         emitted = 0
-        async def enqueue(text: str, kind: str, playback_id: str | None = None, tone: str = "自然"):
+        async def enqueue(text: str, kind: str, playback_id: str | None = None, tone: str = mood_tone):
             nonlocal emitted
             text = spoken_text(text)
             if text:
@@ -324,6 +422,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 await enqueue(buffer.strip(), buffer_kind)
             if not emitted:
                 raise VoiceError("empty_reply", "模型没有返回可朗读内容，请重试", 502)
+            # 态度判定放后台：它只影响下一轮的情绪，串在这里收尾会凭空多出
+            # 最多 4 秒——用户说完话到「本轮结束」之间突然停一下，比情绪晚一轮
+            # 生效难看得多。并行发起同样不行：本地 llama.cpp 是单请求模型，
+            # 与主回答抢同一条推理会直接拖慢说话。
+            asyncio.create_task(settle_mood())
             await sentences.put(None)
         finally:
             await stream.aclose()
@@ -338,7 +441,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             text, kind, playback_id, tone = item
             identity = {"playback_id": playback_id} if playback_id else {}
             segment += 1
-            await events.put({"type": "sentence", "segment": segment, "text": text, "kind": kind,
+            await events.put({"type": "sentence", "segment": segment, "text": text, "kind": kind, "tone": tone,
                               "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms,
                               "public_text_ms": public_text_ms, **identity})
             tts_started = time.monotonic()
@@ -346,7 +449,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             has_audio = False
             try:
                 if service.config.tts_provider == "local":
-                    pcm = await _local_pcm(service, text)
+                    pcm = await _local_pcm(service, text, tone=tone)
                     has_audio = bool(pcm)
                     await events.put({"type": "audio", "segment": segment, "kind": kind,
                                       "pcm": base64.b64encode(pcm).decode(),
@@ -355,7 +458,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 else:
                     if client is None:
                         client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
-                    options = {"tone": tone} if playback_id else {}
+                    # 情绪语气档（REQ-EMO-2）必须真的到达合成端：原来只在有
+                    # playback_id 时才带 tone，那是「语音讲解」的路径，主回答一直
+                    # 走默认自然语气。现在非自然档一律带上；自然档保持旧行为，
+                    # 不为没变化的情况多付一次 context_texts 的请求体。
+                    options = {"tone": tone} if (playback_id or tone != "自然") else {}
                     for attempt in range(2):
                         stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client, **options)
                         try:

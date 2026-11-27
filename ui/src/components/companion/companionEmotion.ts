@@ -108,6 +108,26 @@ export function neutralEmotion(at = 0): EmotionState {
 }
 
 /**
+ * 后端情绪快照 → 绘制状态（REQ-EMO-2）。
+ *
+ * 后端是唯一真源：它同时决定语气、推理温度和这张脸。这里只做翻译，**不再叠加
+ * 本地刺激**——两处各算一份的后果是眼睛在笑、声音在生气，而且问题无法复现。
+ * 本地只剩「光标靠近」这类后端完全感知不到的输入，且只影响瞬时的视觉反应。
+ *
+ * `at` 换成 performance.now()，让绘制层在两次快照之间继续按半衰期外推，
+ * 于是没有新事件时表情会自然平复，而不是僵在最后一个快照上。
+ */
+export function fromServerEmotion(snapshot: EmotionDims, at: number): EmotionState {
+  return {
+    energy: clamp01(snapshot.energy),
+    tension: clamp01(snapshot.tension),
+    warmth: clamp01(snapshot.warmth),
+    focus: clamp01(snapshot.focus),
+    at,
+  };
+}
+
+/**
  * 向基线指数回归。dt 用真实毫秒差算——页面隐藏再回来会一次性散掉，
  * 这正是「离开一段时间后情绪平复」该有的样子。
  */

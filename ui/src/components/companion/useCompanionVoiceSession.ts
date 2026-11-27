@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
-import { VoiceDialogue, type VoiceAttachment, type VoiceAuthRequest, type VoiceToolProgress } from "../../lib/voice/dialogue";
+import { VoiceDialogue, type VoiceAttachment, type VoiceAuthRequest, type VoiceEmotionState, type VoiceToolProgress } from "../../lib/voice/dialogue";
 import { requestIdentity, voiceFetch, type VoiceConnection } from "../../lib/voice/client";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
 import { judgeAddressee } from "../../lib/voice/addresseeJev";
@@ -37,6 +37,11 @@ export interface CompanionVoiceSession {
   error: string;
   active: boolean;
   toolProgress?: VoiceToolProgress | null;
+  /**
+   * 后端下发的情绪快照（REQ-EMO-2）。表情与语气都以它为准；没有语音对话时为空，
+   * 此时机器人回到安静基线，不再靠本地事件攒情绪。
+   */
+  emotion?: VoiceEmotionState | null;
   /**
    * 会话内的对话轮次（REQ-173）：气泡按它渲染，也可用来判断「机器人是否已经回过话」。
    * 只保留最近若干条——气泡只显示当下这几轮，不是长期记录。
@@ -113,6 +118,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [messages, setMessages] = useState<CompanionVoiceMessage[]>([]);
   const [lastActivityAt, setLastActivityAt] = useState(0);
   const [toolProgress, setToolProgress] = useState<VoiceToolProgress | null>(null);
+  /** 后端情绪快照（REQ-EMO-2）：唯一真源，前端只做时间外推。 */
+  const [emotion, setEmotion] = useState<VoiceEmotionState | null>(null);
   /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
   const [hasPrevious, setHasPrevious] = useState(false);
   /** 待点按的授权请求（REQ-204）：同时只会有一条，后到的覆盖前一条。 */
@@ -457,6 +464,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
           onRecoverableError: (message) => { if (valid()) { setError(message); setState("listening"); } },
           onProgress: (progress) => { if (valid()) setToolProgress(progress); },
+          onEmotion: (state) => { if (valid()) setEmotion(state); },
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => {
             loop.setPlaying(playing);
@@ -700,7 +708,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), toolProgress, messages, lastActivityAt, toggle, start, sendText, touch,
+  return { state, error, active: isVoiceSessionActive(state), toolProgress, emotion, messages, lastActivityAt, toggle, start, sendText, touch,
     beginFilePicker, endFilePicker,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }

@@ -15,11 +15,12 @@ import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import {
-  applyEmotionEvent, decayEmotion, emotionIntensity, neutralEmotion, type EmotionEvent, type EmotionState,
+  applyEmotionEvent, decayEmotion, emotionIntensity, fromServerEmotion, neutralEmotion,
+  type EmotionEvent, type EmotionState,
 } from "./companionEmotion";
 import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
 import { paintGlassSheen, paintToolProgress, paintVoiceStatus, VOICE_INSET } from "./companionVoiceScreen";
-import type { VoiceToolProgress } from "../../lib/voice/dialogue";
+import type { VoiceEmotionState, VoiceToolProgress } from "../../lib/voice/dialogue";
 import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
 import { useT } from "../../i18n";
 import "./companionRobot.css";
@@ -1317,7 +1318,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", voiceProgress = null, variant = "full" }: {
+export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", voiceProgress = null, emotion = null, variant = "full" }: {
   onExpand: () => void;
   onVoice: () => void;
   /** 屏上「对话」页：唤出桌面气泡（REQ-173）。与表情态轻点不是同一件事。 */
@@ -1325,6 +1326,8 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   /** 语音会话阶段（REQ-159）：屏幕据此显示聆听/思考/播报图形；idle 时仍是表情。 */
   voiceState?: VoiceSessionState;
   voiceProgress?: VoiceToolProgress | null;
+  /** 后端情绪快照（REQ-EMO-2）；为空表示当前没有语音对话，机器人回到安静基线。 */
+  emotion?: VoiceEmotionState | null;
   /**
    * 画面范围（REQ-ROBOT-HEADER）：`full` 是挂件态全身，机身手脚齐全；
    * `head` 只留屏幕，给工作台标题栏那种几十像素高的位置用——缩到那么小以后
@@ -1358,58 +1361,26 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     emotionRef.current = applyEmotionEvent(emotionRef.current, event, now);
   }, []);
 
-  /** 语音阶段 → 情绪：进入聆听是被搭话；从播报切回聆听是被打断。 */
-  const prevVoiceRef = useRef(voiceState);
-  useEffect(() => {
-    const previous = prevVoiceRef.current;
-    prevVoiceRef.current = voiceState;
-    if (voiceState === previous) return;
-    switch (voiceState) {
-      case "listening":
-        if (previous === "speaking") stimulate("interrupted");
-        stimulate("user_spoke");
-        break;
-      case "thinking":
-        stimulate("thinking");
-        break;
-      case "speaking":
-        stimulate("speaking");
-        break;
-      case "task":
-        stimulate("task_running");
-        break;
-      default:
-        break;
-    }
-  }, [voiceState, stimulate]);
-
   /**
-   * 工具步骤的结局 → 情绪：失败叠加成不满，成功松一口气。按「步骤 + 状态」去重，
-   * 同一步的 running 刷新不该被读成新事件。
+   * 情绪真源在后端（REQ-EMO-2）：语气、推理温度与这张脸都从同一份快照来。
+   *
+   * REQ-EMO-1 阶段这里是本地累加的——语音阶段、工具步骤结局、desire 状态各
+   * stimulate 一次。只有一张脸的时候那样够用，但后端一旦按情绪改语气和温度，
+   * 两处独立累加就会分裂：机器人嘴里不耐烦、眼睛还在笑，而且线上问题无法复现
+   * （两边的事件顺序不同）。所以那三条来源全部撤掉，改成消费后端快照。
    */
-  const prevStepRef = useRef("");
+  const emotionSnapshotRef = useRef<VoiceEmotionState | null>(null);
   useEffect(() => {
-    const key = voiceProgress ? `${voiceProgress.step_id}:${voiceProgress.status}` : "";
-    if (key === prevStepRef.current) return;
-    prevStepRef.current = key;
-    if (!voiceProgress) return;
-    if (voiceProgress.status === "failed") stimulate("tool_failed");
-    else if (voiceProgress.status === "completed") stimulate("tool_completed");
-    else if (voiceProgress.status === "waiting") stimulate("waiting_user");
-  }, [voiceProgress, stimulate]);
+    if (!emotion || emotion === emotionSnapshotRef.current) return;
+    emotionSnapshotRef.current = emotion;
+    emotionRef.current = fromServerEmotion(emotion, performance.now());
+  }, [emotion]);
 
-  /** desire 状态 → 情绪：只有状态词真的换了才施加，情绪随后自行衰减平复。 */
-  useEffect(() => {
-    switch (mood.emotion) {
-      case "burning": stimulate("goal_running"); break;
-      case "loading": stimulate("task_running"); break;
-      case "jiong":
-      case "angry": stimulate("blocked"); break;
-      case "surprised": stimulate("need_user"); break;
-      case "happy": stimulate("goal_satisfied"); break;
-      default: break;
-    }
-  }, [mood.emotion, stimulate]);
+  // 工具步骤的结局不再由前端计入情绪：后端处理同一批 tool_progress 时已经刺激过
+  // 一次（dialogue.emit_event），两处都算就是双份，而且前端看到的步数被渲染节流截断过。
+
+  // desire 状态不再推动情绪：它描述的是「任务处于什么状态」，后端的 tool/goal
+  // 事件已经覆盖同一件事。两套输入并行，眼型与语气就会各走各的。
   /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
   const pages = useMemo(() => buildScreenPages(pending, t), [pending, t]);
   const [menuOpen, setMenuOpen] = useState(false);

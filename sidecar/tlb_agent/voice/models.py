@@ -58,9 +58,16 @@ class VoiceRequest(BaseModel):
     window_id: Literal["main", "companion-control"]
 
 
+#: 语气协议值的唯一清单（REQ-EMO-2）。前五档由内容与旁白自选，后三档
+#: 由后端情绪状态派生（不悦/低落/兴奋）。新增档位必须同时出现在：
+#: 本文件 Literal、commentary.TONE_INSTRUCTIONS、local_provider.TONE_PRESETS、
+#: ui 的 VoiceTone 与设置页下拉——test_voice_tone_parity 会跨端核对这本表。
+TTS_TONES = ("自然", "疑问", "惊喜", "轻松", "认真", "不悦", "低落", "兴奋")
+
+
 class TtsRequest(VoiceRequest):
     text: str = Field(min_length=1, max_length=120)
-    tone: Literal["自然", "疑问", "惊喜", "轻松", "认真"] = "自然"
+    tone: Literal["自然", "疑问", "惊喜", "轻松", "认真", "不悦", "低落", "兴奋"] = "自然"
 
 
 class NarrationRequest(VoiceRequest):

@@ -40,6 +40,19 @@ def test_tts_timeout_retries_only_before_audio_and_failure_is_recoverable(servic
     asyncio.run(exercise())
 
 
+async def first_speech(events):
+    """跳过情绪快照（REQ-EMO-2）：它先于任何语音到达，但不是可朗读内容。
+
+    这些用例测的是 TTS 时序（首句多快开播、客户端复用、超时重试），
+    情绪事件不该混进它们的断言里；协议顺序本身由 http 用例与
+    test_voice_dialogue_emotion 单独钉住。
+    """
+    while True:
+        event = await anext(events)
+        if event.get("type") != "emotion":
+            return event
+
+
 def request():
     return DialogueRequest(request_id="reply-1", window_id="companion-control",
                            messages=[{"role": "user", "content": "你好"}])
@@ -77,7 +90,7 @@ def test_audio_starts_before_llm_finishes_and_only_public_text_is_spoken(service
                 closed.append(text)
         monkeypatch.setattr(module, "synthesize_stream", audio)
         events = module.reply_events(request(), service)
-        first = await anext(events)
+        first = await first_speech(events)
         assert first["type"] == "sentence" and first["text"] == "你好。"
         pcm = await anext(events)
         assert pcm["type"] == "audio" and base64.b64decode(pcm["pcm"]) == b"\x01\x00"
@@ -105,7 +118,7 @@ def test_fragmented_formatting_is_cleaned_before_captions_and_tts_without_waitin
             yield b'\x01\x00'
         monkeypatch.setattr(module, 'synthesize_stream', audio)
         stream = module.reply_events(request(), service)
-        first = await anext(stream)
+        first = await first_speech(stream)
         assert first['type'] == 'sentence' and first['text'] == '你好。'
         assert not finish.is_set()
         assert (await anext(stream))['type'] == 'audio'
@@ -201,7 +214,8 @@ def test_dialogue_http_auth_stream_shape_and_lease_release(service, monkeypatch)
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/x-ndjson")
         events = [json.loads(line) for line in response.text.splitlines()]
-        assert [e["type"] for e in events] == ["sentence", "audio", "audio", "sentence_end", "done"]
+        assert events[0]["type"] == "emotion", "情绪快照应先于语音到达"
+        assert [e["type"] for e in events if e["type"] != "emotion"] == ["sentence", "audio", "audio", "sentence_end", "done"]
         assert not service.jobs
         service.jobs["other"] = object()
         assert client.post("/voice/dialogue", json=request().model_dump(), headers={"Authorization": "Bearer voice-token"}).status_code == 409
@@ -234,7 +248,10 @@ def test_stream_cancel_releases_reserved_job_and_closes_upstream(service, monkey
         response = await routes.dialogue(request())
         assert request().request_id in service.jobs
         stream = response.body_iterator
-        assert json.loads(await anext(stream))["type"] == "sentence"
+        head = json.loads(await anext(stream))
+        if head["type"] == "emotion":
+            head = json.loads(await anext(stream))
+        assert head["type"] == "sentence"
         await routes.cancel(request())
         assert closed.is_set() and not service.jobs
         await stream.aclose()
@@ -256,7 +273,7 @@ def test_first_short_phrase_starts_tts_before_full_sentence_and_reuses_client(se
         monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
         monkeypatch.setattr(module, "synthesize_stream", audio)
         events = module.reply_events(request(), service)
-        first = await anext(events)
+        first = await first_speech(events)
         assert first["type"] == "sentence" and first["text"] == phrase[:24]
         assert first["model_first_token_ms"] is not None
         audio_event = await anext(events)

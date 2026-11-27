@@ -17,13 +17,21 @@ from __future__ import annotations
 from .local_engine import LocalEngineError, LocalVoiceEngine
 from .models import MAX_AUDIO_BYTES, VoiceError
 
-# 五档 tone → (音色 sid, 语速)。初始值，待真人试听校准后固化。
+# 语气档 → (音色 sid, 语速)。初始值，待真人试听校准后固化。
+#
+# 后三档（不悦/低落/兴奋）由情绪派生（REQ-EMO-2）。Kokoro 没有情绪或音高参数，
+# 这一层只能用「语速 + 音色」做近似，所以负面的区分度天然弱于豆包那条
+# context_texts 自然语言指令路径。这里刻意让语速差异比前五档更大一点，
+# 否则本地听起来会像同一句话重复播放。
 TONE_PRESETS: dict[str, tuple[int, float]] = {
     "自然": (0, 1.00),
     "疑问": (0, 1.04),
     "惊喜": (0, 1.14),
     "轻松": (0, 1.08),
     "认真": (0, 0.96),
+    "不悦": (0, 0.93),
+    "低落": (0, 0.88),
+    "兴奋": (0, 1.18),
 }
 
 # 与 models.MAX_AUDIO_BYTES 对齐：16000 * 2 * 30。

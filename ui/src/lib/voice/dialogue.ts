@@ -26,7 +26,7 @@ export interface VoiceToolProgress {
   receiving?: boolean;
 }
 export interface DialogueEvent {
-  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "result_revision" | "tool_progress" | "user_wait";
+  type: "sentence" | "audio" | "sentence_end" | "heartbeat" | "done" | "error" | "auth_required" | "result" | "result_revision" | "tool_progress" | "user_wait" | "emotion";
   wait_id?: string;
   phase?: "prompting" | "waiting" | "finished";
   wait_status?: "responded" | "timed_out" | "cancelled";
@@ -51,6 +51,10 @@ export interface DialogueEvent {
   session_id?: string;
   turn_revision?: number;
   kind?: "answer" | "status";
+  /** 情绪快照（REQ-EMO-2）：只在 type === "emotion" 时出现。 */
+  state?: VoiceEmotionState;
+  /** 本轮由情绪派生的语气档；同样只在 emotion 事件上出现。 */
+  tone?: string;
   public_text_ms?: number;
   playback_id?: string;
   skipped?: string;
@@ -69,6 +73,20 @@ export interface VoiceAuthRequest {
   summary: string;
   reason: string;
   expiresInMs: number;
+}
+
+/**
+ * 后端下发的情绪快照（REQ-EMO-2）。
+ *
+ * 四维与 `companionEmotion.ts` 的 `EmotionDims` 同一套语义，但**真源在后端**：
+ * 语气、温度、眼型都从这一份值来。前端只在两个快照之间按时间外推衰减，
+ * 不再自己累加刺激——否则「机器人在笑、声音在生气」这类分裂迟早出现。
+ */
+export interface VoiceEmotionState {
+  energy: number;
+  tension: number;
+  warmth: number;
+  focus: number;
 }
 
 /** Keep draining WebKit's HTTP reader while PCM playback applies backpressure.
@@ -164,6 +182,8 @@ export interface DialogueHandlers {
   onProgress?(progress: VoiceToolProgress | null): void;
   /** 需要用户点按的授权请求（REQ-204）；不接这个回调时后端按未批准处理。 */
   onAuthRequest?(request: VoiceAuthRequest): void;
+  /** 后端情绪快照（REQ-EMO-2）：表情与语气都以它为准，前端只做时间外推。 */
+  onEmotion?(state: VoiceEmotionState, tone: string): void;
   onResult?(result: VoiceResultRef, identity: { request_id: string; session_id: string; turn_revision: number; window_id: string }, current: () => boolean): Promise<boolean>;
   onResultRevision?(result: VoiceResultRef): void;
 }
@@ -565,6 +585,11 @@ export class VoiceDialogue {
             authId: event.auth_id, tool: event.tool ?? "", summary: event.summary ?? "",
             reason: event.reason ?? "", expiresInMs: event.expires_in_ms ?? 0,
           });
+          continue;
+        }
+        if (event.type === "emotion") {
+          // 情绪快照先于语音到达：它不改文本、不改播放，只更新表情与后续语气。
+          if (event.state) this.handlers.onEmotion?.(event.state, event.tone ?? "自然");
           continue;
         }
         if (event.type === "sentence") {
