@@ -495,6 +495,11 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
               appendMessage({ role: "assistant", text: "" });
               return;
             }
+            // 只把这一轮新增的句子记进自拾取参照（REQ-292）：外放回声被 ASR
+            // 转写回来时，要拿它跟原文比，重合就丢掉，不能当成用户刚说的话。
+            if (generated.length > assistantDraft.current.length) {
+              loop.notePlayedText(generated.slice(assistantDraft.current.length));
+            }
             // 累计全文，替换而不是追加。
             assistantDraft.current = generated;
             setMessages((prev) => {

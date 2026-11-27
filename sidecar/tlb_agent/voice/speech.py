@@ -17,7 +17,7 @@ PLAYBACK_TIMEOUT_SECONDS = 120
 
 class SpeakTextArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=120, description="本段短口语，最多120字，不含代码或Markdown。")
+    text: str = Field(min_length=1, max_length=2000, description="整段口语内容，最多2000字；播放器按句预取，直接整段传入，不必自己拆段。不含代码或Markdown。")
     segment_id: str = Field(min_length=1, max_length=80, description="本轮内段落的稳定ID；重试复用，相同ID不能换内容。")
     tone: Literal["自然", "疑问", "惊喜", "轻松", "认真"] = "自然"
 
@@ -61,8 +61,10 @@ class VoiceSpeech:
 
     async def speak(self, text: str, segment_id: str, tone: str = "自然", *, kind="answer") -> dict:
         segment = self.prepare(text, segment_id, tone, kind=kind)
+        # 整篇朗读要按实际长度放宽等待：120 字约 40 秒，700 字就超过固定 120 秒了。
+        budget = min(900, max(PLAYBACK_TIMEOUT_SECONDS, len(text) / 3 + 60))
         try:
-            async with asyncio.timeout(PLAYBACK_TIMEOUT_SECONDS):
+            async with asyncio.timeout(budget):
                 # Only the creator enqueues speech; duplicates await the same receipt.
                 if not segment.enqueued:
                     segment.enqueued = True

@@ -323,7 +323,12 @@ def test_long_demonstration_exceeds_old_calls_rounds_and_text_budget(voice, monk
             assert events[-1]["type"] == "done"
             assert None in timeouts and 90 not in timeouts
             spoken = [e for e in events if e.get("playback_id") and e["type"] == "sentence"]
-            assert len(spoken) == 14 and sum(len(e["text"]) for e in spoken) > 1200
+            # 每段按句拆给合成端，只有最后一句带 playback_id 作为该段的播放确认点；
+            # 总字数因此要按全部 sentence 统计，确认点仍是一段一个。
+            sentences = [e for e in events if e["type"] == "sentence"]
+            assert len(spoken) == 14
+            assert len({e["playback_id"] for e in sentences if e.get("playback_id")}) == 14
+            assert sum(len(e["text"]) for e in sentences) > 1200
             assert not any("步骤上限" in e.get("text", "") for e in events)
         finally:
             collector.cancel()

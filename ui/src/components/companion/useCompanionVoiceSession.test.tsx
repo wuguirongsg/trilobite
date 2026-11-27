@@ -19,7 +19,7 @@ vi.mock("../../lib/voice/controller", () => ({ setRealtimeVoiceActive: realtime 
 vi.mock("../../lib/voice/loop", () => ({ VoiceLoop: class {
   audioContext = {}; connection = {};
   start = vi.fn(async () => { this.handlers.onState("listening" as never); });
-  stop = vi.fn(); setPlaying = vi.fn();
+  stop = vi.fn(); setPlaying = vi.fn(); notePlayedText = vi.fn();
   constructor(_id: string, public handlers: Record<string, (...args: never[]) => void>) { loops.push(this); }
 } }));
 vi.mock("../../lib/voice/dialogue", () => ({ VoiceDialogue: class {

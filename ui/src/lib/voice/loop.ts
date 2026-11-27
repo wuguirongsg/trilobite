@@ -1,6 +1,7 @@
 /** Continuous microphone and streaming ASR. Playback never suspends capture. */
 import { claimVoice, voiceConfigPending, voiceConnection, voiceFetch, type VoiceConfig, type VoiceConnection, type VoiceStatus } from "./client";
 import { DEFAULT_VAD_OPTIONS, VadGate, type VadOptions } from "./vad";
+import { looksLikeOwnSpeech } from "./selfEcho";
 
 const SAMPLE_RATE = 16000;
 // Local 50ms energy frames and ASR's endpoint estimates do not end at exactly
@@ -8,12 +9,14 @@ const SAMPLE_RATE = 16000;
 // Bound the matching tolerance; this does not wait or relax speech detection.
 const ASR_ENDPOINT_TOLERANCE_MS = 200;
 /**
- * 播报结束后的残响保护窗口。
+ * 播报结束后的自拾取怀疑窗口。
  *
- * 扬声器停下来的瞬间麦克风里还有几十毫秒的尾巴，这段时间若照常上传，
- * ASR 会把它转写成一句很短的「用户发言」。窗口内同样只上传静音。
+ * 扬声器停下来的瞬间麦克风里还有几十毫秒的尾巴，最后一句的转写也可能落在这之后；
+ * 这段时间内进来的识别结果要跟播报原文比一次，重合就按回声丢掉。
  */
-const PLAYBACK_TAIL_MS = 200;
+const SELF_ECHO_TAIL_MS = 600;
+/** 播报原文的保留时长：句子在生成时到，真正播出可能晚一两秒。 */
+const SELF_ECHO_WINDOW_MS = 8000;
 /** 50ms 一块，与 VAD 的决策节奏对齐。 */
 const BYTES_PER_FRAME = (SAMPLE_RATE * 50) / 1000 * 2;
 export type VoiceLoopState = "connecting" | "listening" | "transcribing";
@@ -75,8 +78,10 @@ export class VoiceLoop {
   private speechConfirmed = false;
   private lastTranscriptEndMs = -1;
   private partial?: { text: string; end: number };
-  /** 播报残响保护窗口的终点（performance.now 口径）。 */
-  private playbackTailUntil = 0;
+  /** 本轮播报过的原文，用来识别 ASR 把外放回声转写回来的情况。 */
+  private played: { text: string; at: number }[] = [];
+  /** 播报结束的时刻（performance.now 口径），用于限定自拾取比对窗口。 */
+  private playbackEndedAt = 0;
   private resolved?: VoiceConnection;
   private readonly captureId = crypto.randomUUID();
   private healthTimer?: ReturnType<typeof setInterval>;
@@ -114,15 +119,28 @@ export class VoiceLoop {
     if (playing === this.playing) return;
     this.playing = playing;
     this.gate.setPlaying(playing);
-    if (!playing) {
-      // 停下来的那一两帧还带扬声器残响，不该被当成用户说话。
-      this.playbackTailUntil = performance.now() + PLAYBACK_TAIL_MS;
-    }
+    if (!playing) this.playbackEndedAt = performance.now();
   }
 
-  /** 播报期与残响窗口内，麦克风收到的主要是机器人自己的声音。 */
-  private uploadSuppressed(): boolean {
-    return this.playing || performance.now() < this.playbackTailUntil;
+  /** 播报开始时记一句原文，供自拾取比对（对话层在生成句子时告知）。 */
+  notePlayedText(text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const now = performance.now();
+    this.played = this.played.filter((item) => now - item.at < SELF_ECHO_WINDOW_MS).slice(-12);
+    this.played.push({ text: trimmed, at: now });
+  }
+
+  /**
+   * 这段识别结果是不是外放回来的自己的声音。
+   *
+   * 只在「正在播报」或「刚播完」时怀疑：过了窗口还去比对，用户复述机器人刚说的话
+   * 就会被误杀成回声。
+   */
+  private selfEchoReason(text: string): string | undefined {
+    const inWindow = this.playing || performance.now() - this.playbackEndedAt < SELF_ECHO_TAIL_MS;
+    if (!inWindow) return undefined;
+    return this.played.some((item) => looksLikeOwnSpeech(item.text, text)) ? "self_echo" : undefined;
   }
 
   async start() {
@@ -290,6 +308,7 @@ export class VoiceLoop {
     if (end > this.speechEndMs + ASR_ENDPOINT_TOLERANCE_MS) return "after_local_end";
     if (end <= this.lastTranscriptEndMs) return "already_consumed";
     if (!/[\p{L}\p{N}]/u.test(text)) return "no_words";
+    if (this.selfEchoReason(text)) return "self_echo";
   }
 
   private onPcm(bytes: ArrayBuffer) {
@@ -300,8 +319,8 @@ export class VoiceLoop {
     for (const frame of sliceFrames(bytes)) {
       this.samples += frame.byteLength / 2;
       const event = this.gate.push(rmsOf(frame));
-      if (event === "started") {
-        console.debug("[voice] speech_candidate", { capture_id: this.captureId, audio_ms: this.samples / 16 });
+      if (event === "interrupt" || event === "started") {
+        console.debug("[voice] speech_candidate", { capture_id: this.captureId, audio_ms: this.samples / 16, playback: this.playing });
         this.speechStartMs = this.samples / 16 - 150;
         this.speechEndMs = Number.POSITIVE_INFINITY;
         this.speechConfirmed = false;
@@ -321,10 +340,9 @@ export class VoiceLoop {
           this.handlers.onSpeechEnd();
         }
       }
-      // 播报期不把麦克风内容送去识别：外放时这里收到的几乎全是机器人自己的声音，
-      // 转写回来就成了一条「用户刚说的话」，还会顺手把这一轮播报打断。
-      // 发等长静音既不给 ASR 素材，又保持音频流连续（直接不发会被当成断流）。
-      this.socket.send(this.uploadSuppressed() ? new ArrayBuffer(frame.byteLength) : frame);
+      // 播报期照常上传：打断要靠 ASR 认字，改发静音会让插话彻底失效。
+      // 机器人自己声音的转写由 rejectionReason 里的原文比对挡掉（self_echo）。
+      this.socket.send(frame);
     }
   }
 }

@@ -59,7 +59,7 @@ function speechAction(runId: string): AppAction {
 }
 function explicitAudioResponses() {
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
-    : path === "/tts" ? { blob: async () => new Blob(["wav"]) } : {});
+    : path === "/tts" ? { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } : {});
 }
 describe("explicit main-agent speech", () => {
   it("continues explicit speech when another application covers the visible host", async () => {

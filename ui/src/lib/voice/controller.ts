@@ -4,6 +4,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import type { AppAction } from "../appControl";
 import { VoiceCapture } from "./capture";
 import { claimVoice, requestIdentity, voiceConfigPending, voiceConnection, voiceFetch, VoiceServiceError, type VoiceConnection } from "./client";
+import { speak } from "./speaker";
 
 type Phase = "idle" | "connecting" | "recording" | "transcribing" | "generating" | "playing" | "ready";
 interface VoiceState { phase: Phase; conversationId: string | null; error: string; speechText: string; muted: boolean; realtimeActive: boolean }
@@ -201,7 +202,7 @@ export async function speakAgentText(action: AppAction, signal?: AbortSignal): P
   const text = action.args.text, tone = action.args.tone;
   const result = (status: SpeechPlaybackResult["status"], message: string): SpeechPlaybackResult =>
     ({ status, playback_completed: status === "completed", message });
-  if (typeof text !== "string" || !text.trim() || [...text].length > 120
+  if (typeof text !== "string" || !text.trim() || [...text].length > 2000
       || !["自然", "疑问", "惊喜", "轻松", "认真"].includes(String(tone))) {
     return result("failed", "讲解文字或语气无效");
   }
@@ -264,13 +265,52 @@ export async function speakAgentText(action: AppAction, signal?: AbortSignal): P
     }
     await claimVoice();
     if (!valid()) return;
-    const id = crypto.randomUUID(), controller = new AbortController();
-    job = { connection, id, controller };
-    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text, tone }, controller.signal);
-    const blob = await response.blob();
+    // 句级预取：首句合成完就开播，后一句并行合成，句与句之间不再等一次往返。
+    // 一次 action 装整段文本，所以长文朗读只在开头付一次首包延迟。
+    const fetchSentence = async (sentence: string, speechTone: string, speechSignal: AbortSignal) => {
+      const id = crypto.randomUUID(), controller = new AbortController();
+      job = { connection, id, controller };
+      speechSignal.addEventListener("abort", () => controller.abort(), { once: true });
+      const response = await voiceFetch(connection, "/tts",
+        { ...requestIdentity(connection, id), text: sentence, tone: speechTone }, controller.signal);
+      const buffer = await response.arrayBuffer();
+      if (job?.controller === controller) job = undefined;
+      return buffer;
+    };
+    const playSentence = (buffer: ArrayBuffer, speechSignal: AbortSignal) => new Promise<void>((resolve) => {
+      if (!valid() || speechSignal.aborted) { resolve(); return; }
+      releaseAudio();
+      audioUrl = URL.createObjectURL(new Blob([buffer], { type: "audio/mpeg" }));
+      const element = new Audio(audioUrl);
+      audio = element;
+      useVoiceStore.setState({ phase: "playing", conversationId: conversationId!, speechText: text, error: "" });
+      let done = false;
+      const settle = () => {
+        if (done) return;
+        done = true;
+        element.onended = null;
+        element.onerror = null;
+        resolve();
+      };
+      element.onended = settle;
+      element.onerror = settle;
+      speechSignal.addEventListener("abort", () => { element.pause(); settle(); }, { once: true });
+      void element.play().catch(() => settle());
+    });
+    let speechError = "";
+    const speech = speak(text, String(tone), { fetchAudio: fetchSentence, play: playSentence },
+      (error) => { speechError = safeError(error); });
+    // 会话失效或被外部打断时立刻收口，丢弃尚未播放的句子。
+    const guard = setInterval(() => { if (!valid() || signal?.aborted) speech.stop(); }, 200);
+    try {
+      await speech.done;
+    } finally {
+      clearInterval(guard);
+      job = undefined;
+    }
     if (!valid()) return;
-    job = undefined;
-    await play(blob, version, text, (error) => finish(error ? "failed" : "completed", error || "播放器已确认本段播放结束"));
+    if (speech.interrupted()) { finish("interrupted", "讲解被打断，尚未确认完整播完"); return; }
+    finish(speechError ? "failed" : "completed", speechError || "播放器已确认整段播放结束");
   })().catch((error) => finish("failed", safeError(error)));
   try {
     return await completion;

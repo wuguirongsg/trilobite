@@ -240,7 +240,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 # The watchdog must not flush/mutate the model producer's buffer.
                 await enqueue(text, kind, playback_id, tone)
                 return
-            if not foreground and total + len(text) > 1200:
+            if not foreground and total + len(text) > 2000:
                 raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
             total += len(text)
             if public_text_ms is None:
@@ -248,7 +248,22 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             if buffer.strip():
                 await enqueue(buffer.strip(), buffer_kind)
                 buffer = ""
-            await enqueue(text, kind, playback_id, tone)
+            # 合成端一次只处理一句（/tts 单次上限 120 字），整篇朗读要先按句拆开。
+            # 只有最后一句带 playback_id：播放确认由它触发，否则第一句刚播完
+            # 就会被当成整段读完，机器人会提前继续下一步。
+            pending, rest = [], text.strip()
+            while rest:
+                sentence, rest = take_sentence(rest, first=False)
+                if not sentence:
+                    break
+                pending.append(sentence)
+            if rest.strip():
+                pending.append(rest.strip())
+            if not pending:
+                await enqueue(text, kind, playback_id, tone)
+                return
+            for index, sentence in enumerate(pending):
+                await enqueue(sentence, kind, playback_id if index == len(pending) - 1 else None, tone)
         async def plain_text():
             stream = llm.astream(messages)
             try:

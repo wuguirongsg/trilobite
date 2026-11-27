@@ -71,18 +71,15 @@ def test_non_playback_receipts_are_not_success(speech_env, monkeypatch, receipt)
 
 
 @pytest.mark.parametrize("text", ["中文。" * 150, "👋" * 241, "word " * 110, "长" * 2000])
-def test_long_speech_is_sequential_complete_and_idempotent(speech_env, monkeypatch, text):
+def test_long_speech_is_one_submission_and_idempotent(speech_env, monkeypatch, text):
     req, _ = speech_env
-    submitted, pending, played_ids = [], set(), set()
+    submitted, played_ids = [], set()
     def submit(action, **kw):
-        assert not pending, "Cannot submit another part before playback ended"
         submitted.append(action)
         if action["id"] in played_ids:
             return {"status": "completed", "result": {"playback_completed": True}}
-        pending.add(action["id"])
         return {"status": "accepted"}
     def receipt(identity, **kw):
-        pending.remove(identity)
         played_ids.add(identity)
         return {"status": "completed", "result": {"playback_completed": True}}
     monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
@@ -91,25 +88,23 @@ def test_long_speech_is_sequential_complete_and_idempotent(speech_env, monkeypat
         tool = speech.build_speech_tools(req)[0]
         args = {"text": text, "segment_id": "long"}
         result = json.loads(await tool.ainvoke(args))
-        first = submitted.copy()
-        assert "".join(a["args"]["text"] for a in first) == text
-        assert all(0 < len(a["args"]["text"]) <= 120 for a in first)
-        assert len({a["args"]["utteranceHash"] for a in first}) == 1
-        assert result["playback_completed"] and result["completed_parts"] == len(first)
+        # 整段一次提交：段数不再由进程内切分决定，播放端自己按句预取。
+        assert len(submitted) == 1 and submitted[0]["args"]["text"] == text
+        assert result["playback_completed"] and result["total_parts"] == 1
+        first_id = submitted[0]["id"]
         again = json.loads(await tool.ainvoke(args))
-        assert again["ok"] and len(played_ids) == len(first)
-        assert [a["id"] for a in first] == [a["id"] for a in submitted[len(first):]]
-        # Same prefix, changed suffix still changes the first action's commitment.
+        assert again["ok"] and len(played_ids) == 1
+        # 同一内容重放复用同一个 action，不会重复播放。
+        assert [a["id"] for a in submitted] == [first_id] * len(submitted)
         submitted.clear()
         await tool.ainvoke({"text": text[:-1] + "换", "segment_id": "long"})
-        assert submitted[0]["id"] != first[0]["id"]
-        assert submitted[0]["idempotencyKey"] == first[0]["idempotencyKey"]
-        assert submitted[0]["args"]["utteranceHash"] != first[0]["args"]["utteranceHash"]
+        assert len(submitted) == 1 and submitted[0]["id"] != first_id
+        assert submitted[0]["idempotencyKey"] == "speech:main-run:long"
     asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("lost_response", [False, True])
-def test_changed_suffix_cannot_borrow_original_receipt_or_play_new_parts(speech_env, monkeypatch, lost_response):
+def test_changed_text_cannot_borrow_original_receipt(speech_env, monkeypatch, lost_response):
     req, _ = speech_env
     ledger, submitted = {}, []
     def submit(action, **kw):
@@ -133,42 +128,41 @@ def test_changed_suffix_cannot_borrow_original_receipt_or_play_new_parts(speech_
         submitted.clear()
         result = json.loads(await speech.build_speech_tools(req)[0].ainvoke({**args, "text": args["text"] + "增加结尾"}))
         assert not result["playback_completed"] and result["completed_parts"] == 0
-        assert len(submitted) == 1 and len(ledger) == 2
+        assert len(submitted) == 1 and len(ledger) == 1
     asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("failure", ["interrupted", "unknown", "cancelled"])
-def test_long_speech_stops_remaining_parts(speech_env, monkeypatch, failure):
+def test_interrupted_speech_is_not_reported_as_completed(speech_env, monkeypatch, failure):
     req, run = speech_env
     submitted = []
     def submit(action, **kw):
         submitted.append(action)
-        if len(submitted) == 2:
-            if failure == "unknown":
-                raise ConnectionError()
-            if failure == "cancelled":
-                run.cancel_requested = True
-            return {"status": "failed", "result": {"interrupted": True}}
-        return {"status": "completed", "result": {"playback_completed": True}}
+        if failure == "unknown":
+            raise ConnectionError()
+        if failure == "cancelled":
+            run.cancel_requested = True
+        return {"status": "failed", "result": {"interrupted": True}}
     def receipt(*a, **kw):
         raise ConnectionError()
     monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
     monkeypatch.setattr(speech.host_client, "get_app_action", receipt)
     result = json.loads(asyncio.run(speech.build_speech_tools(req)[0].ainvoke({
         "text": "字" * 400, "segment_id": "long"})))
-    assert not result["playback_completed"] and result["completed_parts"] == 1
-    assert len(submitted) == 2
+    assert not result["playback_completed"] and result["completed_parts"] == 0
+    assert len(submitted) == 1
     assert result["do_not_resubmit"] is (failure == "unknown")
 
 
-def test_cancellation_between_parts_never_submits_next(speech_env, monkeypatch):
+def test_cancellation_during_wait_stops_promptly(speech_env, monkeypatch):
     req, run = speech_env
     submitted = []
     def submit(action, **kw):
         submitted.append(action)
         run.cancel_requested = True
-        return {"status": "completed", "result": {"playback_completed": True}}
+        return {"status": "accepted"}
     monkeypatch.setattr(speech.host_client, "submit_app_action", submit)
+    monkeypatch.setattr(speech.host_client, "get_app_action", lambda *a, **kw: {"status": "accepted"})
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(speech.build_speech_tools(req)[0].ainvoke({"text": "字" * 250, "segment_id": "cancel"}))
     assert len(submitted) == 1

@@ -59,23 +59,32 @@ describe("VadGate while the robot is speaking", () => {
   it("does not mistake strong echo for the user interrupting", () => {
     const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
     gate.setPlaying(true);
-    // 1.7 倍底噪的回声是最坏实测值，仍应在门限之下。
+    // 1.7 倍底噪的回声是最坏实测值，仍不应被当成插话。
     expect(feed(gate, echoHigh, 40).every((event) => event === "silence")).toBe(true);
   });
 
-  it("still hears the user through a loud echo", () => {
+  it("does not turn an echo of the same loudness into an interruption", () => {
     const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
     gate.setPlaying(true);
     feed(gate, echoHigh, 20);
-    expect(last(feed(gate, voiceOverHighEcho, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+    // 和播报一样响的东西只可能是它自己的回声：撑多久都不算插话。
+    expect(feed(gate, echoHigh, 60).includes("interrupt")).toBe(false);
+  });
+
+  it("reports an interruption when the user is clearly louder than the echo", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    feed(gate, echoHigh, 20);
+    // 播报期 ASR 收不到声音，打断只能靠能量明显盖过播报，并要求持续够久。
+    expect(last(feed(gate, voiceOverHighEcho, DEFAULT_VAD_OPTIONS.interruptFrames ?? 6))).toBe("interrupt");
   });
 
   it("calibrates to a quiet room where the echo is very low", () => {
     const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
     gate.setPlaying(true);
-    // 同一个门限在 0.2 倍的房间里会显得过高，基线自适应后应该照样听得到人声。
+    // 同一个门限在 0.2 倍的房间里会显得过高，基线自适应后应该照样听得见人声。
     feed(gate, echoLow, 40);
-    expect(last(feed(gate, voiceOverLowEcho, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+    expect(last(feed(gate, voiceOverLowEcho, DEFAULT_VAD_OPTIONS.interruptFrames ?? 6))).toBe("interrupt");
   });
 
   it("keeps the quiet baseline clean so playback does not deafen it afterwards", () => {
@@ -105,7 +114,7 @@ describe("VadGate while the robot is speaking", () => {
     const guard = DEFAULT_VAD_OPTIONS.playbackGuardFrames ?? 8;
     feed(gate, FLOOR * 10, guard + 10);
     // 比播报更响的插话仍然要能打断，保护窗口不能把打断能力一起关掉。
-    expect(last(feed(gate, FLOOR * 40, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+    expect(last(feed(gate, FLOOR * 40, DEFAULT_VAD_OPTIONS.interruptFrames ?? 6))).toBe("interrupt");
   });
 
   it("exposes a threshold that tracks the active baseline", () => {

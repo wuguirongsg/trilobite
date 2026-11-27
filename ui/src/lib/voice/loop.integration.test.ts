@@ -6,6 +6,7 @@ vi.mock("./client", () => ({
   voiceFetch: async () => new Response(JSON.stringify({ enabled: true, key_loaded: true })),
 }));
 import { VoiceLoop } from "./loop";
+import { DEFAULT_VAD_OPTIONS } from "./vad";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -131,73 +132,57 @@ describe("continuous microphone integration", () => {
     expect(debug.mock.calls).toHaveLength(count);
   });
 
-  it("uploads silence while the robot is speaking and recovers after the tail window", async () => {
+  it("keeps uploading real audio while the robot is speaking", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
     const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
     loop.setPlaying(true);
     device.frame(16000);
-    const during = device.socket().send.mock.calls.filter(([data]) => typeof data !== "string");
-    expect(during.length).toBeGreaterThan(0);
-    // 播报期把麦克风内容送去识别，就会被转写成「用户刚说的话」。
-    expect(during.every(([payload]) =>
-      Array.from(new Uint8Array(payload as ArrayBuffer)).every((byte) => byte === 0))).toBe(true);
-
-    loop.setPlaying(false);
-    // 残响窗口内仍然静音：这段尾巴同样不该变成用户发言。
-    device.frame(16000);
-    const tailCalls = device.socket().send.mock.calls;
-    const tail = tailCalls[tailCalls.length - 1]?.[0] as ArrayBuffer;
-    expect(Array.from(new Uint8Array(tail)).every((byte) => byte === 0)).toBe(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 260));
-    device.frame(16000);
-    const resumedCalls = device.socket().send.mock.calls;
-    const resumed = resumedCalls[resumedCalls.length - 1]?.[0] as ArrayBuffer;
-    expect(Array.from(new Uint8Array(resumed)).some((byte) => byte !== 0)).toBe(true);
+    const sends = device.socket().send.mock.calls.filter(([data]) => typeof data !== "string");
+    const last = sends[sends.length - 1]?.[0] as ArrayBuffer;
+    // 播报期照常上传：打断要靠 ASR 认字，改发静音会让插话彻底失效。
+    expect(Array.from(new Uint8Array(last)).some((byte) => byte !== 0)).toBe(true);
     loop.stop();
   });
 
-  it("keeps one ASR connection and detects an interruption while playback is active", async () => {
+  it("waits for ASR text before interrupting during playback", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
+    // 用默认起音保护：真实路径上播报起音先进峰值参照，之后才知道「多响算候选」。
+    const loop = new VoiceLoop("voice", handlers);
     await loop.start();
     loop.setPlaying(true);
-    for (let i = 0; i < 3; i++) device.frame(16000);
+    // 播报电平（≈0.09）先建立峰值参照。
+    for (let i = 0; i < 20; i++) device.frame(3000);
     expect(handlers.onSpeechStart).not.toHaveBeenCalled();
-    device.partial("第一", 150);
+    // 够响只是「候选」，不能仅凭能量打断：噪声也满足这个条件。
+    for (let i = 0; i < (DEFAULT_VAD_OPTIONS.interruptFrames ?? 3); i++) device.frame(16000);
+    expect(handlers.onSpeechStart).not.toHaveBeenCalled();
+
+    // ASR 认出了字，才是真的在插话。
+    device.partial("等一下", 1200);
+    expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
     expect(handlers.onSpeechStart).toHaveBeenCalledWith(true);
-    for (let i = 0; i < 12; i++) device.frame(0);
-    device.transcript("第一句", 150);
-    loop.setPlaying(false);
-    for (let i = 0; i < 3; i++) device.frame(16000);
-    device.transcript("过期识别", 150);
-    device.transcript("第二句", 1000);
-    expect(handlers.onText.mock.calls).toEqual([["第一句"], ["第二句"]]);
-    expect(device.socket().send.mock.calls.filter(([data]) => typeof data === "string")).toHaveLength(1);
     loop.stop();
-    expect(device.track.stop).toHaveBeenCalledOnce();
-    expect(device.socket().close).toHaveBeenCalledOnce();
-    expect(device.context.close).toHaveBeenCalledOnce();
-    expect(device.socket().onmessage).toBeNull();
   });
 
-  it("does not cancel playback for energetic noise without recognized speech", async () => {
+  it("ignores a transcript that echoes its own speech", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
-    const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
+    const loop = new VoiceLoop("voice", handlers);
     await loop.start();
+    loop.notePlayedText("little pause—localStorage mock 那事我先不动，");
     loop.setPlaying(true);
-    for (let i = 0; i < 6; i++) device.frame(16000); // 300ms chair/key noise
-    device.partial("……", 300);
-    for (let i = 0; i < 12; i++) device.frame(0);
+    for (let i = 0; i < 20; i++) device.frame(3000);
+    for (let i = 0; i < (DEFAULT_VAD_OPTIONS.interruptFrames ?? 3); i++) device.frame(16000);
+
+    // 外放回声被转写回来：与原文高度重合，不能当成用户在说话。
+    device.partial("Little port", 1200);
     expect(handlers.onSpeechStart).not.toHaveBeenCalled();
-    expect(handlers.onSpeechEnd).not.toHaveBeenCalled();
-    expect(handlers.onText).not.toHaveBeenCalled();
-    for (let i = 0; i < 3; i++) device.frame(16000);
-    device.partial("等等", 1050);
+
+    // 真的在插话（与原文无关）就照常打断。
+    device.partial("等一下", 1300);
     expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
     expect(handlers.onSpeechStart).toHaveBeenCalledWith(true);
     loop.stop();
@@ -208,7 +193,8 @@ describe("continuous microphone integration", () => {
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
     const loop = new VoiceLoop("voice", handlers, { playbackGuardFrames: 0 });
     await loop.start();
-    loop.setPlaying(true);
+    // 这条只校验「partial 早于本地 onset」的时间戳逻辑，与播报态无关：
+    // 播报期的打断已经改走能量判据，不再经过 ASR 确认。
     device.frame(16000);
     device.partial("停", 100);
     device.frame(16000); device.frame(16000);

@@ -37,6 +37,16 @@ export interface VadOptions {
    * 说的话转写回来当成用户发言。这段时间只喂基线，让门限先追上播报电平。
    */
   playbackGuardFrames?: number;
+  /**
+   * 播报期「可能有插话」的候选门限：能量超过播报峰值多少倍就交给上层去判。
+   *
+   * 这里只负责把「可能是人声」的片段挑出来，不等于打断：播报期同样会把音频送给 ASR，
+   * 由上层等识别文本回来再决定（噪声没有字，自己的回声会被原文比对挡掉）。
+   * 所以门限可以放得比较低，宁可多挑，避免用户正常音量插话被漏掉。
+   */
+  interruptFactor?: number;
+  /** 播报期连续多少帧盖过播报峰值才算候选（滤掉单帧尖峰）。 */
+  interruptFrames?: number;
 }
 
 export const DEFAULT_VAD_OPTIONS: VadOptions = {
@@ -49,9 +59,13 @@ export const DEFAULT_VAD_OPTIONS: VadOptions = {
   // 8 帧 ≈ 400ms：起音阶段只校准播放基线。这段时间本来也没法插话，
   // 之后门限已经跟上播报电平，正常打断不受影响。
   playbackGuardFrames: 8,
+  // 只比播报响一点就交给上层判：真正的裁决在 ASR，不在能量。
+  interruptFactor: 1.2,
+  // 3 帧 ≈ 150ms，与正常开口一致。
+  interruptFrames: 3,
 };
 
-export type VadEvent = "silence" | "started" | "speaking" | "ended";
+export type VadEvent = "silence" | "started" | "speaking" | "ended" | "interrupt";
 
 /**
  * 基线的滑动速度。
@@ -64,6 +78,14 @@ const NOISE_ALPHA = 0.1;
 // In near-silence the adaptive baseline used to decay to zero, making tiny
 // environmental sounds exceed the relative threshold. Keep a small RMS floor.
 const MIN_NOISE_RMS = 0.001;
+/**
+ * 播报峰值参照的回落速度。
+ *
+ * 句间静音如果让参照快速塌回静默电平，下一句的起音又会被当成插话；
+ * 但完全不回落，一次意外的巨响（敲桌子）就会让后面再也打断不了。
+ * 0.998/帧 约 20 秒衰一半，够用。
+ */
+const PLAYBACK_PEAK_DECAY = 0.998;
 
 export class VadGate {
   private noise: number;
@@ -74,6 +96,10 @@ export class VadGate {
   private speaking = false;
   /** 播报起音还剩多少帧只校准基线不判开口。 */
   private guard = 0;
+  /** 播报期电平峰值（慢衰减），是「大声插话」判据的参照。 */
+  private playbackPeak = 0;
+  /** 播报期连续盖过峰值的帧数。 */
+  private interruptHot = 0;
 
   constructor(
     private readonly options: VadOptions = DEFAULT_VAD_OPTIONS,
@@ -113,8 +139,12 @@ export class VadGate {
       this.hot = 0;
       // 起音比任何房间校准都更极端：先用它把播放基线抬起来，别急着判开口。
       this.guard = this.options.playbackGuardFrames ?? 8;
+      this.playbackPeak = 0;
+      this.interruptHot = 0;
     } else {
       this.guard = 0;
+      this.playbackPeak = 0;
+      this.interruptHot = 0;
     }
   }
 
@@ -129,6 +159,7 @@ export class VadGate {
     // 机器人自己说的话转写回来，当成用户在说。
     if (this.playing && this.guard > 0) {
       this.guard -= 1;
+      this.playbackPeak = Math.max(rms, this.playbackPeak * PLAYBACK_PEAK_DECAY);
       this.absorb(rms);
       return "silence";
     }
@@ -151,6 +182,29 @@ export class VadGate {
         this.cold = 0;
       }
       return "speaking";
+    }
+
+    // 播报期只报「可能是人声」的候选，不直接判打断：候选同样要等 ASR 文字回来，
+    // 由上层比对原文后决定是不是真的在打断（噪声没字、自己的回声会被原文挡掉）。
+    if (this.playing) {
+      const loud = Math.max(open, this.playbackPeak * (this.options.interruptFactor ?? 2));
+      if (rms > loud) {
+        // 插话候选既不能进基线、也不能进峰值参照：否则门限与参照被它自己越抬越高，
+        // 永远攒不满帧数——这正是打断能力丢失的原因。
+        this.interruptHot += 1;
+        if (this.interruptHot >= (this.options.interruptFrames ?? 6)) {
+          this.interruptHot = 0;
+          this.hot = 0;
+          this.cold = 0;
+          this.speaking = true;
+          return "interrupt";
+        }
+        return "silence";
+      }
+      this.interruptHot = 0;
+      this.playbackPeak = Math.max(rms, this.playbackPeak * PLAYBACK_PEAK_DECAY);
+      if (rms <= open) this.absorb(rms);
+      return "silence";
     }
 
     if (rms > open) {

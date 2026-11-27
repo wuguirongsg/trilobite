@@ -32,6 +32,12 @@ def _build_action(
     action_id, idempotency_key, id_source = app_action_origin.action_identity(
         action_type, args
     )
+    # 长文朗读要按实际时长给有效期：固定 2 分钟装不下 2000 字（约 8 分钟语音），
+    # 播放到一半 action 就过期，前端会判定 expired 并中断。
+    ttl = timedelta(minutes=2)
+    if action_type == "voice.speak_text":
+        spoken = str(args.get("text") or "")
+        ttl = timedelta(seconds=min(900, max(120, len(spoken) / 3 + 60)))
     action = AppAction.model_validate(
         {
             "schemaVersion": 1,
@@ -43,7 +49,7 @@ def _build_action(
             "idempotencyKey": idempotency_key,
             "visibility": "foreground",
             "createdAt": _iso(now),
-            "expiresAt": _iso(now + timedelta(minutes=2)),
+            "expiresAt": _iso(now + ttl),
         }
     )
     return action.model_dump(by_alias=True, exclude_none=True), id_source
