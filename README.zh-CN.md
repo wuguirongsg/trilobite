@@ -61,7 +61,7 @@ Trilobite 在活跃开发中，能力状态如实标注：
 需要 Rust、Node.js 20+、pnpm 9+、Python 3.11+ 与 [uv](https://github.com/astral-sh/uv)。
 
 ```bash
-git clone https://github.com/<your-org>/trilobite.git
+git clone https://github.com/wuguirongsg/trilobite.git
 cd trilobite
 pnpm install
 cd sidecar && uv sync && cd ..

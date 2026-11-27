@@ -75,7 +75,7 @@ Trilobite is under active development. Capabilities are labeled honestly:
 Requires Rust, Node.js 20+, pnpm 9+, Python 3.11+, and [uv](https://github.com/astral-sh/uv).
 
 ```bash
-git clone https://github.com/<your-org>/trilobite.git
+git clone https://github.com/wuguirongsg/trilobite.git
 cd trilobite
 pnpm install
 cd sidecar && uv sync && cd ..
