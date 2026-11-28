@@ -50,20 +50,34 @@ def check_schema(schema: dict, value):
     def check(spec, node, depth=0):
         if not isinstance(spec, dict) or set(spec) - allowed or depth > 16:
             raise ValueError("unsupported state/action schema")
-        kind = spec.get("type")
+        declared = spec.get("type")
+        if declared is not None and (
+                not isinstance(declared, (str, list)) or (isinstance(declared, list) and not declared)):
+            raise ValueError("unsupported state/action schema")
         types = {"object": lambda x: isinstance(x, dict), "array": lambda x: isinstance(x, list),
                  "string": lambda x: isinstance(x, str), "number": lambda x: type(x) in (int, float),
                  "integer": lambda x: type(x) is int, "boolean": lambda x: type(x) is bool,
                  "null": lambda x: x is None}
-        if kind not in types or not types[kind](node):
-            raise ValueError("schema type mismatch")
+        # type 允许联合（[..., "null"]）；type 缺失时按 JSON Schema 语义匹配任意值。
+        kinds = [] if declared is None else declared if isinstance(declared, list) else [declared]
+        if any(not isinstance(item, str) or item not in types for item in kinds):
+            raise ValueError("unsupported state/action schema")
+        if kinds:
+            kind = next((item for item in kinds if types[item](node)), None)
+            if kind is None:
+                raise ValueError("schema type mismatch")
+        elif {"properties", "required", "additionalProperties"} & set(spec):
+            kind = "object" if isinstance(node, dict) else None
+        else:
+            kind = None
         if "enum" in spec and node not in spec["enum"]:
             raise ValueError("schema enum mismatch")
         if kind == "object":
             props = spec.get("properties", {})
             if not isinstance(props, dict) or set(spec.get("required", [])) - node.keys():
                 raise ValueError("schema required fields")
-            if spec.get("additionalProperties", False) is not True and node.keys() - props.keys():
+            if ("properties" in spec and spec.get("additionalProperties", False) is not True
+                    and node.keys() - props.keys()):
                 raise ValueError("schema additional fields")
             for key, item in node.items():
                 if key in props:
@@ -71,8 +85,10 @@ def check_schema(schema: dict, value):
         elif kind == "array":
             if not spec.get("minItems", 0) <= len(node) <= spec.get("maxItems", 1024):
                 raise ValueError("schema array limit")
-            for item in node:
-                check(spec.get("items", {}), item, depth + 1)
+            # 未声明 items 表示元素任意，不能拿 {} 去校验元素（那会误判 schema type mismatch）。
+            if "items" in spec:
+                for item in node:
+                    check(spec["items"], item, depth + 1)
         elif kind == "string":
             if not spec.get("minLength", 0) <= len(node) <= spec.get("maxLength", 32768):
                 raise ValueError("schema string limit")

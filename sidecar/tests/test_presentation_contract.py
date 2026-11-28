@@ -131,6 +131,51 @@ def test_bounded_state_and_actions_reject_refs_and_invalid_values():
         check_schema({"type": "object", "$ref": "https://other.test"}, {})
 
 
+def test_state_schema_accepts_union_types_and_open_shapes():
+    # 联合类型：任一匹配即通过，都不匹配仍按 ValueError 拒绝（不能漏成 TypeError）。
+    union = {"type": ["string", "null"]}
+    check_schema(union, "x")
+    check_schema(union, None)
+    with pytest.raises(ValueError):
+        check_schema(union, 3)
+    with pytest.raises(ValueError):
+        check_schema({"type": ["integer", "null"]}, "x")
+    # 空 schema（{}）与只有 description 的 schema 表示任意值。
+    for loose in ({}, {"description": "any"}):
+        check_schema(loose, 5)
+        check_schema(loose, [1, {"a": 2}])
+        check_schema(loose, None)
+    # 只写 properties 不写 type 时对对象按对象语义校验；非对象值不适用（JSON Schema 语义）。
+    object_only = {"properties": {"a": {"type": "number"}}, "required": ["a"]}
+    check_schema(object_only, {"a": 1})
+    check_schema(object_only, [1])
+    with pytest.raises(ValueError):
+        check_schema(object_only, {"a": "x"})
+    with pytest.raises(ValueError):
+        check_schema(object_only, {})
+    with pytest.raises(ValueError):
+        check_schema(dict(object_only, type="object"), [1])
+
+
+def test_state_schema_array_without_items_accepts_any_elements():
+    # 五子棋形态：二维数组 + 可空的 winner。
+    schema = {"type": "object",
+              "properties": {"board": {"type": "array"}, "winner": {"type": ["string", "null"]}},
+              "required": ["board", "winner"]}
+    check_schema(schema, {"board": [[0, 1], [2, None]], "winner": None})
+    check_schema(schema, {"board": [], "winner": "black"})
+    # 声明了 items 时仍需逐元素校验。
+    typed = {"type": "array", "items": {"type": "integer"}}
+    check_schema(typed, [1, 2])
+    with pytest.raises(ValueError):
+        check_schema(typed, [1, "2"])
+    # 未知 type 与 $ref 仍拒绝，不能靠空 schema 绕过。
+    with pytest.raises(ValueError):
+        check_schema({"type": "bogus"}, 1)
+    with pytest.raises(ValueError):
+        check_schema({"type": "object", "$ref": "https://other.test"}, {})
+
+
 def test_voice_presentation_domain_is_loaded_only_for_the_current_request(tmp_path, monkeypatch):
     import asyncio
     from types import SimpleNamespace
@@ -159,6 +204,51 @@ def test_voice_presentation_domain_is_loaded_only_for_the_current_request(tmp_pa
         assert repaired["ok"] and repaired["action"] == "draft"
         assert "files" in repaired["argument_schema"]["required"]
     asyncio.run(exercise())
+
+
+def test_unknown_presentation_errors_become_diagnostics_instead_of_query_failed(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from tlb_agent.presentations import tools as presentation_tools
+    from tlb_agent.voice.models import VoiceError
+    from tlb_agent.voice.read_tools import VoiceReadTools
+
+    monkeypatch.setattr("tlb_agent.core.paths.data_root", lambda: tmp_path)
+    req = SimpleNamespace(thread_id="thread", session_id="session", window_id="companion-control",
+                          request_id="request", turn_revision=1)
+    service = SimpleNamespace(tool_tasks=SimpleNamespace(current=lambda *args: None))
+    tools = VoiceReadTools(req, service)
+    tools.presentation_loaded = True
+    arguments = {"action": "describe", "args": {}}
+
+    # 任意未分类异常（此前的 TypeError 会一路漏到 react 被压成无信息的 query_failed）
+    # 必须转成可读诊断，且带上异常类型而不是页面源码。
+    async def boom(*args, **kwargs):
+        raise TypeError("'list' object is not callable")
+    monkeypatch.setattr(presentation_tools, "operate", boom)
+    crashed = asyncio.run(tools.invoke("presentation", arguments, "crash"))
+    assert crashed["ok"] is False and crashed["error"] == "presentation_unavailable"
+    assert "TypeError" in crashed["message"]
+    assert "list" in crashed["message"] and "<html" not in crashed["message"]
+
+    # VoiceError 是控制流（换轮/项目变化），必须原样上抛给 react 统一处理。
+    async def stale(*args, **kwargs):
+        raise VoiceError("stale_turn", "这一轮已被打断")
+    monkeypatch.setattr(presentation_tools, "operate", stale)
+    with pytest.raises(VoiceError):
+        asyncio.run(tools.invoke("presentation", arguments, "stale"))
+
+
+def test_presentation_failure_keeps_contract_errors_and_redacts_unknown_ones():
+    from tlb_agent.presentations.tools import presentation_failure
+
+    conflict = presentation_failure(ValueError("state changed"))
+    assert conflict["error"] == "state_changed" and conflict["recovery"]
+    missing = presentation_failure(KeyError("result_id"))
+    assert missing["error"] == "missing_presentation_argument" and missing["field"] == "result_id"
+    unknown = presentation_failure(RuntimeError("boom" * 200))
+    assert unknown["error"] == "presentation_unavailable"
+    assert "RuntimeError" in unknown["message"] and len(unknown["message"]) < 400
 
 
 def test_voice_does_not_bind_presentation_when_bundled_skill_is_missing(tmp_path, monkeypatch):

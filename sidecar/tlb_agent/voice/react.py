@@ -569,6 +569,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                         raise
                     result = {"ok": False, "error": error.code, "message": error.message}
                 except Exception:
+                    logger.exception("voice tool crashed: %s", call["name"])
                     result = {"ok": False, "error": "query_failed"}
                 display_result = call["name"] in {"present_markdown", "show_voice_result"} or (
                     call["name"] == "presentation" and call["args"].get("action") in {"show", "link", "whiteboard"})

@@ -87,7 +87,8 @@ def presentation_failure(error, *, action=None):
         conflict = "state changed" in message
         return {"ok": False, "error": "state_changed" if conflict else "invalid_presentation_operation",
                 "message": message, "recovery": "inspect当前状态后再决定，勿盲目重试。" if conflict else "按具体诊断修正，必要时describe核对接口。"}
-    return {"ok": False, "error": "presentation_unavailable", "message": "展示资源不可用，请核对已有草稿/结果，勿更换工具绕过。"}
+    return {"ok": False, "error": "presentation_unavailable",
+            "message": f"展示流程内部错误（{type(error).__name__}）：{str(error)[:200]}；请按消息修正参数或页面，勿更换工具绕过。"}
 
 
 EXAMPLE = {"title": "交互示例", "manifest": {"initial_state": {"value": 1},

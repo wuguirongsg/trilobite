@@ -772,7 +772,10 @@ class VoiceReadTools:
                 if name == "load_presentation" and result.get("ok"):
                     self.presentation_loaded = True
                 return result
-            except (ValueError, KeyError, OSError, RuntimeError) as error:
+            except VoiceError:
+                raise
+            except Exception as error:
+                # 展示链路的异常一律转成可读诊断，否则会被 react 兜底压成无信息的 query_failed。
                 return presentation_failure(error, action=args["action"])
         if name in {"present_markdown", "list_voice_results", "read_voice_result", "show_voice_result"}:
             from tlb_agent.core.paths import data_root
