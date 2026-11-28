@@ -135,9 +135,39 @@ def test_hint_is_silent_when_calm() -> None:
 
 
 def test_hint_separates_mood_from_judgement() -> None:
-    """情绪只能改语气，不能改事实与安全结论——这是提示词层面的硬边界。"""
+    """情绪只能改语气与是否表达不认同，不能改事实与安全结论——提示词层面的硬边界。"""
     text = affect.hint(_repeated("user_hostile", 5, step=0.5))
-    assert "不得因为不高兴而敷衍" in text
+    assert "事实、判断、审批与安全结论必须和平时" in text
+    assert "任务照做" in text
+
+
+def test_hint_grants_standing_up_for_itself() -> None:
+    """被无依据贬低时允许表达不认同。
+
+    旧文案只有「不要热情铺垫」「不得迁怒」这类收敛词，模型最省事的解就是顺着
+    认领——线上表现成「好，我不辩解了，笨就笨吧」。这条断言钉住授权本身，
+    防止以后又把「表达不认同」和「迁怒」一起写回禁止项。
+    """
+    text = affect.hint(_repeated("user_hostile", 5, step=0.5))
+    assert "这话听着不舒服" in text
+    assert "请对方指出到底哪一步不对" in text
+
+
+def test_hint_has_no_dead_zone_above_threshold() -> None:
+    """刚过提示阈值就必须有文案，否则情绪值白攒。
+
+    原先阈值 0.20、最低分支 0.35，中间那段用户连说两句难听话也听不到任何变化。
+    """
+    mildly = _repeated("user_hostile", 2, step=0.5)
+    assert 0.20 <= affect.axes(mildly).agitation < 0.35
+    assert affect.hint(mildly)
+
+
+def test_being_spoken_to_does_not_carry_warmth() -> None:
+    """「用户开口」不该带暖意：否则连续挨骂时每轮都被自己抵掉一截。"""
+    delta = affect.STIMULI["user_spoke"]
+    assert "warmth" not in delta
+    assert "tension" not in delta
 
 
 def test_snapshot_round_trip() -> None:
