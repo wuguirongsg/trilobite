@@ -283,3 +283,36 @@ def test_proactive_turn_never_sends_placeholder_to_model(monkeypatch, tmp_path):
     assert human, "模型至少应收到一条用户轮"
     assert human[-1].content == "（主动开口）"
     assert all("……" not in str(message.content) for message in llm.messages)
+
+
+
+def test_formed_preference_reaches_system(monkeypatch, tmp_path) -> None:
+    """成形的偏好要真的进 system，而且与这轮心情分开表述。"""
+    from tlb_agent.voice import persona
+    from tlb_agent.voice.persona_store import PersonaStore
+
+    now = time.time()
+    items: tuple = ()
+    for index in range(3):
+        items = persona.apply_structural(items, "hostility", now + index * 0.1)
+    PersonaStore(tmp_path).save(items)
+
+    _events, _temperature, messages, _tones_sent = _run(monkeypatch, tmp_path, "thread-pref")
+    system = str(messages[0].content)
+    assert "你的偏好" in system
+    assert "不改变事实判断、审批与任务执行" in system
+
+
+def test_unformed_preference_does_not_pollute_prompt(monkeypatch, tmp_path) -> None:
+    """只被贬低两次还不算性格，不许白占提示词。"""
+    from tlb_agent.voice import persona
+    from tlb_agent.voice.persona_store import PersonaStore
+
+    now = time.time()
+    items: tuple = ()
+    for index in range(2):
+        items = persona.apply_structural(items, "hostility", now + index * 0.1)
+    PersonaStore(tmp_path).save(items)
+
+    _events, _temperature, messages, _tones_sent = _run(monkeypatch, tmp_path, "thread-pref2")
+    assert "你的偏好" not in str(messages[0].content)

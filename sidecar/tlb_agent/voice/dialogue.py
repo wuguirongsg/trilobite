@@ -17,9 +17,10 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
-from . import affect
+from . import affect, persona
 from .affect_store import affect_store_for
 from .expression import judge_sentiment
+from .persona_store import persona_store_for
 from .speech_lang import SPEECH_LANGUAGE_NAMES, detect_speech_language, language_lock_directive, speech_language_directive
 from .speech_text import spoken_text
 from .expression import EXPRESSION_TIMEOUT_SECONDS
@@ -202,6 +203,11 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     mood_tone = affect.tone(mood)
     mood_temperature = affect.temperature(mood)
     mood_hint = affect.hint(mood)
+    persona_store = persona_store_for(service)
+    preferences = persona_store.load()
+    # 偏好与心情分开渲染：混成一句会让模型把性格当成情绪，反过来也会把今天的
+    # 不高兴说成长期立场——那种话听起来像记仇，正是这个模块最该避免的。
+    preference_hint = persona.render(preferences, mood_at)
     if getattr(req, "proactive", False) and messages and getattr(messages[-1], "type", "") == "human":
         # 主动开口这轮用户没说话，用户侧只有一个占位省略号。原样留着会让模型把
         # 它读成真实发言并评论它，换成自解释的标记；该标记在 is_prompt_leak 里，
@@ -212,9 +218,10 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         if isinstance(tail, str) and is_prompt_leak("user", tail):
             messages[-1] = HumanMessage(content="（主动开口）")
 
-    if mood_hint:
+    voice_hints = "\n\n".join(part for part in (mood_hint, preference_hint) if part)
+    if voice_hints:
         # 并入首条 system（与附件同样的理由：本地 llama.cpp 只允许 system 在首位）。
-        messages[0] = SystemMessage(content=f"{messages[0].content}\n\n{mood_hint}")
+        messages[0] = SystemMessage(content=f"{messages[0].content}\n\n{voice_hints}")
     store.save(thread_key, mood)
     # 本轮附件（REQ-COMP-ATTACH）：内容在这里就读好，两条链路的模型输入都能看见。
     # 只认最后一条用户消息里的附件——历史轮次再带附件会让上一轮的图反复重读。
@@ -290,7 +297,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         这里的 put 一律非阻塞：情绪是「尽力而为」的附加信息，若它因为队列满
         把整轮回答卡住，那就从锦上添花变成了新故障点。
         """
-        nonlocal mood
+        nonlocal mood, preferences
         if notification_text is None:
             try:
                 async with asyncio.timeout(EXPRESSION_TIMEOUT_SECONDS + 1):
@@ -307,7 +314,15 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                 stimulus = None
             pick = stimulus.strongest() if stimulus is not None else None
             if pick is not None:
-                mood = affect.stimulate(mood, pick[0], time.time(), weight=pick[1])
+                moment = time.time()
+                mood = affect.stimulate(mood, pick[0], moment, weight=pick[1])
+                # 反复被「说不出具体问题」地贬低，才会长成一条偏好（阈值 3 次，见
+                # persona.ACTIVATION_HITS）。只记这一条，措辞指向「我要具体的意见」
+                # 而不是「我讨厌你」——把一时的火气固化成对人的成见，正是这个模块
+                # 最该避免的事。
+                if pick[0] == "user_hostile" and pick[1] >= 0.6:
+                    preferences = persona.apply_structural(preferences, "hostility", moment)
+                    persona_store.save(preferences)
         try:
             store.save(thread_key, mood)
         except Exception:
