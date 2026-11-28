@@ -296,6 +296,17 @@ class PresentationService:
         value["last_seen"] = time.monotonic()
         return value
 
+    def views(self) -> list[dict]:
+        """已就绪的交互页面摘要，与页面类型无关。
+
+        语音侧据此判断页面是否在自己不知道的情况下被用户改过：只暴露身份与状态序号，
+        不返回页面内容——内容要读就用 inspect，避免把这当成第二条读取通道。
+        """
+        now = time.monotonic()
+        return [{"result_id": value["result_id"], "revision": value["revision"],
+                 "state_seq": value["state_seq"], "idle_seconds": round(now - value["last_seen"], 1)}
+                for value in self.instances.values() if value.get("ready")]
+
     def close(self, lease):
         self.resources().revoke(lease)
         value = self.instances.pop(lease, None)

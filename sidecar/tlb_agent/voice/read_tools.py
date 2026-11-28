@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 
 from .b_bridge import B_TOOLS, B_WRITES
+from . import page_state
 from .models import VoiceError
 from .mcp_tools import CallMcpTool, ListMcpTools, MCP_TOOLS
 from .tool_tasks import QueryScope
@@ -520,11 +521,28 @@ async def run_worker(name: str, args: dict, root: str | None, settings, *, proje
             await asyncio.gather(reader, return_exceptions=True)
 
 
+# 已经把展示技能全文发给过的语音会话（进程内）。语音每轮新建工具实例，只靠实例上的
+# 标记会在每轮重发同一份 3000 字技能；重启后重发一次全文，可以接受。
+_GUIDED_THREADS: set[str] = set()
+
+
 class VoiceReadTools:
     def __init__(self, req, service):
         self.req, self.service, self.manager = req, service, service.tool_tasks
         self.referenced: set[str] = set()
         self.presentation_loaded = False
+
+    def _thread_key(self) -> str:
+        return self.req.thread_id or self.req.session_id
+
+    def _existing_results(self) -> list[dict]:
+        """展示记录里这份会话已有的结果，供模型拿 result_id/revision 接着操作。"""
+        try:
+            from tlb_agent.core.paths import data_root
+
+            return ResultStore(data_root()).list(thread_id=self._thread_key(), limit=5)
+        except Exception:  # noqa: BLE001 - 取不到记录不影响绑定展示工具
+            return []
 
     def current(self):
         return self.manager.current(self.req.session_id, self.req.window_id, self.req.request_id, self.req.turn_revision)
@@ -737,6 +755,19 @@ class VoiceReadTools:
         if name in {"load_presentation", "presentation"}:
             from tlb_agent.presentations.tools import operate, presentation_failure
             if name == "load_presentation":
+                from tlb_agent.presentations.tools import AUTHORING_SKILL
+                from tlb_agent.skills_loader import load_builtin_skill_prompt
+
+                if (self.presentation_loaded or self._thread_key() in _GUIDED_THREADS) \
+                        and load_builtin_skill_prompt(AUTHORING_SKILL):
+                    # 技能全文已经在本会话上文里，且打包里确实还有它：再发一遍既挤上下文
+                    # 又白占一次额度。技能缺失时不能走这条捷径，否则会把打包问题盖掉。
+                    self.presentation_loaded = True
+                    _GUIDED_THREADS.add(self._thread_key())
+                    return {"ok": True, "already_loaded": True,
+                            "existing_results": self._existing_results(),
+                            "message": "展示工具已绑定，技能与操作说明在上文；直接用 presentation(action=..., args=...)。"
+                                       "需要某个 action 的完整参数时用 presentation(action=\"describe\", args={\"for_action\": ...})。"}
                 args = {"action": "describe", "args": {}}
             elif not self.presentation_loaded:
                 return {"ok": False, "error": "load_presentation_first"}
@@ -771,6 +802,11 @@ class VoiceReadTools:
                     turn_id=f"{self.req.request_id}:assistant")
                 if name == "load_presentation" and result.get("ok"):
                     self.presentation_loaded = True
+                    _GUIDED_THREADS.add(self._thread_key())
+                elif args["action"] in {"inspect", "act"} and isinstance(result, dict) and result.get("ok"):
+                    # 回执带的是页面此刻的状态：记下来，页面被用户改动后才知道要重读。
+                    page_state.observe(args["args"].get("result_id"), args["args"].get("revision"),
+                                       result.get("state_seq"))
                 return result
             except VoiceError:
                 raise
