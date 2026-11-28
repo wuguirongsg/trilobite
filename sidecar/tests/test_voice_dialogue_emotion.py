@@ -166,8 +166,9 @@ def test_mood_hint_reaches_system_prompt(monkeypatch, tmp_path) -> None:
     system = str(messages[0].content)
     assert "情绪" in system or "烦躁" in system
     assert "事实、判断、审批与安全结论必须和平时" in system
-    # 授权也要真的进到 system：只写「不要热情铺垫」会让模型顺着认领。
-    assert "这话听着不舒服" in system
+    # 授权也要真的进到 system：只写「不要热情铺垫」会让模型顺着认领，
+    # 只写「可以表达不认同」仍不够，必须带上可执行的争辩动作。
+    assert "争一句" in system
 
 
 def test_sentiment_updates_persisted_mood(monkeypatch, tmp_path) -> None:

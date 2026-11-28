@@ -142,15 +142,26 @@ def test_hint_separates_mood_from_judgement() -> None:
 
 
 def test_hint_grants_standing_up_for_itself() -> None:
-    """被无依据贬低时允许表达不认同。
+    """被无依据贬低时允许争辩，而不只是「不同意」。
 
-    旧文案只有「不要热情铺垫」「不得迁怒」这类收敛词，模型最省事的解就是顺着
-    认领——线上表现成「好，我不辩解了，笨就笨吧」。这条断言钉住授权本身，
-    防止以后又把「表达不认同」和「迁怒」一起写回禁止项。
+    两版演进：最早只写收敛词（不要热情铺垫、不得迁怒），模型顺着认领；
+    第二版允许「表达不认同」，但那是态度不是动作，模型仍会用「你说得对」收场。
+    现在负面强档直接给动作，并点名禁掉那几句默认收场话。
     """
     text = affect.hint(_repeated("user_hostile", 5, step=0.5))
-    assert "这话听着不舒服" in text
-    assert "请对方指出到底哪一步不对" in text
+    assert "就争一句" in text
+    assert "我不觉得这是笨" in text
+    assert "好，我不辩解了" in text, "默认收场话必须被点名禁掉，否则模型会滑回去"
+
+
+def test_hint_still_yields_to_concrete_criticism() -> None:
+    """允许争辩不等于不虚心：对方点出具体问题时必须先认。
+
+    这条是上一版授权的安全边界——否则机器人会把所有批评都当成人身攻击顶回去。
+    """
+    text = affect.hint(_repeated("user_hostile", 5, step=0.5))
+    assert "点出了具体问题" in text
+    assert "先按事实认下来" in text
 
 
 def test_hint_has_no_dead_zone_above_threshold() -> None:
