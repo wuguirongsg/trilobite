@@ -6,6 +6,9 @@
   const send = message => { if (!disposed && port) port.postMessage(message); };
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const snapshot = () => registration?.serialize ? plain(registration.serialize()) : {};
+  // 页面常在自己的 action.run 里调用 changed() 通知界面刷新；此时 abort 掉正在执行的那次操作
+  // 会立刻抛出 AbortError，把一次正常落子/重置判成失败。只有外部中断才取消执行中的控制器。
+  const abortActive = () => { if (!activeController?.executing) activeController?.abort(); };
   window.addEventListener("message", event => {
     if (port || event.source !== parent || event.data?.type !== "presentation-bootstrap" || !event.ports[0]) return;
     port = event.ports[0];
@@ -46,10 +49,13 @@
           const controller = new AbortController();
           activeController = controller;
           controller.requestId = data.id;
-          await action.run(plain(data.args), { signal: controller.signal });
-          controller.signal.throwIfAborted();
-          await nextFrame();
-          controller.signal.throwIfAborted();
+          controller.executing = true;
+          try {
+            await action.run(plain(data.args), { signal: controller.signal });
+            controller.signal.throwIfAborted();
+            await nextFrame();
+            controller.signal.throwIfAborted();
+          } finally { controller.executing = false; }
           stateSeq++; result = { state: snapshot(), state_seq: stateSeq };
         }
         send({ type: "receipt", id: data.id, ok: true, ...result });
@@ -70,8 +76,8 @@
       send({ type: "ready", summary: String(info.summary || "").slice(0, 300), state: snapshot(), state_seq: stateSeq,
         actions: Object.fromEntries(Object.entries(registration?.actions || {}).map(([key, value]) => [key, value.inputSchema])) });
     },
-    changed: () => { activeController?.abort(); stateSeq++; send({ type: "state", state: snapshot(), state_seq: stateSeq }); },
-    invalidate: () => { activeController?.abort(); stateSeq++; send({type: "state", state: snapshot(), state_seq: stateSeq, transient: true}); },
+    changed: () => { abortActive(); stateSeq++; send({ type: "state", state: snapshot(), state_seq: stateSeq }); },
+    invalidate: () => { abortActive(); stateSeq++; send({type: "state", state: snapshot(), state_seq: stateSeq, transient: true}); },
     event: (name, value) => send({ type: "interaction", name: String(name).slice(0, 60), value: plain(value) })
   };
 })();
