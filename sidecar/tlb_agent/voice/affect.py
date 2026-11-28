@@ -66,13 +66,17 @@ HALF_LIFE: Final[dict[str, float]] = {
 # 负面要累积五六次才接近饱和，中间每一档都不同，这才符合「持续负面不断上升」。
 SOFT_KNEE: Final = 0.40
 
-# 温度映射。基线来自语音链路实际使用的默认值附近的保守值；
-# 上下界是安全边界，不是可调风格：低于 0.55 会让本地 Qwen 在
-# presence_penalty=1.5 下更容易重复，高于 0.90 会让话术发散。
+# 温度映射。基线来自语音链路实际使用的默认值附近的保守值。
+#
+# 协议允许 0~2（InferenceOptions 的校验范围），但语音是实时朗读：温度过高的
+# 典型症状是病句、半句重复、自我复述，听众当场就听到，没有「回头再看一眼」的
+# 余地。所以上界按「中文短句还能成句、同时明显比基线更活」取 1.05，而不是把
+# 协议上限当风格上限。下界 0.55 是被另一个约束顶住的：本地 Qwen 叠了
+# presence_penalty=1.5，温度再低更容易复读。
 TEMP_BASE: Final = 0.70
 TEMP_FLOOR: Final = 0.55
-TEMP_CEIL: Final = 0.90
-TEMP_POSITIVE_GAIN: Final = 0.20
+TEMP_CEIL: Final = 1.05
+TEMP_POSITIVE_GAIN: Final = 0.35
 TEMP_NEGATIVE_GAIN: Final = 0.15
 
 # 情绪派生的语气档。疑问/惊喜/认真属于「这句话怎么讲」（由内容决定），
