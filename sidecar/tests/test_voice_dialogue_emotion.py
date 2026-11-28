@@ -238,3 +238,45 @@ def test_tool_session_caps_temperature_at_baseline(monkeypatch, tmp_path) -> Non
     asyncio.run(collect())
     assert seen.get("temperature") is not None
     assert seen["temperature"] <= affect.TEMP_BASE
+
+
+def test_proactive_turn_never_sends_placeholder_to_model(monkeypatch, tmp_path):
+    """主动开口的占位「……」不能出现在送给模型的消息里。
+
+    线上真实出现过：占位被当成用户发言落进历史，模型读到一串「用户：……」，
+    于是在回答里问「我每条消息前都会出现省略号，你是不是在测试什么」。
+    """
+    llm = FakeLLM()
+    monkeypatch.setattr(dialogue, "get_llm", lambda *args, **kwargs: llm)
+
+    async def fake_pcm(service, text, *, tone="自然"):
+        return b""
+
+    async def fake_sentiment(**_kwargs):
+        return None
+
+    monkeypatch.setattr(dialogue, "_local_pcm", fake_pcm)
+    monkeypatch.setattr(dialogue, "judge_sentiment", fake_sentiment)
+    monkeypatch.setattr(dialogue, "_history_block", lambda: "")
+    # 主动开口的素材在别处读账本，这里只关心消息装配，隔离掉它。
+    import tlb_agent.voice.react as react_module
+
+    monkeypatch.setattr(react_module, "_proactive_system_note", lambda *a, **k: "")
+
+    req = DialogueRequest(
+        request_id="req-proactive",
+        window_id="main",
+        thread_id="thread-proactive",
+        messages=[DialogueMessage(role="user", content="……")],
+        proactive=True,
+    )
+
+    async def run():
+        return [event async for event in dialogue.reply_events(req, _service(tmp_path))]
+
+    asyncio.run(run())
+
+    human = [message for message in llm.messages if getattr(message, "type", "") == "human"]
+    assert human, "模型至少应收到一条用户轮"
+    assert human[-1].content == "（主动开口）"
+    assert all("……" not in str(message.content) for message in llm.messages)

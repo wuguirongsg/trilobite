@@ -202,6 +202,16 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     mood_tone = affect.tone(mood)
     mood_temperature = affect.temperature(mood)
     mood_hint = affect.hint(mood)
+    if getattr(req, "proactive", False) and messages and getattr(messages[-1], "type", "") == "human":
+        # 主动开口这轮用户没说话，用户侧只有一个占位省略号。原样留着会让模型把
+        # 它读成真实发言并评论它，换成自解释的标记；该标记在 is_prompt_leak 里，
+        # 落账本与历史摘要都会跳过。
+        from .threads import is_prompt_leak
+
+        tail = messages[-1].content
+        if isinstance(tail, str) and is_prompt_leak("user", tail):
+            messages[-1] = HumanMessage(content="（主动开口）")
+
     if mood_hint:
         # 并入首条 system（与附件同样的理由：本地 llama.cpp 只允许 system 在首位）。
         messages[0] = SystemMessage(content=f"{messages[0].content}\n\n{mood_hint}")

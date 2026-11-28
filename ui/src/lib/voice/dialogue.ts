@@ -441,9 +441,13 @@ export class VoiceDialogue {
    */
   private turnsWithAttachments(
     attachments: readonly VoiceAttachment[],
+    tail?: DialogueMessage,
   ): (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] {
     const turns: (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] =
       this.history.slice(-20).map((message) => ({ role: message.role, content: message.content }));
+    // 主动开口的占位只活在这一次请求里：后端要求消息以用户轮结尾，但它不是用户
+    // 说过的话，写进 history 会让下一轮模型看到一串「用户：……」。
+    if (tail) turns.push({ role: tail.role, content: tail.content });
     if (attachments.length === 0) return turns;
     const last = turns[turns.length - 1];
     if (!last || last.role !== "user") return turns;
@@ -463,9 +467,10 @@ export class VoiceDialogue {
     const turn: Turn = { id: crypto.randomUUID(), revision: ++this.revision,
       controller: new AbortController(), heard: [], hadAudio: false, hadAnswerAudio: false, recorded: false };
     this.turn = turn;
-    if (!notificationId) {
+    if (!notificationId && !proactive) {
       // 续说不是「用户提了新问题」，而是「刚才那句闲聊不是对你说的，接着上面说」。
       // 旁听内容不进历史，只把一条续说指令放进上下文，模型才不会再回答一遍闲聊。
+      // 主动开口同理：占位省略号不是用户说的话，只进本次请求，不进 history。
       this.history.push({
         role: "user",
         content: continuation
@@ -494,7 +499,7 @@ export class VoiceDialogue {
         locale: useI18n.getState().locale,
         messages: notificationId
           ? [{ role: "user", content: "播报B的公开进展" }]
-          : this.turnsWithAttachments(attachments),
+          : this.turnsWithAttachments(attachments, proactive ? { role: "user", content: text.slice(0, 2000) } : undefined),
         ...(proactive ? { proactive: true, proactive_attempt: proactiveAttempt } : {}),
         ...(notificationId ? { notification_id: notificationId } : {}),
         ...(this.threadId ? { thread_id: this.threadId } : {}),

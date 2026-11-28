@@ -74,10 +74,13 @@ def _proactive_system_note(thread_id: str, attempt: int = 0, limit: int = 6) -> 
 
     def usable(turns):
         # 旧实现把主动开口的长提示存成了用户发言：那是提示词的自我引用，喂回去
-        # 只会让模型越说越像在答题，不能当对话素材。
+        # 只会让模型越说越像在答题。后来的占位省略号同理——它不是任何内容。
+        # 判据统一用 is_prompt_leak，避免这里和账本口径各写一套。
+        from .threads import is_prompt_leak
+
         return [turn for turn in turns
                 if str(turn.content or "").strip()
-                and not str(turn.content).startswith(("（这是系统提示", "（主动开口）"))]
+                and not is_prompt_leak(turn.role, turn.content)]
 
     lines: list[str] = []
     try:

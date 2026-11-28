@@ -53,7 +53,12 @@ def record_dialogue_turn(req: DialogueRequest, role: str, text: str, thread_id: 
     try:
         from tlb_agent.core.paths import data_root
         from tlb_agent.memory.event_capture import record_voice_turn
-        from .threads import VoiceThreadStore
+        from .threads import VoiceThreadStore, is_prompt_leak
+
+        if is_prompt_leak(role, text):
+            # 占位轮（主动开口的省略号）与旧提示泄漏都不是用户说过的话。
+            # 落库后会变成一串「用户：……」，模型会把它当真实发言评论。
+            return
 
         root = data_root()
         record_voice_turn(root, turn_id=f"{req.request_id}:{role}", role=role, text=text,

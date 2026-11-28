@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import time
 import uuid
@@ -28,10 +29,20 @@ RECENT_TURNS = 6
 # 旧版本把「主动开口」的长提示当成用户发言存过（REQ-292 修正前）。那不是用户
 # 说过的话：历史列表的标题、恢复的最近几轮、历史详情都不该拿它当内容。
 _PROMPT_LEAK_PREFIXES = ("（这是系统提示", "（主动开口）")
+# 主动开口的占位轮：用户这轮没说话，用户侧只放一个省略号。它同样不是用户说过的
+# 话——留在账本里会变成一串「用户：……」，模型读到后把占位当成用户在连发省略号，
+# 甚至在回答里评论「你每条消息前都有省略号，是不是在测试什么」（真实发生过）。
+# 判据收在这一处，写账本、读账本、交接摘要与主动开口素材四个下游共用。
+_PLACEHOLDER_RE = re.compile(r"[…\.。·\s]{1,16}")
 
 
 def is_prompt_leak(role: str, text: str) -> bool:
-    return role == "user" and str(text or "").startswith(_PROMPT_LEAK_PREFIXES)
+    if role != "user":
+        return False
+    flat = str(text or "").strip()
+    if not flat:
+        return False
+    return flat.startswith(_PROMPT_LEAK_PREFIXES) or _PLACEHOLDER_RE.fullmatch(flat) is not None
 # 交接摘要预算（字符）：core 记忆占 700，语音 prompt 还要放当前轮，
 # 400 是「交代清楚在聊什么、说到哪」而不挤占当前问题的量级。
 CARRY_OVER_CHARS = 400
