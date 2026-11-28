@@ -204,3 +204,23 @@ def test_unknown_event_only_decays() -> None:
     state = affect.stimulate(affect.neutral(), "user_hostile", 0.0)
     untouched = affect.stimulate(state, "not_a_real_event", 0.0)
     assert untouched.tension == pytest.approx(state.tension)
+
+
+
+def test_positive_mood_grants_playfulness() -> None:
+    """正面情绪要能玩，不只是「语气上扬」。
+
+    「好玩」主要长在这一档：原先只写了音量与节奏，一句玩笑都没授权，模型自然
+    只敢保持客服口吻。这条断言防止它被改回纯音量旋钮。
+    """
+    happy = _repeated("user_praise", 4, step=0.5)
+    text = affect.hint(happy)
+    assert affect.axes(happy).positive >= 0.55
+    assert "开个玩笑" in text
+    assert "不必每句都请示" in text
+
+
+def test_positive_mood_retracts_jokes_for_serious_asks() -> None:
+    """允许玩，但不能在对方要结论时贫。"""
+    text = affect.hint(_repeated("user_praise", 4, step=0.5))
+    assert "正经要结论时收回来" in text
