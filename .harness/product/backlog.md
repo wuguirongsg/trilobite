@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-01] [VERIFY·Bug] 图片会话 token 估算把 data URL/Base64 当普通文本，截图会话估算 886019、供应商实际输入 142117；摘要触发只数可见正文/消息，不计图片及 reasoning，导致红圈与「已压缩」状态不一致，并可能过早裁剪历史。离线重建历史 79306 字符/26 条未触发摘要；四图被估约 738809 tokens。修复 planned：多模态估算、统一预算口径、循环内增长与摘要失败诊断，未改代码/版本/features。见 `.harness/registry/sessions/2026-12-01-2317.md`。
+
 - [2026-11-26] [用户·DESIGN/proposed] 发布许可选型：允许个人及企业免费使用、二次开发及软件自身迭代，保留原作者版权，限制第三方打包转售和其他对外商业化。建议优先评估 Sustainable Use License（SUL）＋另行商业授权；限制转售不符合 OSI 开源定义，应准确标为源码可用。企业内部经营使用、商业产出、对外软件服务与收费部署/咨询的边界待明确，未采纳或写入正式 LICENSE。发布前须核对导入代码/依赖/贡献者权利，未做完整许可审计。参考：https://github.com/n8n-io/n8n/blob/master/LICENSE.md 、https://opensource.org/osd 。
 
 - [2026-11-24] [用户授权·BUILD/VERIFY] 在 `/Users/wuguirong/sourceCode/graph-cognition` 初始化独立 Python 图计算项目。代码、文档与实验档案共 2217 项复制并校验，独立环境通过资料重放、在线实验抽样复现、117 回归及真实模型换版验证。初次迁移见 `.harness/registry/sessions/2026-11-24-2315.md`。旧副本归档清理及历史恢复方法见 `.harness/registry/sessions/2026-11-24-2337.md`。

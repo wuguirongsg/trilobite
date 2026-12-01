@@ -1,3 +1,4 @@
+[2026-12-01 23:17] VERIFY 0.4.135 截图会话用量/压缩口径排查：估算886019与供应商实际142117不符；四图Base64被按文本估约738809 tokens，历史正文79306字符/26条未触发120000字符/40条摘要。发送前裁剪与侧栏摘要分离。离线复现，修复planned，版本/features不变。 → sessions/2026-12-01-2317.md
 [2026-11-26 16:58] DESIGN proposed 发布许可选型：建议 SUL＋另行商业授权，区分企业内部使用与第三方商业化；保留版权并不禁止转售，禁售方案属于源码可用。未定案、未新增 LICENSE、未执行发布或完整依赖审计，版本/features 不变。 → ../product/backlog.md#待评估
 [2026-11-25 23:11] BUILD 0.4.134→0.4.135。REQ-297：arXiv/GitHub/Wikipedia 三个专项检索工具从常驻迁入 academic 按需包，包名改「学术与资料检索」并补齐来源关键词。常驻工具 27→24、schema 20538→19392 字符（-5.6%），定向回归 76 passed；test_logic_routing 一条既有失败（要求 load_tool_pack 描述列英文包 id）未处理，全量测试 600s 未跑完。 → sessions/2026-11-25-2311.md
 [2026-11-25 22:47] BUILD/VERIFY experimental 0.4.133→0.4.134。语音机器人接入 manage_schedule（REQ-296）：ScheduleArgs 继承主 Agent 定义、按需 schedule 包 + 提醒关键词预加载、与主对话共用同一 store；11 新用例与 462 语音回归、92 定向通过。真实麦克风与真实模型未验，feat-voice-schedule 保持 false。 → sessions/2026-11-25-2247.md
