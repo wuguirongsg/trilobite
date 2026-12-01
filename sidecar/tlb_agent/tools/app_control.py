@@ -191,7 +191,11 @@ def open_target(
     gallery_section: str = "",
     reason: str = "",
 ) -> str:
-    """切到指定界面位置：一次说清「哪个页面 + 哪个项目的哪个标签 + 哪个 Gallery 分区」。
+    """切换**主界面**停在哪个位置：一次说清「哪个页面 + 哪个项目的哪个标签 + 哪个 Gallery 分区」。
+
+    这是唯一能改变主界面工作区当前项目的工具。`switch_project` 只切 B 自己的
+    执行根（文件读写以哪个项目为根），不会改变用户在界面上看到的项目——用户说
+    「把工作区/界面切到某个项目」时用本工具，不是 switch_project。
 
     view: workspace / gallery / projects / agent / git / settings / inbox
     project_id: 目标项目 id，会同时切工作区文件树与项目页；当前文件有未保存修改时会

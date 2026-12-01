@@ -1412,6 +1412,9 @@ def build_unbound_project_discovery_tools(session_id: str | None = None) -> list
                     "edit_file、shell_exec 和项目工具，所有相对路径以所选项目为根；"
                     "必须遵守切换后返回的项目规则。无本地目录的项目只提供任务独立草稿根。"
                     "不会改变用户会话绑定或任何 A 任务的项目；下一个 B 轮次重新选择。"
+                    "本工具只切 B 自己的文件根，不会改变主界面工作区里选中的项目；"
+                    "用户要求「把工作区/界面切到某个项目」时改用 open_target(project_id=...)，"
+                    "不要用本工具，也不要把切换成功说成界面已切换。"
                 ),
                 func=_switch_project, args_schema=_CompanionProjectInspectArgs,
             ))

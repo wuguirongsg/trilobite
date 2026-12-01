@@ -53,5 +53,9 @@ def prepare_b_project_switch(project_id: str) -> dict:
         "scope_session_id": grant["scopeSessionId"],
         "workspace_root": str(Path(root).resolve()) if root else "",
         "workspace_available": bool(root), "selection_id": scope_id,
-        "note": "仅切换 B 当前执行轮次；A 任务与会话绑定不变。下一轮仍从全局开始。",
+        # 结构化事实而非口头约定：这次切换只影响 B 的执行根，用户界面没有任何变化。
+        # 有它，模型不必揣测，也不会把本工具执行成功说成「工作区项目已切过去」。
+        "ui_unchanged": True,
+        "ui_hint": "主界面工作区未改变；要切换界面用 open_target(project_id=...)",
+        "note": "仅切换 B 当前执行轮次；A 任务、会话绑定与主界面工作区均不变。下一轮仍从全局开始。",
     }
