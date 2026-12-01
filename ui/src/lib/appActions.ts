@@ -29,6 +29,13 @@ import {
   type AgentEditorCode,
 } from "./agentEditor";
 import { submitAgentMessage } from "./agentSubmit";
+import {
+  activateLlmProfile,
+  commitSettings,
+  discardSettings,
+  readSettings,
+  stageSettings,
+} from "./settingsControl";
 
 export interface ActionOutcome {
   status: Exclude<ActionStatus, "accepted">;
@@ -54,6 +61,11 @@ const SUPPORTED_ACTIONS = [
   "agent.control",
   "agent.submit",
   "settings.open_tab",
+  "settings.read",
+  "settings.stage",
+  "settings.commit",
+  "settings.discard",
+  "settings.activate",
   "voice.speak_text",
   "voice.announce",
 ];
@@ -446,6 +458,76 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         path,
         line: action.args.line,
       });
+    }
+    case "settings.read": {
+      const section = String(action.args.section ?? "");
+      try {
+        const snapshot = await readSettings(section);
+        return outcome("completed", "ok", `读取 ${section} 当前配置`, { ...snapshot });
+      } catch {
+        return outcome("rejected", "unsupported", `未登记的设置组 ${section}`);
+      }
+    }
+    case "settings.stage": {
+      const section = String(action.args.section ?? "");
+      const changes = (action.args.changes ?? {}) as Record<string, unknown>;
+      const draftId = typeof action.args.draftId === "string" ? action.args.draftId : undefined;
+      const staged = await stageSettings(section, changes, draftId);
+      return staged.ok
+        ? outcome("completed", "ok", staged.summary, { ...staged })
+        : outcome("rejected", staged.code ?? "invalid_args", staged.summary, { ...staged });
+    }
+    case "settings.commit": {
+      const section = String(action.args.section ?? "");
+      const draftId = String(action.args.draftId ?? "");
+      const draftRevision =
+        typeof action.args.draftRevision === "number" ? action.args.draftRevision : undefined;
+      const committed = await commitSettings(section, draftId, draftRevision);
+      return committed.ok
+        ? outcome("completed", "ok", committed.summary, { ...committed })
+        : outcome(
+            "rejected",
+            (committed.code ?? "internal_error") as ReceiptCode,
+            committed.summary,
+            { ...committed },
+          );
+    }
+    case "settings.discard": {
+      const section = String(action.args.section ?? "");
+      const draftId = typeof action.args.draftId === "string" ? action.args.draftId : undefined;
+      const discarded = discardSettings(section, draftId);
+      return discarded.ok
+        ? outcome("completed", "ok", discarded.summary, { ...discarded })
+        : outcome("rejected", discarded.code ?? "not_found", discarded.summary, { ...discarded });
+    }
+    case "settings.activate": {
+      const section = String(action.args.section ?? "");
+      if (section !== "llm_profile") {
+        return outcome(
+          "rejected",
+          "unsupported",
+          `只有 llm_profile 支持全局激活，收到 ${section}`,
+        );
+      }
+      // Agent 不能重启承载自己的 sidecar：判定「这一轮是否已经结束」和真正执行之间
+      // 没有任何原子性，而执行者本身就跑在被重启的进程里。一律交回用户，
+      // 且明确说明配置已保存、只差激活——不要让它宣称已切换。
+      if (action.origin === "user_delegated" || action.origin === "agent") {
+        return outcome(
+          "needs_user",
+          "busy",
+          "全局激活会重启 sidecar 并中断当前对话；配置已保存，请用户在设置页点「激活」完成切换",
+        );
+      }
+      const activated = await activateLlmProfile();
+      return activated.ok
+        ? outcome("completed", "ok", activated.summary, { ...activated })
+        : outcome(
+            "needs_user",
+            (activated.code ?? "internal_error") as ReceiptCode,
+            activated.summary,
+            { ...activated },
+          );
     }
     case "settings.open_tab": {
       const tab = String(action.args.tab ?? "");

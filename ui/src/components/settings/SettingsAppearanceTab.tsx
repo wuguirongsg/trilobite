@@ -21,6 +21,7 @@ import { useThemeStore, type Theme } from "../../stores/themeStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
 import { APP_NAME } from "../../lib/branding";
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
+import { SettingsPendingChanges } from "./SettingsPendingChanges";
 
 const FONT_PRESETS = [
   {
@@ -495,6 +496,7 @@ export function SettingsAppearanceTab() {
 
   return (
     <SettingsTabShell>
+      <SettingsPendingChanges section="appearance" />
       <datalist id="typography-font-presets">
         {FONT_PRESETS.map((font) => (
           <option key={font.label} value={font.value}>

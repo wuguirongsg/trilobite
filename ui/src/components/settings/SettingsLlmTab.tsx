@@ -36,6 +36,7 @@ import { AgentAudioToggle } from "./AgentAudioToggle";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
 import { SettingsTabHeader, SettingsTabShell, settingsHeaderActionClass } from "./SettingsTabLayout";
+import { SettingsPendingChanges } from "./SettingsPendingChanges";
 import { VoiceReplyGateToggle } from "./VoiceReplyGateToggle";
 
 /** 平台编辑表单的草稿（id 为空表示新增）。 */
@@ -1070,6 +1071,7 @@ export function SettingsLlmTab() {
 
   return (
     <SettingsTabShell>
+      <SettingsPendingChanges section="llm_profile" />
       <SettingsTabHeader
         title={t("settings.llm.title")}
         description={t("settings.llm.subtitle")}

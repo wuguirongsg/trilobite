@@ -1071,6 +1071,11 @@ const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>
     ("agent.control", validate_agent_control),
     ("agent.submit", validate_agent_submit),
     ("settings.open_tab", validate_settings_tab),
+    ("settings.read", validate_settings_read),
+    ("settings.stage", validate_settings_stage),
+    ("settings.commit", validate_settings_commit),
+    ("settings.discard", validate_settings_discard),
+    ("settings.activate", validate_settings_activate),
     ("voice.speak_text", validate_speech),
     ("voice.announce", validate_announce),
 ];
@@ -1295,6 +1300,101 @@ fn validate_open_file(args: &Map<String, Value>) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// 设置字段允许表：Host 独立校验，不依赖前端隐藏表单（设计 9.1）。
+///
+/// 首批只登记 appearance 与 llm_profile。未列出的 section 直接在 Host 拒绝，
+/// 而不是放行到 UI 再由 UI 拒绝——那等于把权限判定交给被调用方。
+const SETTINGS_FIELDS: &[(&str, &[&str])] = &[
+    ("appearance", &["theme", "locale"]),
+    (
+        "llm_profile",
+        &[
+            "model",
+            "reasoningEffort",
+            "maxOutputTokens",
+            "temperature",
+            "contextWindowTokens",
+        ],
+    ),
+];
+
+fn settings_fields(section: &str) -> Option<&'static [&'static str]> {
+    SETTINGS_FIELDS
+        .iter()
+        .find(|(name, _)| *name == section)
+        .map(|(_, fields)| *fields)
+}
+
+fn settings_section(args: &Map<String, Value>) -> Result<&'static [&'static str], &'static str> {
+    let section = args.get("section").and_then(Value::as_str).unwrap_or("");
+    settings_fields(section).ok_or("unsupported settings section")
+}
+
+fn validate_settings_read(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["section"])?;
+    settings_section(args)?;
+    Ok(())
+}
+
+fn validate_settings_stage(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["section", "changes", "draftId"])?;
+    let fields = settings_section(args)?;
+    let changes = args
+        .get("changes")
+        .and_then(Value::as_object)
+        .ok_or("changes must be an object")?;
+    if changes.is_empty() {
+        return Err("changes is empty");
+    }
+    for key in changes.keys() {
+        if !fields.contains(&key.as_str()) {
+            return Err("field is not registered for this section");
+        }
+    }
+    if let Some(draft) = args.get("draftId") {
+        if !draft.is_string() {
+            return Err("draftId must be a string");
+        }
+    }
+    Ok(())
+}
+
+fn validate_settings_commit(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["section", "draftId", "draftRevision"])?;
+    settings_section(args)?;
+    // draftId 必填：没有它就无法核对「提交的是不是当前草稿」。
+    if !args.get("draftId").map(Value::is_string).unwrap_or(false) {
+        return Err("draftId is required");
+    }
+    if let Some(revision) = args.get("draftRevision") {
+        if revision.as_u64().is_none() {
+            return Err("draftRevision must be a non-negative integer");
+        }
+    }
+    Ok(())
+}
+
+fn validate_settings_discard(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["section", "draftId"])?;
+    settings_section(args)?;
+    if let Some(draft) = args.get("draftId") {
+        if !draft.is_string() {
+            return Err("draftId must be a string");
+        }
+    }
+    Ok(())
+}
+
+/// 全局激活只对 LLM profile 有意义：主题与语言本来就是即时生效的。
+fn validate_settings_activate(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["section"])?;
+    settings_section(args)?;
+    if args.get("section").and_then(Value::as_str).unwrap_or("") != "llm_profile" {
+        return Err("only llm_profile supports activation");
+    }
+    Ok(())
+}
+
 fn validate_settings_tab(args: &Map<String, Value>) -> Result<(), &'static str> {
     validate_exact_keys(args, &["tab"])?;
     let allowed = [
@@ -1404,7 +1504,10 @@ mod tests {
     #[test]
     fn rejects_unknown_and_sensitive_actions() {
         let now = Utc::now();
-        for action_type in ["settings.read", "credentials.export", "tauri.invoke"] {
+        // settings.read 已登记为首批设置读取，不再是「未登记动作」。它的边界改由
+        // 分组与字段白名单守（见 rejects_unregistered_settings_sections_and_fields）。
+        // 凭据读取与任意 Tauri 调用仍然没有 descriptor，一律 PolicyDenied。
+        for action_type in ["credentials.export", "tauri.invoke"] {
             let candidate = action(action_type, serde_json::json!({}), now);
             let id = candidate.id.clone();
             let store = store();
@@ -1413,6 +1516,50 @@ mod tests {
             assert_eq!(receipt.code, ReceiptCode::PolicyDenied);
             assert_eq!(store.get(&id).unwrap(), Some(receipt));
         }
+    }
+
+    #[test]
+    fn rejects_unregistered_settings_sections_and_fields() {
+        let now = Utc::now();
+
+        // 未登记分组：Host 直接拒绝，不放行到 UI 再拦——那等于把权限判定交给被调用方。
+        let candidate = action(
+            "settings.read",
+            serde_json::json!({"section": "credentials"}),
+            now,
+        );
+        assert_eq!(
+            store().submit(candidate, now).unwrap().code,
+            ReceiptCode::InvalidArgs
+        );
+
+        // 分组合法但字段未登记：同样拒绝。apiKey 即使写进 llm_profile 也不通。
+        let candidate = action(
+            "settings.stage",
+            serde_json::json!({
+                "section": "llm_profile",
+                "changes": {"apiKey": "sk-should-not-pass"}
+            }),
+            now,
+        );
+        assert_eq!(
+            store().submit(candidate, now).unwrap().code,
+            ReceiptCode::InvalidArgs
+        );
+
+        // 合法形态正常入队。
+        let candidate = action(
+            "settings.stage",
+            serde_json::json!({
+                "section": "appearance",
+                "changes": {"theme": "dark"}
+            }),
+            now,
+        );
+        assert_eq!(
+            store().submit(candidate, now).unwrap().status,
+            ActionStatus::Accepted
+        );
     }
 
     #[test]

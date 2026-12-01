@@ -197,6 +197,7 @@ from tlb_agent.tools.app_inspect import app_inspect  # noqa: E402
 from tlb_agent.tools.agent_control import agent_control  # noqa: E402
 from tlb_agent.tools.agent_submit import agent_submit  # noqa: E402
 from tlb_agent.tools.document_control import document_control  # noqa: E402
+from tlb_agent.tools.settings_control import settings_control  # noqa: E402
 
 APP_PACK_PROMPT = """## 应用控制（本对话已加载）
 
@@ -252,6 +253,18 @@ started（已开始生成）或 queued（该会话正在运行，已进入待发
 等待会和正在跑的那一轮互相阻塞。用户想「发完再看看它怎么答」，那个回复会出现在目标会话里，
 由用户自己查看；你如实汇报提交到了哪个会话即可。
 
+### 设置控制
+`settings_control(action, section, changes?)` 管首批设置字段：appearance（theme / locale）
+与 llm_profile（model / reasoningEffort / maxOutputTokens / temperature / contextWindowTokens）。
+
+stage 只写草稿、**不生效**；commit 才保存。commit 回执不是 completed 之前，不要说「已经改好了」。
+同一个 section 同时只能有一份草稿：返回「已有另一个草稿」时先把旧的 commit 或 discard，
+不要另起一份——两份草稿就是两个真源。
+返回 revision_conflict 说明配置在暂存之后被人工改过：**不要重试**，重新读取再决定，
+否则会拿旧草稿覆盖用户刚手动改的设置。
+llm_profile 的 commit 只保存、不激活，回执会写明「尚未激活，当前运行仍用旧配置」——照实转述。
+全局激活与 sidecar 重启属于用户操作，本工具会直接拒绝 activate / restart 类字段，不要换字段名重试。
+
 不要为了「看看」加载应用包；确认用户要操作当前应用时再加载。"""
 
 
@@ -271,7 +284,7 @@ PACK_CATALOG: dict[str, ToolPack] = {
     "app_control": ToolPack(
         id="app_control",
         name="应用控制",
-        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，控制文档翻页放映与会话模型档位",
+        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，控制文档翻页放映、会话模型档位与首批设置字段",
         tools=(
             app_inspect,
             open_view,
@@ -280,6 +293,7 @@ PACK_CATALOG: dict[str, ToolPack] = {
             document_control,
             agent_control,
             agent_submit,
+            settings_control,
         ),
         keywords=(
             "打开页面",
