@@ -270,6 +270,16 @@ pub struct UiSnapshot {
     pub workspace_project_id: Option<String>,
     pub pending_unsaved_decision: Option<bool>,
     pub settings_tab: Option<String>,
+    /// 项目页当前选中的项目。与 workspace_project_id 是两个状态：后者是工作区
+    /// 文件树的根，前者是项目页在看哪个项目，侧栏切换只动后者之外的那个。
+    #[serde(default)]
+    pub active_project_id: Option<String>,
+    /// 项目页当前标签（requirements / tasks / materials / whiteboards / devlog）。
+    #[serde(default)]
+    pub active_project_tab: Option<String>,
+    /// Gallery 当前分区（resources / knowledge / databases）。
+    #[serde(default)]
+    pub gallery_section: Option<String>,
 }
 
 impl Default for UiSnapshot {
@@ -281,6 +291,9 @@ impl Default for UiSnapshot {
             workspace_project_id: None,
             pending_unsaved_decision: None,
             settings_tab: None,
+            active_project_id: None,
+            active_project_tab: None,
+            gallery_section: None,
         }
     }
 }
@@ -1066,6 +1079,7 @@ fn validate_announce(args: &Map<String, Value>) -> Result<(), &'static str> {
 
 const ACTION_TABLE: &[(&str, fn(&Map<String, Value>) -> Result<(), &'static str>)] = &[
     ("navigation.open_view", validate_open_view),
+    ("navigation.open_target", validate_open_target),
     ("workspace.open_file", validate_open_file),
     ("document.control", validate_document_control),
     ("agent.control", validate_agent_control),
@@ -1270,11 +1284,69 @@ fn validate_open_view(args: &Map<String, Value>) -> Result<(), &'static str> {
         "agent",
         "git",
         "settings",
+        "inbox",
     ];
     match args.get("view").and_then(Value::as_str) {
         Some(view) if allowed.contains(&view) => Ok(()),
         _ => Err("view is not registered"),
     }
+}
+
+/// 顶层视图白名单，与前端 AppView 对齐。
+const OPEN_TARGET_VIEWS: &[&str] = &[
+    "workspace", "gallery", "projects", "agent", "git", "settings", "inbox",
+];
+const OPEN_TARGET_PROJECT_TABS: &[&str] = &[
+    "overview",
+    "requirements",
+    "tasks",
+    "materials",
+    "whiteboards",
+    "dev_log",
+];
+const OPEN_TARGET_GALLERY_SECTIONS: &[&str] = &["resources", "knowledge", "databases"];
+
+/// 「停在哪一页」的一次性描述：视图 + 可选的子状态。
+///
+/// 与 open_view 分开而不是加参数：open_view 的语义是切顶层视图，已经在用；
+/// 子状态有归属约束（标签只属于项目页、分区只属于 Gallery），单独校验比
+/// 放松既有动作的白名单更清楚。
+fn validate_open_target(args: &Map<String, Value>) -> Result<(), &'static str> {
+    validate_exact_keys(args, &["view", "projectId", "projectTab", "gallerySection"])?;
+    let Some(view) = args.get("view").and_then(Value::as_str) else {
+        return Err("view must be a registered view");
+    };
+    if !OPEN_TARGET_VIEWS.contains(&view) {
+        return Err("view is not registered");
+    }
+    if let Some(project) = args.get("projectId") {
+        if !project.is_string() {
+            return Err("projectId must be a string");
+        }
+    }
+    if let Some(tab) = args.get("projectTab") {
+        let Some(tab) = tab.as_str() else {
+            return Err("projectTab must be a string");
+        };
+        if !OPEN_TARGET_PROJECT_TABS.contains(&tab) {
+            return Err("projectTab is not registered");
+        }
+        if view != "projects" {
+            return Err("projectTab requires view=projects");
+        }
+    }
+    if let Some(section) = args.get("gallerySection") {
+        let Some(section) = section.as_str() else {
+            return Err("gallerySection must be a string");
+        };
+        if !OPEN_TARGET_GALLERY_SECTIONS.contains(&section) {
+            return Err("gallerySection is not registered");
+        }
+        if view != "gallery" {
+            return Err("gallerySection requires view=gallery");
+        }
+    }
+    Ok(())
 }
 
 fn validate_open_file(args: &Map<String, Value>) -> Result<(), &'static str> {
@@ -1502,6 +1574,53 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn open_target_requires_matching_view() {
+        let now = Utc::now();
+        let store = store();
+
+        // 标签只属于项目页：挂到 gallery 上必须拒，否则动作语义会漂。
+        let candidate = action(
+            "navigation.open_target",
+            serde_json::json!({"view": "gallery", "projectTab": "tasks"}),
+            now,
+        );
+        assert_eq!(
+            store.submit(candidate, now).unwrap().code,
+            ReceiptCode::InvalidArgs
+        );
+
+        // 合法形态：切到项目页的任务标签。
+        let candidate = action(
+            "navigation.open_target",
+            serde_json::json!({"view": "projects", "projectId": "p1", "projectTab": "tasks"}),
+            now,
+        );
+        assert_eq!(
+            store.submit(candidate, now).unwrap().status,
+            ActionStatus::Accepted
+        );
+
+        // 已登记视图但未登记分区。
+        let candidate = action(
+            "navigation.open_target",
+            serde_json::json!({"view": "gallery", "gallerySection": "plugins"}),
+            now,
+        );
+        assert_eq!(
+            store.submit(candidate, now).unwrap().code,
+            ReceiptCode::InvalidArgs
+        );
+
+        // inbox 此前漏在 open_view 白名单外，现应可打开。
+        let candidate = action("navigation.open_view", serde_json::json!({"view": "inbox"}), now);
+        assert_eq!(
+            store.submit(candidate, now).unwrap().status,
+            ActionStatus::Accepted
+        );
+    }
+
+    #[test]
     fn rejects_unknown_and_sensitive_actions() {
         let now = Utc::now();
         // settings.read 已登记为首批设置读取，不再是「未登记动作」。它的边界改由
@@ -1695,14 +1814,7 @@ mod tests {
                 host_online: true,
                 sidecar_online: true,
             },
-            ui: UiSnapshot {
-                bridge_connected: false,
-                view: None,
-                current_file: None,
-                workspace_project_id: None,
-                pending_unsaved_decision: None,
-                settings_tab: None,
-            },
+            ui: UiSnapshot::default(),
             supported_actions: action_names(),
         };
         let raw = serde_json::to_string(&snapshot).unwrap().to_lowercase();
@@ -2008,6 +2120,7 @@ mod tests {
                 workspace_project_id: Some("workspace-project".to_string()),
                 pending_unsaved_decision: Some(false),
                 settings_tab: Some("tools".to_string()),
+                ..UiSnapshot::default()
             })
             .unwrap();
         let snapshot = store.ui_snapshot().unwrap();

@@ -179,8 +179,37 @@ def get_app_config() -> str:
 
 @tool
 def open_view(view: str, reason: str = "") -> str:
-    """打开应用内页面。view: workspace / gallery / projects / agent / git / settings。"""
+    """打开应用内页面。view: workspace / gallery / projects / agent / git / settings / inbox。"""
     return _submit("navigation.open_view", {"view": view}, reason)
+
+
+@tool
+def open_target(
+    view: str,
+    project_id: str = "",
+    project_tab: str = "",
+    gallery_section: str = "",
+    reason: str = "",
+) -> str:
+    """切到指定界面位置：一次说清「哪个页面 + 哪个项目的哪个标签 + 哪个 Gallery 分区」。
+
+    view: workspace / gallery / projects / agent / git / settings / inbox
+    project_id: 目标项目 id，会同时切工作区文件树与项目页；当前文件有未保存修改时会
+        被拒绝（dirty_document），需要先保存或让用户决定，不要绕过。
+    project_tab: 仅 view=projects 时有效：overview / requirements / tasks / materials /
+        whiteboards / dev_log
+    gallery_section: 仅 view=gallery 时有效：resources / knowledge / databases
+
+    回执里的 stoppedAt 是切换后的真实位置，用它核对是否真的停在目标页，不要只看成功。
+    """
+    args: dict[str, Any] = {"view": view}
+    if project_id:
+        args["projectId"] = project_id
+    if project_tab:
+        args["projectTab"] = project_tab
+    if gallery_section:
+        args["gallerySection"] = gallery_section
+    return _submit("navigation.open_target", args, reason)
 
 
 @tool

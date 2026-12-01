@@ -190,6 +190,7 @@ def _mcp_registry_tools():
 # 装配时按名称去重才不会因包顺序产生不同的说明。
 from tlb_agent.tools.app_control import (  # noqa: E402
     open_settings_tab,
+    open_target,
     open_view,
     open_workspace_file,
 )
@@ -202,7 +203,10 @@ from tlb_agent.tools.settings_control import settings_control  # noqa: E402
 APP_PACK_PROMPT = """## 应用控制（本对话已加载）
 
 - app_inspect：读取当前应用状态（当前页面、视图、设置栏目、已脱敏配置）
-- open_view：切换应用页面（workspace / gallery / projects / agent / git / settings）
+- open_view：切换应用页面（workspace / gallery / projects / agent / git / settings / inbox）
+- open_target：一次切到「页面 + 项目的哪个标签 + Gallery 分区」；带 project_id 会同时切
+  工作区树与项目页（当前文件有未保存修改时被拒，先让用户决定）；project_tab 只对
+  view=projects 有效，gallery_section 只对 view=gallery 有效
 - open_workspace_file：打开项目工作区文件；列目录传 kind="directory"
 - open_settings_tab：打开设置并切到指定栏目（tools / llm / runtime / appearance）
 - document_control：文档翻页与放映（show_page / present / exit_present / next / prev）
@@ -284,10 +288,11 @@ PACK_CATALOG: dict[str, ToolPack] = {
     "app_control": ToolPack(
         id="app_control",
         name="应用控制",
-        description="查看应用状态、打开页面 / 工作区文件 / 设置栏目，控制文档翻页放映、会话模型档位与首批设置字段",
+        description="查看应用状态、切换页面与项目/标签/Gallery 分区、打开工作区文件 / 设置栏目，控制文档翻页放映、会话模型档位与首批设置字段",
         tools=(
             app_inspect,
             open_view,
+            open_target,
             open_workspace_file,
             open_settings_tab,
             document_control,

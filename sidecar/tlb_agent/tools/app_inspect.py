@@ -21,6 +21,9 @@ def app_inspect(domain: str = "state", query: str = "") -> str:
     """读取当前应用状态或配置（已脱敏，不含密钥）。
 
     domain=state：所在页面、打开的文件、设置栏目与可用动作。
+        ui.activeProjectId / ui.activeProjectTab / ui.gallerySection 是当前停留位置
+        （项目页在看哪个项目、项目页标签、Gallery 分区）；导航前后都读它核对，
+        不要凭记忆假设自己停在哪一页。
     domain=config：大模型、Git、搜索引擎、工作区环境与扩展开关。
     """
     if domain not in APP_INSPECT_DOMAINS:

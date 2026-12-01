@@ -30,6 +30,11 @@ import {
 } from "./agentEditor";
 import { submitAgentMessage } from "./agentSubmit";
 import {
+  applyNavigationTarget,
+  type NavigationGallerySection,
+  type NavigationProjectTab,
+} from "./navigationTarget";
+import {
   activateLlmProfile,
   commitSettings,
   discardSettings,
@@ -51,11 +56,13 @@ const VIEWS = new Set<AppView>([
   "agent",
   "git",
   "settings",
+  "inbox",
 ]);
 
 /** 本 UI 实际能执行的 actionType。登记给 Host；未登记的动作不会被按 v2 分发过来。 */
 const SUPPORTED_ACTIONS = [
   "navigation.open_view",
+  "navigation.open_target",
   "workspace.open_file",
   "document.control",
   "agent.control",
@@ -429,6 +436,45 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
       await useUiStore.getState().setView(view as AppView);
       return outcome("completed", "ok", `opened view ${view}`, { view });
     }
+    case "navigation.open_target": {
+      const view = String(action.args.view ?? "");
+      if (!VIEWS.has(view as AppView)) {
+        return outcome("rejected", "invalid_args", "view is not registered");
+      }
+      // 与 open_view 同一套门控：离开工作区且文档有未保存修改时先让用户处理。
+      if (wouldLeaveWorkspace(view) && dirtyBlocksNavigation()) {
+        return outcome(
+          "needs_user",
+          "dirty_document",
+          "当前文件有未保存的修改，切换前先保存或明确放弃",
+        );
+      }
+      const target = await applyNavigationTarget({
+        projectId:
+          typeof action.args.projectId === "string" ? action.args.projectId : undefined,
+        projectTab:
+          typeof action.args.projectTab === "string"
+            ? (action.args.projectTab as NavigationProjectTab)
+            : undefined,
+        gallerySection:
+          typeof action.args.gallerySection === "string"
+            ? (action.args.gallerySection as NavigationGallerySection)
+            : undefined,
+      });
+      if (!target.ok) {
+        return outcome(
+          target.code === "dirty_document" ? "needs_user" : "rejected",
+          target.code ?? "invalid_args",
+          target.summary,
+        );
+      }
+      useUiStore.getState().setView(view as AppView);
+      // 回执带上切换后的真实位置：模型据此核对「确实停在需求页」，
+      // 而不是只看动作是否成功。
+      return outcome("completed", "ok", `${target.summary}; view=${view}`, {
+        stoppedAt: { ...target.stoppedAt, view },
+      });
+    }
     case "workspace.open_file": {
       const path = String(action.args.path ?? "");
       if (action.projectId && action.projectId !== useFileStore.getState().projectId) {
@@ -557,6 +603,11 @@ export function currentUiSnapshot() {
     workspaceProjectId: files.projectId,
     pendingUnsavedDecision: Boolean(files.pendingLeave) || files.dirty,
     settingsTab: ui.settingsTab,
+    // 这三项让模型看得见「现在停在哪」：项目、项目页标签、Gallery 分区原先
+    // 都不在快照里，导致导航类动作只能盲发、也无法核对结果。
+    activeProjectId: ui.activeProjectId,
+    activeProjectTab: ui.activeProjectTab,
+    gallerySection: ui.gallerySection,
   };
 }
 
