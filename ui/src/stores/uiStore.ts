@@ -108,7 +108,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   }],
   navPointer: 0,
   isReplayingHistory: false,
-  sidebarPinned: localStorage.getItem("tlb-sidebar-pinned") !== "false",
+  sidebarPinned: (() => { try { return localStorage.getItem("tlb-sidebar-pinned") !== "false"; } catch { return true; } })(),
   agentPanelOpen: (() => { try { return localStorage.getItem("tlb-agent-panel-open") !== "false"; } catch { return true; } })(),
   agentPanelHidden: (() => { try { return localStorage.getItem("tlb-agent-panel-hidden") === "true"; } catch { return false; } })(),
   settingsTab: "llm",
