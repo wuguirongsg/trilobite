@@ -25,6 +25,11 @@ _BUILTIN_CONTEXT_WINDOWS: dict[tuple[str, str], int] = {
 # "default" 传给 UI——界面必须标出来，不能冒充实测。
 DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000
 
+# Provider-neutral allowance, not an exact vision tokenizer or a hard upper
+# bound. Image cost depends on the model/resolution, not on PNG compression or
+# base64 length. Keep the event approximate until the provider reports usage.
+_ESTIMATED_TOKENS_PER_IMAGE = 4_096
+
 
 def catalog_context_window(provider: str, model: str) -> int | None:
     """模型目录里已核实的上下文窗口（按 provider + 模型名通配匹配）。
@@ -130,12 +135,29 @@ def _token_estimate(value: Any) -> int:
     return max(1, math.ceil(ascii_chars / 4) + non_ascii_chars)
 
 
+def _content_token_estimate(content: Any) -> int:
+    """Count message image blocks separately; never stringify their payloads.
+
+    Only message content gets this treatment. Tool arguments and schemas must
+    still be counted as text even if they contain keys named ``image_url``.
+    """
+    if not isinstance(content, list):
+        return _token_estimate(content)
+    total = 0
+    for block in content:
+        if isinstance(block, dict) and block.get("type") in {"image", "image_url", "input_image"}:
+            total += _ESTIMATED_TOKENS_PER_IMAGE
+        else:
+            total += _token_estimate(block)
+    return total
+
+
 def estimate_prompt_tokens(messages: list[Any], tools: list[Any] | None = None) -> int:
     from langchain_core.utils.function_calling import convert_to_openai_tool
 
     total = 0
     for message in messages:
-        total += _token_estimate(getattr(message, "content", message)) + 4
+        total += _content_token_estimate(getattr(message, "content", message)) + 4
         extra = dict(getattr(message, "additional_kwargs", None) or {})
         calls = getattr(message, "tool_calls", None)
         if calls:

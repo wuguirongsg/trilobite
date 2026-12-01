@@ -199,15 +199,12 @@ _SYSTEM_PROMPT = "\n\n".join(
 
 
 _MAX_TOOL_ROUNDS = 100
-_MAX_HISTORY_MSGS = 40  # 超过此条数时压缩中间历史
+_MAX_HISTORY_MSGS = 40  # 窗口未知时的消息数兜底
 _KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
-_MAX_HISTORY_CHARS = 120_000  # 字符数阈值上限（≈60k tokens）
-# 有效窗口 → 字符预算的换算：中英混合按 2.2 字符/token 保守估计，
-# 历史最多占窗口的 70%。窗口只有 8k 时阈值会降到约 12.6k 字符，
-# 否则固定 120k 阈值在小窗口下永远不会触发，请求直接 400。
-_HISTORY_CHARS_PER_TOKEN = 2.2
+_FALLBACK_HISTORY_TOKENS = 60_000
+# 摘要与发送前裁剪使用同一个完整 prompt 估算（含图片、推理和工具 schema）。
+# 已知窗口时在 70% 尝试摘要，不再受固定字符数上限限制。
 _HISTORY_WINDOW_RATIO = 0.70
-_MIN_HISTORY_CHARS = 4_000
 # 发送前兜底：整轮 prompt 不得超过有效窗口的这个比例，工具结果优先被截断。
 _SEND_WINDOW_RATIO = 0.85
 _MAX_TOOL_RESULT_CHARS = 20_000
@@ -215,12 +212,12 @@ _TOOL_RESULT_HEAD_CHARS = 6_000
 _TOOL_RESULT_TAIL_CHARS = 2_000
 
 
-def _history_char_budget(window_tokens: int | None) -> int:
-    """历史压缩阈值：窗口越小压得越早，但不超过固定上限。"""
+def _history_token_budget(window_tokens: int | None, max_output_tokens: int | None = None) -> int:
+    """Reserve output space and summarize before the send-time limit."""
     if not window_tokens:
-        return _MAX_HISTORY_CHARS
-    scaled = int(window_tokens * _HISTORY_CHARS_PER_TOKEN * _HISTORY_WINDOW_RATIO)
-    return max(_MIN_HISTORY_CHARS, min(_MAX_HISTORY_CHARS, scaled))
+        return _FALLBACK_HISTORY_TOKENS
+    return max(0, min(int(window_tokens * _HISTORY_WINDOW_RATIO),
+                      window_tokens - (max_output_tokens or 0)))
 
 # ── 模型能力三档分级 ─────────────────────────────────────────────────
 # Tiny  < 7B ：指令遵循弱，tool calling 不稳定，只做基本问答和工作区读写
@@ -2156,10 +2153,6 @@ async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = 
         yield {"type": "__message__", "message": message}
 
 
-def _total_chars(messages: list) -> int:
-    return sum(len(_content_str(m.content)) for m in messages)
-
-
 def _message_groups(messages: list) -> list[list]:
     """Keep each assistant tool-call batch and all its results indivisible."""
     groups: list[list] = []
@@ -2187,17 +2180,20 @@ def _message_groups(messages: list) -> list[list]:
     return groups
 
 
-async def _maybe_compress(messages: list, llm, window_tokens: int | None = None) -> tuple[list, bool]:
-    """如果历史超阈值，将中间消息用 LLM 压缩为摘要节点。
+async def _maybe_compress(
+    messages: list, llm, window_tokens: int | None = None, tools: list | None = None,
+    *, current_user: HumanMessage | None = None, max_output_tokens: int | None = None,
+) -> tuple[list, bool]:
+    """Summarize old complete exchanges using the same budget as usage/trim.
 
-    messages[0] 是 SystemMessage（系统提示），保留原文；字符预算计入全部消息。
-    阈值按**有效窗口**换算：本地 8k 模型会在大约 12.6k 字符时就压缩，
-    而不是等到固定的 120k（那时请求早就被服务端拒绝了）。
-    返回 (新消息列表, 是否发生了压缩)。
+    Keep system instructions, the first exchange, recent messages and the real
+    current request. Old tool exchanges within a long current turn can also be
+    summarized without losing that request or breaking call/result pairs.
     """
     history = messages[1:]  # 去掉 SystemMessage
-    char_budget = _history_char_budget(window_tokens)
-    if len(history) <= _MAX_HISTORY_MSGS and _total_chars(messages) <= char_budget:
+    original_tokens = estimate_prompt_tokens(messages, tools)
+    if (original_tokens <= _history_token_budget(window_tokens, max_output_tokens)
+            and (window_tokens or len(history) <= _MAX_HISTORY_MSGS)):
         return messages, False
 
     groups = _message_groups(history)
@@ -2205,25 +2201,39 @@ async def _maybe_compress(messages: list, llm, window_tokens: int | None = None)
     for group in groups:
         boundaries.append(boundaries[-1] + len(group))
     head_end = next((n for n in boundaries if n >= 2), len(history))
-    current_user = next(
-        (i for i in range(len(history) - 1, -1, -1) if isinstance(history[i], HumanMessage)),
-        len(history),
-    )
-    tail_target = min(max(0, len(history) - _KEEP_RECENT), current_user)
+    if current_user is None:
+        current_user = next((m for m in reversed(history) if isinstance(m, HumanMessage)), None)
+    current_index = next((i for i, m in enumerate(history) if m is current_user), len(history))
+    tail_target = max(0, len(history) - _KEEP_RECENT)
     tail_start = max(n for n in boundaries if n <= tail_target)
-    head = history[:head_end]
-    tail = history[tail_start:]
-    middle = history[head_end:tail_start]
+    removable: set[int] = set()
+    for i, group in enumerate(groups):
+        if (boundaries[i] >= head_end and boundaries[i + 1] <= tail_start
+                and not any(isinstance(m, SystemMessage)
+                            or (isinstance(m, HumanMessage) and boundaries[i] >= current_index)
+                            for m in group)):
+            removable.update(range(boundaries[i], boundaries[i + 1]))
+    middle = [m for i, m in enumerate(history) if i in removable]
     if not middle:
         return messages, False
 
     parts: list[str] = []
     for m in middle:
         c = _content_str(m.content)
-        if not c:
-            continue
-        role = "用户" if isinstance(m, HumanMessage) else "助手"
-        parts.append(f"{role}: {c[:400]}")
+        role = "用户" if isinstance(m, HumanMessage) else "工具" if isinstance(m, ToolMessage) else "助手"
+        if c:
+            parts.append(f"{role}: {c[:400]}")
+        calls = getattr(m, "tool_calls", None)
+        if calls:
+            parts.append("工具调用：" + json.dumps(calls, ensure_ascii=False, default=str)[:400])
+        if isinstance(m.content, list) and any(
+            isinstance(block, dict) and block.get("type") in {"image", "image_url", "input_image"}
+            for block in m.content
+        ):
+            parts.append("[历史图片附件；原图未包含在此文本摘要中，不得推断图片细节]")
+
+    if not parts:
+        return messages, False
 
     transcript = "\n".join(parts)
     n = len(middle)
@@ -2234,8 +2244,14 @@ async def _maybe_compress(messages: list, llm, window_tokens: int | None = None)
             )),
             HumanMessage(content=transcript),
         ])
-        summary = _content_str(resp.content)
-    except Exception:
+        summary = _content_str(resp.content).strip()
+    except Exception as exc:
+        # No prompt/payload or exception text here: upstream errors can contain
+        # credentials or sensitive history. Keep a safe, actionable diagnostic.
+        logger.warning("history compression failed (%s); keeping original context", type(exc).__name__)
+        return messages, False
+    if not summary:
+        logger.warning("history compression returned an empty summary; keeping original context")
         return messages, False
 
     # 摘要是历史资料，不能提升为系统指令；Anthropic 也拒绝问答中间的 system。
@@ -2246,7 +2262,16 @@ async def _maybe_compress(messages: list, llm, window_tokens: int | None = None)
             f"{summary}"
         )
     )
-    return [messages[0], *head, summary_node, *tail], True
+    result = [messages[0]]
+    summary_start = min(removable)
+    for i, message in enumerate(history):
+        if i == summary_start:
+            result.append(summary_node)
+        if i not in removable:
+            result.append(message)
+    if estimate_prompt_tokens(result, tools) >= original_tokens:
+        return messages, False
+    return result, True
 
 
 _DSML_PREFIX = r"(?:[|｜]\s*)+DSML\s*(?:[|｜]\s*)+"
@@ -3408,16 +3433,19 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     )
     context_usage = ContextUsageTracker(window_tokens, window_source=window_source)
 
-    def _fit_call_messages(call_messages, call_tools=None, model=llm):
+    def _call_output_tokens(model):
         output_tokens = request_inference.max_output_tokens
         for name in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
             value = getattr(model, name, None)
             if isinstance(value, int) and value > 0:
                 output_tokens = value
                 break
+        return output_tokens
+
+    def _fit_call_messages(call_messages, call_tools=None, model=llm):
         return _fit_messages_to_window(
             call_messages, window_tokens, call_tools,
-            current_user=current_user, max_output_tokens=output_tokens,
+            current_user=current_user, max_output_tokens=_call_output_tokens(model),
         )
 
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
@@ -3431,11 +3459,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 yield _sse(context_usage.finish(phase, event["message"]))
             else:
                 yield _sse(event)
-
-    if use_compress:
-        messages, was_compressed = await _maybe_compress(messages, background_llm, window_tokens)
-        if was_compressed:
-            yield _sse({"type": "history_compressed"})
 
     # 上一轮若被预算截断，模型常会复读"到达上限"并停止调用工具。本轮开头主动解除
     # 这个锁定：明确告知预算已重置、有完整额度，并从断点继续。
@@ -3530,6 +3553,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     try:
         rounds_used = 0
+        compression_checked = False
         while rounds_used < max_rounds:
             from tlb_agent.core.companion_goal_phases import validate_execution
             validate_execution()
@@ -3541,6 +3565,20 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             # 工具轮同样要按窗口裁剪：工具结果常常比整段历史大一个数量级
             # （实测 get_project_map 一次 336KB ≈ 174k token），只在 final_answer
             # 前裁会漏掉真正把请求撑爆的那一轮。
+            # 每用户回合最多尝试一次摘要。初始输入未达阈值时继续观察工具循环，
+            # 避免摘要失败或保留区过大时每个工具轮都额外调用模型。
+            output_tokens = _call_output_tokens(tool_llm)
+            if (use_compress and not compression_checked
+                    and (estimate_prompt_tokens(messages, tools)
+                         > _history_token_budget(window_tokens, output_tokens)
+                         or (not window_tokens and len(messages) - 1 > _MAX_HISTORY_MSGS))):
+                compression_checked = True
+                messages, was_compressed = await _maybe_compress(
+                    messages, background_llm, window_tokens, tools,
+                    current_user=current_user, max_output_tokens=output_tokens,
+                )
+                if was_compressed:
+                    yield _sse({"type": "history_compressed"})
             messages, _trimmed = _fit_call_messages(messages, tools, tool_llm)
             if _trimmed:
                 yield _sse({

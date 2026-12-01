@@ -73,11 +73,26 @@ def test_non_local_provider_does_not_use_props(monkeypatch):
 
 
 def test_history_budget_scales_with_window():
-    # 8k 窗口下必须明显低于固定阈值，否则压缩永远不会触发。
-    assert ra._history_char_budget(8_192) < 20_000
-    assert ra._history_char_budget(8_192) < ra._history_char_budget(32_768)
-    assert ra._history_char_budget(32_768) <= ra._MAX_HISTORY_CHARS
-    assert ra._history_char_budget(None) == ra._MAX_HISTORY_CHARS
+    assert ra._history_token_budget(8_192) == int(8_192 * .70)
+    assert ra._history_token_budget(8_192) < ra._history_token_budget(32_768)
+    assert ra._history_token_budget(1_048_576) == int(1_048_576 * .70)
+    assert ra._history_token_budget(None) == ra._FALLBACK_HISTORY_TOKENS
+    assert ra._history_token_budget(8_192, 4_096) == 4_096
+
+
+def test_large_screenshots_do_not_evict_text_history_due_to_base64_length():
+    messages = [SystemMessage(content="rules"), HumanMessage(content="初始目标"),
+                AIMessage(content="已验证的发现" * 10_000), HumanMessage(content=[
+                    {"type": "text", "text": "看这四张截图"},
+                    *[{"type": "image_url", "image_url": {
+                        "url": "data:image/png;base64," + "A" * 800_000,
+                    }} for _ in range(4)],
+                ])]
+    snapshot = copy.deepcopy(messages)
+    fitted, changed = ra._fit_messages_to_window(messages, 1_048_576)
+    assert not changed
+    assert fitted == snapshot
+    assert estimate_prompt_tokens(fitted) < 150_000
 
 
 def test_fit_truncates_oversized_tool_result():
@@ -422,3 +437,88 @@ def test_real_chat_stream_fits_before_model_invocation(tmp_path, monkeypatch, ov
         assert not errors
         assert len(sent) == 2
         assert events[-1]["type"] == "done"
+
+
+@pytest.mark.parametrize("summary_fails", [False, True])
+def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkeypatch, summary_fails):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.tools import StructuredTool
+    from tlb_agent.core.models import ChatRequest
+
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_SOURCE_ROOT", "")
+    monkeypatch.setenv("TLB_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("TLB_LLM_MODEL", "gpt-test")
+    monkeypatch.setenv("TLB_LLM_BASE_URL", "")
+    monkeypatch.setenv("TLB_REFLECTION_BEFORE_SAVE", "false")
+    monkeypatch.setenv("TLB_LIVE_COMMENTARY", "false")
+    monkeypatch.setattr("tlb_agent.core.llm.resolve_conversation_llm", lambda req: None)
+    monkeypatch.setattr(ra, "_get_model_tier", lambda: "full")
+    monkeypatch.setattr(ra, "_memory_prompt_blocks", lambda *args: "")
+    monkeypatch.setattr(ra, "_compose_system_prompt", lambda *args: "rules")
+
+    def workspace(req):
+        req._run_scope_resolved = SimpleNamespace(binding=None)
+        req._run_bound_workspace = None
+        return str(tmp_path), "default", False, ""
+
+    monkeypatch.setattr(ra, "_resolve_run_workspace", workspace)
+
+    async def read_evidence():
+        return "证" * 12_000
+
+    tool = StructuredTool.from_function(coroutine=read_evidence, name="read_evidence", description="test")
+    monkeypatch.setattr(ra, "_build_tools", lambda *args, **kwargs: [tool])
+    monkeypatch.setattr(ra, "_tool_needs_auth", lambda *args: False)
+    summary = AsyncMock()
+    if summary_fails:
+        summary.ainvoke.side_effect = RuntimeError("summary unavailable")
+    else:
+        summary.ainvoke.return_value = AIMessage(content="之前的发现已核对。")
+    sent = []
+
+    class Model:
+        max_tokens = 4_096
+
+        def bind_tools(self, *args, **kwargs):
+            return self
+
+        async def astream(self, messages):
+            sent.append(copy.deepcopy(messages))
+            assert estimate_prompt_tokens(messages, [tool]) <= int(32_768 * ra._SEND_WINDOW_RATIO)
+            assert any(m.content == "当前问题" for m in messages)
+            # Validate complete tool exchanges in every actual model request.
+            ra._message_groups(messages)
+            if len(sent) <= 3:
+                yield AIMessageChunk(content="", tool_call_chunks=[{
+                    "name": "read_evidence", "args": "{}", "id": f"c{len(sent)}", "index": 0,
+                }])
+            else:
+                yield AIMessageChunk(content="核对结果见证据。")
+
+    monkeypatch.setattr(ra, "get_llm", lambda *args, **kwargs:
+                        summary if kwargs.get("purpose") == "background" else Model())
+    old_history = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "旧" * 1_000}
+        for i in range(14)
+    ]
+
+    async def collect():
+        req = ChatRequest(session_id="compression-growth-test", messages=[
+            *old_history, {"role": "user", "content": "当前问题"},
+        ], inference={"context_window_tokens": 32_768})
+        return [json.loads(chunk.removeprefix("data: ").strip()) async for chunk in ra.run_chat(req)]
+
+    events = asyncio.run(collect())
+    assert not [e for e in events if e["type"] == "error"]
+    assert len(sent) == 4
+    assert estimate_prompt_tokens(sent[0], [tool]) < int(32_768 * .70)
+    assert not any("[历史摘要" in str(m.content) for m in sent[0])
+    summary.ainvoke.assert_awaited_once()  # Failure never causes a retry every tool round.
+    compressed = [e for e in events if e["type"] == "history_compressed"]
+    assert len(compressed) == (0 if summary_fails else 1)
+    assert any("[历史摘要" in str(m.content) for m in sent[1]) is not summary_fails
+    assert events[-1]["type"] == "done"

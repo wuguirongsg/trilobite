@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from langchain_core.messages import AIMessage, HumanMessage
 
 from tlb_agent.core import context_probe
@@ -25,6 +27,46 @@ def test_estimate_counts_tool_arguments_and_descriptions():
     assert estimate_prompt_tokens(messages) >= 10_000
     tool = StructuredTool.from_function(lambda: "ok", name="big", description="述" * 10_000)
     assert estimate_prompt_tokens([], [tool]) >= 10_000
+
+
+@pytest.mark.parametrize("kind", ["image_url", "image", "input_image"])
+def test_image_payload_encoding_does_not_inflate_token_estimate(kind):
+    def image(payload):
+        if kind == "image_url":
+            return {"type": kind, "image_url": {"url": "data:image/png;base64," + payload}}
+        if kind == "image":
+            return {"type": kind, "source": {"type": "base64", "media_type": "image/png", "data": payload}}
+        return {"type": kind, "image_url": "data:image/png;base64," + payload}
+
+    short = HumanMessage(content=[{"type": "text", "text": "看看截图"}, image("AAAA")])
+    large = HumanMessage(content=[{"type": "text", "text": "看看截图"}, image("A" * 2_000_000)])
+    assert estimate_prompt_tokens([short]) == estimate_prompt_tokens([large])
+    assert 1_000 < estimate_prompt_tokens([large]) < 10_000
+    second = HumanMessage(content=[image("AAAA"), image("AAAA")])
+    assert estimate_prompt_tokens([second]) > estimate_prompt_tokens([short])
+
+
+def test_image_keys_in_tool_arguments_are_not_excluded_from_budget():
+    message = AIMessage(content="", tool_calls=[{
+        "id": "c1", "name": "write_file", "args": {
+            "type": "image_url", "image_url": "字" * 20_000,
+        },
+    }])
+    assert estimate_prompt_tokens([message]) >= 20_000
+
+
+def test_image_call_estimate_is_replaced_by_provider_usage():
+    tracker = ContextUsageTracker(window_tokens=1_048_576)
+    event = tracker.begin("tool_selection", [HumanMessage(content=[{
+        "type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 2_000_000},
+    }])])
+    assert event["current"]["source"] == "estimate"
+    assert event["current"]["input_tokens"] < 10_000
+    event = tracker.finish("tool_selection", AIMessage(content="ok", usage_metadata={
+        "input_tokens": 1_234, "output_tokens": 20, "total_tokens": 1_254,
+    }))
+    assert event["current"]["source"] == "exact"
+    assert event["current"]["input_tokens"] == 1_234
 
 
 def test_exact_usage_replaces_estimate_and_accumulates_run_total():
