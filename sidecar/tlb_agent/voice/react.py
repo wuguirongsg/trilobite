@@ -534,6 +534,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             response_incomplete = False
             response_barrier = False
             mcp_failed = False
+            navigation_failed = False
             mixed_switch = len(calls) > 1 and any(call["name"] == "switch_project" for call in calls)
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
@@ -542,7 +543,10 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                                          key=call["id"])
                 started = time.monotonic()
                 try:
-                    if response_barrier:
+                    if navigation_failed:
+                        result = {"ok": False, "skipped": True, "error": "replan_after_navigation_failure",
+                                  "message": "页面操作未确认，后续预生成步骤未执行。请根据失败回执说明原因或重新规划。"}
+                    elif response_barrier:
                         result = {"ok": False, "skipped": True, "error": "replan_after_user_response",
                                   "message": "屏障之后的预生成调用未执行，请根据最新的回应或步骤回执重新决定。"}
                     elif mcp_failed:
@@ -579,7 +583,11 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                         result = await operation(**args)
                     elif (call["name"] == "speak_text" and last_navigation is not None
                           and not await _navigation_completed(tools, last_navigation, waited)):
-                        result = {"ok": False, "playback_completed": False, "error": "navigation_not_completed"}
+                        result = {"ok": False, "skipped": True, "playback_completed": False,
+                                  "error": "navigation_not_completed",
+                                  "message": "页面操作未确认，依赖该页面的讲稿未播放。请核对回执；下一轮可说明失败原因或重新操作。"}
+                        navigation_failed = True
+                        last_navigation = None
                     else:
                         # Freeze the workspace before approval; a delayed approval cannot
                         # authorize the same command in a different UI/voice project.

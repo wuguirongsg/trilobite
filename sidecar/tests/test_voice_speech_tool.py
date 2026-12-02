@@ -374,6 +374,41 @@ def test_missing_audio_or_unconfirmed_navigation_stops_without_false_playback(vo
     asyncio.run(exercise())
 
 
+def test_failed_navigation_allows_replanned_failure_explanation(voice, monkeypatch):
+    class RecoveryModel(DemoModel):
+        round = 0
+
+        async def astream(self, messages):
+            self.round += 1
+            if self.round == 1:
+                yield AIMessageChunk(content="", tool_calls=[
+                    {"name": "open_view", "args": {"view": "workspace", "reason": "演示"}, "id": "open"},
+                    {"name": "speak_text", "args": {"text": "这是第一页。", "segment_id": "slide"}, "id": "slide"},
+                    {"name": "open_view", "args": {"view": "gallery", "reason": "预生成"}, "id": "next"},
+                ])
+            elif self.round == 2:
+                results = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
+                assert results["slide"]["error"] == "navigation_not_completed"
+                assert results["next"]["skipped"]
+                yield AIMessageChunk(content="", tool_calls=[
+                    {"name": "speak_text", "args": {"text": "翻页失败，暂时无法开始演讲。", "segment_id": "failure"}, "id": "failure"},
+                ])
+            else:
+                yield AIMessageChunk(content="")
+
+    async def exercise():
+        service, req = voice
+        opened, events, endings, collector = await start_demo(
+            voice, monkeypatch, navigation_status="rejected", model=RecoveryModel())
+        end = await asyncio.wait_for(endings.get(), 2)
+        await routes.playback_ack(ack(req, end["playback_id"]))
+        await asyncio.wait_for(collector, 2)
+        assert opened == ["workspace"]
+        assert [e["text"] for e in events if e["type"] == "sentence"] == ["翻页失败，暂时无法开始演讲。"]
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
 def test_heartbeats_leave_pending_end_event_waiter_intact_and_never_confirm_speech(voice, monkeypatch):
     monkeypatch.setattr(routes, "DIALOGUE_HEARTBEAT_SECONDS", .01)
     async def exercise():

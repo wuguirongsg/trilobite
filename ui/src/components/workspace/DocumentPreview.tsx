@@ -12,6 +12,7 @@ import {
   updateDocumentViewState,
   type DocumentHandle,
 } from "../../lib/documentControl";
+import { createPptxDocumentHandle } from "../../lib/pptxSlideshow";
 import { ExternalFileCard } from "./ExternalFileCard";
 import { PresentationOverlay } from "./PresentationOverlay";
 
@@ -75,18 +76,21 @@ export function DocumentPreview() {
     [relativePath, buffer],
   );
   const handleRef = useRef<DocumentHandle | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const attachHandle = useCallback(
     (instance: unknown) => {
-      handleRef.current = (instance as DocumentHandle | null) ?? null;
-      if (instance && documentId) {
-        registerDocumentHandle({
-          documentId,
-          path: relativePath,
-          handle: instance as DocumentHandle,
-        });
-      } else if (documentId) {
+      const raw = (instance as DocumentHandle | null) ?? null;
+      handleRef.current = raw;
+      if (!documentId) return;
+      if (!raw) {
         unregisterDocumentHandle(documentId);
+        return;
       }
+      const wrapped = /\.pptx$/i.test(relativePath)
+        ? createPptxDocumentHandle(raw, () => hostRef.current)
+        : raw;
+      handleRef.current = wrapped;
+      registerDocumentHandle({ documentId, path: relativePath, handle: wrapped });
     },
     [documentId, relativePath],
   );
@@ -166,7 +170,7 @@ export function DocumentPreview() {
   if (!buffer) return loading;
 
   return (
-    <div className="h-full w-full flex flex-col">
+    <div ref={hostRef} className="h-full w-full flex flex-col">
       {/*
         点击工具条不要冒泡到 window：e-virt-table 在 window 的 mousedown 里判定
         「点到了表格外面」并清空选区（outsideMousedown → clearSelector），
@@ -192,7 +196,15 @@ export function DocumentPreview() {
               type="button"
               title={t("workspace_fs.present_hint")}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-              onClick={() => setPresenting(true)}
+              onClick={() => {
+                // pptx 用自己的渲染器放映（它会接管全屏与翻页键盘）；自建覆盖层
+                // 对 pptx 依赖 applyViewState，永远确认不到页，只会留一块黑屏。
+                if (handleRef.current?.slideshow) {
+                  void handleRef.current.slideshow.start(1);
+                  return;
+                }
+                setPresenting(true);
+              }}
             >
               <Play size={14} aria-hidden="true" />
               {t("workspace_fs.present")}
@@ -244,7 +256,11 @@ export function DocumentPreview() {
             options={{ toolbar: { position: "bottom-right" } }}
             onStateChange={(state) => {
               if (state.error) setFailed(true);
-              if (documentId) updateDocumentViewState(documentId, state);
+              if (!documentId) return;
+              updateDocumentViewState(documentId, {
+                ...state,
+                viewState: handleRef.current?.getViewState?.() ?? state.viewState,
+              });
             }}
           />
         </Suspense>

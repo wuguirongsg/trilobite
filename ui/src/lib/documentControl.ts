@@ -5,30 +5,12 @@
  * 1. 副作用前能校验文档实例与 revision，避免"用户已经翻走了，动作还在按旧页号执行"；
  * 2. 副作用后用 `applyViewState` 的返回值确认「真的到页了」，而不是发完就算成功。
  *
- * 能力结论（2026-11-14 核对本地安装的 3.1.2 包声明，非猜测）：
- *
- * - **翻页：可用**。`ViewerControllerHandle.getViewState/applyViewState` 存在，
- *   `FileViewerViewState` 有 `page/pageCount`，且 `applyViewState` 返回应用后的状态。
- * - **工作表：无公开控制面**。`FileViewerViewState` 只有
- *   page/pageCount/scale/zoom/rotation/scroll/navigation/extra，没有 sheet 字段；
- *   `@file-viewer/renderer-spreadsheet` 只导出渲染函数与表格辅助函数，没有选表命令。
- *   `extra` 是渲染器私有通道，实测渲染器并未写入 sheet 信息。因此 S2 保持 blocked。
- * - **放映：可用，但走应用自建视图**。渲染器没有 `enterSlideshow()` 命令
- *   （`@file-viewer/renderer-pptx` 只导出渲染函数与 `presentationRendererDefinition`，
- *   `presentation.slideshow.start/exit` 只是内置按钮的文案 key）。但放映所需的零件
- *   全在公开契约里：`fitToView({mode:'contain'})` 让一页填满、`applyViewState({page})`
- *   精确到页并返回应用后状态、`toolbar:false` 只隐藏工具栏按钮。
- *   后者已核对实现：`normalizeFileViewerToolbar` 在 `toolbar === false` 时仅把
- *   download/print/exportHtml/zoom/search/theme 归一化为 false，硬阻断只走
- *   `toolbar.permissions`，所以关工具栏不影响 controller API。
- *   因此放映做成应用自己的全屏视图（PresentOverlay），不改渲染器、不碰私有 DOM；
- *   与渲染器原生放映的差别只在过渡动效。
- *
- * 上面的结论若被上游更新推翻，只需改 `DOCUMENT_CAPABILITIES` 并补一条测试，
- * 不要在别处散落判断。
- *
- * 上面的结论若被上游更新推翻，只需改 `DOCUMENT_CAPABILITIES` 并补一条测试，
- * 不要在别处散落判断。
+ * 能力核对（2026-12-02，本地 3.1.2 实现）：
+ * - page/pageCount 是统一接口的可选字段，不能据类型声明推断每个渲染器都支持。
+ * - PPTX 仅注册缩放/滚动 provider；applyViewState({page}) 不会翻页。
+ *   工作区通过 pptxSlideshow.ts 桥接实际渲染器放映，读取页码计数并确认到页。
+ * - 其它分页格式仍使用 applyViewState 的实际返回值确认；表格无公开选表命令。
+ * - 自建 PresentationOverlay 仅作为其它支持分页的演示格式的后备入口。
  */
 
 export interface DocumentCapabilities {
@@ -40,7 +22,7 @@ export interface DocumentCapabilities {
 export const DOCUMENT_CAPABILITIES: DocumentCapabilities = {
   page: true,
   sheet: false,
-  // 放映由应用自建视图提供（见头注释），不是渲染器命令。
+  // PPTX 使用渲染器放映桥；其它格式有自建视图后备入口。
   presentation: true,
 };
 
@@ -72,12 +54,32 @@ export interface ViewerPageAnchor {
   label?: string;
 }
 
+/**
+ * 渲染器自带的放映能力。
+ *
+ * pptx 渲染器只把 `togglePresentation()` / `presentationSlideNumber` 留在闭包里，
+ * `@file-viewer/react` 也没有暴露放映 API；能触达的只有它自带的放映按钮与
+ * 放映期的键盘事件。把它收成一个句柄，让 document.control 走真实放映，
+ * 而不是用自建覆盖层去盲试 applyViewState（对 pptx 永远不确认到页）。
+ */
+export interface DocumentSlideshow {
+  /** 当前文档是否带渲染器放映（pptx 有，其它格式没有）。 */
+  available: () => boolean;
+  isPresenting: () => boolean;
+  /** 进入放映并走到指定页（页号从 1 开始）。返回 false 表示没有可用放映。 */
+  start: (page?: number | null) => Promise<boolean>;
+  next: () => boolean | Promise<boolean>;
+  previous: () => boolean | Promise<boolean>;
+  exit: () => boolean;
+}
+
 export interface DocumentHandle {
   getViewState?: () => { page?: number; pageCount?: number } | null;
   applyViewState?: (state: { page?: number }) => Promise<{ page?: number } | null>;
   subscribe?: (listener: (state: ViewerLikeState) => void) => () => void;
   getDocumentTextChunks?: (options?: unknown) => ViewerTextChunk[];
   collectDocumentAnchors?: () => Promise<ViewerPageAnchor[]>;
+  slideshow?: DocumentSlideshow;
 }
 
 export interface GoToPageResult {
@@ -170,6 +172,11 @@ export function updateDocumentViewState(documentId: string, viewerState: ViewerL
 
 export function getDocumentState(): DocumentState | null {
   return current ? { ...current.state } : null;
+}
+
+/** 当前挂载文档的句柄（含可选的渲染器放映能力）。 */
+export function getDocumentHandle(): DocumentHandle | null {
+  return current?.handle ?? null;
 }
 
 export function resetDocumentControlForTest(): void {

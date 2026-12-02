@@ -9,6 +9,7 @@ import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import {
   DOCUMENT_CAPABILITIES,
+  getDocumentHandle,
   getDocumentState,
   getPresentationState,
   goToPage,
@@ -165,6 +166,28 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         if (page !== null && state.pageCount !== null && page > state.pageCount) {
           return outcome("rejected", "invalid_args", `document has only ${state.pageCount} pages`);
         }
+        // pptx 有渲染器自带放映：它自己接管全屏与翻页键盘，比自建覆盖层可靠
+        // （后者依赖 applyViewState，对 pptx 永远确认不到页）。
+        const slideshow = getDocumentHandle()?.slideshow;
+        if (slideshow?.available()) {
+          const started = await slideshow.start(page);
+          if (started) {
+            const shown = getDocumentHandle()?.getViewState?.();
+            const result = shown?.page ? await attachPageText(
+              { presentation_requested: true, page: shown.page, pageCount: shown.pageCount }, shown.page, includeText,
+            ) : { presentation_requested: true };
+            return outcome(
+              "completed",
+              "ok",
+              page !== null ? `presenting from page ${page}` : "presentation started by the renderer",
+              result,
+            );
+          }
+          return outcome("rejected", "not_ready", "the slideshow did not confirm its target slide");
+        }
+        if (/\.pptx$/i.test(state.path)) {
+          return outcome("rejected", "not_ready", "the PPTX slideshow is still loading");
+        }
         // 放映要渲染新实例再逐页到位，bridge 这一轮等不到结果；
         // 因此回执只声明「请求已送达」，页号由放映视图自己的到页确认负责。
         requestPresentation({ type: "present", page });
@@ -177,12 +200,36 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
       }
 
       if (kind === "exit_present") {
+        const slideshow = getDocumentHandle()?.slideshow;
+        if (slideshow?.isPresenting() && slideshow.exit()) {
+          return outcome("completed", "ok", "presentation closed");
+        }
         requestPresentation({ type: "exit" });
         return outcome("completed", "ok", "presentation exit requested");
       }
 
       if (kind === "next" || kind === "prev") {
         const delta = kind === "next" ? 1 : -1;
+        // 渲染器放映中的翻页由它自己处理（ArrowRight / ArrowLeft）。
+        const slideshow = getDocumentHandle()?.slideshow;
+        if (slideshow?.isPresenting()) {
+          const previousPage = getDocumentHandle()?.getViewState?.()?.page;
+          const advanced = await (kind === "next" ? slideshow.next() : slideshow.previous());
+          if (advanced) {
+            const state = getDocumentHandle()?.getViewState?.();
+            const boundary = previousPage !== undefined && previousPage === state?.page;
+            const result = state?.page ? await attachPageText(
+              { page: state.page, pageCount: state.pageCount, ...(boundary ? { boundary: true } : {}) }, state.page, includeText,
+            ) : undefined;
+            return outcome(
+              "completed",
+              "ok",
+              boundary ? "already at the requested boundary" : kind === "next" ? "advanced to the next slide" : "went back one slide",
+              result,
+            );
+          }
+          return outcome("rejected", "not_ready", "the slideshow did not confirm its target slide");
+        }
         if (getPresentationState().active) {
           requestPresentation({ type: "step", delta });
           return outcome("completed", "ok", "page step requested while presenting");
@@ -211,6 +258,24 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
         if (page === null) {
           return outcome("rejected", "invalid_args", "show_page requires page");
         }
+        if (!Number.isInteger(page) || page < 1 || (state.pageCount !== null && page > state.pageCount)) {
+          return outcome("rejected", "invalid_args", "page is outside the document's slide range");
+        }
+        // pptx 只能靠渲染器放映「看第 N 张」：从首页逐张推进，不依赖
+        // viewState.pageCount（pptx 渲染器根本不上报它）。
+        const slideshow = getDocumentHandle()?.slideshow;
+        if (slideshow?.available() && page >= 1) {
+          const started = await slideshow.start(page);
+          if (started) {
+            const result = await attachPageText(
+              { page, pageCount: state.pageCount ?? undefined },
+              page,
+              includeText,
+            );
+            return outcome("completed", "ok", `presenting page ${page}`, result);
+          }
+          return outcome("rejected", "not_ready", "the slideshow did not confirm its target slide");
+        }
         // 页面语义由渲染器决定：未就绪时让调用方重试；已就绪却没有页数，
         // 说明这个格式不分页（表格只有工作表）。盲试 applyViewState 会静默无效，
         // 而模型会以为翻页成功了。
@@ -221,7 +286,7 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
           return outcome(
             "rejected",
             "unsupported",
-            "this format has no pages (spreadsheets use sheets, which have no public API yet)",
+            "this renderer reports no page count for this file; page navigation is unavailable",
           );
         }
         const moved = await goToPage(page, state.revision);

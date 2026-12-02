@@ -35,6 +35,11 @@ import { currentUiSnapshot, executeAppAction, startAppActionBridge } from "./app
 import type { AppAction } from "./appControl";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore } from "../stores/uiStore";
+import {
+  registerDocumentHandle,
+  resetDocumentControlForTest,
+  type DocumentSlideshow,
+} from "./documentControl";
 
 const apiMock = api as unknown as {
   readWorkspaceFile: ReturnType<typeof vi.fn>;
@@ -58,6 +63,7 @@ function action(overrides: Partial<AppAction> = {}): AppAction {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetDocumentControlForTest();
   useUiStore.setState({
     view: "workspace",
     agentPanelOpen: false,
@@ -204,5 +210,88 @@ describe("executeAppAction", () => {
     expect(outcome.status).toBe("completed");
     expect(useUiStore.getState().view).toBe("settings");
     expect(useFileStore.getState().current?.relativePath).toBe("notes/draft.md");
+  });
+});
+
+function slideshowHandle(overrides: Partial<DocumentSlideshow> = {}) {
+  registerDocumentHandle({
+    documentId: "deck#test",
+    path: "output/deck.pptx",
+    handle: {
+      getViewState: () => ({ page: 1, pageCount: 16 }),
+      slideshow: {
+        available: () => true,
+        isPresenting: () => false,
+        start: async () => true,
+        next: () => true,
+        previous: () => true,
+        exit: () => true,
+        ...overrides,
+      },
+    },
+  });
+}
+
+describe("document.control 的 pptx 渲染器放映", () => {
+  it("does not report an unconfirmed renderer slideshow as completed", async () => {
+    slideshowHandle({ start: async () => false });
+    for (const args of [{ action: "present", page: 2 }, { action: "show_page", page: 2 }]) {
+      expect(await executeAppAction(action({ actionType: "document.control", args })))
+        .toMatchObject({ status: "rejected", code: "not_ready" });
+    }
+  });
+
+  it("present 走渲染器放映并带上起始页", async () => {
+    const start = vi.fn(async () => true);
+    slideshowHandle({ start });
+
+    const outcome = await executeAppAction(
+      action({ actionType: "document.control", args: { action: "present", page: 3 } }),
+    );
+
+    expect(outcome.status).toBe("completed");
+    expect(start).toHaveBeenCalledWith(3);
+    expect(outcome.result?.presentation_requested).toBe(true);
+  });
+
+  it("放映中 next / prev / exit 交给渲染器，而不是自建覆盖层", async () => {
+    const next = vi.fn(() => true);
+    const previous = vi.fn(() => true);
+    const exit = vi.fn(() => true);
+    slideshowHandle({ isPresenting: () => true, next, previous, exit });
+
+    expect(
+      (await executeAppAction(action({ actionType: "document.control", args: { action: "next" } })))
+        .status,
+    ).toBe("completed");
+    expect(
+      (await executeAppAction(action({ actionType: "document.control", args: { action: "prev" } })))
+        .status,
+    ).toBe("completed");
+    expect(
+      (
+        await executeAppAction(
+          action({ actionType: "document.control", args: { action: "exit_present" } }),
+        )
+      ).status,
+    ).toBe("completed");
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(previous).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("show_page 在有渲染器放映时用它到指定页", async () => {
+    const start = vi.fn(async () => true);
+    slideshowHandle({ start });
+
+    const outcome = await executeAppAction(
+      action({
+        actionType: "document.control",
+        args: { action: "show_page", page: 4, include_text: false },
+      }),
+    );
+
+    expect(outcome.status).toBe("completed");
+    expect(start).toHaveBeenCalledWith(4);
   });
 });
