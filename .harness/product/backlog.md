@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-02] [VERIFY→FIX·implemented] 语音 ReAct 打开PPT无进展循环：21:28请求跑40模型轮、21搜索/7失败读取，无打开文件任务。28工具上限只追加导致 app.open_workspace_file 永久缺席；无重复结果检测，外层任务结束又误标操作成功。0.4.138→0.4.139 显式换包腾位、保住回读、相同文件操作/结果3次停止、真实回执状态与原工具卡终态回填。完整语音579/前端7、TypeScript/版本/生产构建通过；真实模型/麦克风/原生组合待重启验收，features不变。见 `docs/testing/2026-12-02-voice-react-progress.md`。
+
 - [2026-12-02] [VERIFY→FIX·implemented] 语音工作区 PPT 无法翻页/演讲：PPTX 3.1.2 未实现通用 page provider，已有补丁误取私有 slideCount 且未穿透 Shadow DOM；导航失败连解释播报也被拦。0.4.137→0.4.138 接入真实放映/页号和文字回执、失败后重新规划；前端46/后端55回归及同一11页PPT浏览器连续翻页通过。真实模型/麦克风/原生/扬声器组合待验，features不变。见 `docs/testing/2026-12-02-voice-pptx-control.md`。
 
 - [2026-12-01] [VERIFY·Bug] 图片会话 token 估算把 data URL/Base64 当普通文本，截图会话估算 886019、供应商实际输入 142117；摘要触发只数可见正文/消息，不计图片及 reasoning，导致红圈与「已压缩」状态不一致，并可能过早裁剪历史。离线重建历史 79306 字符/26 条未触发摘要；四图被估约 738809 tokens。后续 FIX implemented（0.4.136）：图片独立估算、完整 prompt 的70%窗口/输出预留摘要阈值、工具循环检查及失败安全日志；160回归通过，26条原历史估算900015→177524且不再误裁剪。每图4096为通用估算，真实供应商/原生显示待验，features不变。诊断见 `.harness/registry/sessions/2026-12-01-2317.md`，修复证据见 `docs/testing/2026-12-01-image-context-budget.md`。
@@ -895,6 +897,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-02] 有界工具目录必须支持卸载/换包，不能只追加到固定上限；本例常驻11＋files10＋app10超过28，重复加载不会自动腾位。worker succeeded 不等于业务操作成功；需解析内层回执，running与failed也不能默认画成完成。
 
 - [2026-12-02] file-viewer 的统一 page/pageCount 类型不代表每个格式都实现分页；PPTX 3.1.2 的通用 applyViewState 忽略 page。放映桥需穿透 Shadow DOM，按真实计数器和 slide 确认，并在依赖升级后重验。语音异步任务 running/succeeded 与 UI 动作 completed 必须区分。
 
