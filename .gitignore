@@ -63,3 +63,5 @@ target-agent-check/
 .inknote/databases/
 tmp/
 target-cef-build/
+# Generated output artifacts (decks, reports, exports). Never commit.
+/output/
