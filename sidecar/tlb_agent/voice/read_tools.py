@@ -259,6 +259,12 @@ class SwitchProject(Arguments):
 from tlb_agent.presentations.tools import PresentationRequest
 
 DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
+
+#: 文档解析是真读文件（4MB pptx 约需 0.5~2 秒）。沿用 0.4 秒的工具等待窗口会稳定
+#: 返回 running 占位 + result=null，模型拿到空结果就会自己编原因（此前把 4MB pptx
+#: 说成「文件太大，解析器直接拒了」）。这里给文档读取单独放宽到 10 秒。
+DOCUMENT_WAIT_SECONDS = 10.0
+
 GLOBAL_HISTORY_TOOLS = {"search_conversation_history", "read_conversation_history"}
 PROJECT_CONTEXT_TOOLS = {"search_workspace_semantic"}
 LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
@@ -350,7 +356,11 @@ DESCRIPTIONS = {
     "show_voice_result": "按用户要求重新展示已保存文档的固定版本；不重新生成、不朗读、不切换项目或恢复旧任务。ID和revision来自文档检索或历史结果。",
     "speak_text": "主动讲解/演示/朗读，或在较长任务的阶段完成、遇到阻碍、准备耗时操作时说明已核实进展与下一步。整段最多2000字，直接整段传入，由播放器按句预取，不要自己拆成多次调用、也不要因为篇幅长就拒绝；等待实际播完后才返回。页面演示先打开页面并核对completed，再单独调用本工具，playback_completed=true才继续下一页。每次稳定segment_id，重试不换内容；失败或中断先停下，不重播。完整演示可按授权逐页完成，不每页追问；普通聊天仍直接回答，不必调用。",
     "list_projects": "分页查Host注册的所有项目目录摘要，独立于机器人窗口；按名称核对候选，不从当前UI猜委托项目。",
-    "switch_project": "为当前语音会话选择工作项目。先list_projects确认精确project_id，单独调用本工具，不与读写放在同一批。成功后文件、项目检索和shell_exec以该项目为根并遵守已加载规则；可按用户任务直接读写，沿用现有审批。保持到再次切换或关闭语音会话；不切主界面，也不改B/A任务。无可用本地目录时拒绝，失败保留原选择。",
+    "switch_project": "为当前语音会话选择工作项目。先list_projects确认精确project_id，单独调用本工具，不与读写放在同一批。"
+                       "按用户任务选择已登记项目，不要求用户使用固定切换口令，也不额外申请授权。"
+                       "用户指定项目后先切换成功，再按回执中的workspace_root读取目录；失败时不能把旧项目的查询当成目标项目结果。"
+                       "成功后文件、项目检索和shell_exec以该项目为根并遵守已加载规则；可按用户任务直接读写，沿用现有审批。"
+                       "保持到再次切换或关闭语音会话；不切主界面，也不改B/A任务。无可用本地目录时拒绝，失败保留原选择。",
     "b_delegate": "仅用户明确要求交给B/后台执行任务时提交一次独立委托，objective只含必要要求及验收标准，不传完整语音历史。任务要读/改/跑项目里既有的代码或文件时，必须先list_projects确认user所指project_id并在本次调用带上：不带就会被拒，多候选或用户没说清先用一句话问用户。新建绝对路径产物（如指定路径下的新文件）、日常问答、只读查询不需要项目，直接委托、不要为此询问用户。收到B回报需要绑定项目时，先list_projects并带project_id重新委托，不要让用户自己回界面绑定。返回handle和持久回执，accepted不代表任务完成，unknown禁止重派。",
     "b_task_status": "查询语音委托的持久账本、B公开回复和A任务状态/版本，空handle分页列出全部语音委托（跨项目及未绑定）。按next_task_offset/next_reply_offset分页续查同一handle的任务及公开回复原文；续读时传回reply_message_id，防止混合新旧回复。标记truncated表示不完整。不打断B/A；不包含其他既有目标的任务，不将A完成说成B验收完成。",
     "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
@@ -1038,7 +1048,14 @@ class VoiceReadTools:
                                     self.req.turn_revision, call_id, scope, operation, tool_name=name,
                                     scope_sensitive=name in FILE_TOOLS,
                                     fingerprint=fingerprint)
-        result = await self.manager.wait(self.req.session_id, self.req.window_id, job_id)
+        result = await self.manager.wait(self.req.session_id, self.req.window_id, job_id,
+                                         timeout=DOCUMENT_WAIT_SECONDS if name in DOCUMENT_TOOLS else .4)
         if result["status"] in {"queued", "running"}:
             self.referenced.add(job_id)
+            if name in DOCUMENT_TOOLS:
+                # 宁可明说「还没读完」，也不要回 result=null 让模型自己编原因。
+                return {"tool_task_id": job_id, "status": result["status"], "tool_name": name,
+                        "project_id": result.get("project_id"), "result": None,
+                        "result_available": False,
+                        "hint": "document read still running; call query_status with this tool_task_id"}
         return result

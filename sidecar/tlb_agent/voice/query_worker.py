@@ -17,6 +17,7 @@ from contextlib import contextmanager, redirect_stdout
 SKIP = {".git", "node_modules", "target", ".venv", "venv", "dist", "build", "__pycache__"}
 SECRET = {".git", ".aws", ".ssh", ".codex", ".trilobite", ".trilobite-dev", "keychains"}
 PUBLIC_ERRORS = {"path_outside_scope", "protected_path", "not_a_directory", "not_a_regular_single_link_file",
+                 "path_not_found", "permission_denied",
                  "file_too_large", "directory_too_large_narrow_scope", "unknown_file_query",
                  "workspace_unavailable", "invalid_root",
                  "file_queries_unsupported_on_this_platform",
@@ -201,6 +202,12 @@ def main():
         if len(encoded.encode()) > 14000:
             result = {"content": encoded[:3500], "truncated": True}
         print(json.dumps({"ok": True, "data": result}, ensure_ascii=False))
+    except FileNotFoundError:
+        print(json.dumps({"ok": False, "error": "path_not_found"}))
+    except NotADirectoryError:
+        print(json.dumps({"ok": False, "error": "not_a_directory"}))
+    except PermissionError:
+        print(json.dumps({"ok": False, "error": "permission_denied"}))
     except Exception as error:
         code = str(error) if isinstance(error, ValueError) and str(error) in PUBLIC_ERRORS | ERRORS else "query_failed"
         print(json.dumps({"ok": False, "error": code[:100]}))

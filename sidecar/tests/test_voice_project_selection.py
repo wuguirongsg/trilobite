@@ -332,3 +332,53 @@ def test_host_client_encodes_project_id_and_uses_authenticated_get(monkeypatch):
     monkeypatch.setattr(host_client, "_get", lambda path, **kwargs: seen.append((path, kwargs)) or {"projectId": "a/b"})
     assert host_client.get_voice_project_scope("a/b")["projectId"] == "a/b"
     assert seen == [("/voice/projects/a%2Fb/scope", {"timeout": 2})]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker requires POSIX")
+@pytest.mark.parametrize("text", ["在Trilobite项目里", "Trilobite", "打开那个项目的PPT", "in the Trilobite project"])
+def test_registered_project_selection_has_no_extra_phrase_gate_and_reads_selected_output(tmp_path, monkeypatch, text):
+    async def run():
+        service, req, tools, projects, _ = setup(tmp_path, monkeypatch)
+        projects["a"]["title"] = "Trilobite"
+        output = tmp_path / "a" / "output"
+        output.mkdir()
+        (output / "launch.pptx").write_text("deck in selected project")
+        req.messages = [{"role": "user", "content": text}]
+        try:
+            chosen = await tools.invoke("switch_project", {"project_id": "a"}, "select")
+            assert chosen["ok"] and chosen["workspace_root"] == projects["a"]["rootPath"]
+            listing = await completed(tools, "list_dir", {"path": "output"}, "list")
+            payload = json.loads(listing["result"])
+            assert listing["project_id"] == "a" and payload["ok"]
+            assert payload["data"]["path"] == str(output)
+            assert payload["data"]["entries"] == [{"name": "launch.pptx", "kind": "file"}]
+        finally:
+            await service.shutdown()
+    asyncio.run(run())
+
+
+def test_reading_and_project_navigation_skip_extra_review_but_critical_code_keeps_existing_review(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    async def run():
+        service, req, _tools, _projects, _ = setup(tmp_path, monkeypatch)
+        reviewed = []
+        async def mode(*args, **kwargs): return "auto_review"
+        async def decide(name, args, **kwargs):
+            reviewed.append(name)
+            return SimpleNamespace(kind="deny", reason="existing review rejected this action")
+        monkeypatch.setattr(approval, "prepare_run_mode", mode)
+        monkeypatch.setattr(approval, "decide", decide)
+        try:
+            for name in ("switch_project", "list_projects", "list_dir", "search_files", "read_file", "read_pptx",
+                         "get_app_state", "open_workspace_file"):
+                assert await react._authorize(service, req, name, {}, None, "在Trilobite项目里") is None
+            assert reviewed == []
+            for name, args in [("shell_exec", {"command": "rm -rf disposable"}),
+                               ("python_repl", {"code": "import subprocess; subprocess.run(['example'])"})]:
+                result = await react._authorize(service, req, name, args, None, "执行任务")
+                assert result["error"] == "auth_denied"
+            assert reviewed == ["shell_exec", "python_repl"]
+        finally:
+            await service.shutdown()
+    asyncio.run(run())

@@ -57,6 +57,27 @@ def test_real_file_workers_page_read_hash_and_search_names_or_contents(tmp_path,
     asyncio.run(exercise())
 
 
+@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker requires POSIX")
+@pytest.mark.parametrize("name,args,error", [
+    ("list_dir", {"path": "missing"}, "path_not_found"),
+    ("read_file", {"path": "missing.txt"}, "path_not_found"),
+    ("list_dir", {"path": "regular.txt"}, "not_a_directory"),
+])
+def test_real_worker_reports_filesystem_errors_without_generic_failure(tmp_path, monkeypatch, name, args, error):
+    async def run():
+        root, service, tools = setup(tmp_path, monkeypatch)
+        (root / "regular.txt").write_text("text")
+        try:
+            result = await completed(tools, name, args)
+            payload = json.loads(result["result"])
+            assert payload["ok"] is False and payload["error"] == error
+            assert result["project_id"] == "project"
+            assert str(root) not in payload["error"]
+        finally:
+            await service.shutdown()
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("path", ["../outside.txt", ".env", ".aws/credentials", ".git/config", "escape.txt"])
 def test_worker_rejects_escape_secret_and_symlink_paths(tmp_path, path):
     root = tmp_path / "root"
