@@ -9,6 +9,7 @@ from tlb_agent.voice import react
 from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice.tool_context import ARCHIVE_CHARS, ARCHIVE_RECORDS, INDEX_CHARS, RECENT_CHARS, VoiceToolContext
+from tlb_agent.voice.read_tools import VOICE_CORE_TOOLS, VOICE_TOOL_PACKS
 
 QUESTION = "帮我查全项目里所有语音工具的调用点"
 
@@ -83,6 +84,61 @@ def test_many_calls_and_rounds_finish_without_budget_handoff(tmp_path, monkeypat
         assert "b_delegate" not in tools.invoked
         await service.shutdown()
     asyncio.run(run())
+
+
+def test_explicit_pack_replaces_older_tools_at_capacity_and_keeps_context_reader(tmp_path, monkeypatch):
+    async def run():
+        rounds = [[{"name": "load_tool_pack", "args": {"pack": pack}, "id": pack}]
+                  for pack in ("files", "results", "execution", "app")]
+        rounds += [[{"name": "open_workspace_file", "args": {"path": "output/deck.pptx"}, "id": "open"}], "打开了。"]
+        service, req, _, history, tools = setup(tmp_path, monkeypatch, rounds)
+
+        class PackModel(FakeLLM):
+            def bind_tools(self, schemas, **kwargs):
+                self.names = [s["function"]["name"] for s in schemas]
+                assert len(self.names) <= react._MAX_LOADED_TOOLS
+                assert VOICE_CORE_TOOLS <= set(self.names)
+                return self
+
+            async def astream(self, messages):
+                if self.rounds[0] == rounds[-2]:
+                    assert VOICE_TOOL_PACKS["app"][1] <= set(self.names)
+                    assert "read_voice_tool_context" in self.names
+                async for chunk in super().astream(messages):
+                    yield chunk
+
+        async def allow(*args, **kwargs): return None
+        monkeypatch.setattr(react, "_authorize", allow)
+        model = PackModel(list(rounds))
+        assert "".join(await collect(react.react_text(req, service, model, history))) == "打开了。"
+        assert tools.invoked == ["open_workspace_file"]
+        app_receipt = next(json.loads(m.content) for m in model.seen[4]
+                           if isinstance(m, ToolMessage) and m.tool_call_id == "app")
+        assert set(app_receipt["tools"]) == VOICE_TOOL_PACKS["app"][1]
+        assert app_receipt["unloaded_tools"] and not app_receipt.get("skipped_tools")
+        await service.shutdown()
+    asyncio.run(run())
+
+
+def test_repeated_same_file_result_stops_but_changed_results_keep_progressing(tmp_path, monkeypatch):
+    async def run(changing):
+        planned = [[{"name": "load_tool_pack", "args": {"pack": "files"}, "id": "load"}]]
+        planned += [[{"name": "list_dir", "args": {"path": "output"}, "id": f"dir-{i}"}] for i in range(5)]
+        planned += ["完成了。"]
+        service, req, model, history, tools = setup(tmp_path, monkeypatch, planned)
+
+        async def invoke(name, args, identity):
+            tools.invoked.append(name)
+            return {"status": "succeeded", "tool_task_id": identity, "tool_name": name,
+                    "result": json.dumps({"ok": True, "data": {"entries": [identity if changing else "deck.pptx"]},
+                                          "observed_at": identity})}
+        monkeypatch.setattr(tools, "invoke", invoke)
+        text = "".join(await collect(react.react_text(req, service, model, history)))
+        assert len(tools.invoked) == (5 if changing else 3)
+        assert ("完成了。" in text) if changing else ("停止重复执行" in text)
+        await service.shutdown()
+    asyncio.run(run(False))
+    asyncio.run(run(True))
 
 
 def test_invalid_arguments_never_offer_handoff(tmp_path, monkeypatch):

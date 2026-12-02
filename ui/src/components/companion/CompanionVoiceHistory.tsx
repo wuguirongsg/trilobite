@@ -22,6 +22,7 @@ export interface VoiceToolTrace {
   name: string;
   args: string;
   ok: boolean;
+  status?: "running" | "succeeded" | "failed";
   error: string;
   ms: number;
   /** 工具返回的摘要；早期落盘的记录没有这个字段。 */
@@ -67,7 +68,7 @@ function toToolCalls(tools: readonly VoiceToolTrace[]): ToolCall[] {
     name: tool.name,
     input: parseToolArgs(tool.args),
     output: tool.output?.trim() ? tool.output : undefined,
-    status: tool.ok ? "done" : "error",
+    status: tool.status === "running" ? "running" : tool.status === "failed" ? "error" : tool.ok ? "done" : "error",
     durationMs: tool.ms > 0 ? tool.ms : undefined,
   }));
 }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -27,8 +28,9 @@ logger = logging.getLogger(__name__)
 # 临时工具：只在当轮有意义，不跨轮保留，否则下次用户没要求逐步确认也会挂着它。
 _TEMPORARY_TOOLS = frozenset({"wait_for_user_response"})
 # 可见工具上限。工具越多模型越容易选错，schema 也让每轮 prefill 更贵；
-# 超限时如实告知模型哪些没加载，而不是假装全部可用。
+# 显式加载新包时让较早的领域工具让位，并如实返回卸载列表。
 _MAX_LOADED_TOOLS = 28
+_REPEAT_LIMIT = 3
 
 # These are hints for clear requests. The model can discover all other packs.
 _PACK_HINTS = {
@@ -196,22 +198,80 @@ def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
         arguments = json.dumps(call.get("args") or {}, ensure_ascii=False, sort_keys=True)
     except (TypeError, ValueError):
         arguments = "{}"
-    failed = bool(result.get("error")) or result.get("ok") is False
+    status, error = _tool_state(result)
     # 结果正文也留一段：主 Agent 的工具卡展开后能看见「查到了什么」，语音这边
     # 只有参数会让人对着一堆入参猜结果。截断到 400 字符，摘要够用、又不至于
     # 把整篇网页塞进历史文件。
     try:
-        rendered = json.dumps(result, ensure_ascii=False)
+        body = {"result": result["result"]} if result.get("tool_task_id") and "result" in result else {}
+        rendered = json.dumps({"execution_status": status, "error": error, **body, **result}, ensure_ascii=False)
     except (TypeError, ValueError):
         rendered = str(result)
     return {
         "name": str(call.get("name") or "")[:80],
         "args": arguments[:200],
-        "ok": not failed,
-        "error": "" if not failed else str(result.get("error") or "")[:60],
+        "ok": status == "succeeded",
+        "status": status,
+        "error": error[:60],
+        **({"tool_task_id": result["tool_task_id"]} if result.get("tool_task_id") else {}),
         "ms": max(int((time.monotonic() - started) * 1000), 0),
         "output": rendered[:400],
     }
+
+
+def _tool_state(result: dict) -> tuple[str, str]:
+    """A finished query worker does not prove its returned operation succeeded."""
+    status = result.get("status")
+    if result.get("error") or result.get("ok") is False or status in {"failed", "expired", "cancelled", "interrupted"}:
+        return "failed", str(result.get("error") or result.get("error_code") or status or "operation_failed")
+    if status in {"queued", "running"}:
+        return "running", ""
+    payload = result.get("result")
+    if isinstance(payload, str) and result.get("tool_task_id"):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            if result.get("truncated"):
+                return "failed", "result_truncated"
+    if isinstance(payload, dict):
+        receipt = payload.get("receipt") if isinstance(payload.get("receipt"), dict) else {}
+        if receipt.get("status") == "accepted":
+            return "running", ""
+        if payload.get("ok") is False or payload.get("error"):
+            return "failed", str(payload.get("error") or receipt.get("code") or "operation_failed")
+    return "succeeded", ""
+
+
+def _update_task_trace(trace: list[dict], result: dict) -> None:
+    for entry in trace:
+        if entry.get("tool_task_id") == result.get("tool_task_id") and result.get("tool_task_id"):
+            final = tool_trace_entry({"name": entry["name"], "args": {}}, result, time.monotonic())
+            entry.update({k: final[k] for k in ("ok", "status", "error", "output")})
+
+
+def _repeat_signature(call: dict, result: dict, scope_revision: int) -> str | None:
+    status, _ = _tool_state(result)
+    if status == "running" or (call["name"] not in FILE_TOOLS | {"load_tool_pack"} and status != "failed"):
+        return None
+    payload = result.get("result", result)
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            pass
+
+    def stable(value):
+        if isinstance(value, dict):
+            return {k: stable(v) for k, v in value.items()
+                    if k not in {"tool_task_id", "origin_turn_id", "finished_at", "observed_at", "fetched_at"}}
+        if isinstance(value, list):
+            return [stable(v) for v in value]
+        return value
+
+    args = {k: v for k, v in call["args"].items() if k != "reason"}
+    body = json.dumps([call["name"], args, scope_revision, _tool_state(result), stable(payload)],
+                      sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(body.encode()).hexdigest()
 
 
 #: 审批表不覆盖、但语音侧仍必须人工批准的工具。
@@ -307,7 +367,7 @@ async def _authorize(
     return None
 
 
-async def _navigation_completed(tools, result: dict, waited: set[str]) -> bool:
+async def _navigation_completed(tools, result: dict, waited: set[str], trace: list[dict]) -> bool:
     """An async query finishing is not the UI acknowledging a navigation."""
     task_id = result.get("tool_task_id")
     if not task_id:
@@ -317,6 +377,7 @@ async def _navigation_completed(tools, result: dict, waited: set[str]) -> bool:
         await asyncio.shield(job.worker)  # Interruption must not cancel submitted navigation.
     tools.current()
     result = await tools.invoke("query_status", {"tool_task_id": task_id}, "before-speech")
+    _update_task_trace(trace, result)
     waited.add(task_id)
     try:
         return json.loads(result.get("result") or "{}").get("receipt", {}).get("status") == "completed"
@@ -366,13 +427,22 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     user_intent = user_messages[-1] if user_messages else ""
     context = VoiceToolContext(_SCOPED_EVIDENCE)
     context.receipts(await tools.receipts(), "initial")
-    # 工具列表的顺序就是缓存前缀：核心工具在最前，本轮加载的包按首次加载顺序往尾部追加，
-    # 不重排、不插队。以前用 sorted(ARGUMENTS) 生成 schema，一旦新包进来会插到中间，
-    # tool schema 段整体位移，前缀缓存全部作废。
+    # 核心工具固定在最前，领域工具按加载顺序追加；显式请求新包且满额时
+    # 卸载较早的领域工具，不能为了保留缓存前缀让请求的工具永久无法装载。
     loaded_order: list[str] = []
     loaded_seen: set[str] = set()
 
-    def _attach(names) -> list[str]:
+    def _attach(names, *, prioritize=False) -> list[str]:
+        names = sorted(set(names) & ARGUMENTS.keys())
+        if prioritize:
+            protected = set(names) | VOICE_CORE_TOOLS | _TEMPORARY_TOOLS | {"read_voice_tool_context", "presentation"}
+            missing = len(set(names) - loaded_seen)
+            for old in tuple(loaded_order):
+                if len(loaded_order) + missing <= _MAX_LOADED_TOOLS:
+                    break
+                if old not in protected:
+                    loaded_order.remove(old)
+                    loaded_seen.remove(old)
         added = []
         for name in names:
             if name in loaded_seen or name not in ARGUMENTS:
@@ -431,6 +501,16 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     status_notified = False
     last_navigation = None
     speech_requested = False
+    repeated_steps: dict[str, int] = {}
+    pending_calls: dict[str, dict] = {}
+
+    def stalled(call, result):
+        signature = _repeat_signature(call, result, session.scope.revision)
+        if signature is None:
+            return False
+        repeated_steps[signature] = repeated_steps.get(signature, 0) + 1
+        return repeated_steps[signature] >= _REPEAT_LIMIT
+
     for round_index in count():
         tools.current()
         generation_key = f"model-{round_index}"
@@ -438,9 +518,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         generating = None
         tool_messages, has_context_index, context_chars = context.model_messages()
         if has_context_index:
-            _attach(("read_voice_tool_context",))
+            _attach(("read_voice_tool_context",), prioritize=True)
         if tools.presentation_loaded:
-            _attach(("presentation",))
+            _attach(("presentation",), prioritize=True)
         if tuple(loaded_order) != bound_names:
             bound_names = tuple(loaded_order)
             schemas = tool_schemas(names=loaded_order)
@@ -535,6 +615,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             response_barrier = False
             mcp_failed = False
             navigation_failed = False
+            no_progress = False
             mixed_switch = len(calls) > 1 and any(call["name"] == "switch_project" for call in calls)
             for call in calls:
                 tools.current()  # No new calls from a superseded generation.
@@ -543,7 +624,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                                          key=call["id"])
                 started = time.monotonic()
                 try:
-                    if navigation_failed:
+                    if no_progress:
+                        result = {"ok": False, "skipped": True, "error": "no_progress"}
+                    elif navigation_failed:
                         result = {"ok": False, "skipped": True, "error": "replan_after_navigation_failure",
                                   "message": "页面操作未确认，后续预生成步骤未执行。请根据失败回执说明原因或重新规划。"}
                     elif response_barrier:
@@ -566,9 +649,12 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     elif call["name"] == "load_tool_pack":
                         pack = call["args"]["pack"]
                         names = VOICE_TOOL_PACKS[pack][1]
-                        _attach(names)
+                        previous = set(loaded_seen)
+                        _attach(names, prioritize=True)
                         result = {"ok": True, "pack": pack,
                                   "tools": sorted(name for name in names if name in loaded_seen)}
+                        if removed := sorted(previous - loaded_seen):
+                            result["unloaded_tools"] = removed
                         if len(result["tools"]) < len(names):
                             # 超上限的工具确实没进 schema，不能谎称全部可用。
                             result["skipped_tools"] = sorted(name for name in names
@@ -582,7 +668,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                         operation = mcp_tools.list_tools if call["name"] == "list_mcp_tools" else mcp_tools.call
                         result = await operation(**args)
                     elif (call["name"] == "speak_text" and last_navigation is not None
-                          and not await _navigation_completed(tools, last_navigation, waited)):
+                          and not await _navigation_completed(
+                              tools, last_navigation, waited, service.trace_dialogue(req.request_id))):
                         result = {"ok": False, "skipped": True, "playback_completed": False,
                                   "error": "navigation_not_completed",
                                   "message": "页面操作未确认，依赖该页面的讲稿未播放。请核对回执；下一轮可说明失败原因或重新操作。"}
@@ -615,7 +702,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                             else:
                                 result = await tools.invoke(call["name"], call["args"], call["id"])
                             for pack in _AFTER_TOOL_PACKS.get(call["name"], ()):
-                                _attach(VOICE_TOOL_PACKS[pack][1])
+                                _attach(VOICE_TOOL_PACKS[pack][1], prioritize=True)
                 except VoiceError as error:
                     if error.code in {"stale_turn", "session_inactive"}:
                         raise
@@ -623,6 +710,19 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 except Exception:
                     logger.exception("voice tool crashed: %s", call["name"])
                     result = {"ok": False, "error": "query_failed"}
+                if not result.get("skipped"):
+                    if result.get("status") in {"running", "queued"} and result.get("tool_task_id"):
+                        pending_calls[result["tool_task_id"]] = call
+                    if stalled(call, result):
+                        no_progress = True
+                        result = {**result, "ok": False, "error": "no_progress",
+                                  "message": "相同操作反复得到相同结果，任务未推进；本轮停止重复执行。"}
+                    if (_tool_state(result)[0] == "succeeded" and (
+                        call["name"] == "switch_project"
+                        or call["name"] in APP_ACTIONS | {"shell_exec", "shell_exec_global", "python_repl"}
+                        or result.get("playback_completed") is True
+                    )):
+                        repeated_steps.clear()
                 display_result = call["name"] in {"present_markdown", "show_voice_result"} or (
                     call["name"] == "presentation" and call["args"].get("action") in {"show", "link", "whiteboard"})
                 if display_result and result.get("ok"):
@@ -670,13 +770,16 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 # 内部轮询，记进来会让一条链路看起来比实际长一倍。
                 service.trace_dialogue(req.request_id).append(tool_trace_entry(call, result, started))
                 if not result.get("skipped"):
-                    await progress.finish(ok=not result.get("error") and result.get("ok") is not False,
-                                          waiting=result.get("status") in {"running", "queued"})
+                    state, _ = _tool_state(result)
+                    await progress.finish(ok=state == "succeeded", waiting=state == "running")
                 batch_results.append(result)
                 if call["name"] == "switch_project" and result.get("ok") is True:
                     messages[0] = SystemMessage(content=system + "\n\n" + session.project_context)
                     context.clear_project()
             context.append(calls, batch_results)
+            if no_progress:
+                yield SpeechFragment("同一步骤反复返回相同结果，任务没有推进，我先停止重复执行。")
+                return
             if speech_incomplete:
                 if response_incomplete:
                     return  # The user may still be speaking; no extra TTS/model step.
@@ -693,9 +796,24 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 await asyncio.wait([job.worker for job in pending])
                 tools.current()
                 values = [await tools.invoke("query_status", {"tool_task_id": job.task_id}, f"completed-{job.task_id}") for job in pending]
-                await progress.finish(ok=all(value.get("status") == "succeeded" for value in values))
+                trace = service.trace_dialogue(req.request_id)
+                for value in values:
+                    original = pending_calls.pop(value.get("tool_task_id"), None)
+                    if original and stalled(original, value):
+                        no_progress = True
+                        value.update(ok=False, error="no_progress",
+                                     message="相同操作反复得到相同结果，任务未推进；本轮停止重复执行。")
+                    if original and original["name"] in APP_ACTIONS and _tool_state(value)[0] == "succeeded":
+                        repeated_steps.clear()
+                    _update_task_trace(trace, value)
+                states = [_tool_state(value)[0] for value in values]
+                await progress.finish(ok=all(state == "succeeded" for state in states),
+                                      waiting=any(state == "running" for state in states))
                 waited.update(job.task_id for job in pending)
                 context.receipts(values, str(round_index))
+                if no_progress:
+                    yield SpeechFragment("同一步骤反复返回相同结果，任务没有推进，我先停止重复执行。")
+                    return
             continue
         if public_buffer and not muted:
             yield SpeechFragment(public_buffer)

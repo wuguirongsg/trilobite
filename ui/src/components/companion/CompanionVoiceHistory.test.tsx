@@ -53,6 +53,19 @@ afterEach(() => {
 });
 
 describe("CompanionVoiceHistory", () => {
+  it("preserves pending and failed operation states from async tool traces", async () => {
+    voiceFetchMock.mockImplementation(async (_connection: unknown, path: string) => ({ json: async () => path === "/thread/list"
+      ? { threads: [{ thread_id: "thread", started_at: BASE, turns: 1, preview: "异步工具状态" }] }
+      : { turns: [{ role: "assistant", content: "尚未打开", created_at: BASE, tools: [
+        { name: "open_workspace_file", args: "{}", ok: false, status: "running", error: "", ms: 400 },
+        { name: "document_control", args: "{}", ok: false, status: "failed", error: "unsupported", ms: 10 },
+      ] }] } }));
+    const container = renderHistory(); await settle();
+    await act(async () => { rowButton(container, "异步工具状态")!.click(); }); await settle();
+    expect([...container.querySelectorAll("[data-tool-status]")].map((el) => el.getAttribute("data-tool-status")))
+      .toEqual(["running", "error"]);
+  });
+
   it("pins a result card to its saved revision and offers a per-thread result list", async () => {
     const result = { result_id: "a".repeat(32), revision: 2, kind: "markdown", title: "已保存的比较报告",
       summary: "完整正文", status: "saved", turn_id: "turn:assistant", thread_id: "thread", created_at: BASE };

@@ -10,6 +10,7 @@ from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.react import react_text as fragments
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice import read_tools
+from tlb_agent.voice import react
 
 
 async def react_text(*args, **kwargs):
@@ -261,6 +262,43 @@ def test_plain_public_speech_streams_before_model_completion(tmp_path):
         assert "想聊" in "".join([t async for t in stream])
         await service.shutdown()
     asyncio.run(exercise())
+
+
+def test_slow_repeated_file_results_stop_and_update_original_trace(tmp_path, monkeypatch):
+    async def exercise():
+        service, req = setup(tmp_path)
+        monkeypatch.setattr(read_tools, "resolve_scope", lambda: ("project", (str(tmp_path),)))
+        invoked = []
+        async def worker(*args, **kwargs):
+            invoked.append(1)
+            await asyncio.sleep(.45)
+            return '{"ok": true, "data": {"entries": ["deck.pptx"]}}'
+        monkeypatch.setattr(read_tools, "run_worker", worker)
+        async def planner(history):
+            yield call("list_dir", {"path": "output"}, f"dir-{len(invoked)}")
+        spoken = "".join([text async for text in react_text(req, service, Model(planner), messages("列目录 output"))])
+        assert "停止重复执行" in spoken and len(invoked) == 3
+        trace = service.trace_dialogue(req.request_id)
+        assert [item["status"] for item in trace] == ["succeeded", "succeeded", "failed"]
+        assert all("deck.pptx" in item["output"] for item in trace)
+        assert trace[-1]["error"] == "no_progress"
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("result,status,error", [
+    ({"status": "running", "tool_task_id": "job"}, "running", ""),
+    ({"status": "failed", "error_code": "file_too_large"}, "failed", "file_too_large"),
+    ({"status": "succeeded", "result": '{"ok":false,"error":"read_failed"}'}, "failed", "read_failed"),
+    ({"status": "succeeded", "result": '{"ok":false,"receipt":{"status":"rejected","code":"unsupported"}}'}, "failed", "unsupported"),
+    ({"status": "succeeded", "result": '{"ok":false,"receipt":{"status":"accepted"}}'}, "running", ""),
+    ({"status": "succeeded", "result": '{"ok":true,"data":{"pages":11}}'}, "succeeded", ""),
+])
+def test_tool_trace_uses_operation_outcome_instead_of_worker_completion(result, status, error):
+    result.setdefault("tool_task_id", "job")
+    trace = react.tool_trace_entry({"name": "document_control", "args": {}}, result, 0)
+    assert trace["status"] == status and trace["ok"] == (status == "succeeded")
+    assert trace["error"] == error
 
 
 def test_search_then_page_failure_browser_render_and_json_evidence_reach_spoken_answer(tmp_path, monkeypatch):
