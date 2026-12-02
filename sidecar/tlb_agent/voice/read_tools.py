@@ -14,7 +14,7 @@ import os
 import sqlite3
 from pathlib import Path
 import sys
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -121,13 +121,16 @@ class NoArguments(Arguments):
 
 
 class OpenView(Arguments):
-    view: Literal["workspace", "gallery", "projects", "agent", "git", "settings"]
+    view: Literal["workspace", "gallery", "projects", "agent", "git", "settings", "inbox"]
     reason: str = Field(default="", max_length=200)
 
 
 class OpenSettings(Arguments):
-    tab: Literal["llm", "runtime", "vault", "git", "search", "knowledge", "science", "solvers",
-                 "skills", "memory", "tools", "appearance", "trash", "about"]
+    """栏目必须与 SettingsPage 的 TABS 一致，由 settingsTabContract 测试交叉校验。"""
+
+    tab: Literal["llm", "voice", "schedule", "runtime", "git", "search", "knowledge", "science",
+                 "solvers", "skills", "memory", "events", "archived", "tools", "mcp",
+                 "appearance", "about"]
     reason: str = Field(default="", max_length=200)
 
 
@@ -148,6 +151,35 @@ class AgentControl(Arguments):
 class AgentSubmit(Arguments):
     text: str = Field(min_length=1, max_length=32000)
     conversation_id: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="", max_length=200)
+
+
+class OpenTarget(Arguments):
+    """一次说清「哪个页面 + 哪个项目的哪个标签 + 哪个 Gallery 分区」。"""
+
+    view: Literal["workspace", "gallery", "projects", "agent", "git", "settings", "inbox"]
+    project_id: str = Field(default="", max_length=64)
+    project_tab: Literal["overview", "requirements", "tasks", "materials",
+                         "whiteboards", "dev_log"] | None = None
+    gallery_section: Literal["resources", "knowledge", "databases"] | None = None
+    reason: str = Field(default="", max_length=200)
+
+
+class DocumentControl(Arguments):
+    action: Literal["show_page", "present", "exit_present", "next", "prev"] = "show_page"
+    page: int | None = Field(default=None, ge=1, le=100000)
+    include_text: bool = True
+    reason: str = Field(default="", max_length=200)
+
+
+class SettingsControl(Arguments):
+    """读取、暂存、提交、丢弃。activate 不在语音开放：它会重启 sidecar。"""
+
+    action: Literal["read", "stage", "commit", "discard"] = "read"
+    section: Literal["appearance", "llm_profile"] = "appearance"
+    changes: dict[str, Any] | None = None
+    draft_id: str = Field(default="", max_length=64)
+    draft_revision: int | None = Field(default=None, ge=0)
     reason: str = Field(default="", max_length=200)
 
 
@@ -254,7 +286,8 @@ VOICE_TOOL_PACKS = {
     "files": ("项目选择、目录、文件与文档；跨项目先核对项目再单独切换",
               {"list_projects", "switch_project", "list_dir", "read_file", "search_files",
                "search_workspace_semantic"} | DOCUMENT_TOOLS),
-    "app": ("应用感知、页面/文件/设置导航，以及切换 Agent 会话、向会话提交消息；"
+    "app": ("应用感知、页面/项目/设置导航、文档翻页放映与设置读写，以及切换 Agent 会话、"
+            "向会话提交消息；改主界面工作区项目用 open_target（switch_project 只切本会话文件根）；"
             "unknown只查询，accepted只表示入队，提交后不等回复",
             APP_READS | APP_ACTIONS),
     "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
@@ -295,7 +328,9 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "query_status": QueryReference, "cancel_query": QueryReference,
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
              "get_app_config": NoArguments, "get_app_state": NoArguments, "calculator": Calculation,
-             "open_view": OpenView, "open_workspace_file": OpenWorkspaceFile, "open_settings_tab": OpenSettings,
+             "open_view": OpenView, "open_target": OpenTarget,
+             "open_workspace_file": OpenWorkspaceFile, "open_settings_tab": OpenSettings,
+             "document_control": DocumentControl, "settings_control": SettingsControl,
              "agent_control": AgentControl, "agent_submit": AgentSubmit,
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
@@ -355,6 +390,15 @@ DESCRIPTIONS = {
     "get_app_config": "读取Host核对的当前应用脱敏配置，包含当前projectId/workspacePath。仅表示当前应用项目，不是B目标或项目任务进度。",
     "get_app_state": "读取当前应用脱敏状态：页面/文件/设置/未保存提示及ui.workspaceProjectId（工作区实际选中项目）。不要求绑定项目；不是读屏或文件正文。",
     "open_view": "仅当用户明确要求时打开指定应用页面。必须按Host真实回执反馈，accepted仅入队，completed才完成；不修改业务数据。",
+    "open_target": "切主界面停在指定位置：view 必填，可再给 project_id（切到哪个项目）、project_tab（项目的哪个标签）、gallery_section（Gallery 的哪个分区）。"
+                   "带 project_id 会同时切工作区文件树与项目页，所以这是**唯一能改变主界面工作区当前项目**的工具；当前文件有未保存修改时会被拒，先请用户保存或放弃。"
+                   "switch_project 只切本语音会话自己的文件根，不会改变界面。回执里的 stoppedAt 才是切换后的真实位置，按它核对，不要把 accepted 说成已到。",
+    "document_control": "控制当前打开文档的翻页与放映：show_page（需 page，从1开始）、present / exit_present（进/退放映）、next / prev。"
+                        "show_page/next/prev 默认带回该页文本，可直接接着讲；pageTextUnavailable 表示该格式没有页级文本，不代表这页是空的。"
+                        "只对分页文档有效，表格没有页概念。应用内翻页放映一律用它，不要用截屏点击或按键模拟。",
+    "settings_control": "读、暂存、提交或丢弃设置：read 读当前值与版本、stage 写草稿但不生效、commit 按 draft_id 提交才真正保存、discard 丢弃草稿。"
+                        "section 只支持 appearance（theme/locale）与 llm_profile（model 等，commit 只保存不激活）。"
+                        "全局激活与重启会中断当前这一轮，留给用户在设置页完成；保存后要说明「已保存」，不要说成「已生效」。",
     "agent_control": "切换 Agent 页当前会话（只支持 action=select_conversation）。conversation_id 必须来自界面或既有结果，不能猜；会话内容另用 read 类工具读。",
     "agent_submit": "把一句话提交给 Agent 页的某个会话（省略 conversation_id 即当前会话）。回执 started 是已开始生成、queued 是该会话正忙已排队，两者都只代表已受理、不代表有回复；提交后不要等待或轮询回复，让用户在界面看结果。",
     "open_workspace_file": "按用户明确要求打开实际选中工作区项目的相对路径文件，可指定line。不能传绝对路径/越界路径；未保存内容沿用应用保护。不读取文件正文。",

@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
+from tlb_agent.core.llm_retry import astream_with_retry, is_retryable_error
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
 from . import affect, persona
@@ -35,6 +36,9 @@ LOCAL_TTS_SAMPLE_RATE = 24000
 LOCAL_TTS_LANGUAGES = frozenset({"zh", "en"})
 # 这些错误只影响当前段，不该把整条语音回答打断。
 SKIPPABLE_TTS_ERRORS = frozenset({"speech_language_mismatch", "local_engine_unavailable"})
+# 还没吐出任何音频时值得再合成一次的瞬时故障（REQ-311）：一段语音重发不会重复
+# 已播内容，代价只是一次请求；比整条回答静音或整轮中断划算得多。
+RETRYABLE_TTS_ERRORS = frozenset({"timeout", "rate_limited", "provider_protocol_error"})
 
 # 本地音色只覆盖中英。speech_lang.detect_speech_language 服务于豆包音色校验，
 # 短句宁可放行；这里漏拦的代价是 Kokoro 拿中文音素硬读外文，所以按「出现了
@@ -388,12 +392,19 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             for index, sentence in enumerate(pending):
                 await enqueue(sentence, kind, playback_id if index == len(pending) - 1 else None, tone)
         async def plain_text():
-            stream = llm.astream(messages)
-            try:
-                async for chunk in stream:
-                    yield SpeechFragment(public_text(chunk.content))
-            finally:
-                await stream.aclose()
+            # 一次瞬时断连不该让整轮语音作废（REQ-311）：未产出任何 chunk 时由
+            # astream_with_retry 退避重发，已产出后失败仍上抛——重放同一段话
+            # 会让用户听到两遍开头。
+            retried = False
+            async for kind, payload in astream_with_retry(llm, messages):
+                if kind == "retry":
+                    retried = True
+                    await progress.begin(tool="model_retry", status="waiting", key="model_retry")
+                    continue
+                if retried:
+                    retried = False
+                    await progress.finish(ok=True)
+                yield SpeechFragment(public_text(payload.content))
 
         async def notice_text():
             yield SpeechFragment(notification_text)
@@ -499,7 +510,9 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                                                   "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
                             break
                         except VoiceError as error:
-                            if error.code != "timeout" or has_audio or attempt:
+                            # 未产出音频前的瞬时限流/连接/超时都再合成一次（REQ-311）；
+                            # 这一句已经播出过声音就不重来，否则同一句会重复开头。
+                            if error.code not in RETRYABLE_TTS_ERRORS or has_audio or attempt:
                                 raise
                             logger.info("Voice TTS retry before audio segment=%s", segment,
                                         extra={"run_id": req.request_id, "event": "voice.dialogue"})
@@ -606,16 +619,26 @@ async def encoded_reply(req: DialogueRequest, service, *, notification_text: str
         logger.warning("Voice reply failed last_event=%s error_type=%s code=%s elapsed_ms=%s",
                        last_event, type(error).__name__, error.code if isinstance(error, VoiceError) else None,
                        int((time.monotonic() - started) * 1000), extra=context)
+        recoverable = False
         if isinstance(error, VoiceError):
             message = error.message
+            recoverable = error.recoverable
         elif isinstance(error, LLMConfigError):
+            # 凭据/模型名/端点写错：重发只会把同一个错误拖得更长，必须指向配置。
             message = str(error)
         elif isinstance(error, TimeoutError):
-            message = "语音回答超时，请重新提问"
+            message = "这次没等到回答，超时了。你再说一次就行"
+            recoverable = True
+        elif is_retryable_error(error):
+            # 自动重试已经跑过还是不通用：这是模型服务的连接问题，不是用户把
+            # 配置写错了——把它们混成一句「请检查模型配置」会让人去查根本没坏的
+            # 地方（REQ-311）。语气要指向下一步动作：再说一次就好。
+            message = "模型服务暂时连不上，这句没说完。你再说一次，或者稍等一下再问"
+            recoverable = True
         else:
             message = "语音回答失败，请检查模型配置和网络后重试"
         yield json.dumps({"type": "error", "request_id": req.request_id, "message": message,
-                          "recoverable": isinstance(error, VoiceError) and error.recoverable} | identity, ensure_ascii=False) + "\n"
+                          "recoverable": recoverable} | identity, ensure_ascii=False) + "\n"
     finally:
         with contextlib.suppress(Exception):
             await stream.aclose()

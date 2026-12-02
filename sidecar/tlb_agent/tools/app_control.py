@@ -227,5 +227,12 @@ def open_workspace_file(path: str, reason: str = "", line: int | None = None) ->
 
 @tool
 def open_settings_tab(tab: str, reason: str = "") -> str:
-    """打开设置页并切换到指定栏目，例如 tools、llm、runtime、appearance。"""
+    """打开设置页并切换到指定栏目。tab 必须是下列精确 id 之一：
+
+    llm / voice / schedule / runtime / git / search / knowledge / science /
+    solvers / skills / memory / events / archived / tools / mcp / appearance / about
+
+    「事件」是 events（事件明细列表），与 memory（常驻记忆条目）是两个栏目，
+    不要用近似项代替；「回收站/已归档」是 archived。
+    """
     return _submit("settings.open_tab", {"tab": tab}, reason)

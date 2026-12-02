@@ -572,3 +572,101 @@ def test_user_attachment_is_injected_once_for_the_current_turn(service, monkeypa
     # 用户原话一字不改地留在最后一条：附件不该把提问本身改写掉。
     assert turn[-1].type == "human"
     assert turn[-1].content == "预算多少"
+
+
+# ---- 模型流瞬时断连的重试（REQ-311）-----------------------------------------
+# 现场证据：voice 日志里的失败都是 APIConnectionError，一次网络抖动就让整轮
+# 语音作废，并被笼统说成「请检查模型配置」。这三个用例钉住重试边界与文案。
+
+
+class _Transient(Exception):
+    """名字命中 llm_retry 的瞬时类名白名单（APIConnectionError 的实际类名）。"""
+
+
+_Transient.__name__ = "APIConnectionError"
+
+
+def test_transient_model_failure_is_retried_before_any_chunk(service, monkeypatch):
+    attempts = []
+
+    async def astream(_messages):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise _Transient("connection reset by peer")
+        yield SimpleNamespace(content="我回来了。")
+
+    async def audio(_key, _config, _text, **_kwargs):
+        yield b"\x01\x00"
+
+    monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+    monkeypatch.setattr(module, "synthesize_stream", audio)
+
+    async def exercise():
+        async with asyncio.timeout(20):
+            events = [json.loads(event) async for event in module.encoded_reply(request(), service)]
+        await service.shutdown()
+        return events
+
+    events = asyncio.run(exercise())
+    assert len(attempts) == 2, "一次瞬时断连应当自动重发"
+    assert not [event for event in events if event["type"] == "error"]
+    assert events[-1]["type"] == "done"
+    # 重试必须看得见：静默退避和「卡死」在用户侧无法区分。
+    retries = [event for event in events if event["type"] == "tool_progress"
+               and event.get("tool") == "model_retry"]
+    assert retries, "重试没有进进度事件，用户只会看到画面不动"
+    assert "重试" in retries[0]["label"]
+
+
+def test_transient_failure_after_audio_chunk_is_reported_not_replayed(service, monkeypatch):
+    attempts = []
+
+    async def astream(_messages):
+        attempts.append(1)
+        yield SimpleNamespace(content="第一段。")
+        raise _Transient("stream interrupted")
+
+    async def audio(_key, _config, _text, **_kwargs):
+        yield b"\x01\x00"
+
+    monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+    monkeypatch.setattr(module, "synthesize_stream", audio)
+
+    async def exercise():
+        async with asyncio.timeout(20):
+            events = [json.loads(event) async for event in module.encoded_reply(request(), service)]
+        await service.shutdown()
+        return events
+
+    events = asyncio.run(exercise())
+    # 已经吐出过内容就不重放：重读一遍开头比失败更糟。
+    assert len(attempts) == 1
+    error = events[-1]
+    assert error["type"] == "error"
+    assert error["recoverable"] is True, "网络问题不该让整个语音会话停止"
+    assert "模型服务暂时连不上" in error["message"]
+    assert "配置" not in error["message"], "网络抖动不该被说成用户把配置写错了"
+
+
+def test_deterministic_model_error_still_points_at_configuration(service, monkeypatch):
+    class AuthenticationError(Exception):
+        status_code = 401
+
+    async def astream(_messages):
+        raise AuthenticationError("invalid api key")
+        yield SimpleNamespace(content="")  # pragma: no cover - 只是让它成为异步生成器
+
+    monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+
+    async def exercise():
+        async with asyncio.timeout(20):
+            events = [json.loads(event) async for event in module.encoded_reply(request(), service)]
+        await service.shutdown()
+        return events
+
+    events = asyncio.run(exercise())
+    error = events[-1]
+    assert error["type"] == "error"
+    # 凭据/模型名写错时重发无意义：必须直指配置，且不假装可恢复。
+    assert error["recoverable"] is False
+    assert "配置" in error["message"]

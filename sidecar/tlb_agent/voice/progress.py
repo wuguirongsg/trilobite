@@ -29,6 +29,9 @@ STAGES = {
     "web_search": ("检索资料", "Searching"),
     "present_markdown": ("保存完整讲解", "Saving explanation"),
     "show_voice_result": ("打开结果面板", "Opening result"),
+    # 模型流的一次瞬时断连正在退避重发（REQ-311）。它不是工具步骤，但必须可见：
+    # 静默等三秒和「卡死」在用户侧无法区分。
+    "model_retry": ("网络抖动，正在重试", "Retrying after a network glitch"),
 }
 PRESENTATION_STAGES = {
     "describe": ("读取展示规范", "Reading guidance"),

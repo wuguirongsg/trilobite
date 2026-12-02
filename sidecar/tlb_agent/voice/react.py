@@ -20,6 +20,7 @@ from .mcp_tools import MCP_TOOLS, VoiceMcpTools
 from .progress import VoiceProgress
 from .tool_context import VoiceToolContext
 from tlb_agent.core.context_usage import cache_usage_metadata, usage_metadata
+from tlb_agent.core.llm_retry import astream_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -407,17 +408,23 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 "对查询请求请明确说明工具不可用，不得编造结果。"
             )
         )
-        stream = llm.astream(messages)
-        try:
-            async for chunk in stream:
-                tools.current()
-                public = public_text(chunk.content)
-                if public and on_first_token is not None:
-                    on_first_token()
-                    on_first_token = None
-                yield SpeechFragment(public)
-        finally:
-            await stream.aclose()
+        # 瞬时断连在未产出任何 chunk 时重发（REQ-311）：这一条只聊天，没有工具
+        # 副作用，重发是安全的；已经吐出过文字就不再重来，免得同一句读两遍。
+        retried = False
+        async for kind, payload in astream_with_retry(llm, messages):
+            if kind == "retry":
+                retried = True
+                await progress.begin(tool="model_retry", status="waiting", key="model_retry")
+                continue
+            if retried:
+                retried = False
+                await progress.finish(ok=True)
+            tools.current()
+            public = public_text(payload.content)
+            if public and on_first_token is not None:
+                on_first_token()
+                on_first_token = None
+            yield SpeechFragment(public)
         return
 
     waited: set[str] = set()
@@ -444,9 +451,19 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         emitted = False
         call_started = time.monotonic()
         first_token_ms = None
-        stream = bound.astream(messages + tool_messages)
+        retried = False
         try:
-            async for chunk in stream:
+            async for kind, payload in astream_with_retry(bound, messages + tool_messages):
+                if kind == "retry":
+                    # 工具轮同样只在「一个 chunk 都没吐出」时重发：已经开始的
+                    # 工具调用不能重放，那会重复执行副作用（REQ-311）。
+                    retried = True
+                    await progress.begin(tool="model_retry", status="waiting", key=generation_key)
+                    continue
+                if retried:
+                    retried = False
+                    await progress.finish(ok=True)
+                chunk = payload
                 tools.current()
                 if not isinstance(chunk, AIMessageChunk):
                     raise VoiceError("invalid_model_stream", "模型没有返回可识别的语音流", 502)
@@ -487,7 +504,6 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     emitted = True
                     public_buffer = ""
         finally:
-            await stream.aclose()
             input_tokens, output_tokens, _ = usage_metadata(aggregate)
             cache_read, cache_write = cache_usage_metadata(aggregate)
             logger.info("Voice model round=%s tools=%s tool_context_chars=%s first_token_ms=%s elapsed_ms=%s "

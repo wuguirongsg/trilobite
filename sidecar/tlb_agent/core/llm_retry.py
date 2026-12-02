@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import random
 import re
 from dataclasses import dataclass
@@ -248,8 +249,9 @@ async def astream_with_retry(
     while True:
         attempt += 1
         emitted = False
+        stream = llm.astream(messages)
         try:
-            async for chunk in llm.astream(messages):
+            async for chunk in stream:
                 emitted = True
                 yield ("chunk", chunk)
             return
@@ -271,6 +273,14 @@ async def astream_with_retry(
             )
             if delay > 0:
                 await wait(delay)
+        finally:
+            # 调用方随时可能关掉这个生成器（用户打断、进程退出）。上游流必须
+            # 跟着关，否则那条 HTTP 连接会挂到超时——重试封装对外仍是「一个
+            # 可关闭的流」，不能因为多包了一层就把释放责任留给 GC。
+            closer = getattr(stream, "aclose", None)
+            if closer is not None:
+                with contextlib.suppress(Exception):
+                    await closer()
 
 
 async def ainvoke_with_retry(

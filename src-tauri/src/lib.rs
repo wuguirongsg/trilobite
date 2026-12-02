@@ -39,8 +39,6 @@ use tauri::{
     webview::NewWindowResponse,
     Emitter, Manager, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-
 fn guard_browser_ipc(
     handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -1112,16 +1110,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
-        .register_uri_scheme_protocol(browser_workspace::DEMO_SCHEME, |_, request| browser_workspace::demo_response(request))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        show_quick_capture(app);
-                    }
-                })
-                .build(),
-        );
+        .register_uri_scheme_protocol(browser_workspace::DEMO_SCHEME, |_, request| browser_workspace::demo_response(request));
     if let Some(config) = ui_serving.clone() {
         builder = builder.register_uri_scheme_protocol(ui_serving::UI_SCHEME, move |_ctx, request| {
             config.handle_request(request)
@@ -1226,8 +1215,6 @@ pub fn run() {
 
             // ── 系统托盘 ────────────────────────────────────────────
             if !is_candidate {
-                let capture_item =
-                    MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
                 let companion_item =
                     MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
                 let open_item =
@@ -1236,14 +1223,13 @@ pub fn run() {
                 let quit_item =
                     MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
                 let tray_menu =
-                    Menu::with_items(app, &[&capture_item, &companion_item, &open_item, &sep, &quit_item])?;
+                    Menu::with_items(app, &[&companion_item, &open_item, &sep, &quit_item])?;
 
                 let _tray = TrayIconBuilder::new()
                     .icon(app.default_window_icon().unwrap().clone())
                     .menu(&tray_menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {
-                        "quick-capture" => show_quick_capture(app),
                         "open-companion" => show_companion_control(app),
                         "open-main" => {
                             if let Some(w) = app.get_webview_window("main") {
@@ -1282,15 +1268,6 @@ pub fn run() {
                         }
                     }
                 });
-            }
-
-            // ── 全局快捷键 Cmd/Ctrl+Shift+Space ─────────────────────
-            #[cfg(target_os = "macos")]
-            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
-            #[cfg(not(target_os = "macos"))]
-            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            if !is_candidate {
-                app.global_shortcut().register(shortcut)?;
             }
 
             // ── Python sidecar ──────────────────────────────────────

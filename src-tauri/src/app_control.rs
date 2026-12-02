@@ -1469,10 +1469,14 @@ fn validate_settings_activate(args: &Map<String, Value>) -> Result<(), &'static 
 
 fn validate_settings_tab(args: &Map<String, Value>) -> Result<(), &'static str> {
     validate_exact_keys(args, &["tab"])?;
+    // 必须与 ui/src/components/SettingsPage.tsx 的 TABS 完全一致：
+    // 名单里多一项会切到不存在的栏目（空白页），少一项则真实栏目切不过去。
+    // 由 ui/src/lib/settingsTabContract.test.ts 交叉校验，不要在别处另存副本。
     let allowed = [
         "llm",
+        "voice",
+        "schedule",
         "runtime",
-        "vault",
         "git",
         "search",
         "knowledge",
@@ -1480,9 +1484,11 @@ fn validate_settings_tab(args: &Map<String, Value>) -> Result<(), &'static str> 
         "solvers",
         "skills",
         "memory",
+        "events",
+        "archived",
         "tools",
+        "mcp",
         "appearance",
-        "trash",
         "about",
     ];
     match args.get("tab").and_then(Value::as_str) {

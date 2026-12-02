@@ -336,3 +336,30 @@ def test_explicit_cancel_uses_existing_query_receipt_and_does_not_start_replacem
         assert len(service.tool_tasks.sessions["session"].jobs) == 1
         await service.shutdown()
     asyncio.run(exercise())
+
+
+
+def test_transient_failure_before_first_chunk_is_retried(tmp_path):
+    """工具轮也要能扛住一次瞬时断连（REQ-311）：未产出任何 chunk 时重发，
+    已经开始的工具调用则不重放。"""
+    async def exercise():
+        service, req = setup(tmp_path)
+        attempts = []
+
+        class Transient(Exception):
+            """类名命中 llm_retry 的瞬时白名单（现场是真 APIConnectionError）。"""
+
+        Transient.__name__ = "APIConnectionError"
+
+        async def planner(history):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise Transient("connection reset by peer")
+            yield AIMessageChunk(content="现在十点。")
+
+        spoken = "".join([text async for text in react_text(req, service, Model(planner), messages())])
+        assert len(attempts) == 2, "一次瞬时断连应当自动重发"
+        assert "十点" in spoken
+        await service.shutdown()
+
+    asyncio.run(exercise())
