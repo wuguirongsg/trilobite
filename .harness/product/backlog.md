@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-02] [VERIFY→FIX·implemented] 语音工作区 PPT 无法翻页/演讲：PPTX 3.1.2 未实现通用 page provider，已有补丁误取私有 slideCount 且未穿透 Shadow DOM；导航失败连解释播报也被拦。0.4.137→0.4.138 接入真实放映/页号和文字回执、失败后重新规划；前端46/后端55回归及同一11页PPT浏览器连续翻页通过。真实模型/麦克风/原生/扬声器组合待验，features不变。见 `docs/testing/2026-12-02-voice-pptx-control.md`。
+
 - [2026-12-01] [VERIFY·Bug] 图片会话 token 估算把 data URL/Base64 当普通文本，截图会话估算 886019、供应商实际输入 142117；摘要触发只数可见正文/消息，不计图片及 reasoning，导致红圈与「已压缩」状态不一致，并可能过早裁剪历史。离线重建历史 79306 字符/26 条未触发摘要；四图被估约 738809 tokens。后续 FIX implemented（0.4.136）：图片独立估算、完整 prompt 的70%窗口/输出预留摘要阈值、工具循环检查及失败安全日志；160回归通过，26条原历史估算900015→177524且不再误裁剪。每图4096为通用估算，真实供应商/原生显示待验，features不变。诊断见 `.harness/registry/sessions/2026-12-01-2317.md`，修复证据见 `docs/testing/2026-12-01-image-context-budget.md`。
 
 - [2026-11-26] [用户·DESIGN/proposed] 发布许可选型：允许个人及企业免费使用、二次开发及软件自身迭代，保留原作者版权，限制第三方打包转售和其他对外商业化。建议优先评估 Sustainable Use License（SUL）＋另行商业授权；限制转售不符合 OSI 开源定义，应准确标为源码可用。企业内部经营使用、商业产出、对外软件服务与收费部署/咨询的边界待明确，未采纳或写入正式 LICENSE。发布前须核对导入代码/依赖/贡献者权利，未做完整许可审计。参考：https://github.com/n8n-io/n8n/blob/master/LICENSE.md 、https://opensource.org/osd 。
@@ -893,6 +895,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-02] file-viewer 的统一 page/pageCount 类型不代表每个格式都实现分页；PPTX 3.1.2 的通用 applyViewState 忽略 page。放映桥需穿透 Shadow DOM，按真实计数器和 slide 确认，并在依赖升级后重验。语音异步任务 running/succeeded 与 UI 动作 completed 必须区分。
 
 - [2026-11-24] [VERIFY·experimental] 两版真实短规范的自动抽取图在人工核对案例下24/24，自动提问9/24，直接阅读15/24。模型漏掉版本和案例前提且有把未知填为否定。保留确认案例入口，下一批资料要单独验证自由提问的事实解析与纠错。见 `docs/testing/2026-11-24-graph-cognition-document-pilot.md`。
 
