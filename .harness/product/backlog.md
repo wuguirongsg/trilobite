@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-02] [用户·VERIFY→FIX] 项目选择被额外 switch_not_requested 关键词门槛误拒；用户“在Trilobite项目里”后仍在公司资料查 output，不存在目录又被泛化为 query_failed。用户明确项目/目录/读取免额外授权，危险命令/代码沿用统一智能体审核。0.4.139→0.4.140 移除该额外门槛并细分文件系统错误；50定向回归与真实两根目录/PPT读取通过，完整结果见 `docs/testing/2026-12-02-voice-project-scope.md`，features不变。
+
 - [2026-12-02] [VERIFY→FIX·implemented] 语音 ReAct 打开PPT无进展循环：21:28请求跑40模型轮、21搜索/7失败读取，无打开文件任务。28工具上限只追加导致 app.open_workspace_file 永久缺席；无重复结果检测，外层任务结束又误标操作成功。0.4.138→0.4.139 显式换包腾位、保住回读、相同文件操作/结果3次停止、真实回执状态与原工具卡终态回填。完整语音579/前端7、TypeScript/版本/生产构建通过；真实模型/麦克风/原生组合待重启验收，features不变。见 `docs/testing/2026-12-02-voice-react-progress.md`。
 
 - [2026-12-02] [VERIFY→FIX·implemented] 语音工作区 PPT 无法翻页/演讲：PPTX 3.1.2 未实现通用 page provider，已有补丁误取私有 slideCount 且未穿透 Shadow DOM；导航失败连解释播报也被拦。0.4.137→0.4.138 接入真实放映/页号和文字回执、失败后重新规划；前端46/后端55回归及同一11页PPT浏览器连续翻页通过。真实模型/麦克风/原生/扬声器组合待验，features不变。见 `docs/testing/2026-12-02-voice-pptx-control.md`。
@@ -897,6 +899,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-02] 用户明确：项目切换、列目录和读取文件无需额外授权口令；不应在统一审核之外另加切换动词识别。具体危险命令/代码沿用已有审核。项目/路径合法性校验与授权弹窗是两回事；目录不存在须回明确错误，不能一律 query_failed。
 
 - [2026-12-02] 有界工具目录必须支持卸载/换包，不能只追加到固定上限；本例常驻11＋files10＋app10超过28，重复加载不会自动腾位。worker succeeded 不等于业务操作成功；需解析内层回执，running与failed也不能默认画成完成。
 
