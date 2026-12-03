@@ -926,7 +926,10 @@ class VoiceReadTools:
             if job.tool_name in APP_READS and job.status == "succeeded":
                 result.update(result=await read_app(job.tool_name), result_available=True)
             elif job.tool_name in APP_ACTIONS and job.finished_at is not None:
-                refreshed = await action_status(action_identity(job.session_id, job.turn_id, job.fingerprint))
+                previous = json.loads(job.result or "{}")
+                identity = (previous.get("receipt", {}).get("actionId") or previous.get("action_id")
+                            or action_identity(job.session_id, job.turn_id, job.fingerprint))
+                refreshed = await action_status(identity)
                 job.result = refreshed
                 result.update(result=refreshed, result_available=True)
             if result["status"] in {"queued", "running"}:
@@ -934,6 +937,11 @@ class VoiceReadTools:
             return result
         fingerprint = hashlib.sha256(json.dumps([name, {k: v for k, v in args.items()
                                    if name not in APP_ACTIONS or k != "reason"}], sort_keys=True).encode()).hexdigest()
+        relative_step = name == "document_control" and args.get("action") in {"next", "prev"}
+        if relative_step:
+            # Each acknowledged step changes the starting page; only a replay of
+            # the same model call is the same intent.
+            fingerprint = hashlib.sha256(f"{fingerprint}:{call_id}".encode()).hexdigest()
         if name in APP_ACTIONS:
             for job in self.current().jobs.values():
                 pending_external = False
@@ -944,6 +952,11 @@ class VoiceReadTools:
                         and (job.turn_id == self.req.request_id or job.status == "running" or pending_external)):
                     # A second model call ID is still the same navigation intent.
                     return await self.invoke("query_status", {"tool_task_id": job.task_id}, call_id)
+                if (relative_step and job.tool_name == "document_control"
+                        and (job.status in {"queued", "running"} or pending_external)):
+                    return {"ok": False, "error": "navigation_not_confirmed",
+                            "previous_tool_task_id": job.task_id,
+                            "message": "上一文档动作未确认，本次翻页未执行；先用query_status核对上一回执。"}
         scope = await self.file_scope() if name in FILE_TOOLS else self.current().scope
         root = scope.roots[0] if scope.roots else None
         if name in FILE_TOOLS:

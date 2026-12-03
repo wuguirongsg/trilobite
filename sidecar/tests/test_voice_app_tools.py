@@ -92,21 +92,26 @@ def test_document_control_remounts_document_view_before_retrying(tmp_path, monke
             'ui': {'view': 'agent', 'currentFile': 'output/deck.pptx', 'workspaceProjectId': 'p1'}})
         monkeypatch.setattr(app_tools, 'DOCUMENT_REMOUNT_WAIT', 0)
         submitted = []
+        receipts = {}
 
         def post(action, **_kwargs):
             submitted.append(action)
-            if action['actionType'] != 'document.control':
-                return receipt(action['id'])
-            mounted = any(a['actionType'] == 'workspace.open_file' for a in submitted[:-1])
-            return receipt(action['id'], 'completed' if mounted else 'rejected', 'ok' if mounted else 'not_found')
+            mounted = action['actionType'] != 'document.control' or any(
+                a['actionType'] == 'workspace.open_file' for a in submitted[:-1])
+            value = receipt(action['id'], 'completed' if mounted else 'rejected', 'ok' if mounted else 'not_found')
+            receipts[action['id']] = value
+            return value
 
         monkeypatch.setattr(host_client, 'submit_app_action', post)
+        monkeypatch.setattr(host_client, 'get_app_action', lambda identity, **_: receipts[identity])
         result = await finish(tools, 'document_control', {'action': 'next'}, 'doc')
         data = json.loads(result['result'])
         assert data['ok'] and data['receipt']['status'] == 'completed'
         assert [a['actionType'] for a in submitted] == [
             'document.control', 'workspace.open_file', 'document.control']
         assert submitted[1]['args'] == {'path': 'output/deck.pptx'}
+        refreshed = await tools.invoke('query_status', {'tool_task_id': result['tool_task_id']}, 'verify')
+        assert json.loads(refreshed['result'])['ok']
         await service.shutdown()
     asyncio.run(exercise())
 
@@ -157,6 +162,47 @@ def test_same_navigation_new_call_id_or_reason_does_not_repeat_post(tmp_path, mo
         assert first['tool_task_id'] == second['tool_task_id'] and len(posts) == 1
         assert posts[0]['idempotencyKey'] == 'voice-app:' + posts[0]['id']
         await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_completed_relative_slide_steps_are_new_actions_but_same_call_is_not_replayed(tmp_path, monkeypatch):
+    async def exercise():
+        service, req, tools = setup(tmp_path, monkeypatch)
+        posts = []
+        def post(action, **_):
+            posts.append(action)
+            return receipt(action['id'])
+        monkeypatch.setattr(host_client, 'submit_app_action', post)
+        monkeypatch.setattr(host_client, 'get_app_action', lambda identity, **_: receipt(identity))
+        try:
+            first = await finish(tools, 'document_control', {'action': 'next'}, 'page-2')
+            second = await finish(tools, 'document_control', {'action': 'next'}, 'page-3')
+            repeated = await finish(tools, 'document_control', {'action': 'next'}, 'page-3')
+            assert len(posts) == 2 and posts[0]['id'] != posts[1]['id']
+            assert first['tool_task_id'] != second['tool_task_id'] == repeated['tool_task_id']
+        finally:
+            await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_unconfirmed_relative_step_cannot_be_resubmitted_as_a_new_intent(tmp_path, monkeypatch):
+    async def exercise():
+        service, req, tools = setup(tmp_path, monkeypatch)
+        posts = []
+        def post(action, **_):
+            posts.append(action)
+            raise TimeoutError('response lost')
+        def unknown(*args, **kwargs): raise TimeoutError('receipt unavailable')
+        monkeypatch.setattr(host_client, 'submit_app_action', post)
+        monkeypatch.setattr(host_client, 'get_app_action', unknown)
+        try:
+            first = await finish(tools, 'document_control', {'action': 'next'}, 'first')
+            second = await tools.invoke('document_control', {'action': 'next'}, 'different')
+            assert json.loads(first['result'])['submission_status'] == 'unknown'
+            assert second['error'] == 'navigation_not_confirmed' and len(posts) == 1
+            assert second['previous_tool_task_id'] == first['tool_task_id']
+        finally:
+            await service.shutdown()
     asyncio.run(exercise())
 
 

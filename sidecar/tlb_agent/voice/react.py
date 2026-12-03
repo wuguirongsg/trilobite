@@ -517,7 +517,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         generation_key = f"model-{round_index}"
         await progress.begin(status="generating", key=generation_key)
         generating = None
-        tool_messages, has_context_index, context_chars = context.model_messages()
+        tool_messages, has_context_index, context_chars = context.model_messages(scope_revision=session.scope.revision)
         if has_context_index:
             _attach(("read_voice_tool_context",), prioritize=True)
         if tools.presentation_loaded:
