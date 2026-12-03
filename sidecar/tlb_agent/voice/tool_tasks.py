@@ -7,6 +7,7 @@ worker termination. V03 supplies those concrete adapters and scope resolution.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -48,6 +49,8 @@ class QueryJob:
     tool_name: str = "query"
     scope_sensitive: bool = True
     fingerprint: str = ""
+    arguments: dict = field(default_factory=dict)
+    content_metadata: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -65,6 +68,8 @@ class QuerySession:
     closer: asyncio.Task | None = None
     project_selected: bool = False
     project_context: str = ""
+    loaded_tools: list[str] = field(default_factory=list)
+    tool_thread_id: str = ""
     # A disconnected reply cannot prove an external action never ran.
     mcp_unsettled: set[str] = field(default_factory=set)
 
@@ -129,7 +134,8 @@ class VoiceToolTasks:
 
     def submit(self, session_id: str, window_id: str, turn_id: str, revision: int,
                call_id: str, scope: QueryScope, operation: Callable[[], Awaitable[str]], *, deadline: float = 30,
-               tool_name: str = "query", scope_sensitive: bool = True, fingerprint: str = "") -> str:
+               tool_name: str = "query", scope_sensitive: bool = True, fingerprint: str = "",
+               arguments: dict | None = None) -> str:
         session = self.current(session_id, window_id, turn_id, revision)
         if scope != session.scope:
             raise VoiceError("scope_changed", "查询范围已变更", 409)
@@ -143,6 +149,7 @@ class VoiceToolTasks:
         job = QueryJob(uuid.uuid4().hex, session_id, turn_id, call_id, scope)
         job.tool_name = tool_name
         job.scope_sensitive, job.fingerprint = scope_sensitive, fingerprint
+        job.arguments = dict(arguments or {})
         self._save(job)  # Reserve durably before any operation starts.
         session.jobs[key] = job
 
@@ -159,6 +166,17 @@ class VoiceToolTasks:
                     raw = result.encode("utf-8")
                     job.truncated = len(raw) > self.output_bytes
                     job.result = raw[:self.output_bytes].decode("utf-8", errors="ignore")
+                    # Preserve bounded file evidence, not private text, after body expiry.
+                    try:
+                        payload = json.loads(result)
+                        data = payload.get("data", {}) if isinstance(payload, dict) else {}
+                        if isinstance(data, dict) and isinstance(data.get("content"), str):
+                            job.content_metadata = {k: data[k] for k in (
+                                "path", "offset", "content_hash", "total_lines", "total_chars", "next_line",
+                                "next_offset", "next_char_offset", "truncated") if k in data}
+                            job.content_metadata["content_chars"] = len(data["content"])
+                    except ValueError:
+                        pass
                     job.status = "succeeded"
             except asyncio.CancelledError:
                 job.status = job.cancel_reason or "cancelled"
@@ -224,6 +242,8 @@ class VoiceToolTasks:
                 "project_id": job.scope.project_id if job.scope_sensitive else None,
                 "cancel_requested": job.cancel_reason is not None and job.finished_at is None,
                 "scope_revision": job.scope.revision, "result": job.result if in_scope else None,
+                "arguments": job.arguments if in_scope else {},
+                "content_metadata": job.content_metadata if in_scope else {},
                 "result_available": in_scope and job.result is not None,
                 "truncated": job.truncated, "error_code": job.error_code, "finished_at": job.finished_at}
 

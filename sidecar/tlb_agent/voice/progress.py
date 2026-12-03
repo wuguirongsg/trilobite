@@ -68,6 +68,18 @@ class VoiceProgress:
     def spoken(self):
         self.last_speech = time.monotonic()
 
+    def acknowledgement(self, tool: str, action: str = "") -> str:
+        """One brief intention, never a completion or permission claim."""
+        if self.lang not in {"zh", "en", ""}:
+            return ""  # Other languages use the model's task-specific opening.
+        if tool == "load_tool_pack":
+            return "Okay, I'll check the tools for this task first." if self.english else "好，我先准备这次任务需要的工具。"
+        labels = PRESENTATION_STAGES.get(action) if tool == "presentation" else STAGES.get(tool)
+        if labels:
+            return (f"Okay, I'll start by {labels[1].lower()}." if self.english
+                    else f"好，我先{labels[0]}。")
+        return "Okay, I'll check the current state first." if self.english else "好，我先核对当前状态，再继续。"
+
     async def begin(self, tool="", action="", *, status="running", key="", permission=False):
         if tool:
             self.seen_tool = True

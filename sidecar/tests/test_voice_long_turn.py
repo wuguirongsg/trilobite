@@ -88,6 +88,7 @@ def test_many_calls_and_rounds_finish_without_budget_handoff(tmp_path, monkeypat
 
 def test_explicit_pack_replaces_older_tools_at_capacity_and_keeps_context_reader(tmp_path, monkeypatch):
     async def run():
+        monkeypatch.setattr(react, "_MAX_LOADED_TOOLS", 28)  # Exercise eviction even with the larger production cap.
         rounds = [[{"name": "load_tool_pack", "args": {"pack": pack}, "id": pack}]
                   for pack in ("files", "results", "execution", "app")]
         rounds += [[{"name": "open_workspace_file", "args": {"path": "output/deck.pptx"}, "id": "open"}], "打开了。"]
@@ -238,7 +239,7 @@ def test_large_draft_is_folded_with_receipt_and_readable_by_page(tmp_path, monke
     asyncio.run(run())
 
 
-def test_loading_pack_only_enables_tools_in_next_model_round_and_current_turn(tmp_path, monkeypatch):
+def test_loading_pack_enables_next_model_round_and_survives_next_user_turn(tmp_path, monkeypatch):
     async def run():
         service, req, _, messages, tools = setup(tmp_path, monkeypatch, [])
         load = {"name": "load_tool_pack", "args": {"pack": "tasks"}, "id": "pack"}
@@ -250,11 +251,11 @@ def test_loading_pack_only_enables_tools_in_next_model_round_and_current_turn(tm
         assert tools.invoked == ["b_task_status"]
         service.tool_tasks.begin_turn(req.session_id, req.window_id, "new-turn", 2)
         next_req = req.model_copy(update={"request_id": "new-turn", "turn_revision": 2})
-        llm = FakeLLM([[task], "请先加载任务工具。"])
+        llm = FakeLLM([[task], "继续查好了。"])
         await collect(react.react_text(next_req, service, llm, messages))
-        refused = next(m for m in llm.seen[1] if isinstance(m, ToolMessage))
-        assert json.loads(refused.content)["error"] == "tool_not_loaded"
-        assert tools.invoked == ["b_task_status"]
+        receipt = next(m for m in llm.seen[1] if isinstance(m, ToolMessage))
+        assert json.loads(receipt.content)["ok"]
+        assert tools.invoked == ["b_task_status", "b_task_status"]
         await service.shutdown()
 
     asyncio.run(run())

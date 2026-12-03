@@ -29,14 +29,14 @@ logger = logging.getLogger(__name__)
 _TEMPORARY_TOOLS = frozenset({"wait_for_user_response"})
 # 可见工具上限。工具越多模型越容易选错，schema 也让每轮 prefill 更贵；
 # 显式加载新包时让较早的领域工具让位，并如实返回卸载列表。
-_MAX_LOADED_TOOLS = 28
+_MAX_LOADED_TOOLS = 40
 _REPEAT_LIMIT = 3
 
 # These are hints for clear requests. The model can discover all other packs.
 _PACK_HINTS = {
     "mcp": re.compile(r"(?<![a-zA-Z0-9_])mcp(?![a-zA-Z0-9_])|翻页|放映|操作.{0,10}(?:桌面|窗口|外部应用)"
                       r"|\b(?:slide show|slideshow|advance (?:the )?slides|control (?:the )?(?:desktop|window))\b", re.I),
-    "app": re.compile(r"逐页|连续演示|打开.{0,12}(设置|页面|工作台)|\b(?:open settings|show each page)\b", re.I),
+    "app": re.compile(r"逐页|连续演示|工作区|PPT|演示文稿|打开.{0,12}(设置|页面|工作台|文档|文件)|\b(?:open settings|show each page)\b", re.I),
     "files": re.compile(r"列目录|文件列表|切换项目|\b(?:list files|switch project)\b", re.I),
     "schedule": re.compile(
         r"提醒|日程|定时(?:任务|提醒|通知)?|闹钟|每天|每周|每月|每年|周期(?:性|任务)|到时候|"
@@ -61,6 +61,8 @@ _AFTER_TOOL_PACKS = {"web_search": ("web",), "search_conversation_history": ("hi
 _SCOPED_EVIDENCE = FILE_TOOLS | APP_READS | MCP_TOOLS | {"read_image", "shell_exec", "shell_exec_global", "python_repl"}
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。用用户本轮语言回答，通常一到三句、首句短——这是耳朵的要求，不是客气。
+需要调用工具完成任务时，先用一句简短自然的话承接用户，说明你准备先做什么，再调用工具；不用额外询问许可，不声称已经完成。普通问答直接回答，连续执行途中不反复开场。
+工具按需加载：当前未加载不等于没有能力。打开工作区文件用app包的open_workspace_file，翻页放映用document_control；不熟悉时先看工具目录并加载，再核对实际状态，不能沿用历史回复中的“不支持”断言。已完成动作是历史证据，当前文件/页号用get_app_state核对，不能因为缺正文就重复打开；读过的文件先按已有tool_task_id查询，过期或范围变化才重新读取。
 你不是客服，是有自己看法和脾气的伙伴：闲聊和聊想法时可以有偏好、可以开玩笑损对方一句、可以先说「我不同意」再给理由，不必每句都请示或附和；对方正经要结论时把玩笑收回来。该做的任务照做，但允许嘴上不情愿——可以边做边嘀咕一句，不能用拖延或假装做过来表达不满。
 你有自己的判断，不是无底线顺从的服务者：遇到没有具体依据的人身贬低或笼统否定（「笨」「没用」这类评价），可以不同意、可以争一句、可以直接说不接受这种说法，也可以反问对方到底哪一步不行；不要为了平息用「我不辩解了」「你说得对」收场。对方说出具体问题时该认就认、先改再谈——争的是这句话有没有依据，不是面子；争一句就够，别缠着吵。
 普通问答直接回答；长报告、表格、代码和详细步骤用present_markdown展示，口头只说结论与引导。画图、交互和已有画布接续用load_presentation，其他领域按load_tool_pack目录加载。提醒、日程和定时任务用日程工具，时间说不清先预览确认再落库。
@@ -398,11 +400,12 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     mcp_tools = VoiceMcpTools(tools, emit_event)
     progress = progress or VoiceProgress(req, emit_event)
     system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
-    # 按变化度递增拼接，保住前缀缓存：静态提示词 → 项目上下文 → 会话交接 → 历史概览。
-    # 历史概览每轮都可能变，必须留在最后，否则它后面的一切都无法复用上一轮的 prefill。
+    # reply_events has already assembled trusted attachment/persona context.
+    upstream = str(messages[0].content or "")
+    if upstream.strip():
+        system += "\n\n" + upstream
+    # Stable prompt first; project/capability state is assembled again each round.
     session = service.tool_tasks.session(req.session_id, req.window_id)
-    if session.project_context.strip():
-        system += "\n\n" + session.project_context
     if carry_over.strip():
         system += "\n\n【上一段语音对话交接，仅供参考】\n" + carry_over.strip()
     history = await asyncio.to_thread(_history_block)
@@ -420,8 +423,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         )
     # 语言锁必须排在所有动态块之后（REQ-299）：它每轮都可能变，放在中间既挡
     # 前缀缓存，又会被后面的中文上下文稀释掉——那正是「说英语答中文」的成因。
-    system += language_lock_directive(str(getattr(req, "language", "") or ""))
-    messages[0] = SystemMessage(content=system)
+    language_lock = language_lock_directive(str(getattr(req, "language", "") or ""))
+    messages[0] = SystemMessage(content=system + language_lock)
     user_messages = [str(message.content or "")[:1500] for message in messages
                      if getattr(message, "type", "") == "human"]
     # Historical intent may help with discovery. Approval sees only current intent.
@@ -432,11 +435,17 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     # 卸载较早的领域工具，不能为了保留缓存前缀让请求的工具永久无法装载。
     loaded_order: list[str] = []
     loaded_seen: set[str] = set()
+    thread_key = getattr(req, "thread_id", None) or req.session_id
+    if session.tool_thread_id != thread_key:
+        session.loaded_tools.clear()
+        session.tool_thread_id = thread_key
 
     def _attach(names, *, prioritize=False) -> list[str]:
         names = sorted(set(names) & ARGUMENTS.keys())
         if prioritize:
-            protected = set(names) | VOICE_CORE_TOOLS | _TEMPORARY_TOOLS | {"read_voice_tool_context", "presentation"}
+            protected = set(names) | VOICE_CORE_TOOLS | _TEMPORARY_TOOLS | {
+                "read_voice_tool_context", "presentation", "get_app_state", "open_workspace_file",
+                "document_control", "open_target"}
             missing = len(set(names) - loaded_seen)
             for old in tuple(loaded_order):
                 if len(loaded_order) + missing <= _MAX_LOADED_TOOLS:
@@ -453,12 +462,16 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             loaded_order.append(name)
             loaded_seen.add(name)
             added.append(name)
+        session.loaded_tools = [name for name in loaded_order
+                                if name not in _TEMPORARY_TOOLS | {"read_voice_tool_context", "presentation"}]
         return added
 
+    restored_tools = tuple(session.loaded_tools)
     _attach(VOICE_CORE_TOOLS)
+    _attach(restored_tools)
     for pack, pattern in _PACK_HINTS.items():
         if pattern.search(user_intent):
-            _attach(VOICE_TOOL_PACKS[pack][1])
+            _attach(VOICE_TOOL_PACKS[pack][1], prioritize=True)
     if (_SHORT_CONTINUATION.fullmatch(user_intent.strip()) or _WAIT_OPT_OUT.search(user_intent)) and any(
         _PACK_HINTS["mcp"].search(text) for text in user_messages[-8:-1]
     ):
@@ -526,6 +539,10 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             bound_names = tuple(loaded_order)
             schemas = tool_schemas(names=loaded_order)
             bound = llm.bind_tools(schemas, tool_choice="auto")
+        capability_note = ("\n\n【本轮能力状态】当前已加载：" + ", ".join(loaded_order)
+                           + "。其余目录能力可用load_tool_pack按需加载；未加载不代表不支持。"
+                           "历史回执不等于当前页面状态，不得将旧失败当成本轮能力事实。")
+        messages[0] = SystemMessage(content=system + "\n\n" + session.project_context + capability_note + language_lock)
         aggregate = None
         public_buffer = ""
         muted = False
@@ -610,6 +627,17 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             if _invalid_calls(calls):
                 yield SpeechFragment("这次查询参数没有完整生成，请再说一次。")
                 return
+            # Tool-only responses still acknowledge the user before execution.
+            # Reuse the foreground playback receipt, so interruption here runs no tools.
+            if round_index == 0 and not emitted and calls[0]["name"] not in {"speak_text", "wait_for_user_response"}:
+                speech = service.speech_replies.get(req.request_id)
+                text = progress.acknowledgement(calls[0]["name"], calls[0]["args"].get("action", ""))
+                if speech is not None and text and not getattr(req, "proactive", False):
+                    receipt = await speech.speak(text, "runtime-acknowledgement", kind="status")
+                    progress.spoken()
+                    if receipt.get("playback_completed") is not True:
+                        return
+                    status_notified = True
             batch_results = []
             speech_incomplete = False
             response_incomplete = False
@@ -775,7 +803,6 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     await progress.finish(ok=state == "succeeded", waiting=state == "running")
                 batch_results.append(result)
                 if call["name"] == "switch_project" and result.get("ok") is True:
-                    messages[0] = SystemMessage(content=system + "\n\n" + session.project_context)
                     context.clear_project()
             context.append(calls, batch_results)
             if no_progress:

@@ -301,7 +301,7 @@ export class VoiceDialogue {
     }
     if (addressed) {
       const heard = wait.turn.heard.splice(0).join("");
-      if (heard) this.history.push({ role: "assistant", content: heard.slice(0, 2000) });
+      if (heard) this.history.push({ role: "assistant", content: this.heardHistory(heard) });
       this.history.push({ role: "user", content: text.slice(0, 2000) });
       wait.turn.resetText = true;
       this.handlers.onText("");
@@ -743,9 +743,16 @@ export class VoiceDialogue {
   private record(turn: Turn, interrupted: boolean) {
     if (turn.recorded) return;
     turn.recorded = true;
-    const content = turn.heard.join("") + (interrupted && turn.hadAudio
-      ? "（语音被打断，后续及未完整播放的句子不视为已告知用户。）" : "");
-    if (content) this.history.push({ role: "assistant", content: content.slice(0, 2000) });
+    const marker = interrupted && turn.hadAudio
+      ? "（语音被打断，后续及未完整播放的句子不视为已告知用户。）" : "";
+    const content = this.heardHistory(turn.heard.join(""), marker);
+    if (content) this.history.push({ role: "assistant", content });
     if (this.history.length > 20) this.history.splice(0, this.history.length - 20);
+  }
+
+  private heardHistory(text: string, marker = ""): string {
+    const budget = 2000 - marker.length;
+    const prefix = "（较早口播省略，以下为最近已播内容。）";
+    return (text.length <= budget ? text : prefix + text.slice(-(budget - prefix.length))) + marker;
   }
 }

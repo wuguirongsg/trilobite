@@ -292,7 +292,8 @@ VOICE_TOOL_PACKS = {
     "files": ("项目选择、目录、文件与文档；跨项目先核对项目再单独切换",
               {"list_projects", "switch_project", "list_dir", "read_file", "search_files",
                "search_workspace_semantic"} | DOCUMENT_TOOLS),
-    "app": ("应用感知、页面/项目/设置导航、文档翻页放映与设置读写，以及切换 Agent 会话、"
+    "app": ("用open_workspace_file打开工作区文件，get_app_state核对当前文档，document_control翻页放映；"
+            "应用感知、页面/项目/设置导航与设置读写，以及切换 Agent 会话、"
             "向会话提交消息；改主界面工作区项目用 open_target（switch_project 只切本会话文件根）；"
             "unknown只查询，accepted只表示入队，提交后不等回复",
             APP_READS | APP_ACTIONS),
@@ -780,7 +781,21 @@ class VoiceReadTools:
     async def receipts(self) -> list[dict]:
         session = self.current()
         values = []
-        for job in list(session.jobs.values())[-6:]:
+        jobs = list(session.jobs.values())
+        selected = {job.task_id for job in jobs[-8:]}
+        # Keep the most recent evidence per tool, including opening/navigation
+        # receipts that would otherwise disappear after several file queries.
+        seen = set()
+        for job in reversed(jobs):
+            if job.scope_sensitive and job.scope != session.scope:
+                continue
+            key = job.tool_name
+            if key not in seen:
+                seen.add(key)
+                selected.add(job.task_id)
+            if len(selected) >= 24:
+                break
+        for job in (job for job in jobs if job.task_id in selected):
             value = self.manager.snapshot(self.req.session_id, self.req.window_id, job.task_id)
             if job.tool_name in APP_READS:
                 value.update(result=None, result_available=False, requires_refresh=True)
@@ -1060,7 +1075,10 @@ class VoiceReadTools:
         job_id = self.manager.submit(self.req.session_id, self.req.window_id, self.req.request_id,
                                     self.req.turn_revision, call_id, scope, operation, tool_name=name,
                                     scope_sensitive=name in FILE_TOOLS,
-                                    fingerprint=fingerprint)
+                                    fingerprint=fingerprint,
+                                    arguments={k: v for k, v in args.items() if k in {
+                                        "action", "path", "file_path", "offset", "limit", "char_offset",
+                                        "project_id", "page", "view", "result_id", "revision"}})
         result = await self.manager.wait(self.req.session_id, self.req.window_id, job_id,
                                          timeout=DOCUMENT_WAIT_SECONDS if name in DOCUMENT_TOOLS else .4)
         if result["status"] in {"queued", "running"}:

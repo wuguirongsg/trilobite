@@ -37,6 +37,22 @@ async def finish(tools, name, values, call='call'):
     return result
 
 
+def test_opening_voice_document_requires_matching_workspace_project(tmp_path, monkeypatch):
+    async def exercise():
+        from tlb_agent.voice.tool_tasks import QueryScope
+        service, req, tools = setup(tmp_path, monkeypatch)
+        tools.current().project_selected = True
+        tools.current().scope = QueryScope(2, 'voice-project', (str(tmp_path),))
+        monkeypatch.setattr(host_client, 'get_app_state', lambda **_: {'ui': {'workspaceProjectId': 'other-project'}})
+        posts = []
+        monkeypatch.setattr(host_client, 'submit_app_action', lambda action, **_: posts.append(action))
+        result = json.loads((await finish(tools, 'open_workspace_file', {'path': 'deck.pptx'}))['result'])
+        assert result['error'] == 'workspace_project_mismatch'
+        assert result['project_id'] == 'voice-project' and not posts
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
 def test_five_tools_bound_with_only_registered_targets_and_no_setting_writes():
     names = {s['function']['name'] for s in read_tools.tool_schemas()}
     assert names >= app_tools.APP_ACTIONS | app_tools.APP_READS

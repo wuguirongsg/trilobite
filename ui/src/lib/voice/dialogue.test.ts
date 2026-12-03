@@ -32,6 +32,41 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
+it("sends the latest actually played progress after a long interrupted narration", async () => {
+  let requests = 0;
+  let latest: { role: string; content: string }[] = [];
+  fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+    if (path !== "/dialogue") return new Response('{"accepted":true}');
+    latest = body.messages as typeof latest;
+    if (++requests > 1) return finishReply(String(body.request_id), "继续。考证当前页。", {
+      session_id: "s", turn_revision: body.turn_revision });
+    return new Response(new ReadableStream({ start(controller) {
+      const identity = { request_id: body.request_id, session_id: "s", turn_revision: body.turn_revision };
+      for (let segment = 1; segment <= 30; segment++) {
+        const text = segment === 30 ? "已讲到第十页，接下来是结束页。" : `第${segment}段${"演讲内容".repeat(20)}。`;
+        for (const event of [
+          { type: "sentence", text, segment },
+          { type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment },
+          { type: "sentence_end", segment },
+        ]) controller.enqueue(encode({ ...event, ...identity }));
+      }
+      // Keep the response open until the user interrupts after playback.
+    } }));
+  });
+  const dialogue = new VoiceDialogue({ ...connection, session_id: "s" }, {} as AudioContext, callbacks());
+  const first = dialogue.reply("把PPT讲完");
+  await vi.waitFor(() => expect(players[0].finish).toHaveLength(30));
+  players[0].finish.splice(0).forEach(fn => fn());
+  dialogue.interrupt();
+  await first;
+  await dialogue.reply("继续");
+  const prior = latest.find(m => m.role === "assistant")!.content;
+  expect(prior).toContain("已讲到第十页");
+  expect(prior).toContain("语音被打断");
+  expect(prior.length).toBeLessThanOrEqual(2000);
+  dialogue.stop();
+});
+
 describe("explicit user response wait", () => {
   it("keeps the tool turn alive across microphone speech and routes the answer back without another dialogue", async () => {
     let stream: ReadableStreamDefaultController<Uint8Array>;

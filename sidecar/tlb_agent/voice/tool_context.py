@@ -25,6 +25,7 @@ _RECEIPT_FIELDS = (
     "partial", "index_ready", "exit_code", "requires_followup", "expected_revision", "next_task_offset",
     "next_reply_offset", "scope_revision", "skipped", "failed_checks", "url", "tool_ref",
     "offset", "content_hash", "total_lines", "total_chars", "content_chars",
+    "page", "pageCount",
 )
 _ARG_FIELDS = (
     "action", "draft_id", "result_id", "revision", "title", "project_id", "segment_id", "view",
@@ -129,6 +130,11 @@ class VoiceToolContext:
             (result.get("tool_name") in self.scoped_tools or result.get("requires_scope_check")
              or result.get("requires_refresh")))
         receipt = _metadata(result, _RECEIPT_FIELDS)
+        if isinstance(result.get("arguments"), dict):
+            receipt.update(_metadata(result["arguments"], _ARG_FIELDS + ("page",)))
+        if isinstance(result.get("content_metadata"), dict) and result["content_metadata"]:
+            receipt["content_metadata"] = _metadata(
+                result["content_metadata"], _CONTENT_METADATA + ("path", "content_chars"))
         payload = result.get("result")
         if isinstance(payload, str) and result.get("tool_name") and len(payload) <= ARCHIVE_CHARS:
             try:
@@ -143,6 +149,9 @@ class VoiceToolContext:
             reference = _metadata(payload, ("ok", "error", "error_code", "truncated") if scoped else _RECEIPT_FIELDS)
             if isinstance(payload.get("receipt"), dict) and not scoped:
                 reference["receipt"] = _metadata(payload["receipt"], _RECEIPT_FIELDS + ("actionId",))
+                if isinstance(payload["receipt"].get("result"), dict):
+                    reference["receipt"]["result"] = _metadata(
+                        payload["receipt"]["result"], ("path", "page", "pageCount", "state_seq"))
             if isinstance(data, dict):
                 details = _metadata(data, _CONTENT_METADATA)
                 if isinstance(data.get("content"), str):

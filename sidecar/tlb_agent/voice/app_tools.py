@@ -134,6 +134,12 @@ async def run_action(name: str, args: dict, identity: str, session_id: str, befo
             raise VoiceError("path_outside_scope", "只能打开当前工作区内的相对路径文件")
         state = await host_call(host_client.get_app_state)
         project_id = state.get("ui", {}).get("workspaceProjectId")
+        session = before_submit()
+        if session is not None and session.project_selected and session.scope.project_id != project_id:
+            return json.dumps({"ok": False, "error": "workspace_project_mismatch",
+                               "project_id": session.scope.project_id,
+                               "message": "语音选中项目与当前工作区不同；先用open_target切到该项目，再打开文件。"},
+                              ensure_ascii=False)
         if not project_id:
             raise VoiceError("workspace_unavailable", "请先在工作区选择项目；文件打开需要新版应用状态桥")
         action_type, values = "workspace.open_file", {"path": path}

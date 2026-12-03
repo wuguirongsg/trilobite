@@ -11,7 +11,7 @@ import tlb_agent.voice.dialogue as module
 import tlb_agent.voice.routes as routes
 import tlb_agent.voice.service as service_module
 from tlb_agent.core.settings import AgentSettings
-from tlb_agent.voice.models import DialogueRequest, TurnRequest, SessionRequest, QueryResultsRequest, QueryCancelRequest
+from tlb_agent.voice.models import DialogueRequest, TurnRequest, SessionRequest, QueryResultsRequest, QueryCancelRequest, PlaybackAck
 from tlb_agent.voice.tool_tasks import QueryScope
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice.models import VoiceError
@@ -491,10 +491,14 @@ def test_scoped_tool_query_streams_status_audio_before_completion_then_final_evi
             if event["type"] == "audio" and event["kind"] == "status" and not finish.is_set():
                 assert not finish.is_set()
                 finish.set()
+            if event["type"] == "sentence_end" and event.get("playback_id"):
+                await routes.playback_ack(PlaybackAck(request_id=req.request_id, window_id=req.window_id,
+                    session_id=req.session_id, turn_revision=req.turn_revision,
+                    playback_id=event["playback_id"], playback_completed=True))
         assert events[-1]["type"] == "done"
         assert any(e["type"] == "audio" and e["kind"] == "answer" for e in events)
         assert all(e["session_id"] == "session" and e["turn_revision"] == 1 for e in events)
-        assert "查询" in "".join(spoken) and "有依据" in "".join(spoken)
+        assert "检索资料" in "".join(spoken) and "有依据" in "".join(spoken)
         assert "verified evidence" not in "".join(spoken) and "tool_task_id" not in "".join(spoken)
         assert not service.jobs
         await service.shutdown()

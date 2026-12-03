@@ -152,7 +152,8 @@ def test_user_reply_resumes_same_lesson_and_discards_precomputed_next_step(voice
     asyncio.run(exercise())
 
 
-async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status="completed", model=None):
+async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status="completed", model=None,
+                     acknowledge_opening=True):
     service, req = voice
     opened, actions = [], {}
     def submit(action, **kwargs):
@@ -174,6 +175,10 @@ async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status
             event = json.loads(line)
             events.append(event)
             if event["type"] == "sentence_end" and event.get("playback_id"):
+                if (acknowledge_opening and service.speech_replies[req.request_id].segment(
+                        event["playback_id"]).kind == "status"):
+                    await routes.playback_ack(ack(req, event["playback_id"]))
+                    continue
                 await endings.put(event)
     collector = asyncio.create_task(collect())
     return opened, events, endings, collector
@@ -206,7 +211,8 @@ def test_runtime_progress_uses_the_real_speech_pipeline_during_a_slow_tool(voice
         monkeypatch.setattr(react, "VoiceReadTools", lambda *_: SlowTools())
         async def allow(*_args, **_kwargs): return None
         monkeypatch.setattr(react, "_authorize", allow)
-        _opened, events, endings, collector = await start_demo(voice, monkeypatch, model=model)
+        _opened, events, endings, collector = await start_demo(voice, monkeypatch, model=model,
+                                                              acknowledge_opening=False)
         try:
             end = await asyncio.wait_for(endings.get(), 2)
             spoken = [e for e in events if e["type"] == "sentence"]
@@ -369,7 +375,8 @@ def test_missing_audio_or_unconfirmed_navigation_stops_without_false_playback(vo
         if empty_audio:
             assert any(e.get("skipped") == "no_audio" for e in events)
         else:
-            assert not any(e.get("playback_id") for e in events)
+            status_ids = {e["playback_id"] for e in events if e.get("kind") == "status" and e.get("playback_id")}
+            assert not any(e.get("playback_id") and e["playback_id"] not in status_ids for e in events)
         await service.shutdown()
     asyncio.run(exercise())
 
@@ -404,7 +411,7 @@ def test_failed_navigation_allows_replanned_failure_explanation(voice, monkeypat
         await routes.playback_ack(ack(req, end["playback_id"]))
         await asyncio.wait_for(collector, 2)
         assert opened == ["workspace"]
-        assert [e["text"] for e in events if e["type"] == "sentence"] == ["翻页失败，暂时无法开始演讲。"]
+        assert [e["text"] for e in events if e["type"] == "sentence" and e.get("kind") != "status"] == ["翻页失败，暂时无法开始演讲。"]
         await service.shutdown()
     asyncio.run(exercise())
 
