@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-03] [用户·VERIFY/proposed] 总体审查语音ReAct能力否认与跨轮遗忘：现场只加载files便否认打开能力，app→files卸载document_control；离线复现每轮工具重置、仅最后6任务恢复且文件元数据缺失、上游附件system被覆盖。20条/2000字符文字历史与120秒结果缓存无法替代任务证据索引，语音文件根与UI工作区也需关联核对。建议统一上下文装配、能力目录与任务工具保留、会话证据索引及文档/播放checkpoint；18定向回归通过，本轮只审查，版本0.4.141/features不变。见 `docs/testing/2026-12-03-voice-react-integration-audit.md`。
+
 - [2026-12-03] [用户·VERIFY→FIX·implemented] 语音讲PPT请求31工具中25次读取同一讲稿；原回执正文非空，未进入导航/播报。三批上下文折叠及自动终态追加批次丢失讲稿，索引缺少分页/非空证据。0.4.140→0.4.141 原位更新任务、预算内保留正文、保存游标并清除失效项目结果；同时修复已完成next被复用及重挂载后查询旧失败回执。真实讲稿复现0/3→3/3片段，598语音回归及生产构建通过；原生组合仍待重启验收，features不变。见 `docs/testing/2026-12-03-voice-file-context.md`。
 
 - [2026-12-02] [用户·VERIFY→FIX] 项目选择被额外 switch_not_requested 关键词门槛误拒；用户“在Trilobite项目里”后仍在公司资料查 output，不存在目录又被泛化为 query_failed。用户明确项目/目录/读取免额外授权，危险命令/代码沿用统一智能体审核。0.4.139→0.4.140 移除该额外门槛并细分文件系统错误；50定向回归与真实两根目录/PPT读取通过，完整结果见 `docs/testing/2026-12-02-voice-project-scope.md`，features不变。
@@ -901,6 +903,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-03] 语音UI历史可见工具轨迹不代表模型收到工具历史；跨发言重建context且只恢复最后6任务会丢掉先前打开回执。当前react覆盖上游system会丢附件上下文；app整包后加载files会卸载document_control。已复现、未修复，见 `docs/testing/2026-12-03-voice-react-integration-audit.md`。
 
 - [2026-12-03] 已读正文不能仅因超过三批调用而在尚有预算时丢弃；异步终态应更新原任务，折叠索引必须保留分页与非空证据。next/prev相同参数在确认完成后代表新步，同调用重放仍须幂等，未知结果禁止盲目再翻页。见 `docs/testing/2026-12-03-voice-file-context.md`。
 
