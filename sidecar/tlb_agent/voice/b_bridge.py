@@ -182,6 +182,15 @@ class VoiceBBridge:
         from tlb_agent.core import host_client
         if name == "list_projects":
             data = await owned_host(lambda: host_client.list_project_discoveries(query=args["query"], limit=5, offset=args["offset"]))
+            if args["query"].strip() and args["offset"] == 0 and not data.get("projects"):
+                # Return real alternatives without pretending a phonetic guess is a match.
+                candidates = await owned_host(lambda: host_client.list_project_discoveries(query="", limit=5, offset=0))
+                data = {**data, "heard_query": args["query"],
+                        "candidate_projects": candidates.get("projects", []),
+                        "candidate_total": candidates.get("total"),
+                        "candidate_next_offset": candidates.get("nextOffset"),
+                        "requires_clarification": bool(candidates.get("projects")),
+                        "hint": "名称未命中可能是语音近音转写；候选不是匹配。结合上下文提出简短是非题或编号选择，未确认不猜项目。"}
             return data
         if name == "b_task_status":
             if not args["handle"] and (args.get("reply_offset") or args.get("reply_message_id") or args.get("task_offset")):

@@ -137,6 +137,7 @@ async def run_action(name: str, args: dict, identity: str, session_id: str, befo
         session = before_submit()
         if session is not None and session.project_selected and session.scope.project_id != project_id:
             return json.dumps({"ok": False, "error": "workspace_project_mismatch",
+                               "submission_status": "not_submitted",
                                "project_id": session.scope.project_id,
                                "message": "语音选中项目与当前工作区不同；先用open_target切到该项目，再打开文件。"},
                               ensure_ascii=False)

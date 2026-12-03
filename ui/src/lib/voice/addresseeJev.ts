@@ -141,7 +141,19 @@ export async function judgeAddressee(
   options: { useJev: boolean; recent?: string[] },
 ): Promise<UtteranceVerdict> {
   const rule = judgeAddresseeByRule(text);
-  if (!options.useJev || rule.strength === "strong") return rule;
+  if (rule.strength === "strong") return rule;
+  // A short answer belongs only to the immediately preceding assistant question.
+  // This routes speech, never grants permission or chooses a project itself.
+  const recent = options.recent ?? [];
+  const previous = recent[recent.length - 1]?.trim() ?? "";
+  const shortAnswer = /^(?:对|是|是的|没错|不是|不对|否|第?[一二三123]个?|yes|no|(?:the )?(?:first|second|third)(?: one)?)$/i;
+  const closedQuestion = /吗[？?。.!！]*$|对不对|是不是|是否|还是|哪(?:一)?个|which\b|\b(?:first|second|third)\b.*\bor\b|\b(?:is|are|do|did|would|should|can)\b.*\?$/i;
+  const asking = /[？?]$|(?:吗|对不对)[。.!！]*$/u.test(previous);
+  if (/^(?:助手|assistant)[：:]/i.test(previous) && asking && closedQuestion.test(previous)
+      && shortAnswer.test(text.trim().replace(/[。.!！?？\s]+$/u, ""))) {
+    return { addressed: true, strength: "strong", backend: "rule", reason: "reply_to_closed_question", complete: true };
+  }
+  if (!options.useJev) return rule;
   // 先看规则能否直接定案，再花一次 IPC 读设置：强规则命中时不该多付这份工。
   const config = await loadJevConfig();
   // 「启用判断模型」关闭 → 只用规则，不再发模型请求。

@@ -52,6 +52,27 @@ beforeEach(() => {
 });
 
 describe("judgeAddressee 的判定模型配置通道", () => {
+  it.each(["对", "不是。", "第一个", "第二个。", "yes", "the second one"])("accepts %s after the latest closed question without another judge call", async (text) => {
+    const { judgeAddressee } = await loadJudge();
+    const verdict = await judgeAddressee(text, { useJev: true,
+      recent: ["用户：切到那个项目", "助手：你说的是开发项目吗？第一个还是第二个？"] });
+    expect(verdict).toMatchObject({ addressed: true, complete: true, reason: "reply_to_closed_question" });
+    expect(mocks.requestSidecarJson).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["助手：第一个还是第二个？", "用户：先不说这个了"],
+    ["助手：今天想聊什么？"],
+    ["助手：文档已经打开了。"],
+    ["助手：我先查看是否有这个项目。"],
+    ["助手：我去确认是不是这个项目。"],
+  ])("does not turn unrelated or already answered history into a pending choice", async (...recent) => {
+    const { judgeAddressee } = await loadJudge();
+    const verdict = await judgeAddressee("第二个", { useJev: true, recent });
+    expect(verdict.reason).not.toBe("reply_to_closed_question");
+    expect(mocks.requestSidecarJson).toHaveBeenCalledTimes(1);
+  });
+
   it("把设置里保存的 model / base_url 带进 /judgment/evaluate 请求体", async () => {
     const { judgeAddressee } = await loadJudge();
     const verdict = await judgeAddressee("今天好像要下雨", {

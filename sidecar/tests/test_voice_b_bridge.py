@@ -42,6 +42,35 @@ async def delegate(bridge, turn="turn", objective="检查失败日志", project=
     return await bridge.invoke("b_delegate", {"objective": objective, "project_id": project}, request(turn), lambda: None)
 
 
+def test_unmatched_spoken_project_name_returns_separate_real_candidates(bridge, monkeypatch):
+    queries = []
+    def discover(**kwargs):
+        queries.append(kwargs)
+        if kwargs['query']:
+            return {'projects': [], 'total': 0, 'nextOffset': None, 'untrustedProjectData': True}
+        return {'projects': [{'id': 'p1', 'title': 'Trilobite'}, {'id': 'p2', 'title': 'Travel Planner'}],
+                'total': 7, 'nextOffset': 5, 'untrustedProjectData': True}
+    monkeypatch.setattr(host_client, 'list_project_discoveries', discover)
+    data = asyncio.run(bridge.invoke('list_projects', {'query': 'travel bite', 'offset': 0}, request(), lambda: None))
+    assert data['projects'] == [] and data['total'] == 0
+    assert [p['id'] for p in data['candidate_projects']] == ['p1', 'p2']
+    assert data['candidate_next_offset'] == 5 and data['candidate_total'] == 7
+    assert data['requires_clarification'] and data['heard_query'] == 'travel bite'
+    assert len(queries) == 2 and not bridge.posts
+
+
+@pytest.mark.parametrize('query,offset,projects', [('Trilobite', 0, [{'id': 'p1', 'title': 'Trilobite'}]),
+                                               ('', 0, []), ('Trilobite', 5, [])])
+def test_project_candidate_fallback_does_not_rewrite_matches_or_pagination(bridge, monkeypatch, query, offset, projects):
+    queries = []
+    def discover(**kwargs):
+        queries.append(kwargs)
+        return {'projects': projects, 'total': len(projects), 'nextOffset': None}
+    monkeypatch.setattr(host_client, 'list_project_discoveries', discover)
+    data = asyncio.run(bridge.invoke('list_projects', {'query': query, 'offset': offset}, request(), lambda: None))
+    assert data['projects'] == projects and 'candidate_projects' not in data and len(queries) == 1
+
+
 def task(bridge, handle, suffix="one"):
     row = bridge.delegation(handle)
     return bridge.store.create_task(task_id=f"companion-task:{suffix}", conversation_id=row["conversation_id"],

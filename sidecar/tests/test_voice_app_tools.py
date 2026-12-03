@@ -53,6 +53,33 @@ def test_opening_voice_document_requires_matching_workspace_project(tmp_path, mo
     asyncio.run(exercise())
 
 
+def test_project_mismatch_is_not_submitted_and_can_open_after_navigation(tmp_path, monkeypatch):
+    async def exercise():
+        from tlb_agent.voice.tool_tasks import QueryScope
+        service, req, tools = setup(tmp_path, monkeypatch)
+        tools.current().project_selected = True
+        tools.current().scope = QueryScope(2, 'voice-project', (str(tmp_path),))
+        workspace = {'id': 'other-project'}
+        monkeypatch.setattr(host_client, 'get_app_state', lambda **_: {'ui': {'workspaceProjectId': workspace['id']}})
+        posted = []
+        monkeypatch.setattr(host_client, 'submit_app_action', lambda action, **_: posted.append(action) or receipt(action['id']))
+        def unexpected_query(*args, **kwargs):
+            raise AssertionError('No Host receipt exists for a preflight rejection')
+        monkeypatch.setattr(host_client, 'get_app_action', unexpected_query)
+        first = await finish(tools, 'open_workspace_file', {'path': 'deck.pptx'}, 'before-navigation')
+        refreshed = await tools.invoke('query_status', {'tool_task_id': first['tool_task_id']}, 'check')
+        data = json.loads(refreshed['result'])
+        assert data['submission_status'] == 'not_submitted'
+        assert data['error'] == 'workspace_project_mismatch' and not posted
+        workspace['id'] = 'voice-project'  # Successful workspace navigation has changed Host state.
+        opened = await finish(tools, 'open_workspace_file', {'path': 'deck.pptx'}, 'after-navigation')
+        assert json.loads(opened['result'])['ok']
+        assert len(posted) == 1 and posted[0]['projectId'] == 'voice-project'
+        assert first['tool_task_id'] != opened['tool_task_id']
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
 def test_five_tools_bound_with_only_registered_targets_and_no_setting_writes():
     names = {s['function']['name'] for s in read_tools.tool_schemas()}
     assert names >= app_tools.APP_ACTIONS | app_tools.APP_READS
