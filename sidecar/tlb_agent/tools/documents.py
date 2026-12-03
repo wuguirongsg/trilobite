@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langchain_core.tools import tool
 
@@ -64,8 +65,40 @@ def extract_word_markdown(file_path: str) -> str:
     return "\n\n".join(parts)
 
 
-def extract_pptx_text(file_path: str) -> str:
-    """读取 PowerPoint (.pptx) 文件，返回带幻灯片标记的文本。"""
+def _slide_notes(slide: Any) -> str:
+    """取该页的演讲者备注正文；没有备注页或读取失败都返回空串。"""
+    try:
+        if not slide.has_notes_slide:
+            return ""
+        frame = slide.notes_slide.notes_text_frame
+        return (frame.text or "").strip() if frame is not None else ""
+    except Exception:  # noqa: BLE001 - 备注是附加信息，坏了不该影响整篇读取
+        return ""
+
+
+def _script_hint(file_path: Any) -> str:
+    """同目录存在 ``<stem>.script.md`` 时提示一句：那是口播稿，比页面文字更适合讲。
+
+    只报告文件是否存在，不代读者读取——内容仍要走 read_document，避免出现
+    第二条读取通道，讲稿和正文各说一套。
+    """
+    try:
+        path = Path(file_path)
+        script = path.with_name(path.stem + ".script.md")
+        if script.is_file():
+            return (f"\n\n[讲稿] 同目录存在 {script.name}：这是口播稿，"
+                    f"正式演讲优先读它，按页取用。")
+    except Exception:  # noqa: BLE001 - 只是附加提示
+        return ""
+    return ""
+
+
+def extract_pptx_text(file_path: Any, *, include_notes: bool = True) -> str:
+    """读取 PowerPoint (.pptx) 文件，返回带幻灯片标记的文本。
+
+    默认附带该页的演讲者备注，前缀 ``[演讲者备注]``：发布会式讲解要的是讲稿，
+    页上文字只是要点，缺了备注模型就只能照着页面念。
+    """
     from pptx import Presentation
 
     presentation = Presentation(file_path)
@@ -76,8 +109,15 @@ def extract_pptx_text(file_path: str) -> str:
             for shape in slide.shapes
             if shape.has_text_frame and shape.text.strip()
         ]
+        block = [f"### Slide {index}"]
         if texts:
-            slides.append(f"### Slide {index}\n" + "\n".join(texts))
+            block.append("\n".join(texts))
+        if include_notes:
+            notes = _slide_notes(slide)
+            if notes:
+                block.append(f"[演讲者备注]\n{notes}")
+        if len(block) > 1:
+            slides.append("\n".join(block))
     return "\n\n".join(slides)
 
 
@@ -113,7 +153,7 @@ def read_document(file_path: str, sheet: str | None = None) -> str:
     """读取本地文档并返回文本，按扩展名自动选择解析器。
 
     PDF→全文纯文本；.docx→Markdown（含表格）；.xlsx/.xls→各 Sheet 的 CSV
-    （用 sheet 参数只取一张表）；.pptx→分页文字；其他→纯文本原文。
+    （用 sheet 参数只取一张表）；.pptx→分页文字并附演讲者备注；其他→纯文本原文。
     返回结构随文件类型而不同：表格类返回 CSV，其余返回连续文本。
     """
     suffix = Path(file_path).suffix.lower()
@@ -165,9 +205,13 @@ def read_excel(file_path: str) -> str:
 
 @tool
 def read_pptx(file_path: str) -> str:
-    """读取本地 PowerPoint (.pptx) 文件，返回各幻灯片文字内容。"""
+    """读取本地 PowerPoint (.pptx) 文件，返回各幻灯片文字内容。
+
+    每页附 `[演讲者备注]` 段落（PPT 里写的演讲者备注）。要按发布会/演讲的方式讲，
+    先看备注：那是口播词，页上文字只是要点。
+    """
     try:
-        return extract_pptx_text(file_path)
+        return extract_pptx_text(file_path) + _script_hint(file_path)
     except Exception as e:
         return f"ERROR: {e}"
 

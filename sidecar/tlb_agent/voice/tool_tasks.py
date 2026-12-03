@@ -231,7 +231,9 @@ class VoiceToolTasks:
         session = self.session(session_id, window_id)
         job = self._job(session, task_id)
         # asyncio.wait never cancels jobs on timeout or cancellation of the waiter.
-        await asyncio.wait([job.worker], timeout=max(0, min(timeout, .4)))
+        # 默认仍是 0.4 秒（语音不能等太久），但允许调用方按工具类型放宽：
+        # 文档解析要真读文件，硬卡 0.4 秒必然返回 running 占位。
+        await asyncio.wait([job.worker], timeout=max(0, timeout))
         return self.snapshot(session_id, window_id, task_id)
 
     def results(self, session_id: str, window_id: str, turn_id: str, revision: int, after: int = 0) -> dict:

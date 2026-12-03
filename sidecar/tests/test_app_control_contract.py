@@ -53,6 +53,39 @@ def test_snapshot_schema_rejects_secrets_and_absolute_paths():
         )
 
 
+def test_snapshot_accepts_host_navigation_fields():
+    """Host 快照新增的界面定位字段必须能解析。
+
+    模型是 extra="forbid"：Host 加字段而这里没跟上时，整份快照校验失败，
+    get_app_state 连带语音/机器人的 open_workspace_file（要读 workspaceProjectId）
+    一起报错，表现成"文件打不开"。
+    """
+    snapshot = contract.AppStateSnapshot.model_validate(
+        {
+            "schemaVersion": 1,
+            "capturedAt": "2026-09-07T06:00:00.000Z",
+            "activeProject": {"id": "p1", "title": "Trilobite"},
+            "runtime": {"hostOnline": True, "sidecarOnline": True},
+            "ui": {
+                "bridgeConnected": True,
+                "view": "workspace",
+                "currentFile": "output/deck.pptx",
+                "workspaceProjectId": "p1",
+                "pendingUnsavedDecision": False,
+                "settingsTab": "llm",
+                "activeProjectId": "p1",
+                "activeProjectTab": "requirements",
+                "gallerySection": "knowledge",
+            },
+            "supportedActions": ["workspace.open_file"],
+        }
+    )
+    assert snapshot.ui.workspace_project_id == "p1"
+    assert snapshot.ui.active_project_id == "p1"
+    assert snapshot.ui.active_project_tab == "requirements"
+    assert snapshot.ui.gallery_section == "knowledge"
+
+
 def test_accepted_receipt_is_not_terminal():
     receipt = contract.AppActionReceipt.model_validate(
         {
@@ -64,6 +97,22 @@ def test_accepted_receipt_is_not_terminal():
         }
     )
     assert contract.is_terminal_receipt(receipt) is False
+
+
+@pytest.mark.parametrize("code", ["unsupported", "not_ready", "revision_conflict",
+                                   "busy", "user_interrupted", "partial_failure"])
+def test_receipt_accepts_ui_v2_codes(code):
+    """UI 的 v2 动作会产出这些回执码；少登记一个，语音侧就只能报 unknown。"""
+    receipt = contract.AppActionReceipt.model_validate(
+        {
+            "actionId": "11111111-1111-1111-1111-111111111111",
+            "status": "rejected",
+            "code": code,
+            "summary": "document is not ready",
+            "auditEventId": "22222222-2222-2222-2222-222222222222",
+        }
+    )
+    assert receipt.code == code
 
 
 def test_get_app_state_uses_host_state_route(monkeypatch):

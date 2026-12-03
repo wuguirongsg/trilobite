@@ -31,6 +31,15 @@ ReceiptCode = Literal[
     "user_confirmation_required",
     "timeout",
     "internal_error",
+    # 与 UI `ReceiptCode` 同源：v2 动作（document.control 等）会产出这些码。
+    # 少登记一个，整份回执就校验失败，语音侧只能报成「状态 unknown」——
+    # 表现就是"翻页断了"，实际动作已经执行完并给了明确原因。
+    "unsupported",
+    "not_ready",
+    "revision_conflict",
+    "busy",
+    "user_interrupted",
+    "partial_failure",
 ]
 
 
@@ -81,6 +90,12 @@ class UiSnapshot(StrictCamelModel):
         default=None, alias="pendingUnsavedDecision"
     )
     settings_tab: str | None = Field(default=None, alias="settingsTab")
+    # 与 Host `UiSnapshot` 同源：界面目标导航上线后新增了这三项。模型是
+    # extra="forbid"，少一个字段整份快照就校验失败——get_app_state 会连带
+    # 语音/机器人的 open_workspace_file（要读 workspaceProjectId）一起报错。
+    active_project_id: str | None = Field(default=None, alias="activeProjectId")
+    active_project_tab: str | None = Field(default=None, alias="activeProjectTab")
+    gallery_section: str | None = Field(default=None, alias="gallerySection")
 
 
 class AppStateSnapshot(StrictCamelModel):

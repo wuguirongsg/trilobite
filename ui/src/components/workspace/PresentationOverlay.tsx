@@ -59,14 +59,12 @@ export function PresentationOverlay({ buffer, name, startPage, pageCount, onExit
     return () => window.clearTimeout(timer);
   }, [chromeVisible, page]);
 
-  // 浏览器级全屏；被拒（非用户手势、或宿主限制）时仍是覆盖层，功能不打折。
+  // 不请求浏览器级全屏：Tauri WebView 里 requestFullscreen 会把整个应用窗口切进
+  // 原生全屏（macOS 独立空间），语音触发放映时用户只看到「应用全屏了」而画面还在
+  // 渲染。覆盖层本身已 fixed inset-0，视觉上就是全屏，不需要动窗口。
   useEffect(() => {
-    const element = rootRef.current;
-    if (!element || typeof element.requestFullscreen !== "function") return;
-    void element.requestFullscreen().catch(() => undefined);
-    return () => {
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    };
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   }, []);
 
   const goTo = useCallback(async (target: number) => {

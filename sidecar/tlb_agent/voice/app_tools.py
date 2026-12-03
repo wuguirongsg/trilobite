@@ -17,10 +17,17 @@ APP_READS = {"get_app_state", "get_app_config"}
 APP_ACTIONS = {"open_view", "open_target", "open_workspace_file", "open_settings_tab",
                "document_control", "agent_control", "agent_submit", "settings_control"}
 
+# 应用动作的提交/轮询必须等到确定回执。2 秒对 document.control 太短：它要切
+# 视图、等渲染器到页、再取该页文本，机器忙时轻松超过 2 秒，超时就被记成
+# 「状态 unknown」，模型据此判定"翻页断了"。动作已 job 化，放宽不会阻塞语音。
+ACTION_TIMEOUT = 10
+# 打开文件后要等 React 挂载文档视图并注册 document state，才谈得上翻页。
+DOCUMENT_REMOUNT_WAIT = 0.5
 
-async def host_call(function, *args):
+
+async def host_call(function, *args, timeout: float = 2):
     """Do not report cleanup while an owned bounded HTTP thread is still live."""
-    task = asyncio.create_task(asyncio.to_thread(function, *args, timeout=2))
+    task = asyncio.create_task(asyncio.to_thread(function, *args, timeout=timeout))
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
@@ -136,17 +143,77 @@ async def run_action(name: str, args: dict, identity: str, session_id: str, befo
     action.update(id=identity, idempotencyKey=f"voice-app:{identity}", sessionId=f"voice:{session_id}")
     if project_id:
         action["projectId"] = project_id
-    before_submit()  # A queued old answer cannot initiate navigation after barge-in.
+
+    async def submit(candidate: dict) -> tuple[dict | None, str | None]:
+        before_submit()  # A queued old answer cannot initiate navigation after barge-in.
+        try:
+            current = await host_call(host_client.submit_app_action, candidate, timeout=ACTION_TIMEOUT)
+        except Exception:
+            # The POST may have reached Host. Never retry it blindly.
+            return None, await action_status(candidate["id"])
+        deadline = time.monotonic() + POLL_SECONDS
+        while current.get("status") == "accepted" and time.monotonic() < deadline:
+            await asyncio.sleep(.15)
+            try:
+                current = await host_call(host_client.get_app_action, candidate["id"], timeout=ACTION_TIMEOUT)
+            except Exception:
+                return None, await action_status(candidate["id"])
+        return current, None
+
+    receipt, unknown = await submit(action)
+    if unknown is not None:
+        return unknown
+    if name == "document_control":
+        # 两种"此刻没有可翻的页"：文档视图没挂载（用户停在对话页 → not_found），
+        # 或刚挂载还在渲染（→ not_ready）。前者先拉起文档视图，后者等一会儿，
+        # 都是可恢复的，别把它们报成 unknown 让模型以为链路断了。
+        remounted = False
+        for _ in range(3):
+            code = receipt.get("code")
+            if receipt.get("status") != "rejected" or code not in {"not_found", "not_ready"}:
+                break
+            if code == "not_found":
+                if remounted or not await remount_document(session_id, before_submit):
+                    break
+                remounted = True
+            else:
+                await asyncio.sleep(0.4)
+            retry_identity = str(uuid.uuid4())
+            retry = dict(action, id=retry_identity, idempotencyKey=f"voice-app:{retry_identity}")
+            retried, retry_unknown = await submit(retry)
+            if retry_unknown is not None:
+                return retry_unknown
+            receipt = retried
+    return action_result(receipt)
+
+
+async def remount_document(session_id: str, before_submit) -> bool:
+    """把当前文件重新挂到文档视图，让 document.control 有可操作对象。"""
     try:
-        receipt = await host_call(host_client.submit_app_action, action)
+        state = await host_call(host_client.get_app_state, timeout=5)
     except Exception:
-        # The POST may have reached Host. Never retry it blindly.
-        return await action_status(identity)
+        return False
+    ui = state.get("ui") or {}
+    path, project_id = ui.get("currentFile"), ui.get("workspaceProjectId")
+    if not path or not project_id:
+        return False
+    identity = str(uuid.uuid4())
+    action = build_user_action("workspace.open_file", {"path": path}, "先切到文档视图再翻页")
+    action.update(id=identity, idempotencyKey=f"voice-app:{identity}", sessionId=f"voice:{session_id}",
+                  projectId=project_id)
+    before_submit()
+    try:
+        receipt = await host_call(host_client.submit_app_action, action, timeout=ACTION_TIMEOUT)
+    except Exception:
+        return False
     deadline = time.monotonic() + POLL_SECONDS
     while receipt.get("status") == "accepted" and time.monotonic() < deadline:
         await asyncio.sleep(.15)
         try:
-            receipt = await host_call(host_client.get_app_action, identity)
+            receipt = await host_call(host_client.get_app_action, identity, timeout=ACTION_TIMEOUT)
         except Exception:
-            return await action_status(identity)
-    return action_result(receipt)
+            return False
+    if receipt.get("status") != "completed":
+        return False
+    await asyncio.sleep(DOCUMENT_REMOUNT_WAIT)
+    return True

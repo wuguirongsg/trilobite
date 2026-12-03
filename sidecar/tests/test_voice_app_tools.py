@@ -56,7 +56,7 @@ def test_app_perception_and_settings_work_without_selected_project(tmp_path, mon
         posts = []
         def post(action, **kwargs):
             posts.append(action)
-            assert kwargs == {'timeout': 2}
+            assert kwargs == {'timeout': app_tools.ACTION_TIMEOUT}
             return receipt(action['id'])
         monkeypatch.setattr(host_client, 'submit_app_action', post)
         for name in app_tools.APP_READS:
@@ -80,6 +80,33 @@ def test_actual_receipt_prevents_false_navigation_success(tmp_path, monkeypatch,
         result = await finish(tools, 'open_view', {'view': 'projects'})
         data = json.loads(result['result'])
         assert not data['ok'] and data['receipt']['status'] == status and data['receipt']['code'] == code
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_document_control_remounts_document_view_before_retrying(tmp_path, monkeypatch):
+    """文档视图没挂载时（用户停在对话页），翻页要先拉起文档视图再重试。"""
+    async def exercise():
+        service, req, tools = setup(tmp_path, monkeypatch)
+        monkeypatch.setattr(host_client, 'get_app_state', lambda **_: {
+            'ui': {'view': 'agent', 'currentFile': 'output/deck.pptx', 'workspaceProjectId': 'p1'}})
+        monkeypatch.setattr(app_tools, 'DOCUMENT_REMOUNT_WAIT', 0)
+        submitted = []
+
+        def post(action, **_kwargs):
+            submitted.append(action)
+            if action['actionType'] != 'document.control':
+                return receipt(action['id'])
+            mounted = any(a['actionType'] == 'workspace.open_file' for a in submitted[:-1])
+            return receipt(action['id'], 'completed' if mounted else 'rejected', 'ok' if mounted else 'not_found')
+
+        monkeypatch.setattr(host_client, 'submit_app_action', post)
+        result = await finish(tools, 'document_control', {'action': 'next'}, 'doc')
+        data = json.loads(result['result'])
+        assert data['ok'] and data['receipt']['status'] == 'completed'
+        assert [a['actionType'] for a in submitted] == [
+            'document.control', 'workspace.open_file', 'document.control']
+        assert submitted[1]['args'] == {'path': 'output/deck.pptx'}
         await service.shutdown()
     asyncio.run(exercise())
 
