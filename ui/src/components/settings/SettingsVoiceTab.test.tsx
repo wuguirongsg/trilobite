@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
-  context: vi.fn(), status: vi.fn(), setConfig: vi.fn(), apply: vi.fn(), control: vi.fn(), deleteKey: vi.fn(), setKey: vi.fn(), stop: vi.fn(), testOutput: vi.fn(),
+  context: vi.fn(), status: vi.fn(), setConfig: vi.fn(), apply: vi.fn(), control: vi.fn(), deleteKey: vi.fn(), setKey: vi.fn(), stop: vi.fn(), testOutput: vi.fn(), speakers: vi.fn(),
 }));
 vi.mock("../../lib/tauri", () => ({ api: { setApiKey: mocks.setKey, deleteApiKey: mocks.deleteKey } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
@@ -13,6 +13,8 @@ vi.mock("../../lib/voice/client", async () => {
   return {
     getVoiceContext: mocks.context, voiceStatus: mocks.status, setVoiceConfig: mocks.setConfig, applyVoiceConfig: mocks.apply,
     voiceConnection: vi.fn(async () => ({})), voiceFetch: mocks.control,
+    // refresh 会依次调用 voiceModels / voiceSpeakers，缺一个就 TypeError 把整页标成「暂不可用」。
+    voiceModels: vi.fn(async () => null), voiceSpeakers: mocks.speakers,
     voiceConfigPending: actual.voiceConfigPending,
   };
 });
@@ -30,6 +32,11 @@ function button(label: string) { return [...container.querySelectorAll("button")
 function tab(label: string) {
   return [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find((node) => (node.textContent ?? "").startsWith(label))!;
 }
+/** React 受控 input 只能走原生 setter + input 事件，直接赋 value 会被 state 覆盖回去。 */
+function setInputValue(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
 /** 测试控件都收在弹层里，断言前必须先打开。 */
 async function openTest() { await act(async () => { button("语音测试").click(); }); }
 beforeEach(() => {
@@ -41,6 +48,12 @@ beforeEach(() => {
   mocks.context.mockResolvedValue({ allowed: true, key_saved: true, config });
   mocks.status.mockResolvedValue({ config, enabled: true, narration_enabled: true, key_loaded: true, asr: "unverified", tts: "verified" });
   mocks.testOutput.mockResolvedValue(undefined);
+  // 音色目录：一个已实测（同时覆盖中文与外语）、一个未实测中文，用于验证分组与筛选。
+  mocks.speakers.mockResolvedValue({ default: "zh_female_vv_uranus_bigtts", speakers: [
+    { voice_type: "zh_female_vv_uranus_bigtts", name: "Vivi 2.0", language: "中文", languages: ["zh"], group: "verified", verified: true },
+    { voice_type: "ja_female_bv522_uranus_bigtts", name: "Hana", language: "日语", languages: ["ja"], group: "verified", verified: true },
+    { voice_type: "zh_female_xiaohe_uranus_bigtts", name: "小何 2.0", language: "中文", languages: ["zh"], group: "zh", verified: false },
+  ] });
   mocks.control.mockImplementation(async (_conn, path) => path === "/status" ? { json: async () => ({ enabled: true, narration_enabled: true }) } : {});
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -85,7 +98,9 @@ describe("voice settings", () => {
     expect([...select.options].map((option) => option.value)).toEqual(["自然", "疑问", "惊喜", "轻松", "认真"]);
     await act(async () => { select.value = "惊喜"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { button("试听音色").click(); });
-    expect(mocks.testOutput).toHaveBeenCalledWith("惊喜");
+    // 默认音色 Vivi 只读中文，中文界面下台词用中文；换成英语音色时这里会变成英文台词。
+    expect(mocks.testOutput).toHaveBeenCalledWith("惊喜",
+      "原来是这样，我再核对一下。详细结果会放在文字里，这里只把结论说清楚。");
     expect(mocks.setConfig).not.toHaveBeenCalled();
     expect(mocks.apply).not.toHaveBeenCalled();
     expect(container.textContent).toContain("任务旁白由模型选择");
@@ -170,5 +185,51 @@ describe("voice settings", () => {
       expect(node.className).not.toContain("overflow-hidden");
       node = node.parentElement;
     }
+  });
+  it("filters the speaker list and fills the field when an option is picked", async () => {
+    await mount();
+    const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    // 打开候选时分组标题要出现，否则用户看不出「已实测」和「未验证」的区别。
+    await act(async () => { input.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    expect(container.textContent).toContain("已实测可用");
+    expect(container.textContent).toContain("中文");
+    // 输入即过滤：只剩日语那条，未实测的中文音色被筛掉。
+    await act(async () => { setInputValue(input, "ja"); });
+    expect(container.textContent).toContain("Hana");
+    expect(container.textContent).not.toContain("小何 2.0");
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        .find((node) => node.textContent?.includes("Hana"))!.click();
+    });
+    expect(input.value).toBe("ja_female_bv522_uranus_bigtts");
+    // 选中后收起面板，别一直挡着下面的字段。
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
+  it("shows the speaker language tag in the interface language", async () => {
+    useI18n.setState({ locale: "en-US" });
+    await mount();
+    const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => { input.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    // 音色名（Hana / Vivi 2.0）保持官方原名不翻译，只有语种标签跟界面语言走。
+    expect(container.textContent).toContain("Japanese");
+    expect(container.textContent).not.toContain("日语");
+    expect(container.textContent).toContain("Hana");
+  });
+  it("keeps a hand-typed voice id that is not in the catalog", async () => {
+    await mount();
+    const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => { setInputValue(input, "ICL_uranus_zh_female_kefuwanjun_tob"); });
+    expect(input.value).toBe("ICL_uranus_zh_female_kefuwanjun_tob");
+    // 清单外的手填值要提示「自定义」，但不能阻止保存——后端本来就不做白名单。
+    expect(container.textContent).toContain("使用自定义音色 ID");
+    expect(button("仅保存配置").disabled).toBe(false);
+  });
+  it("keeps the field usable when the speaker catalog cannot be loaded", async () => {
+    mocks.speakers.mockRejectedValueOnce(new Error("voice service not ready"));
+    await mount();
+    const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    expect(input.value).toBe("zh_female_vv_uranus_bigtts");
+    expect(input.disabled).toBe(false);
+    expect(button("仅保存配置").disabled).toBe(false);
   });
 });

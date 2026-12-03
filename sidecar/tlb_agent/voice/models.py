@@ -67,6 +67,8 @@ TTS_TONES = ("自然", "疑问", "惊喜", "轻松", "认真", "不悦", "低落
 
 class TtsRequest(VoiceRequest):
     text: str = Field(min_length=1, max_length=120)
+    # 设置页试听：只允许用配置里的主语色合成，不换备用/专用音色。
+    preview: bool = False
     tone: Literal["自然", "疑问", "惊喜", "轻松", "认真", "不悦", "低落", "兴奋"] = "自然"
 
 

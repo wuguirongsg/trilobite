@@ -338,7 +338,12 @@ export function resumeVoice() {
   useVoiceStore.setState({ phase: "playing", error: "" });
   void audio.play().catch(() => { if (version === epoch) useVoiceStore.setState({ phase: "ready", error: "无法播放语音，请检查系统音频设置" }); });
 }
-export async function testVoiceOutput(tone: VoiceTone = "自然") {
+/**
+ * 试听当前音色。text 由设置页按音色语种挑（lib/voice/preview.ts）：音色读不了中文时
+ * 用中文台词试听会被后端换成备用音色，听到的就不是用户选的这个声音。
+ */
+export async function testVoiceOutput(tone: VoiceTone = "自然",
+                                       text = "原来是这样，我再核对一下。详细结果会放在文字里。") {
   stopVoice();
   const version = epoch;
   useVoiceStore.setState({ phase: "generating", conversationId: "voice-settings-test" });
@@ -350,8 +355,7 @@ export async function testVoiceOutput(tone: VoiceTone = "自然") {
     if (version !== epoch) return;
     const id = crypto.randomUUID(), controller = new AbortController();
     job = { connection, id, controller };
-    const text = "原来是这样，我再核对一下。详细结果会放在文字里。";
-    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text, tone }, controller.signal);
+    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text, tone, preview: true }, controller.signal);
     const blob = await response.blob();
     if (version !== epoch) return;
     job = undefined;

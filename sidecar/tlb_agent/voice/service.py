@@ -337,7 +337,7 @@ class VoiceService:
         while len(self.snapshots) > 128:
             self.snapshots.popitem(last=False)
 
-    async def tts(self, text: str, *, tone: str = "自然") -> bytes:
+    async def tts(self, text: str, *, tone: str = "自然", preview: bool = False) -> bytes:
         self.require_ready()
         from .speech_text import spoken_text
         text = spoken_text(text)
@@ -354,7 +354,11 @@ class VoiceService:
 
                 audio = await local_synthesize(engine, text, tone=normalize_tone(tone))
             else:
-                audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text, tone=normalize_tone(tone))
+                # 只在试听时带 strict_speaker：默认朗读路径保持原有调用形状，
+                # 免得备用音色/专用音色的替换逻辑被一处参数改动波及。
+                extra = {"strict_speaker": True} if preview else {}
+                audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text,
+                                         tone=normalize_tone(tone), **extra)
         except VoiceError:
             self.tested["tts"] = "failed"
             raise

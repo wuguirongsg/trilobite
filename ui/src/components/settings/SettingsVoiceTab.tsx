@@ -1,14 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Cloud, Download, Info, Mic, Power, RefreshCw, Save, Volume2, Waves, X } from "lucide-react";
 import { api } from "../../lib/tauri";
-import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConfigPending, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
+import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConfigPending, voiceConnection, voiceDownloadModels, voiceFetch, voiceInstallEngine, voiceModels, voiceSpeakers, voiceStatus, type LocalVoiceModels, type VoiceConfig, type VoiceContext, type VoiceSpeaker, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
 import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
 import { VoiceControls } from "../agent/VoiceControls";
 import { SettingsTabHeader, SettingsTabShell } from "./SettingsTabLayout";
-import { useT, type I18nKey } from "../../i18n";
+import { useI18n, useT, type I18nKey } from "../../i18n";
+import { LANGUAGE_LABEL_KEYS, previewLanguageCode, previewScript, speakerLanguages } from "../../lib/voice/preview";
 
 // 实心主按钮沿用项目既有写法（SettingsGitTab / SettingsLlmTab 的 bg-primary text-on-primary）。
 const btn = "inline-flex items-center justify-center gap-1.5 rounded-md border border-outline-variant/40 bg-surface px-3.5 py-2 text-xs text-on-surface transition-colors hover:border-outline-variant/60 hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-40";
@@ -30,6 +31,7 @@ const TONE_KEYS: Record<VoiceTone, I18nKey> = {
 
 export function SettingsVoiceTab() {
   const t = useT();
+  const locale = useI18n((state) => state.locale);
   const [context, setContext] = useState<VoiceContext | null>(null);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
   const [runtime, setRuntime] = useState<VoiceStatus | null>(null);
@@ -42,6 +44,8 @@ export function SettingsVoiceTab() {
   const [echoBusy, setEchoBusy] = useState(false);
   const [echoPhase, setEchoPhase] = useState<EchoProbePhase | null>(null);
   const [models, setModels] = useState<LocalVoiceModels | null>(null);
+  // 音色候选（REQ-313）：拉不到就留空数组，控件退化成普通文本框，不挡保存。
+  const [speakers, setSpeakers] = useState<VoiceSpeaker[]>([]);
   const [testOpen, setTestOpen] = useState(false);
   // null = 跟随当前实际在用的后端；用户点过页签后固定。
   const [tabOverride, setTabOverride] = useState<"doubao" | "local" | null>(null);
@@ -51,6 +55,7 @@ export function SettingsVoiceTab() {
     setContext(saved); setConfig(saved.config);
     setRuntime(await voiceStatus().catch(() => null));
     setModels(await voiceModels().catch(() => null));
+    setSpeakers((await voiceSpeakers().catch(() => null))?.speakers ?? []);
   }
   useEffect(() => {
     let disposed = false;
@@ -101,6 +106,14 @@ export function SettingsVoiceTab() {
     : !runtime.enabled ? t("settings.voice.blocked_not_applied")
     : usesDoubao && !runtime.key_loaded ? t("settings.voice.blocked_key")
     : "";
+  // 试听语言：跟音色能读的语种走，界面语言只在交集里优先。两者不同时弹层会说明原因，
+  // 否则「选了英语音色却听到中文」看起来像 bug。
+  // 本地 Kokoro 只读中英，台词按引擎能力选；豆包按音色语种选——拿读不了的语言试听会被换成备用音色。
+  const auditionLanguages = config.tts_provider === "local"
+    ? ["zh", "en_us"]
+    : speakerLanguages(config.doubao.speaker, speakers);
+  const uiLanguage = previewLanguageCode([], locale);
+  const previewLanguage = previewLanguageCode(auditionLanguages, locale);
   // Tab 默认停在当前实际在用的那一侧：输入输出都用本地就落在本地引擎。
   const tab = tabOverride ?? (config.asr_provider === "local" && config.tts_provider === "local" ? "local" : "doubao");
   async function toggle(field: "enabled" | "narration_enabled", enabled: boolean) {
@@ -210,10 +223,9 @@ export function SettingsVoiceTab() {
               <div className="flex h-[34px] items-center rounded-md border border-outline-variant/20 bg-surface-container/40 px-3 font-mono text-xs text-on-surface-variant/70">seed-tts-2.0</div>
             </Field>
           </div>
-          <Field label={t("settings.voice.speaker")} hint={t("settings.voice.speaker_hint")}>
-            <input className={inputCls} value={config.doubao.speaker} maxLength={128}
-              onChange={(event) => setConfig({ ...config, doubao: { ...config.doubao, speaker: event.target.value } })} />
-          </Field>
+          <SpeakerPicker label={t("settings.voice.speaker")} hint={t("settings.voice.speaker_hint")}
+            value={config.doubao.speaker} speakers={speakers} disabled={busy || !context.allowed}
+            onChange={(next) => setConfig({ ...config, doubao: { ...config.doubao, speaker: next } })} />
           <Hint>{t("settings.voice.speaker_note")}</Hint>
         </> : <>
           <div className="space-y-1 text-2xs text-on-surface-variant/50">
@@ -334,9 +346,15 @@ export function SettingsVoiceTab() {
             </select>
           </Field>
           <Hint>{t("settings.voice.tone_note")}</Hint>
+          {previewLanguage !== uiLanguage && (
+            <p className="text-2xs leading-relaxed text-on-surface-variant/50">
+              {t("settings.voice.test_language", { language: t(LANGUAGE_LABEL_KEYS[previewLanguage]) })}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <button className={btnPrimary} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
-              onClick={() => void testVoiceOutput(testTone).then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}><Volume2 size={11} />{t("settings.voice.test_speaker")}</button>
+              onClick={() => void testVoiceOutput(testTone, previewScript(auditionLanguages, locale))
+                .then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}><Volume2 size={11} />{t("settings.voice.test_speaker")}</button>
             <button className={btn} disabled={!ready || busy || echoBusy}
               onClick={() => {
                 setEchoBusy(true); setEcho(null); setMessage("");
@@ -406,6 +424,103 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       </span>
       {children}
     </label>
+  );
+}
+
+/** 音色的语种标签：目录给了语种码就按界面语言翻译，旧数据只有中文串时原样显示。 */
+function languageLabel(item: VoiceSpeaker, t: (key: I18nKey) => string): string {
+  const labels = (item.languages ?? []).map((code) => (LANGUAGE_LABEL_KEYS[code] ? t(LANGUAGE_LABEL_KEYS[code]) : code));
+  return labels.length ? labels.join(" · ") : item.language;
+}
+
+/**
+ * 音色选择（REQ-313）：可筛选下拉 + 仍可手打任意 voice_type。
+ *
+ * 手打能力必须保留——后端与 Host 都不做白名单，账号里开通的复刻音色、官方表外
+ * 的音色都只能靠输入。所以这里是「带候选的输入框」，不是只读下拉。
+ */
+function SpeakerPicker({ label, hint, value, speakers, disabled, onChange }: {
+  label: string; hint?: string; value: string; speakers: VoiceSpeaker[]; disabled: boolean;
+  onChange: (next: string) => void;
+}) {
+  const t = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // 过滤只看「用户刚打的这段」：输入框本身显示当前值，拿它当过滤词会在选中后只剩一条。
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const keyword = query.trim().toLowerCase();
+  const rows = keyword
+    ? speakers.filter((item) => item.voice_type.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword))
+    : speakers;
+  const groups = [
+    { key: "verified", title: t("settings.voice.speaker_group_verified") },
+    { key: "zh", title: t("settings.voice.speaker_group_zh") },
+    { key: "foreign", title: t("settings.voice.speaker_group_foreign") },
+  ] as const;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  function choose(item: VoiceSpeaker) {
+    onChange(item.voice_type);
+    setQuery(""); setOpen(false);
+  }
+  function keydown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault(); setOpen(true);
+      setActive((index) => Math.min(index + 1, Math.max(rows.length - 1, 0)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      const picked = rows[active];
+      if (open && picked) { event.preventDefault(); choose(picked); }
+    } else if (event.key === "Escape") {
+      setOpen(false);
+    }
+  }
+  return (
+    <div ref={box} className="relative min-w-0">
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        <span className="text-xs font-medium text-on-surface">{label}</span>
+        {hint ? <span className="truncate text-2xs text-on-surface-variant/40">{hint}</span> : null}
+      </div>
+      <input className={inputCls} value={value} maxLength={128} disabled={disabled}
+        role="combobox" aria-expanded={open} aria-autocomplete="list" aria-label={label}
+        onFocus={() => { setQuery(""); setActive(0); setOpen(true); }}
+        onChange={(event) => { onChange(event.target.value); setQuery(event.target.value); setActive(0); setOpen(true); }}
+        onKeyDown={keydown} />
+      {open && rows.length > 0 && <div role="listbox" aria-label={label}
+        className="absolute z-40 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-outline-variant/30 bg-surface py-1 shadow-lg">
+        {groups.map((group) => {
+          const items = rows.filter((item) => item.group === group.key);
+          if (!items.length) return null;
+          return <div key={group.key}>
+            <p className="px-3 py-1 text-2xs font-medium tracking-wide text-on-surface-variant/45">{group.title}</p>
+            {items.map((item) => {
+              const index = rows.indexOf(item);
+              return <button key={item.voice_type} type="button" role="option" aria-selected={item.voice_type === value}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActive(index)} onClick={() => choose(item)}
+                className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-xs transition-colors ${index === active ? "bg-primary/10" : "hover:bg-surface-container"}`}>
+                <span className="shrink-0 text-on-surface">{item.name}</span>
+                <span className="shrink-0 text-2xs text-on-surface-variant/45">{languageLabel(item, t)}</span>
+                <span className="ml-auto truncate font-mono text-2xs text-on-surface-variant/35">{item.voice_type}</span>
+              </button>;
+            })}
+          </div>;
+        })}
+      </div>}
+      {/* 清单外的值照样保存，只是没实测过；说清楚比让用户猜「是不是填错了」好。 */}
+      {value.trim() && !speakers.some((item) => item.voice_type === value) && (
+        <p className="mt-1 text-2xs text-on-surface-variant/45">{t("settings.voice.speaker_custom")}</p>
+      )}
+    </div>
   );
 }
 

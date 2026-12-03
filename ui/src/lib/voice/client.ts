@@ -47,6 +47,21 @@ export interface LocalVoiceModels {
     error: string;
   };
 }
+/** 豆包音色候选（REQ-313）。group 决定下拉分组：已实测 / 中文 / 外语。 */
+export interface VoiceSpeaker {
+  voice_type: string;
+  name: string;
+  /** 中文语种标签，旧 sidecar 只有这个；新版同时给 languages 码。 */
+  language: string;
+  /** 语种码（zh / en_us / ja …）：界面按 locale 翻译，试听按它挑台词。 */
+  languages?: string[];
+  group: "verified" | "zh" | "foreign";
+  verified: boolean;
+}
+export interface VoiceSpeakerCatalog {
+  speakers: VoiceSpeaker[];
+  default: string;
+}
 export interface VoiceContext {
   token: string;
   window_id: "main" | "companion-control";
@@ -97,6 +112,10 @@ export async function voiceStatus(): Promise<VoiceStatus> {
 }
 export async function voiceModels(): Promise<LocalVoiceModels> {
   return (await voiceFetch(await voiceConnection(), "/models")).json();
+}
+/** 音色候选清单。拉不到时由调用方降级为纯文本框，所以这里不吞异常。 */
+export async function voiceSpeakers(): Promise<VoiceSpeakerCatalog> {
+  return (await voiceFetch(await voiceConnection(), "/speakers")).json();
 }
 export async function voiceDownloadModels(): Promise<void> {
   await voiceFetch(await voiceConnection(), "/models/download", {});

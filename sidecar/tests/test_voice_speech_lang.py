@@ -126,3 +126,22 @@ def test_directive_uses_english_fallback_for_unsupported_languages():
     assert "英语" in text
     assert "俄语" in text
     assert "中文" in text
+
+
+def test_preview_never_swaps_the_chosen_speaker():
+    """试听只认用户点的那一个音色：中文音色遇到日语文本应放弃合成，而不是换成 Hana。
+
+    正常朗读允许换专用音色（避免整段静音），试听不允许——换掉就不是在试听这个音色。
+    """
+    japanese = "これは何ですか、教えてください"
+    assert resolve_speech_speaker(japanese, "zh_female_vv_uranus_bigtts") == (
+        "ja_female_bv522_uranus_bigtts", "ja")
+    assert resolve_speech_speaker(japanese, "zh_female_vv_uranus_bigtts",
+                                  "zh_female_yingyujiaoxue_uranus_bigtts", strict_primary=True) is None
+    # 音色自己能读时原样返回，不被专用音色顶掉
+    assert resolve_speech_speaker(japanese, "ja_female_bv024_uranus_bigtts",
+                                  strict_primary=True) == ("ja_female_bv024_uranus_bigtts", "ja")
+    # 目录外的自填音色语种未知：照旧放行，不做白名单
+    custom = "ICL_uranus_en_female_charlie_tob"
+    assert resolve_speech_speaker("Hello there, let me check.", custom,
+                                  strict_primary=True)[0] == custom

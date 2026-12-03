@@ -153,20 +153,29 @@ class DoubaoAsr:
         return parse_asr_frame(data)
 
 
-async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None):
+async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然",
+                            strict_speaker: bool = False, client: httpx.AsyncClient | None = None):
     """Yield validated PCM16 chunks as they arrive; legacy WAV callers collect below."""
     from .speech_text import spoken_text
     text = spoken_text(text)
     if not text:
         raise VoiceError("empty_text", "没有可朗读的正文", 400)
-    resolved = resolve_speech_speaker(text, config.speaker, config.fallback_speaker)
+    resolved = resolve_speech_speaker(text, config.speaker, config.fallback_speaker,
+                                      strict_primary=strict_speaker)
     if resolved is None:
         text_lang = detect_speech_language(text)
+        text_name = SPEECH_LANGUAGE_NAMES.get(text_lang, text_lang)
+        if strict_speaker:
+            raise VoiceError(
+                "speech_language_mismatch",
+                f"音色 {config.speaker} 读不了{text_name}文本，试听不会自动换音色",
+                415,
+            )
         available = speaker_languages(config.speaker) | speaker_languages(config.fallback_speaker)
         names = "、".join(SPEECH_LANGUAGE_NAMES.get(lang, lang) for lang in sorted(available)) or "未知"
         raise VoiceError(
             "speech_language_mismatch",
-            f"当前音色可朗读{names}，这段文本是{SPEECH_LANGUAGE_NAMES.get(text_lang, text_lang)}，"
+            f"当前音色可朗读{names}，这段文本是{text_name}，"
             f"尚未送合成以免整条语音失败",
             415,
         )
@@ -247,8 +256,9 @@ async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然"
             await client.aclose()
 
 
-async def synthesize(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None) -> bytes:
+async def synthesize(key: str, config, text: str, *, tone: str = "自然",
+                      strict_speaker: bool = False, client: httpx.AsyncClient | None = None) -> bytes:
     pcm = bytearray()
-    async for chunk in synthesize_stream(key, config, text, tone=tone, client=client):
+    async for chunk in synthesize_stream(key, config, text, tone=tone, strict_speaker=strict_speaker, client=client):
         pcm.extend(chunk)
     return wav_bytes(bytes(pcm))

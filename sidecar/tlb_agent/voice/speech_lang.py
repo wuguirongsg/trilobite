@@ -226,15 +226,25 @@ _LANGUAGE_SPEAKERS: dict[str, str] = {
 }
 
 
-def resolve_speech_speaker(text: str, primary: str, fallback: str = "") -> tuple[str, str] | None:
+def resolve_speech_speaker(text: str, primary: str, fallback: str = "", *,
+                           strict_primary: bool = False) -> tuple[str, str] | None:
     """为待朗读文本挑一个能读它的音色。
 
     返回 (音色, 文本语种)；两种音色都读不了时返回 None，由调用方跳过这段而不是
     送去合成换一个 502。
+
+    strict_primary 只用于设置页试听：用户点的是「听这个音色」，换成专用音色或备用
+    音色会让他听到别人的声音，试听结论直接失真。所以这条路只认 primary——读不了就
+    返回 None 让调用方报错，不静默替换。语种未知时照旧放行（手填音色不做白名单）。
     """
     text_lang = detect_speech_language(text)
     if not text_lang:
         return primary, ""
+    if strict_primary:
+        supported = speaker_languages(primary)
+        if not supported or text_lang in supported:
+            return primary, text_lang
+        return None
     dedicated = _LANGUAGE_SPEAKERS.get(text_lang)
     if dedicated:
         return dedicated, text_lang

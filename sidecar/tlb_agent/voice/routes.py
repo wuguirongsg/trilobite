@@ -21,6 +21,7 @@ from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationReq
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .local_provider import LocalAsrSession, LocalStreamSession
 from .service import get_voice_service
+from .speakers import DEFAULT_SPEAKER, speaker_catalog
 from .dialogue import encoded_reply
 from .results import ResultDisplayAck, ResultDisplayRequest, ResultReference, ResultStore
 from .user_response import UserResponseInput
@@ -152,6 +153,16 @@ async def status():
 async def models():
     """本地语音引擎与模型就绪状态；设置页据此渲染下载入口。"""
     return get_voice_service().model_status()
+
+
+@router.get("/speakers", dependencies=[Depends(require_token)])
+async def speakers():
+    """豆包音色候选（REQ-313）：设置页「音色」下拉的数据源。
+
+    与 /models 不同，它不碰运行时——目录是静态数据，语音服务没就绪也应当能读，
+    否则用户刚装好还没启用的那一刻，下拉会空着。
+    """
+    return {"speakers": speaker_catalog(), "default": DEFAULT_SPEAKER}
 
 
 @router.post("/models/engine", dependencies=[Depends(require_token)])
@@ -448,7 +459,10 @@ async def run_job(request_id: str, request: Request, factory):
 @router.post("/tts", dependencies=[Depends(require_token)])
 async def tts(req: TtsRequest, request: Request):
     try:
-        audio = await run_job(req.request_id, request, lambda: get_voice_service().tts(req.text, tone=req.tone))
+        # preview=True 是设置页试听：只用配置里的主语色，不换备用/专用音色。
+        preview = {"preview": True} if req.preview else {}
+        audio = await run_job(req.request_id, request,
+                              lambda: get_voice_service().tts(req.text, tone=req.tone, **preview))
         return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
     except VoiceError as error:
         raise http_error(error) from error
