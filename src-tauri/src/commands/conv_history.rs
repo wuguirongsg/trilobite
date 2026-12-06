@@ -1028,10 +1028,24 @@ pub fn list_convs(
     let _guard = history_lock();
     let dir = history_dir(&state);
     let owner = owner.unwrap_or_default();
-    Ok(read_index(&dir)
+    let mut entries: Vec<ConvMetaEntry> = read_index(&dir)
         .into_iter()
         .filter(|entry| entry_belongs_to(entry, owner))
-        .collect())
+        .collect();
+    // 列表是界面读取「本对话绑定哪个模型」的通道，窗口必须与
+    // /conversations/{id}/llm 用同一口径补全，否则界面分母和运行期会分叉。
+    // 只补返回值，不写回 _index.json：设置再改一次，下次读仍然跟得上。
+    if let Ok(cfg) = state.config.read() {
+        for entry in &mut entries {
+            if let Some(override_) = entry.llm_override.as_mut() {
+                let window = cfg
+                    .llm_profile(&override_.provider, &override_.model)
+                    .and_then(|profile| profile.context_window_tokens);
+                apply_profile_context_window(override_, window);
+            }
+        }
+    }
+    Ok(entries)
 }
 
 /// 读取单条对话的消息数组（原始 JSON 字符串）
@@ -1428,6 +1442,19 @@ fn resolve_override_base_url(
     }
 }
 
+/// 用设置页里该模型 profile 的当前窗口补全会话绑定快照。
+///
+/// 快照冻结的是「这一轮用哪个模型」，而上下文窗口是这个模型的属性：用户在设置里
+/// 把窗口从 128K 改成 1M 再回到旧对话，如果仍按快照里的旧值（或快照里根本没有
+/// 这个字段）走，压缩阈值与界面分母就会一直停在旧值/默认 128K，看起来就像
+/// 「改了设置没生效」。profile 留空表示「未设置」，此时保留快照值，交给运行时
+/// 探测/模型目录/默认值兜底——不能把空值当成 0 传下去。
+fn apply_profile_context_window(override_: &mut ConversationLlmOverride, latest: Option<u32>) {
+    if let Some(tokens) = latest.filter(|tokens| *tokens > 0) {
+        override_.context_window_tokens = Some(tokens);
+    }
+}
+
 /// 返回原始 JSON value；无绑定时为 null。
 pub(crate) fn read_conversation_llm_override(
     state: &AppState,
@@ -1442,15 +1469,17 @@ pub(crate) fn read_conversation_llm_override(
         .find(|c| c.id == id)
         .and_then(|c| c.llm_override.clone())
         .map(|mut override_| {
-            let latest = state.config.read().ok().and_then(|cfg| {
+            let profile = state.config.read().ok().and_then(|cfg| {
                 cfg.llm_profile(&override_.provider, &override_.model)
-                    .and_then(|profile| profile.base_url.clone())
+                    .map(|profile| (profile.base_url.clone(), profile.context_window_tokens))
             });
+            let (latest_base_url, latest_window) = profile.unwrap_or((None, None));
             override_.base_url = resolve_override_base_url(
                 &override_.provider,
                 override_.base_url.clone(),
-                latest,
+                latest_base_url,
             );
+            apply_profile_context_window(&mut override_, latest_window);
             override_
         })
 }
@@ -2013,6 +2042,42 @@ mod tests {
         entry.llm_override = None;
         let json_none = serde_json::to_string(&entry).unwrap();
         assert!(!json_none.contains("llmOverride"), "should be omitted: {json_none}");
+    }
+
+    #[test]
+    fn profile_window_overrides_snapshot_and_falls_back_when_unset() {
+        fn snapshot(window: Option<u32>) -> ConversationLlmOverride {
+            ConversationLlmOverride {
+                provider: "commandcode".into(),
+                model: "amazon/ergo-1.0".into(),
+                base_url: Some("https://api.commandcode.ai/provider/v1/".into()),
+                reasoning_effort: None,
+                max_output_tokens: None,
+                temperature: None,
+                context_window_tokens: window,
+                updated_at: 1,
+            }
+        }
+
+        // 设置页改了窗口：以 profile 为准，快照里的旧值必须被覆盖，否则
+        // 「改了设置没生效」会一直复现。
+        let mut override_ = snapshot(Some(128_000));
+        apply_profile_context_window(&mut override_, Some(1_000_000));
+        assert_eq!(override_.context_window_tokens, Some(1_000_000));
+
+        // 老快照里压根没有窗口字段：同样补上。
+        let mut override_ = snapshot(None);
+        apply_profile_context_window(&mut override_, Some(1_000_000));
+        assert_eq!(override_.context_window_tokens, Some(1_000_000));
+
+        // profile 清空窗口：保留快照，交给探测/目录/默认兜底，不能落成 0。
+        let mut override_ = snapshot(Some(200_000));
+        apply_profile_context_window(&mut override_, None);
+        assert_eq!(override_.context_window_tokens, Some(200_000));
+
+        let mut override_ = snapshot(Some(200_000));
+        apply_profile_context_window(&mut override_, Some(0));
+        assert_eq!(override_.context_window_tokens, Some(200_000));
     }
 
     #[test]

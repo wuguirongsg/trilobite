@@ -32,6 +32,7 @@ import {
   type VisionConfig,
 } from "../../lib/tauri";
 import { useT, type I18nKey } from "../../i18n";
+import { refreshConvIndex } from "../agent/convStorage";
 import { AgentAudioToggle } from "./AgentAudioToggle";
 import { CompanionConcurrencySettings } from "./CompanionConcurrencySettings";
 import { JudgmentModelSettings } from "./JudgmentModelSettings";
@@ -754,9 +755,14 @@ export function SettingsLlmTab() {
           temperature: generationOptions.temperature,
           context_window_tokens: generationOptions.contextWindowTokens,
         });
+        void refreshConvIndex();
         window.dispatchEvent(new Event("tlb:llm-config-changed"));
         setFeedback(online ? t("settings.llm.feedback_agent_switched") : t("settings.llm.feedback_agent_not_ready"));
       } else {
+        // 不激活也要通知：已绑定该模型的对话，上下文窗口跟着这次保存走。
+        // 少了这两行，用户回到对话看到的仍是旧分母，看起来就像「改了没生效」。
+        void refreshConvIndex();
+        window.dispatchEvent(new Event("tlb:llm-config-changed"));
         setFeedback(t("settings.llm.feedback_saved"));
       }
       setActionState("success");
