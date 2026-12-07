@@ -1,3 +1,5 @@
+[2026-12-07 12:35] VERIFY 0.4.143 Windows适配审查：复现语音文件POSIX拒绝/搜索误报、本地语音bin/python、日程Unix Shell/清理、TUI缺SIGKILL及Rust有根路径误作相对；确认文件剪贴板/源码隔离评测/资源硬件探测缺口，CEF已有Windows宿主但文件选择和打包未全适配。14定向通过、2环境阻塞、1POSIX跳过；版本检查CRLF误报由官方generator同步复检，未修runtime、未改features/版本。 → ../../docs/testing/2026-12-07-windows-adaptation-audit.md
+
 [2026-12-03 13:25] FIX 0.4.142→0.4.143。语音近音项目名与闭合澄清：名称无命中附独立真实候选页，结合任务/最新纠正给少量是非或编号选项；短答仅接最近助手未答闭合问题，不新增项目审批。现场项目预检查未提交被查询成unknown，修not_submitted回读与导航后首次提交，真实unknown仍不盲重发。610语音/56前端及TS/版本/生产构建通过，原生ASR/模型组合待验，features不变。 → ../../docs/testing/2026-12-03-voice-spoken-project-clarification.md
 [2026-12-03 12:54] FIX 0.4.141→0.4.142。用户授权总体优化与执行前短回复；工具前承接复用播放确认，失败/插话不执行，上限40、跨发言工具恢复及文档能力保留，最多24条代表性任务回执与文件元数据，修附件system覆盖/长讲解最近已播历史/工作区项目匹配。605语音/31前端、TS/版本/生产构建通过；原生组合与完整持久checkpoint待验，features不变。 → ../../docs/testing/2026-12-03-voice-react-optimization.md
 [2026-12-03 12:38] VERIFY 语音ReAct整体接入审查：现场files未加载app即否认打开能力，后续app→files卸载翻页工具；探针复现每轮能力重置、最后6任务恢复丢路径/打开回执、上游附件system被覆盖。20条/2000字符文本及120秒缓存不足以接续任务；提出统一装配/能力目录与工具保留/会话证据索引及文档播放checkpoint。18定向通过，仅审查未改runtime，版本0.4.141/features不变。 → ../../docs/testing/2026-12-03-voice-react-integration-audit.md
