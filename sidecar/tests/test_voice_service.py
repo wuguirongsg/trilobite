@@ -2,6 +2,7 @@ import asyncio
 import json
 import gzip
 import struct
+import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -451,3 +452,22 @@ def test_done_fallback_follows_english_question(service, monkeypatch):
         result = await service.narration(make_request())
         assert result == ("All set — the details are in the text.", b"wav", "自然")
     asyncio.run(exercise())
+
+def test_local_engine_python_follows_platform_venv_layout(service):
+    """venv 解释器布局按平台：Windows 在 ``Scripts/python.exe``，其余在 ``bin/python``。
+
+    状态检测（``model_status``）与安装后检查读的是同一个属性；两边不一致就会出现
+    「一键安装完成了却仍显示未安装」。
+    """
+    venv = service.local_root / "venv"
+    expected = venv / "Scripts" / "python.exe" if sys.platform == "win32" else venv / "bin" / "python"
+    assert service.local_engine_python == str(expected)
+    assert service.model_status()["engine_python"] == str(expected)
+
+
+def test_configured_engine_python_overrides_platform_layout(service):
+    """手配 ``engine_python`` 仍然优先于平台默认布局。"""
+    config = service.config.model_copy(deep=True)
+    config.local.engine_python = "/custom/engine/python"
+    service.config = config
+    assert service.local_engine_python == "/custom/engine/python"

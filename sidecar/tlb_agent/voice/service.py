@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import sys
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -14,6 +15,18 @@ from .commentary import COMMENTARY_MAX_AGE_MS, normalize_tone, short_commentary,
 from .expression import generate_expression
 from .tool_tasks import VoiceToolTasks
 from .speech import VoiceSpeech
+
+
+def _venv_python(venv_dir: Path) -> Path:
+    """venv 内解释器路径：Windows 在 ``Scripts/python.exe``，其余在 ``bin/python``。
+
+    Windows 的 venv 布局没有 ``bin/``。硬编码 ``bin/python`` 会让「一键安装」
+    创建完环境后仍被判为未安装——状态检测（``model_status``）与安装后检查
+    读的是同一个属性，所以这一处必须按平台给出。
+    """
+    if sys.platform == "win32":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
 
 
 class VoiceService:
@@ -103,7 +116,7 @@ class VoiceService:
     @property
     def local_engine_python(self) -> str:
         configured = self.config.local.engine_python.strip()
-        return configured or str(self.local_root / "venv" / "bin" / "python")
+        return configured or str(_venv_python(self.local_root / "venv"))
 
     @property
     def local_engine(self):
