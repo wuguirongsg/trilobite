@@ -1,3 +1,7 @@
+**Windows批次A交付（2026-12-07 BUILD/VERIFY·windows，0.4.143→0.4.144）**：按`docs/design/2026-12-07-windows-adaptation-remediation.md`完成四项平台契约修复并取得Windows原生证据：本地语音解释器按平台布局（venv/Scripts/python.exe，状态检测与安装后检查共用同一属性，标准布局下engine_ready为真；pytest 48 passed）；TUI残留回收不再无保护访问`signal.SIGKILL`（Windows走TerminateProcess、用户可见措辞按平台、`pgrep`复核明确报不可用，真实残留进程回收成功；pytest 70 passed）；工作区路径拒绝有根/盘符相对/设备与UNC前缀（cargo test 27 passed，含此前在Windows上失败的两条）；版本校验对CRLF检出免疫且真实漂移仍报错（临时根三态验证）。仅批次A四项；语音文件与Office/PDF读取、日程脚本进程树、系统文件粘贴、资源探测、隔离评测未动，仍为缺口。
+
+**当前授权（2026-12-07 PLAN→BUILD·windows）**：用户批准四批修复计划，批次A已交付。后续：B恢复核心链路（日程脚本平台契约与进程树、语音句柄级安全读取）、C桌面交互与资源探测、D隔离评测与Tbrowser需另行授权。不改监督层（凭据边界、代际指针与回退、评测基线与晋升规则），不删除POSIX安全闸门，未取得Windows原生证据前不改`passes`。见`docs/design/2026-12-07-windows-adaptation-remediation.md`与REQ-7~REQ-10。
+
 **本轮交付（2026-11-22 BUILD/VERIFY·experimental，0.4.117→0.4.118）**：E3c-D固定权重新开发图诊断和用户选择的只读真实依赖实例已交付；117检查、552960节点独立重跑与真实环境快照重放一致。仅两项工程验收完成，领域学习/组合修复/R/E/S/V未通过，详见`docs/testing/2026-11-22-graph-cognition-diagnostic-demo.md`及features。
 
 **本次授权（2026-11-22 BUILD/VERIFY·experimental）**：继续E3c-D固定权重新开发图定位，并按用户选择完成软件依赖/环境兼容性真实输入最小实例。两项先冻结协议，分别验诊断工程与只读可重放链路；不代表E3b组合、领域学习或R/E/S/V通过。见`docs/design/2026-11-22-graph-cognition-diagnostic-demo.md`。

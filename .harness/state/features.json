@@ -1669,6 +1669,40 @@
       "passes": true
     },
     {
+      "id": "feat-win-vault-path-contract",
+      "priority": "P1",
+      "description": "工作区相对路径拒绝有根、盘符相对与设备/UNC 前缀",
+      "acceptance": "Windows 上 /x、C:foo、\\\\?\\ 与 UNC 一律视为 invalid path，不再被拼进 vault；普通相对路径不受影响；resolve_in_vault 与 resolve_for_create 共用同一契约；trilobite-capability 测试全通过",
+      "depends_on": [
+        "feat-win-path-boundaries"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-win-version-eol",
+      "priority": "P2",
+      "description": "版本校验对 CRLF 检出免疫",
+      "acceptance": "CRLF 检出下 check 通过且 sync 不因纯换行重写；真实版本号漂移仍报错并点名文件",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-voice-local-engine",
+      "priority": "P0",
+      "description": "本地离线语音解释器按平台选择 venv 布局",
+      "acceptance": "Windows 默认解析到 venv/Scripts/python.exe；状态检测与安装后检查读同一属性；标准布局下 engine_ready 为真；手配 engine_python 优先；POSIX 仍为 bin/python",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-tui-reclaim",
+      "priority": "P1",
+      "description": "TUI 残留 sidecar 强制回收平台化",
+      "acceptance": "不再无保护访问 signal.SIGKILL；Windows 走 TerminateProcess 且用户可见措辞按平台给出；pgrep 复核在 Windows 明确报不可用而非暗示无残留；POSIX 行为与文案不变；真实残留进程可被回收",
+      "depends_on": [],
+      "passes": true
+    },
+    {
       "id": "feat-win-text-search",
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
