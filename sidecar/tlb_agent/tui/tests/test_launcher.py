@@ -665,14 +665,19 @@ def test_reclaim_branch_kills_stale_sidecar(tmp_path: Path) -> None:
 
 
 def test_reclaim_escalates_to_sigkill(tmp_path: Path) -> None:
-    """SIGTERM 后仍活着 → 升级 SIGKILL（仍然只针对记录里的那个 pid）。"""
+    """SIGTERM 后仍活着 → 升级强制终止（只针对记录里的那个 pid）。
+
+    Windows 上没有信号等级之别：``os.kill`` 一律落到 ``TerminateProcess``，
+    因此升级只能表现为「再发一次」。这里按调用次数模拟「首次未退出」，
+    避免用信号值区分平台（那会在 Windows 上把两次调用当成只有一次）。
+    """
     _record(tmp_path, pid=43219, port=63769)
     signals: list[tuple[int, int]] = []
     alive = {"value": True}
 
     def _signal(pid: int, sig: int) -> str:
         signals.append((pid, sig))
-        if sig == signal.SIGKILL:
+        if len(signals) >= 2:  # 首次 graceful 未退出，升级后才真正终止
             alive["value"] = False
         return ""
 
@@ -687,9 +692,9 @@ def test_reclaim_escalates_to_sigkill(tmp_path: Path) -> None:
     )
 
     assert result.status == "reclaimed"
-    assert [sig for _pid, sig in signals] == [signal.SIGTERM, signal.SIGKILL]
+    assert [sig for _pid, sig in signals] == [signal.SIGTERM, launcher.FORCE_KILL_SIGNAL]
     assert {pid for pid, _sig in signals} == {43219}
-    assert "SIGKILL" in result.message
+    assert launcher.FORCE_KILL_LABEL in result.message
 
 
 def test_reclaim_branch_missing_record_is_skipped(tmp_path: Path) -> None:
