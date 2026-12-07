@@ -1703,6 +1703,16 @@
       "passes": true
     },
     {
+      "id": "feat-win-schedule-script",
+      "priority": "P0",
+      "description": "日程脚本的平台契约：shell 解释器、脚本扩展名与整棵进程树回收",
+      "acceptance": "Windows 上 shell 脚本可执行并落 .cmd；成功/非零退出/中文输出均可诊断；超时后派生进程一起退出（Job Object 绑定失败会退化并被记录）；Python 脚本路径不变",
+      "depends_on": [
+        "feat-win-shell-runtime"
+      ],
+      "passes": true
+    },
+    {
       "id": "feat-win-text-search",
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
