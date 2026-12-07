@@ -1713,6 +1713,14 @@
       "passes": true
     },
     {
+      "id": "feat-win-voice-file-read",
+      "priority": "P0",
+      "description": "语音链路在 Windows 上读取工作区文件与文档（句柄级安全读取）",
+      "acceptance": "list_dir / read_file / search_files 与 PDF、DOCX、XLSX、PPTX 在 Windows 原生可用；符号链接与目录联接指向可信根外被拒且不在枚举中出现；硬链接被拒；按字节读取且 content_hash 对应真实内容；平台不支持不再被伪装成 gitignore_unreadable；POSIX 分支行为不变",
+      "depends_on": [],
+      "passes": true
+    },
+    {
       "id": "feat-win-text-search",
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
