@@ -119,6 +119,15 @@ function readDeclared(root, target) {
   return { state: "ok", value, path, text, match };
 }
 
+/**
+ * 归一换行：Windows 上 Git 按 core.autocrlf 检出为 CRLF，而生成内容固定用 LF。
+ * 校验只关心「内容是否漂移」，换行差异属于检出配置，不该被报成版本不一致；
+ * 真正的版本号写错仍然会在这里被比对出来。
+ */
+function normalizeEol(text) {
+  return text.replace(/\r\n/g, "\n");
+}
+
 function collectDrift(root, parts) {
   const expected = formatVersion(parts);
   const drift = [];
@@ -135,7 +144,7 @@ function collectDrift(root, parts) {
   const tsPath = join(root, GENERATED_TS);
   if (!existsSync(tsPath)) {
     drift.push(`${GENERATED_TS}：缺失`);
-  } else if (readFileSync(tsPath, "utf8") !== generatedTs(parts)) {
+  } else if (normalizeEol(readFileSync(tsPath, "utf8")) !== normalizeEol(generatedTs(parts))) {
     drift.push(`${GENERATED_TS}：内容与真源不一致`);
   }
   return drift;
@@ -159,7 +168,8 @@ function syncTargets(root, parts) {
   const tsPath = join(root, GENERATED_TS);
   const tsContent = generatedTs(parts);
   const current = existsSync(tsPath) ? readFileSync(tsPath, "utf8") : null;
-  if (current !== tsContent) {
+  // 只有内容真的不同才重写：CRLF 检出不是漂移，重写会把纯换行差异变成真实改动。
+  if (current === null || normalizeEol(current) !== normalizeEol(tsContent)) {
     mkdirSync(dirname(tsPath), { recursive: true });
     writeFileSync(tsPath, tsContent, "utf8");
     changed.push(`${GENERATED_TS}：已重新生成`);
