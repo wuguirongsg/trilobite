@@ -271,7 +271,7 @@ def save_data_file(
     content:  文件内容
     format:   文件格式 — csv / json / txt（默认 csv）
 
-    文件落盘到 {vault}/.inknote/agent-scratch/data/ 目录。
+    文件落盘到项目数据根 .trilobite/scratch/data/ 目录。
     后续可用 python_repl 读取该文件进行分析，或用 read_text 查看内容。
     """
     if format not in _SAFE_FORMATS:

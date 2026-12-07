@@ -51,7 +51,7 @@
 | `onboarding-guide-initialized` | `projects/{id}/onboarding-guide-initialized` |
 | `projects.db` | 不搬（已由 trilobite.db 导入） |
 
-完成后尽量删除工作区 `.inknote/`。读取仍回退旧路径，避免历史 Markdown `![](.inknote/assets/...)` 在应用内断裂。新写入只进 `~/.trilobite`；逻辑前缀可暂留 `.inknote/assets/`，磁盘文件不在工作区。
+完成后尽量删除工作区 `.inknote/`。读取仍回退旧路径，避免历史 Markdown `![](.inknote/assets/...)` 在应用内断裂。新写入只进 `~/.trilobite`，逻辑前缀与数据根保持一致：`.trilobite/assets/`、`.trilobite/agent-scratch/`、`.trilobite/video-scripts/`、`.trilobite/materials/`；旧 `.inknote/` 前缀只作历史引用读取兼容保留，不再写入。
 
 嵌入工作区文档、且用户希望进 Git 的配图，应走普通 `write_file` 相对路径（后续增强，本次不改 Agent 写文档策略）。
 

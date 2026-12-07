@@ -280,7 +280,7 @@ fn resolve_resource_absolute(
             return Ok(absolute);
         }
     }
-    if cleaned.contains(".inknote/") {
+    if crate::data_dir::contains_logical_prefix(&cleaned) {
         let mapped =
             crate::data_dir::resolve_logical_inknote(vault_dir, project_data, &cleaned);
         if mapped.is_file() {
@@ -310,7 +310,7 @@ fn resolve_resource_path_candidates(note_dir: &Path, markdown_path: &str) -> Vec
         candidates.push(path);
     }
     let cleaned = markdown_path.replace('\\', "/");
-    if !cleaned.starts_with(".inknote/") {
+    if !crate::data_dir::contains_logical_prefix(&cleaned) {
         if let Ok(path) = validate_vault_relative_path(Path::new(&cleaned)) {
             if !candidates.iter().any(|existing| existing == &path) {
                 candidates.push(path);
@@ -368,7 +368,7 @@ fn save_asset_to_root(
     saved_logical_asset(data_root, &year, &month, &filename)
 }
 
-/// Agent host API：保存资源到项目数据目录（逻辑路径仍为 `.inknote/assets/...`）
+/// Agent host API：保存资源到项目数据目录（逻辑路径为 `.trilobite/assets/...`）
 pub(crate) fn save_agent_asset(
     data_root: &Path,
     bytes: &[u8],
@@ -389,9 +389,7 @@ pub(crate) fn save_agent_asset(
     if let Some(folder) = note_folder.filter(|value| !value.is_empty()) {
         let note_dir = Path::new(folder.trim_matches(['/', '\\']));
         let prefix = asset_markdown_prefix(note_dir);
-        let asset_suffix = saved
-            .relative_path
-            .strip_prefix(".inknote/assets/")
+        let asset_suffix = strip_logical_asset_prefix(&saved.relative_path)
             .unwrap_or(&saved.relative_path);
         saved.markdown_path = format!("{prefix}{asset_suffix}");
     }
@@ -471,11 +469,31 @@ fn find_existing_asset(directory: &Path, hash_prefix: &str) -> Option<PathBuf> {
         })
 }
 
+/// 去掉逻辑资产前缀（新 `.trilobite/assets/` 或旧 `.inknote/assets/`），返回 `YYYY/MM/name.ext`。
+fn strip_logical_asset_prefix(path: &str) -> Option<&str> {
+    [
+        crate::data_dir::PROJECT_LOGICAL_PREFIX,
+        crate::data_dir::LEGACY_LOGICAL_PREFIX,
+    ]
+    .iter()
+    .find_map(|prefix| path.strip_prefix(prefix)?.strip_prefix("assets/"))
+}
+
+/// 是否以逻辑前缀下的某个子目录开头（如 `agent-scratch/`），新旧前缀都认。
+fn starts_with_logical_subdir(path: &str, subdir: &str) -> bool {
+    [
+        crate::data_dir::PROJECT_LOGICAL_PREFIX,
+        crate::data_dir::LEGACY_LOGICAL_PREFIX,
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(&format!("{prefix}{subdir}")))
+}
+
 fn validate_asset_relative_path(path: &Path) -> Result<PathBuf, String> {
     let mut components = path.components();
     match (components.next(), components.next()) {
         (Some(Component::Normal(first)), Some(Component::Normal(second)))
-            if first == ".inknote" && second == "assets" => {}
+            if (first == ".trilobite" || first == ".inknote") && second == "assets" => {}
         _ => return Err("无效的图片资源路径".to_string()),
     }
     if components.any(|component| !matches!(component, Component::Normal(_))) {
@@ -490,7 +508,10 @@ fn saved_logical_asset(
     month: &str,
     filename: &str,
 ) -> Result<SavedAsset, String> {
-    let markdown_path = format!(".inknote/assets/{year}/{month}/{filename}");
+    let markdown_path = format!(
+        "{}assets/{year}/{month}/{filename}",
+        crate::data_dir::PROJECT_LOGICAL_PREFIX
+    );
     let absolute_path = data_root.join("assets").join(year).join(month).join(filename);
     Ok(SavedAsset {
         relative_path: markdown_path.clone(),
@@ -515,13 +536,13 @@ pub(super) fn note_directory(note_id: Option<&str>, draft_folder: Option<&str>) 
     Ok(path.to_path_buf())
 }
 
-/// 笔记目录到 `.inknote/assets/` 的相对前缀（按目录深度生成 `../`）。move_note 也复用。
+/// 笔记目录到 `.trilobite/assets/` 的相对前缀（按目录深度生成 `../`）。move_note 也复用。
 pub(super) fn asset_markdown_prefix(note_directory: &Path) -> String {
     let depth = note_directory
         .components()
         .filter(|component| matches!(component, Component::Normal(_)))
         .count();
-    format!("{}.inknote/assets/", "../".repeat(depth))
+    format!("{}{}assets/", "../".repeat(depth), crate::data_dir::PROJECT_LOGICAL_PREFIX)
 }
 
 fn normalize_asset_markdown_path(
@@ -532,7 +553,7 @@ fn normalize_asset_markdown_path(
 }
 
 /// 解析笔记 Markdown 中的资源相对路径为 vault 内路径。
-/// strict_assets=true 时仅允许 `.inknote/assets/`（写入校验）；
+/// strict_assets=true 时仅允许 `.trilobite/assets/`（写入校验，旧 `.inknote/assets/` 兼容）；
 /// false 时允许 agent-scratch 与 vault 根相对路径（读取/预览）。
 fn normalize_resource_markdown_path(
     note_directory: &Path,
@@ -540,13 +561,15 @@ fn normalize_resource_markdown_path(
     strict_assets: bool,
 ) -> Result<PathBuf, String> {
     let cleaned = markdown_path.replace('\\', "/");
-    if cleaned.starts_with(".inknote/assets/") {
+    if strip_logical_asset_prefix(&cleaned).is_some() {
         return validate_asset_relative_path(Path::new(&cleaned));
     }
     if !strict_assets
-        && (cleaned.starts_with(".inknote/agent-scratch/")
-            || cleaned.starts_with(".inknote/video-scripts/")
-            || cleaned.starts_with(".inknote/materials/"))
+        && (starts_with_logical_subdir(&cleaned, "scratch/")
+            || starts_with_logical_subdir(&cleaned, "agent-scratch/")
+            || starts_with_logical_subdir(&cleaned, "history/")
+            || starts_with_logical_subdir(&cleaned, "video-scripts/")
+            || starts_with_logical_subdir(&cleaned, "materials/"))
     {
         return validate_vault_relative_path(Path::new(&cleaned));
     }
@@ -590,7 +613,10 @@ mod tests {
 
     #[test]
     fn asset_path_rejects_traversal() {
+        assert!(validate_asset_relative_path(Path::new(".trilobite/assets/2026/06/a.png")).is_ok());
+        // 旧前缀仍在读取/校验兼容范围内
         assert!(validate_asset_relative_path(Path::new(".inknote/assets/2026/06/a.png")).is_ok());
+        assert!(validate_asset_relative_path(Path::new(".trilobite/assets/../secret.png")).is_err());
         assert!(validate_asset_relative_path(Path::new(".inknote/assets/../secret.png")).is_err());
         assert!(validate_asset_relative_path(Path::new("other/a.png")).is_err());
     }
@@ -604,7 +630,16 @@ mod tests {
     #[test]
     fn asset_paths_resolve_to_vault_root_relative() {
         let note_dir = Path::new("projects/rust");
-        // vault 根相对路径直接通过
+        // vault 根相对路径直接通过（新前缀）
+        assert_eq!(
+            normalize_asset_markdown_path(
+                note_dir,
+                ".trilobite/assets/2026/06/image.png",
+            )
+            .unwrap(),
+            Path::new(".trilobite/assets/2026/06/image.png"),
+        );
+        // 旧前缀的历史引用仍可解析
         assert_eq!(
             normalize_asset_markdown_path(
                 note_dir,
@@ -627,6 +662,15 @@ mod tests {
     #[test]
     fn project_material_paths_are_previewable_but_not_writable_assets() {
         let note_dir = Path::new("projects/rust");
+        assert_eq!(
+            normalize_resource_markdown_path(
+                note_dir,
+                ".trilobite/materials/project-1/source.pdf",
+                false,
+            )
+            .unwrap(),
+            Path::new(".trilobite/materials/project-1/source.pdf"),
+        );
         assert_eq!(
             normalize_resource_markdown_path(
                 note_dir,
@@ -677,7 +721,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(first.relative_path, second.relative_path);
-        assert!(first.markdown_path.starts_with(".inknote/assets/"));
+        assert!(first.markdown_path.starts_with(".trilobite/assets/"));
+        assert!(first.relative_path.starts_with(".trilobite/assets/"));
         assert!(Path::new(&first.absolute_path).is_file());
         assert!(first.absolute_path.contains("/assets/"));
         std::fs::remove_dir_all(root).unwrap();

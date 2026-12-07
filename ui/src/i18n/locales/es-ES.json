@@ -432,7 +432,7 @@
     "databases_count_hint": "Gestiona tablas SQLite y datos relacionales estructurados",
     "resources_count_hint": "Explora gráficos, conjuntos de datos y materiales de proyecto generados por el Agent",
     "resources_subtitle": "Imágenes, conjuntos de datos y materiales de referencia del Vault",
-    "resources_hint": "Reúne las imágenes de notas de todos los proyectos del directorio de datos (.inknote/assets), los datos descargados por el Agent, los gráficos históricos y las imágenes pegadas, además de los materiales de la carpeta ASSETS. Los recursos del proyecto actual permiten copiar la ruta para incrustarla en una nota; los de otros proyectos solo admiten vista previa, apertura y borrado.",
+    "resources_hint": "Reúne las imágenes de notas de todos los proyectos del directorio de datos (.trilobite/assets), los datos descargados por el Agent, los gráficos históricos y las imágenes pegadas, además de los materiales de la carpeta ASSETS. Los recursos del proyecto actual permiten copiar la ruta para incrustarla en una nota; los de otros proyectos solo admiten vista previa, apertura y borrado.",
     "resources_filter_all": "Todo",
     "resources_filter_images": "Imágenes",
     "resources_filter_datasets": "Conjuntos de datos",

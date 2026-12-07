@@ -432,7 +432,7 @@
     "databases_count_hint": "SQLite-Tabellen und strukturierte relationale Daten verwalten",
     "resources_count_hint": "Vom Agent erzeugte Diagramme, Datensätze und Projektmaterialien durchsuchen",
     "resources_subtitle": "Bilder, Datensätze und Referenzmaterialien im Vault",
-    "resources_hint": "Bündelt Notizbilder aller Projekte unter dem Datenverzeichnis (.inknote/assets), vom Agent geladene Daten, frühere Diagramme und eingefügte Bilder sowie Materialien im ASSETS-Ordner. Ressourcen des aktuellen Projekts erlauben das Kopieren des Pfads zum Einbetten in eine Notiz; projektfremde Ressourcen lassen sich nur ansehen, öffnen und löschen.",
+    "resources_hint": "Bündelt Notizbilder aller Projekte unter dem Datenverzeichnis (.trilobite/assets), vom Agent geladene Daten, frühere Diagramme und eingefügte Bilder sowie Materialien im ASSETS-Ordner. Ressourcen des aktuellen Projekts erlauben das Kopieren des Pfads zum Einbetten in eine Notiz; projektfremde Ressourcen lassen sich nur ansehen, öffnen und löschen.",
     "resources_filter_all": "Alle",
     "resources_filter_images": "Bilder",
     "resources_filter_datasets": "Datensätze",

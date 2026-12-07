@@ -10,8 +10,9 @@ export function isImageAttachment(attachment: Attachment): boolean {
   return attachment.mimeType.startsWith("image/");
 }
 
+// 数据根项目路径：新前缀 `.trilobite/`，兼容旧笔记里的 `.inknote/`。
 function isVaultScopedPath(path: string): boolean {
-  return path.includes("/.inknote/");
+  return path.includes("/.trilobite/") || path.includes("/.inknote/");
 }
 
 interface AttachmentChipProps {

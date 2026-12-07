@@ -464,7 +464,7 @@
     "databases_count_hint": "管理 SQLite 資料表與結構化關係型資料",
     "resources_count_hint": "瀏覽 Agent 生成的圖表、資料集與專案材料",
     "resources_subtitle": "Vault 內的圖片、資料集與參考材料",
-    "resources_hint": "匯總資料根下所有專案的筆記圖片（.inknote/assets）、Agent 下載的資料、歷史圖表與貼上圖，以及 ASSETS 資料夾中的材料。歸屬當前專案的資源可複製路徑嵌入筆記；跨專案資源僅支援預覽、開啟與刪除。",
+    "resources_hint": "匯總資料根下所有專案的筆記圖片（.trilobite/assets）、Agent 下載的資料、歷史圖表與貼上圖，以及 ASSETS 資料夾中的材料。歸屬當前專案的資源可複製路徑嵌入筆記；跨專案資源僅支援預覽、開啟與刪除。",
     "resources_filter_all": "全部",
     "resources_filter_images": "圖片",
     "resources_filter_datasets": "資料集",

@@ -464,7 +464,7 @@
     "databases_count_hint": "Manage SQLite tables and tabular relationship data",
     "resources_count_hint": "Browse charts, datasets, and project materials",
     "resources_subtitle": "Images, datasets, and reference files in your vault",
-    "resources_hint": "Aggregates note assets (.inknote/assets), Agent downloads, charts and pastes across all projects, plus files in the ASSETS folder. Only resources belonging to the current project can be copied as embeddable paths; cross-project resources support preview, open and delete only.",
+    "resources_hint": "Aggregates note assets (.trilobite/assets), Agent downloads, charts and pastes across all projects, plus files in the ASSETS folder. Only resources belonging to the current project can be copied as embeddable paths; cross-project resources support preview, open and delete only.",
     "resources_filter_all": "All",
     "resources_filter_images": "Images",
     "resources_filter_datasets": "Datasets",

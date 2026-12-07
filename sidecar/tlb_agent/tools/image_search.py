@@ -1,7 +1,7 @@
 """图片搜索工具。
 
 从 Unsplash / Pexels / Pixabay 搜索版权友好的真实图片，
-下载保存到 vault `.inknote/assets/`，返回可用于 Markdown 的相对路径。
+下载保存到项目数据根 `.trilobite/assets/`，返回可用于 Markdown 的相对路径。
 
 路由优先级（按已配置 Key 自动路由）：
   Unsplash → Pexels → Pixabay

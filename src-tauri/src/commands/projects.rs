@@ -3533,7 +3533,7 @@ pub fn import_project_material(
     if !dest_path.exists() {
         fs::write(&dest_path, &bytes).map_err(|e| format!("写入材料失败: {e}"))?;
     }
-    let rel_path = format!(".inknote/materials/{project_id}/{dest_name}");
+    let rel_path = format!("{}materials/{project_id}/{dest_name}", crate::data_dir::PROJECT_LOGICAL_PREFIX);
     let source_type = guess_source_type(&source).to_string();
     let title = input.title.unwrap_or_else(|| {
         Path::new(original_name)
@@ -3649,7 +3649,13 @@ pub fn delete_material(
     // 否则会删到另一个项目下的同名文件（见 docs/design/remove-vault-concept.md）。
     if item.source_type != "note" {
         if let Some(ref_path) = item.ref_path {
-            if ref_path.starts_with(".inknote/materials/") {
+            if ref_path.starts_with(&format!(
+                "{}materials/",
+                crate::data_dir::PROJECT_LOGICAL_PREFIX
+            )) || ref_path.starts_with(&format!(
+                "{}materials/",
+                crate::data_dir::LEGACY_LOGICAL_PREFIX
+            )) {
                 if let Ok(entry) = get_project_ref(&conn, &project_id) {
                     let root = entry.path.canonicalize().unwrap_or(entry.path);
                     let target = root.join(&ref_path);

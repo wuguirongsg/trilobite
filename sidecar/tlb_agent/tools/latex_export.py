@@ -443,10 +443,13 @@ def _resolve_image_path(
     if not Path(lookup).is_absolute():
         candidates.append(work_dir / lookup)
 
-    if lookup.startswith(".inknote/"):
+    logical_prefix = next(
+        (p for p in (".trilobite/", ".inknote/") if lookup.startswith(p)), ""
+    )
+    if logical_prefix:
         from tlb_agent.core.paths import project_dir
 
-        rest = lookup[len(".inknote/") :]
+        rest = lookup[len(logical_prefix) :]
         if rest.startswith("agent-scratch/"):
             candidates.append(project_dir() / "scratch" / rest[len("agent-scratch/") :])
         else:

@@ -1724,7 +1724,7 @@ async def install_skills_endpoint(req: SkillInstallRequest) -> list[SkillInfo]:
 # 计划只经 /chat 工具写入 PlanStore（Agent 自主调用 create_plan 工具，见
 # plans/plan_tools.py）；本文件只提供 GET 与 cancel。
 #
-# 运行时状态存 .inknote/agent-scratch/plans.db（Python 独占），
+# 运行时状态存 .trilobite/scratch/plans.db（Python 独占），
 # 正式写入笔记库必须通过 Rust 命令（经用户确认），不在此处直接落盘。
 
 @app.get("/plans")

@@ -161,7 +161,13 @@ pub fn migrate_vault_inknote(
     Ok(dest)
 }
 
-/// Resolve a historical `.inknote/...` relative path to a real file.
+/// 逻辑前缀：指向数据根 `projects/{id}/` 下的资产与临时目录（磁盘实际位置）。
+/// 前缀后的目录名与数据根保持一致：`assets/`、`scratch/`、`history/`、`video-scripts/`、`materials/`。
+pub const PROJECT_LOGICAL_PREFIX: &str = ".trilobite/";
+/// 历史逻辑前缀：旧笔记里写入的引用，读取时继续兼容。
+pub const LEGACY_LOGICAL_PREFIX: &str = ".inknote/";
+
+/// Resolve a logical `.trilobite/...` (or legacy `.inknote/...`) relative path to a real file.
 pub fn resolve_logical_inknote(
     vault_path: &Path,
     project_data: &Path,
@@ -177,23 +183,35 @@ pub fn resolve_logical_inknote(
     vault_path.join(stripped)
 }
 
+/// 找出逻辑前缀在路径中的位置（新 `.trilobite/` 优先，其次旧 `.inknote/`）。
+fn find_logical_prefix(trimmed: &str) -> Option<(usize, &'static str)> {
+    if let Some(idx) = trimmed.find(PROJECT_LOGICAL_PREFIX) {
+        return Some((idx, PROJECT_LOGICAL_PREFIX));
+    }
+    trimmed
+        .find(LEGACY_LOGICAL_PREFIX)
+        .map(|idx| (idx, LEGACY_LOGICAL_PREFIX))
+}
+
+/// 路径中是否含逻辑前缀（新 `.trilobite/` 或旧 `.inknote/`）。
+pub fn contains_logical_prefix(path: &str) -> bool {
+    find_logical_prefix(&path.replace('\\', "/")).is_some()
+}
+
 fn map_logical_to_project(relative: &str) -> PathBuf {
     let normalized = relative.replace('\\', "/");
     let trimmed = normalized.trim_start_matches('/');
-    let path = match trimmed.find(".inknote/") {
-        Some(idx) => &trimmed[idx..],
-        None => trimmed,
+    let Some((idx, prefix)) = find_logical_prefix(trimmed) else {
+        return PathBuf::from(trimmed);
     };
-    if let Some(rest) = path.strip_prefix(".inknote/agent-scratch/") {
+    let rest = &trimmed[idx + prefix.len()..];
+    if let Some(rest) = rest.strip_prefix("agent-scratch/") {
         return PathBuf::from("scratch").join(rest);
     }
-    if let Some(rest) = path.strip_prefix(".inknote/agent-history/") {
+    if let Some(rest) = rest.strip_prefix("agent-history/") {
         return PathBuf::from("history").join(rest);
     }
-    if let Some(rest) = path.strip_prefix(".inknote/") {
-        return PathBuf::from(rest);
-    }
-    PathBuf::from(path)
+    PathBuf::from(rest)
 }
 
 fn relocate(from: &Path, to: &Path) -> Result<(), String> {
@@ -364,6 +382,23 @@ mod tests {
             "../../.inknote/assets/x.png",
         );
         assert_eq!(nested, project.join("assets").join("x.png"));
+
+        // 新前缀：`.trilobite/` 同样映射到项目数据目录。
+        let current = resolve_logical_inknote(&vault, &project, ".trilobite/assets/x.png");
+        assert_eq!(current, project.join("assets").join("x.png"));
+
+        std::fs::create_dir_all(project.join("scratch").join("paste")).unwrap();
+        std::fs::write(project.join("scratch").join("paste").join("p.png"), b"p").unwrap();
+        let scratch = resolve_logical_inknote(
+            &vault,
+            &project,
+            ".trilobite/scratch/paste/p.png",
+        );
+        assert_eq!(scratch, project.join("scratch").join("paste").join("p.png"));
+
+        assert!(contains_logical_prefix(".trilobite/assets/x.png"));
+        assert!(contains_logical_prefix("../../.inknote/assets/x.png"));
+        assert!(!contains_logical_prefix("assets/x.png"));
 
         fs::remove_dir_all(root).unwrap();
     }

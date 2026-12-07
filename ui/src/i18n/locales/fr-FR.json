@@ -432,7 +432,7 @@
     "databases_count_hint": "Gérez des tables SQLite et des données relationnelles structurées",
     "resources_count_hint": "Parcourez les graphiques, jeux de données et supports de projet produits par l'Agent",
     "resources_subtitle": "Images, jeux de données et supports de référence du Vault",
-    "resources_hint": "Regroupe les images de notes de tous les projets du répertoire de données (.inknote/assets), les données téléchargées par l'Agent, les graphiques historiques et les images collées, ainsi que les supports du dossier ASSETS. Les ressources du projet courant permettent de copier le chemin pour l'insérer dans une note ; celles d'autres projets ne sont consultables, ouvrables et supprimables qu'en aperçu.",
+    "resources_hint": "Regroupe les images de notes de tous les projets du répertoire de données (.trilobite/assets), les données téléchargées par l'Agent, les graphiques historiques et les images collées, ainsi que les supports du dossier ASSETS. Les ressources du projet courant permettent de copier le chemin pour l'insérer dans une note ; celles d'autres projets ne sont consultables, ouvrables et supprimables qu'en aperçu.",
     "resources_filter_all": "Tout",
     "resources_filter_images": "Images",
     "resources_filter_datasets": "Jeux de données",

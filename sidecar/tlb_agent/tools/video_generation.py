@@ -1083,7 +1083,7 @@ def _save_script_files(
     thread.start()
 
     # 计算相对路径（用于 Markdown 引用）
-    rel_dir = f".inknote/video-scripts/{script_id}"
+    rel_dir = f".trilobite/video-scripts/{script_id}"
     rel_script = f"{rel_dir}/script.json"
     rel_preview = f"{rel_dir}/preview.html"
     # 后台渲染中，video_path 暂时留空，前端稍后刷新获取

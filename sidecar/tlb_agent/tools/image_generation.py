@@ -1,6 +1,6 @@
 """图片生成工具。
 
-MVP 支持 Gemini Nano Banana 图片生成。生成结果保存到 vault `.inknote/assets/`，
+MVP 支持 Gemini Nano Banana 图片生成。生成结果保存到项目数据根 `.trilobite/assets/`，
 返回可用于 Markdown 图片或手写 `image.src` 的相对路径。
 """
 
@@ -47,11 +47,6 @@ def _safe_folder(folder: str) -> Path:
     if any(part in ("", ".", "..") for part in path.parts):
         raise ValueError("folder 包含无效路径片段")
     return path
-
-
-def _asset_markdown_prefix(note_dir: Path) -> str:
-    depth = len([part for part in note_dir.parts if part])
-    return "../" * depth + ".inknote/assets/"
 
 
 def _aspect_ratio_for(aspect_ratio: str) -> str:

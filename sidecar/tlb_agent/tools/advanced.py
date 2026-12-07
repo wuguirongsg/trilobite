@@ -195,8 +195,8 @@ def filesystem_write(path: str, content: str) -> str:
         rel = path.replace("\\", "/").lstrip("/")
         if rel.endswith(".md") or rel.endswith(".markdown"):
             return "禁止用本工具写入 .md 文件，请使用 write_file 或 edit_file"
-        if rel.startswith(".inknote/"):
-            return "禁止写入工作区 .inknote/ 目录，应用数据已迁移到 ~/.trilobite"
+        if rel.startswith((".trilobite/", ".inknote/")):
+            return "禁止写入 .trilobite/ 或 .inknote/ 逻辑目录，请用 host 资产接口写入数据根"
         target = _safe_path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")

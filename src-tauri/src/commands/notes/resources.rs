@@ -139,10 +139,11 @@ pub fn delete_vault_resource(
     // 若属于 materials 表记录，同步删除
     if let Ok(conn) = crate::commands::projects::open_projects_db(&state) {
         let _ = conn.execute(
-            "DELETE FROM materials WHERE ref_path = ?1 OR ref_path = ?2",
+            "DELETE FROM materials WHERE ref_path IN (?1, ?2, ?3)",
             rusqlite::params![
                 relative_path,
-                format!(".inknote/{relative_path}"),
+                format!("{}{relative_path}", crate::data_dir::PROJECT_LOGICAL_PREFIX),
+                format!("{}{relative_path}", crate::data_dir::LEGACY_LOGICAL_PREFIX),
             ],
         );
     }
@@ -169,16 +170,22 @@ pub(crate) fn resolve_vault_resource_path(
         return Ok(abs);
     }
 
-    // 2. 包含 .inknote/ 的逻辑映射路径（如 .inknote/assets/... 或 .inknote/agent-scratch/...）
-    if trimmed.contains(".inknote/") {
+    // 2. 逻辑映射路径（`.trilobite/assets/...`、`.trilobite/agent-scratch/...`，
+    //    以及旧笔记里的 `.inknote/...`）
+    if crate::data_dir::contains_logical_prefix(trimmed) {
         let mapped = crate::data_dir::resolve_logical_inknote(vault_dir, project_dir, trimmed);
         if mapped.is_file() {
             return Ok(mapped);
         }
-        if let Some(rest) = trimmed.strip_prefix(".inknote/") {
-            let app_data_cand = app_data_dir.join(rest);
-            if app_data_cand.is_file() {
-                return Ok(app_data_cand);
+        for prefix in [
+            crate::data_dir::PROJECT_LOGICAL_PREFIX,
+            crate::data_dir::LEGACY_LOGICAL_PREFIX,
+        ] {
+            if let Some(rest) = trimmed.strip_prefix(prefix) {
+                let app_data_cand = app_data_dir.join(rest);
+                if app_data_cand.is_file() {
+                    return Ok(app_data_cand);
+                }
             }
         }
     }
@@ -368,9 +375,9 @@ fn collect_files(
         };
         let mut relative_path = relative.to_string_lossy().replace('\\', "/");
         if let Some(rest) = relative_path.strip_prefix("assets/") {
-            relative_path = format!(".inknote/assets/{rest}");
+            relative_path = format!("{}assets/{rest}", crate::data_dir::PROJECT_LOGICAL_PREFIX);
         } else if let Some(rest) = relative_path.strip_prefix("scratch/") {
-            relative_path = format!(".inknote/agent-scratch/{rest}");
+            relative_path = format!("{}scratch/{rest}", crate::data_dir::PROJECT_LOGICAL_PREFIX);
         }
         if relative_path.starts_with(".git/") || relative_path.contains("/.git/") {
             continue;
@@ -474,10 +481,20 @@ mod tests {
             &vault_dir,
             &project_dir,
             &app_data_dir,
-            ".inknote/agent-scratch/paste/paste-123.png",
+            ".trilobite/scratch/paste/paste-123.png",
         )
         .unwrap();
         assert_eq!(resolved, paste_file);
+
+        // 旧笔记里的 `.inknote/` 引用仍能解析到同一文件
+        let legacy = super::resolve_vault_resource_path(
+            &vault_dir,
+            &project_dir,
+            &app_data_dir,
+            ".inknote/agent-scratch/paste/paste-123.png",
+        )
+        .unwrap();
+        assert_eq!(legacy, paste_file);
 
         // 2. Resolve vault ASSETS path
         let resolved_asset = super::resolve_vault_resource_path(
@@ -544,7 +561,7 @@ mod tests {
                 &vault_dir,
                 &project_dir,
                 &app_data_dir,
-                ".inknote/agent-scratch/paste/same.png",
+                ".trilobite/scratch/paste/same.png",
             )
             .unwrap();
             assert_eq!(got, file);

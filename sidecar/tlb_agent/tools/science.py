@@ -201,7 +201,7 @@ def plot_chart(
     title: str = "",
     folder: str = "",
 ) -> str:
-    """从数据集生成 matplotlib 图表，保存为 PNG 到 vault `.inknote/assets/`。
+    """从数据集生成 matplotlib 图表，保存为 PNG 到项目数据根 `.trilobite/assets/`。
 
     filepath:   数据文件路径（.csv / .json / .xlsx）
     x_column:   X 轴列名（histogram 时忽略）
