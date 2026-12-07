@@ -245,3 +245,5 @@
 
 
 - [2026-12-02] 用户明确：语音选择已登记项目、列目录、读取文件不另设授权口令或切换动词门槛；危险命令和代码沿用现有统一智能体审核。项目/路径有效性及作用域校验保留，不能混作额外审批。见 docs/testing/2026-12-02-voice-project-scope.md。
+
+- [2026-12-07] Windows 本机检出常态为 CRLF（`git ls-files --eol` 出现 `i/lf w/crlf`）：判断工作区脏文件前必须先 `git diff` 看内容，行尾差异会让 `git status` 显示已修改但 diff 为空。本轮 `sidecar/uv.lock`、`src-tauri/Cargo.toml`、两份 `gen/schemas` 经 diff 确认为纯行尾差异，提交时不得当作真实改动夹带。同理 `pnpm version:check` 的漂移告警需先排除换行因素再判真伪。修复计划见 docs/design/2026-12-07-windows-adaptation-remediation.md。
