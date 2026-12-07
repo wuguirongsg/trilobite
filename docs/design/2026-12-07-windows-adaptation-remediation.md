@@ -200,3 +200,51 @@
 - 没有修改任何产品运行代码，没有改 `features.json` / `current-sprint.md`（按 Harness 协议，需用户确认功能列表后再写入）。
 - 没有执行完整 Python/Rust/前端回归；批次 A 会以定向测试作为第一道真实证据。
 - 未验证真实麦克风、相机、桌面窗口与干净机器安装——这些不因本计划而视为已通过。
+
+
+
+---
+
+## 八、批次 B2 实施记录（W1，2026-12-07 已交付）
+
+原计划见 §三 B2。实际落地方式与结果如下。
+
+### 8.1 解法：让 Windows 也产出「真句柄」，复用整条读取链
+
+`read_file`、`list_dir`、`search_files` 以及 `/read_pdf`、`/read_word`、`/read_excel`、`/read_pptx`，还有历史账本的 JSON 读取，全部经由 `read_bytes → open_scoped`。因此修复点是单一的：让 `open_scoped` 在 Windows 上也能产出可用对象，上层一律不动。
+
+实现上 `open_scoped` 在 Windows 分派到 `_open_scoped_windows`，用 `CreateFileW` 打开并做完校验后，通过 `msvcrt.open_osfhandle` 转成真正的 CRT 文件描述符。这样 `read_bytes` 里的 `os.fstat(fd)` / `os.read(fd)` **一行都不用改**，POSIX 分支也逐字保留。
+
+唯一需要另写的是目录枚举：Windows 的 `os.scandir` 不接受目录句柄，故 `entries()` 在 Windows 分派到 `_entries_windows`。
+
+### 8.2 安全链（四道，叠加使用）
+
+1. **逐层重解析点检查**：用 `FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS` 打开路径上的每个中间目录，属性含 `FILE_ATTRIBUTE_REPARSE_POINT` 即拒绝。这覆盖符号链接与目录联接（junction）。
+2. **最终路径复核**：`GetFinalPathNameByHandleW` 取出句柄的真实最终路径，归一 `\\?\` 前缀与大小写后，必须等于可信根或在其之下。
+3. **硬链接拒绝**：`GetFileInformationByHandle` 取 `nNumberOfLinks`，不等于 1 即拒绝，对齐 POSIX 的 `st_nlink != 1`。
+4. **字节完整性**：`open_osfhandle` 显式带 `O_BINARY`，否则 CRT 会把 `\r\n` 折成 `\n`，`content_hash` 就不再对应磁盘真实内容。
+
+root 自身作为调用方指定的信任锚点，不再拒绝重解析点（调用方已排除符号链接），避免误伤 `C:\Users` 之类合法的目录联接布局。
+
+### 8.3 诚实边界：**不等价于 POSIX 强度**
+
+Windows 没有 `dir_fd`，也没有 `O_NOFOLLOW`。POSIX 版是「打开即锁定」地沿描述符下钻，路径中任何一环被替换都会在打开时被 `O_NOFOLLOW` 挡住；Windows 版只能「先检查后打开」，**两层之间存在极窄的替换时间窗**。第 8.2 条的最终路径复核是兜底而非等价物。
+
+因此：**不得对外宣称 Windows 版与 POSIX 版安全强度相同**。该说明已同步写入 `query_worker.py` 的 `_win_secure` 文档字符串。
+
+### 8.4 顺带修正的错误语义
+
+`search_files` 读 `.gitignore` 时，平台不支持会被包装成 `gitignore_unreadable`，让人去查配置文件。现已区分：`file_queries_unsupported_on_this_platform` 原样上抛，只有真正的 I/O 问题才报 `gitignore_unreadable`。
+
+### 8.5 证据
+
+- `pytest tests/test_voice_read_tools.py`：**20 passed**（此前 11 passed / 11 skipped）。原 5 处「descriptor-scoped worker requires POSIX」跳过已全部拆除，POSIX 专属的进程组用例保留跳过。
+- 新增用例：目录联接指向根外时 `read_file` / `list_dir` / `search_files` 全部拒绝且不列出；`\r\n` 文件读取的 `content_hash` 与真实字节一致。
+- `pytest tests/test_voice_context_queries.py`：21 passed，含 PDF / DOCX / XLSX / PPTX 四种真实文档。
+- 全量语音回归：**599 passed / 1 failed / 19 skipped**。唯一失败 `test_voice_progress.py::test_runtime_progress_is_paced...` 与本批无关：该测试与 `voice/progress.py` 本轮均未改动（`git status` 无记录），它测的是播报节奏，不经过 `query_worker`。
+- 真实子进程端到端（`python -m tlb_agent.voice.query_worker`，root = 本仓库）：`list_dir` 列出目录、`read_file` 读出 `version.json` 并给出正确 `content_hash`、`search_files` 按名扫 510 个文件 / 按内容扫 701 个文件、`read_word` 成功解析 docx。
+
+### 8.6 遗留（未在本批处理）
+
+- **本地编码契约**：Windows 上用户自建的文件常是 ANSI（cp936），而读取器按既定契约不猜测编码，会提示显式指定 `encoding="gbk"`。这是既有设计选择，不属于 W1（能不能读），若要改善需单独立项。
+- 目录枚举按路径 `os.scandir` 进行，理论上弱于描述符相对枚举；因每项仍做 `safe_parts` 过滤与重解析点跳过，且后续读取走完整校验，风险已收敛，此处如实记录。
