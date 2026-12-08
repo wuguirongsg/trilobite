@@ -63,23 +63,44 @@ pub fn locate_runtime(profile_dir: &Path) -> Option<PathBuf> {
     {
         return Some(root);
     }
-    let build = profile_dir.join("build");
-    for entry in std::fs::read_dir(build).ok()?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if !name.starts_with("cef-dll-sys-") {
-            continue;
-        }
-        let out = entry.path().join("out");
-        let Ok(children) = std::fs::read_dir(&out) else {
+    for build in build_dirs(profile_dir) {
+        let Ok(entries) = std::fs::read_dir(&build) else {
             continue;
         };
-        for child in children.flatten() {
-            if let Some(root) = resolve_runtime_root(&child.path()) {
-                return Some(root);
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !name.starts_with("cef-dll-sys-") {
+                continue;
+            }
+            let out = entry.path().join("out");
+            let Ok(children) = std::fs::read_dir(&out) else {
+                continue;
+            };
+            for child in children.flatten() {
+                if let Some(root) = resolve_runtime_root(&child.path()) {
+                    return Some(root);
+                }
             }
         }
     }
     None
+}
+
+/// Directories that can hold build-script output.
+///
+/// Cargo puts it under `<target>/<profile>/build` by default, but `build.build-dir`
+/// may relocate it — this repository's managed builds point it at a sibling
+/// `cargo-build` directory, so searching the profile directory alone silently
+/// finds nothing even though the runtime was unpacked successfully.
+fn build_dirs(profile_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![profile_dir.join("build")];
+    if let Some(profile) = profile_dir.file_name()
+        && let Some(target_root) = profile_dir.parent()
+        && let Some(build_root) = target_root.parent()
+    {
+        dirs.push(build_root.join("cargo-build").join(profile).join("build"));
+    }
+    dirs
 }
 
 fn copy_file(source: &Path, destination_dir: &Path, copied: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -160,6 +181,18 @@ pub fn assemble(output: &Path, executables: &Path, runtime: &Path) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_dirs_cover_a_relocated_build_directory() {
+        let profile = std::env::temp_dir()
+            .join("baseline")
+            .join("cargo-target")
+            .join("debug");
+        let dirs = build_dirs(&profile);
+        assert_eq!(dirs.len(), 2, "默认与重定位的 build 目录都要搜");
+        assert!(dirs[0].ends_with(Path::new("cargo-target").join("debug").join("build")));
+        assert!(dirs[1].ends_with(Path::new("cargo-build").join("debug").join("build")));
+    }
 
     /// A scratch directory that removes itself when the test ends.
     struct Scratch(PathBuf);
