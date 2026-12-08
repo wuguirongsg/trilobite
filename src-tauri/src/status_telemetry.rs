@@ -175,7 +175,49 @@ fn process_usage(pid: u32) -> Option<ProcessUsage> {
     })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+fn process_usage(pid: u32) -> Option<ProcessUsage> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// FILETIME 是 100 纳秒计数，累计到秒。
+    fn filetime_to_secs(value: FILETIME) -> f64 {
+        let ticks = (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
+        ticks as f64 / 10_000_000.0
+    }
+
+    // SAFETY: 只读查询；句柄在返回前关闭；计数器结构体的 cb 按实际大小初始化。
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut created: FILETIME = std::mem::zeroed();
+        let mut exited: FILETIME = std::mem::zeroed();
+        let mut kernel: FILETIME = std::mem::zeroed();
+        let mut user: FILETIME = std::mem::zeroed();
+        let times_ok = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+        let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let memory_ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+        CloseHandle(handle);
+        // 任一查询失败都返回 None：状态栏显示「未知」比显示假数值诚实。
+        if times_ok == 0 || memory_ok == 0 {
+            return None;
+        }
+        Some(ProcessUsage {
+            rss_bytes: counters.WorkingSetSize as u64,
+            cpu_secs: filetime_to_secs(kernel) + filetime_to_secs(user),
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn process_usage(_pid: u32) -> Option<ProcessUsage> {
     None
 }
@@ -244,5 +286,27 @@ mod tests {
         });
         let latency = measure_health_latency(port).await;
         assert!(latency.is_some(), "health ping should succeed");
+    }
+}
+
+
+/// Windows 进程用量必须拿到真实数值，不能因为查询失败悄悄返回 0。
+#[cfg(all(test, target_os = "windows"))]
+mod windows_usage_tests {
+    use super::*;
+
+    #[test]
+    fn reports_real_cpu_and_rss_for_current_process() {
+        let pid = std::process::id();
+        let usage = process_usage(pid).expect("GetProcessTimes/K32GetProcessMemoryInfo 应可用");
+        assert!(usage.rss_bytes > 0, "rss 为 0，查询实际失败");
+        // 只校验可读性：本进程已运行过一段时间，累计 CPU 时间应为非负有限值。
+        assert!(usage.cpu_secs >= 0.0 && usage.cpu_secs.is_finite());
+    }
+
+    #[test]
+    fn unknown_pid_is_none_rather_than_zero() {
+        // 0 不是合法进程 ID；探测失败必须返回 None，界面才能显示「未知」。
+        assert!(process_usage(0).is_none());
     }
 }
