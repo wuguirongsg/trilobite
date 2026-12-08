@@ -1740,7 +1740,7 @@
       "id": "feat-win-tbrowser-files",
       "priority": "P2",
       "description": "Tbrowser Windows 宿主：网页文件选择的原生对话框与安装目录打包",
-      "acceptance": "Windows 用 GetOpenFileNameW / GetSaveFileNameW / SHBrowseForFolderW 打开原生对话框，取消返回 None；多选缓冲区按「目录 + 裸文件名 + 双 NUL」解析、单选不拼接；OPENFILENAMEW 与 BROWSEINFOW 布局与 Windows SDK 一致；打包能定位 CEF 运行时并跳过 include/lib/CMake 等开发文件。未达成：整个 crate 在 Windows 需 CMake+Ninja 才能构建，当前环境缺 Ninja，真实对话框交互与打包产物均未端到端验证",
+      "acceptance": "Windows 用 GetOpenFileNameW / GetSaveFileNameW / SHBrowseForFolderW 打开原生对话框，取消返回 None；多选缓冲区按「目录 + 裸文件名 + 双 NUL」解析、单选不拼接；OPENFILENAMEW 与 BROWSEINFOW 布局与 Windows SDK 一致；打包器按 cargo 实际的 build 目录定位 CEF 运行时、跳过 include/lib/CMake 等开发文件，产物含可执行文件、运行时 dll 与资源并能真正启动（CEF initialized / content browser created）。构建前置：PATH 需 CMake≥3.21 与 Ninja。已达成打包端到端；未达成：网页选择文件到原生对话框的人工点击验证",
       "depends_on": [],
       "passes": false
     },
