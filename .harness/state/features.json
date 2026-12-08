@@ -1721,6 +1721,22 @@
       "passes": true
     },
     {
+      "id": "feat-win-clipboard-files",
+      "priority": "P1",
+      "description": "从资源管理器复制文件后粘贴到工作区（CF_HDROP 读取）",
+      "acceptance": "Windows 上读取 CF_HDROP 文件列表并解析成路径；DROPFILES 解析有单元测试且不写入剪贴板；OpenClipboard/CloseClipboard 成对释放。待人工确认：在运行中的应用里从资源管理器复制文件、粘贴导入成功，且文本剪贴板仍提示无文件",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-resource-telemetry",
+      "priority": "P2",
+      "description": "状态栏与本机硬件探测的 CPU/RSS/内存/可用磁盘",
+      "acceptance": "Windows 用 GetProcessTimes + K32GetProcessMemoryInfo 取 CPU 累计时间与工作集，GlobalMemoryStatusEx 取总/可用内存，GetDiskFreeSpaceExW 取可用磁盘；实测数值非零且可用内存不大于总内存；查询失败返回 None 由界面显示未知，不显示 0；加速器无可靠来源时保持未知",
+      "depends_on": [],
+      "passes": true
+    },
+    {
       "id": "feat-win-text-search",
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
