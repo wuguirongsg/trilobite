@@ -93,6 +93,11 @@ rustc --edition 2024 --test src/win_dialog.rs -o win_dialog_test.exe && ./win_di
 rustc --edition 2024 --test src/win_bundle.rs -o win_bundle_test.exe && ./win_bundle_test.exe
 ```
 
+`scripts/tbrowser-build.ps1` runs the whole Windows cycle in one step: build the
+binaries, assemble the install folder, mirror it into the data root, and record
+the revision it was built from. Use it instead of copying files by hand - a stale
+anchored copy is what makes an already-shipped fix look like a regression.
+
 ## Run the isolated app
 
 ```sh
