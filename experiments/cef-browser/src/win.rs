@@ -103,9 +103,19 @@ pub fn reduced_motion() -> bool {
     animations_enabled == 0
 }
 
-/// The file panel is not wired for the Windows host yet. Returning `None` keeps
-/// the old behaviour (the dialog is reported as cancelled) instead of silently
-/// claiming a choice nobody made.
-pub fn pick_files(_request: &crate::host::FileDialogRequest<'_>) -> Option<Vec<String>> {
-    None
+/// Run the native file panel for a page's file input.
+///
+/// The Win32 side lives in `win_dialog` so it stays free of CEF types and can be
+/// compiled and tested without the CEF build chain. Chromium asks the client for
+/// this dialog and, with no views UI in this host, nothing would appear if we did
+/// not present one ourselves.
+pub fn pick_files(request: &crate::host::FileDialogRequest<'_>) -> Option<Vec<String>> {
+    crate::win_dialog::pick(
+        request.title,
+        request.default_name,
+        request.default_path,
+        request.multi,
+        request.choose_directories,
+        request.save,
+    )
 }

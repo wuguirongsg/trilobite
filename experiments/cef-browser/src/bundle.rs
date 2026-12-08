@@ -1,8 +1,11 @@
+#[cfg(windows)]
+mod win_bundle;
+
 /// Where `cargo build` actually put the executables. `CARGO_TARGET_DIR` (set by
 /// CI, harnesses and shared build caches) overrides the crate-local `target/`;
 /// ignoring it silently packages a stale browser, so resolve it the same way
 /// cargo does before falling back to `<manifest>/target`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn profile_dir() -> std::path::PathBuf {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     match std::env::var_os("CARGO_TARGET_DIR") {
@@ -100,7 +103,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Assemble the Windows install folder.
+///
+/// Windows has no bundle container, so the executables and the CEF runtime share
+/// one directory that can be zipped or copied as a unit. The work itself lives in
+/// `win_bundle` so it can be tested without the CEF build chain.
+#[cfg(windows)]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(win_bundle::OUTPUT_DIR);
+    let target = profile_dir();
+    let runtime = win_bundle::locate_runtime(&target).ok_or_else(|| {
+        format!(
+            "CEF runtime not found under {} — build once with the cef crate (or set CEF_PATH) so libcef.dll is unpacked",
+            target.display()
+        )
+    })?;
+    eprintln!(
+        "bundling from {} (runtime {})",
+        target.display(),
+        runtime.display()
+    );
+    let copied = win_bundle::assemble(&output, &target, &runtime)?;
+    println!("{}", output.display());
+    eprintln!("copied {} file(s)", copied.len());
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
-    panic!("C0 bundling is currently macOS-only");
+    panic!("C0 bundling supports macOS and Windows only");
 }
