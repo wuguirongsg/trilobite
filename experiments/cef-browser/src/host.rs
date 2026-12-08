@@ -1193,6 +1193,16 @@ wrap_window_delegate! {
             // CEF can deliver on_before_close after native Window destruction.
             // Shutdown only when both the window and every browser are gone.
             if BROWSERS.with(|cell| cell.borrow().is_empty()) { quit_message_loop(); }
+            // Bounded fallback for the case where the handshake never completes:
+            // the window is gone, so if no browser reports on_before_close the
+            // message loop keeps running and the process outlives its window. The
+            // main app then sees a live pid and reports "already running" forever,
+            // and the browser cannot be opened again without killing it by hand.
+            // Give the normal path a few seconds to finish, then leave anyway.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                std::process::exit(0);
+            });
         }
         // Use macOS' normal window frame for the host itself. BrowserView remains
         // Alloy because this C0 surface supplies no Chromium toolbar.
