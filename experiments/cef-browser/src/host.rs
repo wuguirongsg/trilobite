@@ -431,6 +431,12 @@ pub fn activate_tab(id: i32) -> bool {
             }
         }
     });
+    // A tab switch makes a different render window current. Attach the wheel
+    // sink there too; comctl32 replaces an existing subclass, so re-attaching to
+    // an already handled window is free.
+    if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) {
+        platform::install_scroll_source(window.window_handle());
+    }
     sync_toolbar();
     persist_session(None);
     true
@@ -1238,6 +1244,13 @@ wrap_load_handler! {
             if let Some(frame) = frame
                 && frame.is_main() == 1
             {
+                // The render window exists by now. macOS hears the wheel through
+                // NSApplication; Windows needs a sink attached to that child
+                // window, and a navigation can recreate it, so re-attach on every
+                // committed main-frame load.
+                if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) {
+                    platform::install_scroll_source(window.window_handle());
+                }
                 // A committed navigation ends any open bookmark panel.
                 if BOOKMARK_PANEL.with(Cell::get) {
                     BOOKMARK_PANEL.with(|cell| cell.set(false));
