@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-08] [用户·VERIFY] 模型opencode/deepseek-v4.1-flash提示缺少API Key：开发配置保留opencode及voice_doubao配置标记，但2026-12-08 21:16侧车启动has_api_key=False。提示来自本地get_llm配置检查，尚未请求供应商，不能视为过期证据。Keychain read_json将读取错误吞为空表，load_all_keys可缓存空结果；真实凭据缺失/钥匙串访问失败/启动缓存的具体原因待确认。本轮只诊断，未改凭据或运行代码，版本/features不变。
+
 - [2026-12-03] [用户·VERIFY→FIX·implemented] 语音项目近音澄清与选择题：0.4.142→0.4.143。用户Trilobite被转写为Trial by，机器人反复列项目并混用旧PPT；增加语音近音/自我修正提示，query无命中附独立真实候选页，歧义才做简短是非/编号选择，短答仅接最近未答闭合问题，不新增读取/项目审批。修项目不一致预检查未提交却被查询成unknown、导航后无法首次打开；未知真实提交仍不盲重发。610语音/56前端与TS/版本/生产构建通过，原生ASR/模型组合待验，features不变。见 `docs/testing/2026-12-03-voice-spoken-project-clarification.md`。
 
 - [2026-12-03] [用户授权·BUILD/FIX·implemented] 总体优化语音ReAct并增加执行前短回复：0.4.141→0.4.142。复用播放确认做工具前承接，失败/插话不启动本批工具；上限28→40，跨发言恢复工具、保留文档操作能力，恢复最多24条代表性回执及文件参数/内容元数据，修附件system覆盖、最近已播历史/中断标记和语音项目与工作区匹配。605语音/31前端、TS/版本/生产构建通过，原生组合验收及完整持久任务checkpoint仍待验证，features不变。见 `docs/testing/2026-12-03-voice-react-optimization.md`。
