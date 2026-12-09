@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-09] [用户·VERIFY] 语音机器人说话持续闭眼：已复现speaking被90秒困倦/180秒睡眠覆盖，语音未刷新机器人休息计时；speaking又主要压成happy/curious，happy为闭合笑眼。情绪快照链存在，但内容主要为用户态度、非当前回复逐句表情。33既有回归通过，9组当前函数探针确认；原生现场具体眼型未取证。修复planned，运行代码/版本/features不变。见 `docs/testing/2026-12-09-voice-robot-expression-audit.md`。
+
 - [2026-12-08] [用户·VERIFY] 模型opencode/deepseek-v4.1-flash提示缺少API Key：开发配置保留opencode及voice_doubao配置标记，但2026-12-08 21:16侧车启动has_api_key=False。提示来自本地get_llm配置检查，尚未请求供应商，不能视为过期证据。Keychain read_json将读取错误吞为空表，load_all_keys可缓存空结果；真实凭据缺失/钥匙串访问失败/启动缓存的具体原因待确认。本轮只诊断，未改凭据或运行代码，版本/features不变。
 
 - [2026-12-03] [用户·VERIFY→FIX·implemented] 语音项目近音澄清与选择题：0.4.142→0.4.143。用户Trilobite被转写为Trial by，机器人反复列项目并混用旧PPT；增加语音近音/自我修正提示，query无命中附独立真实候选页，歧义才做简短是非/编号选择，短答仅接最近未答闭合问题，不新增读取/项目审批。修项目不一致预检查未提交却被查询成unknown、导航后无法首次打开；未知真实提交仍不盲重发。610语音/56前端与TS/版本/生产构建通过，原生ASR/模型组合待验，features不变。见 `docs/testing/2026-12-03-voice-spoken-project-clarification.md`。
