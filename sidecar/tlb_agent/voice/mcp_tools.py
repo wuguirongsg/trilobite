@@ -253,6 +253,7 @@ class VoiceMcpTools:
         task = asyncio.create_task(self._finish(turn, key, current, selected.name, arguments,
                                                session_id, approved, scope, stopped))
         evidence_context, evidence_scope = turn.tool_context, turn.scope.revision
+        evidence_turn = str(turn.turn_id or "")
         try:
             result = await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -264,7 +265,7 @@ class VoiceMcpTools:
                     result = {**finished.result(), "server_id": server.id, "tool_name": selected.name,
                               "scope_revision": evidence_scope}
                     args = {"tool_ref": tool_ref, "arguments": arguments} if call_name == "call_mcp_tool" else arguments
-                    evidence_context.append([{"name": call_name, "id": call_id, "args": args}], [result])
+                    evidence_context.append([{"name": call_name, "id": call_id, "args": args}], [result], turn_id=evidence_turn)
                 task.add_done_callback(record_late)
             raise
         if result.get("submission_status") != "unknown":

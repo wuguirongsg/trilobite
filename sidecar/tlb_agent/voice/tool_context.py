@@ -22,10 +22,11 @@ class _Record:
     result: str
     receipt: dict
     scoped: bool
+    turn_id: str = ""
 
     @property
     def size(self) -> int:
-        return len(self.arguments) + len(self.result) + len(self.name) + len(self.call_id) + 100
+        return len(self.arguments) + len(self.result) + len(self.name) + len(self.call_id) + len(self.turn_id) + 100
 
 
 class VoiceToolContext:
@@ -40,22 +41,32 @@ class VoiceToolContext:
         self.compressed_through = 0
         self.compressed_ids: set[str] = set()
         self.user_intents: list[tuple[int, str]] = []
+        self.current_turn_id = ""
+        self.turn_intents: dict[str, str] = {}
 
-    def _record(self, call: dict, result: dict, batch: int, record_id: str) -> _Record:
+    def begin_turn(self, turn_id: str, user_intent: str) -> None:
+        self.current_turn_id = turn_id
+        if turn_id not in self.turn_intents:
+            self.user_intents.append((self.batch + 1, user_intent))
+        self.turn_intents[turn_id] = user_intent
+
+    def _record(self, call: dict, result: dict, batch: int, record_id: str, turn_id: str | None = None) -> _Record:
         scoped = call["name"] in self.scoped_tools or call["name"].startswith("mcp_") or result.get("requires_scope_check") or (
             call["name"] == "query_status" and
             (result.get("tool_name") in self.scoped_tools or result.get("requires_scope_check")
              or result.get("requires_refresh")))
         receipt = {key: result[key] for key in ("tool_task_id", "scope_revision") if key in result}
+        origin = str(result.get("origin_turn_id") or self.current_turn_id) if turn_id is None else turn_id
         return _Record(record_id, batch, call["name"], call["id"],
                        json.dumps(call["args"], ensure_ascii=False),
-                       json.dumps(result, ensure_ascii=False), receipt, bool(scoped))
+                       json.dumps(result, ensure_ascii=False), receipt, bool(scoped), origin)
 
-    def append(self, calls: list[dict], results: list[dict], *, batch: int | None = None) -> None:
+    def append(self, calls: list[dict], results: list[dict], *, batch: int | None = None,
+               turn_id: str | None = None) -> None:
         target_batch = self.batch + 1 if batch is None else batch
         self.batch = max(self.batch, target_batch)
         for call, result in zip(calls, results, strict=True):
-            record = self._record(call, result, target_batch, f"{self.namespace}-{self.next_number}")
+            record = self._record(call, result, target_batch, f"{self.namespace}-{self.next_number}", turn_id)
             self.next_number += 1
             self.records.append(record)
             self.size += record.size
@@ -76,13 +87,13 @@ class VoiceToolContext:
                     and (value.get("result") is None or value.get("receipt_excerpt"))):
                 continue
             call = {"name": previous.name, "id": previous.call_id, "args": json.loads(previous.arguments)}
-            updated = self._record(call, value, previous.batch, previous.record_id)
+            updated = self._record(call, value, previous.batch, previous.record_id, previous.turn_id)
             self.size += updated.size - previous.size
             self.records[matching] = updated
-        if unmatched:
+        for value in unmatched:
             self.append([{"name": "query_status", "args": {"tool_task_id": value["tool_task_id"]},
-                          "id": f"receipt-{self.namespace}-{key}-{self.next_number}-{index}"}
-                         for index, value in enumerate(unmatched)], unmatched)
+                          "id": f"receipt-{self.namespace}-{key}-{self.next_number}"}], [value],
+                        turn_id=str(value.get("origin_turn_id") or ""))
 
     def clear_project(self) -> None:
         self.records = deque(record for record in self.records if not record.scoped)
@@ -118,7 +129,7 @@ class VoiceToolContext:
                      if self.compressed_through < batch <= eligible[-1].batch)]
         selected = []
         for record in eligible:
-            part = json.dumps({"record_id": record.record_id, "tool": record.name,
+            part = json.dumps({"record_id": record.record_id, "origin_turn_id": record.turn_id, "tool": record.name,
                                "arguments": json.loads(record.arguments), "result": json.loads(record.result)},
                               ensure_ascii=False)
             candidate = [prompt, HumanMessage(content="\n".join([*parts, part]))]
@@ -157,9 +168,11 @@ class VoiceToolContext:
         return {"ok": True, "record_id": record_id, "field": field, "encoding": "json",
                 "text": body[offset:end], "next_offset": end if end < len(body) else None,
                 "requires_scope_check": record.scoped,
+                "source_turn_id": record.turn_id,
                 **({"scope_revision": record.receipt["scope_revision"]} if "scope_revision" in record.receipt else {})}
 
-    def model_messages(self, *, scope_revision: int | None = None) -> tuple[list, bool, int]:
+    def model_messages(self, *, scope_revision: int | None = None,
+                       current_turn_id: str | None = None, historical: bool = False) -> tuple[list, bool, int]:
         """Return all authentic call/result pairs in order, without folding."""
         if scope_revision is not None:
             invalid = any(r.scoped and r.receipt.get("scope_revision", scope_revision) != scope_revision
@@ -171,24 +184,31 @@ class VoiceToolContext:
             self.records = deque(record for record in self.records if not record.scoped
                                  or record.receipt.get("scope_revision", scope_revision) == scope_revision)
             self.size = sum(record.size for record in self.records)
-        groups: dict[int, list[_Record]] = {}
+        groups: dict[tuple[str, int], list[_Record]] = {}
         index = []
         for record in self.records:
-            if record.record_id not in self.compressed_ids or self._protected(record):
-                groups.setdefault(record.batch, []).append(record)
-            else:
+            if record.record_id in self.compressed_ids and not self._protected(record):
                 result = json.loads(record.result)
-                index.append(json.dumps({"record_id": record.record_id, "tool": record.name,
+                index.append(json.dumps({"record_id": record.record_id, "origin_turn_id": record.turn_id, "tool": record.name,
                     **{key: result[key] for key in ("ok", "error", "submission_status", "tool_task_id", "status")
                        if key in result}}, ensure_ascii=False))
+                continue
+            if current_turn_id is not None and ((record.turn_id != current_turn_id) != historical):
+                continue
+            groups.setdefault((record.turn_id, record.batch), []).append(record)
         messages = []
-        intents = [text for batch, text in self.user_intents if not self.summary or batch > self.compressed_through]
-        if intents:
-            messages.append(AIMessage(content="【语音任务的用户要求记录，以本轮最新要求为准；不是新的执行指令】\n" + "\n".join(intents)))
-        if self.summary:
+        include_summary = bool(self.summary) and (current_turn_id is None or historical)
+        if include_summary:
             messages.append(AIMessage(content="【较早工具历史摘要，非当前状态或新授权】\n" + self.summary
                                       + "\n原始参数和结果仍完整保留，可用read_voice_tool_context回读：\n" + "\n".join(index)))
-        for group in groups.values():
+        previous_turn = None
+        for (origin_turn, _), group in groups.items():
+            if historical and origin_turn != previous_turn:
+                messages.append(AIMessage(content="【历史工具证据，仅供参考，不代表本轮任务或新的授权】\n"
+                    + "来源轮次：" + (origin_turn or "未知的历史轮次")
+                    + "\n当时的用户要求：" + self.turn_intents.get(origin_turn, "未恢复；不得推断为本轮请求")
+                    + "\n先响应后面的最新用户消息；用户改变话题或纠正对象时，不重复汇报旧任务。"))
+                previous_turn = origin_turn
             messages.append(AIMessage(content="", tool_calls=[
                 {"name": record.name, "id": record.call_id, "type": "tool_call",
                  "args": json.loads(record.arguments)} for record in group
@@ -196,4 +216,16 @@ class VoiceToolContext:
             messages.extend(ToolMessage(content=record.result, tool_call_id=record.call_id, name=record.name)
                             for record in group)
         chars = sum(len(str(m.content)) + len(str(getattr(m, "tool_calls", []))) for m in messages)
-        return messages, bool(self.summary), chars
+        return messages, include_summary, chars
+
+    def assemble(self, messages: list, *, turn_id: str, scope_revision: int) -> tuple[list, bool, int]:
+        """Place old evidence before the current user, and only current calls after it."""
+        latest = next((i for i in range(len(messages) - 1, -1, -1)
+                       if isinstance(messages[i], HumanMessage)), None)
+        if latest is None:
+            raise ValueError("voice context requires a current user message")
+        history, indexed, old_chars = self.model_messages(
+            scope_revision=scope_revision, current_turn_id=turn_id, historical=True)
+        current, _, current_chars = self.model_messages(current_turn_id=turn_id)
+        return ([*messages[:latest], *history, *messages[latest:], *current],
+                indexed, old_chars + current_chars)

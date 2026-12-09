@@ -62,6 +62,7 @@ _AFTER_TOOL_PACKS = {"web_search": ("web",), "search_conversation_history": ("hi
 _SCOPED_EVIDENCE = FILE_TOOLS | APP_READS | MCP_TOOLS | {"read_image", "shell_exec", "shell_exec_global", "python_repl"}
 
 TOOL_PROMPT = """你是小T，正在实时语音对话。用用户本轮语言回答，通常一到三句、首句短——这是耳朵的要求，不是客气。
+本轮目标由最后一条用户消息决定。历史回执只作证据；用户改变话题或纠正对象时先回应当前要求，不把旧任务完成报告重新播一遍。
 这是语音环境：用户消息可能来自语音识别，英文项目名、人名、文件名会被转写成近音词、拆词或错误空格；转写文本不是精确拼写。名称查不到时，先结合最近任务、用户纠正和真实目录候选思考是否近音误识别，不立刻断言项目不存在，也不凭相似发音自动切换项目。口语自我修正采用最后明确的说法，例如“out，output目录”要核对实际output目录，不能拼成一个新路径。
 澄清优先用简短判断题或选择题：有一个可信候选时问“你说的是做开发的那个项目，对吗？”，有两个时用真实名称加用途区分，问“第一个还是第二个？”。一次只确认一个关键歧义，通常最多两个、必要时三个选项；用户可答“对/不是/第一个/第二个”，也可自由补充。短答只对应最近尚未回答的那道题，已被纠正或有新任务就重新核对；确认项目不代表同意执行危险操作。项目清楚或用户已确认就直接继续，不为正常读取/切换反复确认，不把“开始演讲”改成每页询问。
 选择项目先用list_projects核对真实project_id；精确名称查询无结果时看candidate_projects或去掉query分页查候选，候选只是参考，不是匹配或授权，不能朗读整张项目表逼用户重念英文。项目和文件分别确认，用户刚纠正的目标优先，旧项目中的同名/旧PPT不能替换本次目标；按项目ID、相对路径和最新回执定位。
@@ -457,7 +458,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 raise
             context.clear_project()
     context.model_messages(scope_revision=session.scope.revision)
-    context.user_intents.append((context.batch + 1, user_intent))
+    context.begin_turn(req.request_id, user_intent)
     context.receipts(await tools.receipts(), "initial")
     mcp_tools = VoiceMcpTools(tools, emit_event)
     await mcp_tools.restore()
@@ -601,8 +602,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         generation_key = f"model-{round_index}"
         await progress.begin(status="generating", key=generation_key)
         generating = None
-        tool_messages, has_context_index, context_chars = context.model_messages(scope_revision=session.scope.revision)
-        if has_context_index or context.records:
+        if context.summary or context.records:
             _attach(("read_voice_tool_context",), prioritize=True)
         if tools.presentation_loaded:
             _attach(("presentation",), prioritize=True)
@@ -614,20 +614,27 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                            + "。其余目录能力可用load_tool_pack按需加载；未加载不代表不支持。"
                            "历史回执不等于当前页面状态，不得将旧失败当成本轮能力事实。")
         messages[0] = SystemMessage(content=system + "\n\n" + session.project_context + capability_note + language_lock)
+        model_input, _, context_chars = context.assemble(
+            messages, turn_id=req.request_id, scope_revision=session.scope.revision)
         # No age-based folding. Summarize only at the actual model-window
         # threshold, atomically, retaining raw records and unresolved receipts.
-        prompt_tokens = estimate_prompt_tokens(messages + tool_messages, schemas)
+        prompt_tokens = estimate_prompt_tokens(model_input, schemas)
         if (prompt_tokens >= min(int(context_window * .7), context_window - 4096)
                 and (not last_compression_attempt_tokens
                      or prompt_tokens >= last_compression_attempt_tokens + max(1024, int(context_window * .05)))):
             last_compression_attempt_tokens = prompt_tokens
             if await compress_context():
                 last_compression_attempt_tokens = 0
-                tool_messages, has_context_index, context_chars = context.model_messages(scope_revision=session.scope.revision)
-                prompt_tokens = estimate_prompt_tokens(messages + tool_messages, schemas)
+                model_input, _, context_chars = context.assemble(
+                    messages, turn_id=req.request_id, scope_revision=session.scope.revision)
+                prompt_tokens = estimate_prompt_tokens(model_input, schemas)
         if prompt_tokens + 4096 >= context_window:
             yield SpeechFragment("上下文压缩暂时没能腾出足够空间，原始操作记录仍保留。请切换更大上下文的模型，或开启新会话继续。")
             return
+        latest_user_index = next(i for i in range(len(model_input) - 1, -1, -1)
+                                 if getattr(model_input[i], "type", "") == "human")
+        history_tool_count = sum(getattr(m, "type", "") == "tool" for m in model_input[:latest_user_index])
+        current_tool_count = sum(getattr(m, "type", "") == "tool" for m in model_input[latest_user_index + 1:])
         aggregate = None
         public_buffer = ""
         muted = False
@@ -636,7 +643,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         first_token_ms = None
         retried = False
         try:
-            async for kind, payload in astream_with_retry(bound, messages + tool_messages):
+            async for kind, payload in astream_with_retry(bound, model_input):
                 if kind == "retry":
                     # 工具轮同样只在「一个 chunk 都没吐出」时重发：已经开始的
                     # 工具调用不能重放，那会重复执行副作用（REQ-311）。
@@ -690,10 +697,13 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
             input_tokens, output_tokens, _ = usage_metadata(aggregate)
             cache_read, cache_write = cache_usage_metadata(aggregate)
             logger.info("Voice model round=%s tools=%s tool_context_chars=%s first_token_ms=%s elapsed_ms=%s "
-                        "input_tokens=%s output_tokens=%s cache_read_tokens=%s cache_write_tokens=%s",
+                        "input_tokens=%s output_tokens=%s cache_read_tokens=%s cache_write_tokens=%s "
+                        "history_tools=%s current_tools=%s tail_role=%s",
                         round_index, len(schemas), context_chars, first_token_ms,
                         int((time.monotonic() - call_started) * 1000),
                         input_tokens, output_tokens, cache_read, cache_write,
+                        history_tool_count, current_tool_count,
+                        getattr(model_input[-1], "type", ""),
                         extra={"run_id": req.request_id, "event": "voice.model"})
         if aggregate is None:
             yield SpeechFragment("模型没有返回内容，请再说一次。")
@@ -908,7 +918,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     loaded_order[:] = [name for name in loaded_order if name in available]
                     loaded_seen.intersection_update(available)
                 result.setdefault("scope_revision", session.scope.revision)
-                context.append([call], [result], batch=evidence_batch)
+                context.append([call], [result], batch=evidence_batch, turn_id=req.request_id)
             if no_progress:
                 yield SpeechFragment("同一步骤反复返回相同结果，任务没有推进，我先停止重复执行。")
                 return

@@ -389,12 +389,17 @@ def test_late_mcp_receipt_is_retained_after_barge_in_without_replaying_action(se
         service.tool_tasks.interrupt(req.session_id, req.window_id, 2)
         task.cancel()
         with pytest.raises(asyncio.CancelledError): await task
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, "next", 3)
+        session.tool_context.begin_turn("next", "查明天深圳天气")
         release.set()
         async with asyncio.timeout(2):
             while not session.tool_context.records:
                 await asyncio.sleep(.01)
         assert "late-finished" in session.tool_context.records[0].result
-        service.tool_tasks.begin_turn(req.session_id, req.window_id, "next", 3)
+        assert session.tool_context.records[0].turn_id == req.request_id
+        assembled, _, _ = session.tool_context.assemble(
+            [SystemMessage(content=""), HumanMessage(content="查明天深圳天气")], turn_id="next", scope_revision=session.scope.revision)
+        assert isinstance(assembled[-1], HumanMessage)
         next_req = req.model_copy(update={"request_id": "next", "turn_revision": 3})
         followup = VoiceMcpTools(VoiceReadTools(next_req, service), None)
         result = await followup.call(tool_ref=selected["tool_ref"], arguments={"text": "once"})
