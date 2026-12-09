@@ -76,6 +76,15 @@ describe("emotion driven expression", () => {
     expect(eye(0, { emotion: calm, voice: "speaking" })).toBe("curious");
   });
 
+  it.each(["listening", "thinking", "speaking"] as const)("%s持续对话超过三分钟仍清醒，悬停不盖掉语音眼神", (voice) => {
+    const expected = { listening: "attentive", thinking: "focused", speaking: "curious" }[voice];
+    for (const idleSeconds of [90, 180, 600]) {
+      expect(eye(idleSeconds, { voice })).toBe(expected);
+      expect(eye(idleSeconds, { voice, hovered: true })).toBe(expected);
+    }
+    expect(eye(600, { voice: "idle" })).toBe("sleep");
+  });
+
   it("睡眠只由无交互时长决定：情绪再强也不会把睡着的机器人叫醒或反过来", () => {
     expect(eye(200, { emotion: stress("tool_failed", 3) })).toBe("sleep");
     expect(eye(100, { emotion: stress("tool_completed", 3) })).toBe("drowsy");

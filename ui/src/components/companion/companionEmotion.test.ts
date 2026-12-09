@@ -97,7 +97,24 @@ describe("emotion to expression", () => {
     expect(emotionExpression(at(0), { voice: "thinking" }).expression).toBe("focused");
     expect(emotionExpression(at(0), { voice: "speaking" }).expression).toBe("curious");
     expect(emotionExpression(repeat(at(0), "tool_completed", 2), { voice: "speaking" }).expression)
-      .toBe("happy");
+      .toBe("attentive");
+  });
+
+  it("说话保留兴奋、压力与专注差异，普通亲和时睁眼交流", () => {
+    const speaking = (patch: Partial<EmotionState>) => emotionExpression(high(patch), { voice: "speaking" }).expression;
+    expect(speaking({ warmth: 0.58 })).toBe("attentive");
+    expect(speaking({ warmth: 0.8, energy: 0.8 })).toBe("sparkle");
+    expect(speaking({ tension: 0.4 })).toBe("puzzled");
+    expect(speaking({ focus: 0.8 })).toBe("focused");
+  });
+
+  it.each([
+    ["疑问", "curious"], ["惊喜", "surprised"], ["认真", "focused"],
+    ["轻松", "attentive"], ["兴奋", "sparkle"], ["不悦", "unimpressed"], ["低落", "pleading"],
+  ])("正在播放的%s语气映射到%s，结束后不残留", (speechTone, expected) => {
+    expect(emotionExpression(at(0), { voice: "speaking", speechTone }).expression).toBe(expected);
+    expect(emotionExpression(at(0), { voice: "idle", speechTone }).expression).toBe("idle");
+    expect(emotionExpression(high({ tension: 0.8, energy: 0.8 }), { voice: "speaking", speechTone }).expression).toBe("furious");
   });
 
   it("紧急情绪压过语音阶段", () => {

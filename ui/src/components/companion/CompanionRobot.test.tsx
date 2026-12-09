@@ -5,6 +5,7 @@ import { Clock } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanionRobot from "./CompanionRobot";
 import { paintToolProgress, paintVoiceStatus } from "./companionVoiceScreen";
+import * as eyeExpressions from "./companionEyeExpression";
 
 // The DOM server renderer cannot render Three primitives. Keep their children so
 // the real scene components/hooks run, while leaving GPU objects out of HTML.
@@ -113,6 +114,15 @@ describe("robot animation after render-clock reset", () => {
     const args = calls[calls.length - 1];
     expect(args[3]).toBe(10800);
     expect(args[4]).toBe(3600);
+  });
+
+  it("counts continuous speech as activity even hours after the last pointer event", () => {
+    const select = vi.spyOn(eyeExpressions, "selectEyeExpression");
+    mount("speaking");
+    frame(600, 600);
+    frame(7200, 0.01);
+    expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ voice: "speaking", idleSeconds: 0 }));
+    expect(select.mock.results.every(result => result.value !== "sleep" && result.value !== "drowsy")).toBe(true);
   });
 
   it("shows the current tool step on the actual screen instead of the thinking glyph", () => {

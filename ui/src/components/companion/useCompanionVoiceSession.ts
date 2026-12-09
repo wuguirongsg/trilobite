@@ -42,6 +42,7 @@ export interface CompanionVoiceSession {
    * 此时机器人回到安静基线，不再靠本地事件攒情绪。
    */
   emotion?: VoiceEmotionState | null;
+  speechTone?: string | null;
   /**
    * 会话内的对话轮次（REQ-173）：气泡按它渲染，也可用来判断「机器人是否已经回过话」。
    * 只保留最近若干条——气泡只显示当下这几轮，不是长期记录。
@@ -120,6 +121,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   const [toolProgress, setToolProgress] = useState<VoiceToolProgress | null>(null);
   /** 后端情绪快照（REQ-EMO-2）：唯一真源，前端只做时间外推。 */
   const [emotion, setEmotion] = useState<VoiceEmotionState | null>(null);
+  const [speechTone, setSpeechTone] = useState<string | null>(null);
   /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
   const [hasPrevious, setHasPrevious] = useState(false);
   /** 待点按的授权请求（REQ-204）：同时只会有一条，后到的覆盖前一条。 */
@@ -249,6 +251,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     // 会话结束，卡在授权上的那条立刻作废：界面不再留一个点不动的按钮。
     setPendingAuth(null);
     setToolProgress(null);
+    setSpeechTone(null);
     setLastActivityAt(0);
     setState("idle");
   }, []);
@@ -465,6 +468,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onRecoverableError: (message) => { if (valid()) { setError(message); setState("listening"); } },
           onProgress: (progress) => { if (valid()) setToolProgress(progress); },
           onEmotion: (state) => { if (valid()) setEmotion(state); },
+          onSpeechTone: (tone) => { if (valid()) setSpeechTone(tone); },
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => {
             loop.setPlaying(playing);
@@ -708,7 +712,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), toolProgress, emotion, messages, lastActivityAt, toggle, start, sendText, touch,
+  return { state, error, active: isVoiceSessionActive(state), toolProgress, emotion, speechTone, messages, lastActivityAt, toggle, start, sendText, touch,
     beginFilePicker, endFilePicker,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }

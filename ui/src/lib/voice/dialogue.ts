@@ -53,7 +53,7 @@ export interface DialogueEvent {
   kind?: "answer" | "status";
   /** 情绪快照（REQ-EMO-2）：只在 type === "emotion" 时出现。 */
   state?: VoiceEmotionState;
-  /** 本轮由情绪派生的语气档；同样只在 emotion 事件上出现。 */
+  /** emotion 的持续情绪语气，或 sentence 对应音频段的实际语气。 */
   tone?: string;
   public_text_ms?: number;
   playback_id?: string;
@@ -184,6 +184,8 @@ export interface DialogueHandlers {
   onAuthRequest?(request: VoiceAuthRequest): void;
   /** 后端情绪快照（REQ-EMO-2）：表情与语气都以它为准，前端只做时间外推。 */
   onEmotion?(state: VoiceEmotionState, tone: string): void;
+  /** 跟随音频队列边界的本句语气；停止播放时清空。 */
+  onSpeechTone?(tone: string | null): void;
   onResult?(result: VoiceResultRef, identity: { request_id: string; session_id: string; turn_revision: number; window_id: string }, current: () => boolean): Promise<boolean>;
   onResultRevision?(result: VoiceResultRef): void;
 }
@@ -240,12 +242,14 @@ export class VoiceDialogue {
   private cancellation: Promise<unknown> = Promise.resolve();
   private responseWait?: ResponseWait;
   private responseInput?: ResponseWait;
+  private speechTone: string | null = null;
 
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
     private readonly handlers: DialogueHandlers, options: DialogueOptions = {}) {
     this.player = new PcmPlayer(context, (playing) => {
       console.debug("[voice] playback_state", { request_id: this.turn?.id, playing, context: context.state });
       handlers.onPlaying(playing);
+      handlers.onSpeechTone?.(playing ? this.speechTone : null);
       if (!this.stopped) handlers.onState(playing ? "speaking" : this.turn ? "thinking" : "listening");
     });
     if (options.threadId) this.threadId = options.threadId;
@@ -390,6 +394,7 @@ export class VoiceDialogue {
     this.turn = undefined;
     this.responseWait = this.responseInput = undefined;
     this.handlers.onProgress?.(null);
+    this.speechTone = null;
     this.player.stop();
     if (turn) {
       const revision = ++this.revision;
@@ -508,6 +513,8 @@ export class VoiceDialogue {
       stage = "model_stream";
       console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
       const sentences = new Map<number, string>();
+      const sentenceTones = new Map<number, string>();
+      const tonedSegments = new Set<number>();
       const audioSegments = new Set<number>();
       const statusSegments = new Set<number>();
       const acknowledgedSpeech = new Set<string>();
@@ -600,6 +607,7 @@ export class VoiceDialogue {
         if (event.type === "sentence") {
           if (turn.resetText) { generated = ""; turn.resetText = false; }
           sentences.set(event.segment!, event.text ?? "");
+          sentenceTones.set(event.segment!, event.tone ?? "自然");
           if (event.kind === "status") statusSegments.add(event.segment!);
           else {
             generated += event.text ?? "";
@@ -617,6 +625,17 @@ export class VoiceDialogue {
           }
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
+          if (pcm.byteLength % 2) throw new Error("语音音频分包无效");
+          if (pcm.byteLength && !tonedSegments.has(event.segment!) && this.handlers.onSpeechTone) {
+            tonedSegments.add(event.segment!);
+            const tone = sentenceTones.get(event.segment!) ?? "自然";
+            // 网络可能提前送来下一句。等前面已排程的声音结束，才让脸跟着换语气。
+            this.player.markSentence(() => {
+              if (!current()) return;
+              this.speechTone = tone;
+              this.handlers.onSpeechTone?.(tone);
+            });
+          }
           stage = "audio_playback";
           await this.player.append(pcm, signal);
           stage = "tts_stream";

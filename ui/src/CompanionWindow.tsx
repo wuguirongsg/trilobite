@@ -372,6 +372,7 @@ export default function CompanionWindow() {
                   voiceState={voice.state}
                   voiceProgress={voice.toolProgress}
                   emotion={voice.emotion}
+                  speechTone={voice.speechTone}
                 />
               </Suspense>
               {voiceNotice && (
@@ -411,6 +412,8 @@ export default function CompanionWindow() {
                 onShowBubble={() => void openBubble()}
                 voiceState={voice.state}
                 voiceProgress={voice.toolProgress}
+                emotion={voice.emotion}
+                speechTone={voice.speechTone}
               />
             </Suspense>
             {voiceNotice && (
@@ -444,6 +447,8 @@ export default function CompanionWindow() {
                 onShowBubble={() => setVoicePanel(true)}
                 voiceState={voice.state}
                 voiceProgress={voice.toolProgress}
+                emotion={voice.emotion}
+                speechTone={voice.speechTone}
               />
             </Suspense>
           </span>

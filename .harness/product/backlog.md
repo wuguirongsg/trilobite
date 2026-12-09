@@ -38,7 +38,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-12-09] [用户·VERIFY] 语音机器人说话持续闭眼：已复现speaking被90秒困倦/180秒睡眠覆盖，语音未刷新机器人休息计时；speaking又主要压成happy/curious，happy为闭合笑眼。情绪快照链存在，但内容主要为用户态度、非当前回复逐句表情。33既有回归通过，9组当前函数探针确认；原生现场具体眼型未取证。修复planned，运行代码/版本/features不变。见 `docs/testing/2026-12-09-voice-robot-expression-audit.md`。
+- [2026-12-09] [用户·VERIFY] 语音机器人说话持续闭眼：已复现speaking被90秒困倦/180秒睡眠覆盖，语音未刷新机器人休息计时；speaking又主要压成happy/curious，happy为闭合笑眼。情绪快照链存在，但内容主要为用户态度、非当前回复逐句表情。33既有回归通过，9组当前函数探针确认；原生现场具体眼型未取证。后续用户授权FIX implemented（0.4.143→0.4.144）：语音压过休息并刷新计时、普通播报睁眼且保留情绪差异，补普通挂件/标题栏emotion漏传，已有逐句语气跟随PCM边界/取消清理。519前端回归/TS/生产构建通过，原生观感待验；features不变。见 `docs/testing/2026-12-09-voice-robot-expression-audit.md`。
 
 - [2026-12-08] [用户·VERIFY] 模型opencode/deepseek-v4.1-flash提示缺少API Key：开发配置保留opencode及voice_doubao配置标记，但2026-12-08 21:16侧车启动has_api_key=False。提示来自本地get_llm配置检查，尚未请求供应商，不能视为过期证据。Keychain read_json将读取错误吞为空表，load_all_keys可缓存空结果；真实凭据缺失/钥匙串访问失败/启动缓存的具体原因待确认。本轮只诊断，未改凭据或运行代码，版本/features不变。
 

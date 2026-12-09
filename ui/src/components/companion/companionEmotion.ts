@@ -180,7 +180,7 @@ export function emotionIntensity(state: EmotionState): number {
  */
 export function emotionExpression(
   state: EmotionState,
-  options: { voice?: EmotionVoicePhase } = {},
+  options: { voice?: EmotionVoicePhase; speechTone?: string | null } = {},
 ): { expression: EyeExpression; intensity: number } {
   const { energy, tension, warmth, focus } = state;
   const intensity = emotionIntensity(state);
@@ -200,7 +200,21 @@ export function emotionExpression(
     case "thinking":
       return pick("focused");
     case "speaking":
-      return pick(warmth >= 0.56 ? "happy" : "curious");
+      // 语气来自正在播放的句子，不是提前到达的下一句，也不覆盖持续的强负面情绪。
+      switch (options.speechTone) {
+        case "疑问": return pick("curious");
+        case "惊喜": return pick("surprised");
+        case "认真": return pick("focused");
+        case "轻松": return pick("attentive");
+        case "兴奋": return pick("sparkle");
+        case "不悦": return pick("unimpressed");
+        case "低落": return pick("pleading");
+      }
+      if (warmth >= 0.74 && energy >= 0.62) return pick("sparkle");
+      if (tension >= 0.34) return pick("puzzled");
+      if (focus >= 0.62) return pick("focused");
+      // 友善交流用睁眼反馈；happy 是闭合笑眼，不能作为整段播报的默认脸。
+      return pick(warmth >= 0.56 ? "attentive" : "curious");
     default:
       break;
   }
