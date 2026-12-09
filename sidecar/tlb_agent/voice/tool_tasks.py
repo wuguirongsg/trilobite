@@ -18,6 +18,7 @@ import time
 import uuid
 
 from .models import VoiceError
+from .tool_context import VoiceToolContext
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "expired", "interrupted"})
 logger = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ class QuerySession:
     tool_thread_id: str = ""
     # A disconnected reply cannot prove an external action never ran.
     mcp_unsettled: set[str] = field(default_factory=set)
+    tool_context: VoiceToolContext | None = None
+    mcp_selected: dict = field(default_factory=dict)
 
 
 class VoiceToolTasks:

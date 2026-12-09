@@ -8,7 +8,7 @@ from tlb_agent.core.settings import AgentSettings
 from tlb_agent.voice import react
 from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.service import VoiceService
-from tlb_agent.voice.tool_context import ARCHIVE_CHARS, ARCHIVE_RECORDS, INDEX_CHARS, RECENT_CHARS, VoiceToolContext
+from tlb_agent.voice.tool_context import VoiceToolContext
 from tlb_agent.voice.read_tools import VOICE_CORE_TOOLS, VOICE_TOOL_PACKS
 
 QUESTION = "帮我查全项目里所有语音工具的调用点"
@@ -178,7 +178,7 @@ def test_invalid_calls_detector():
     assert react._invalid_calls([{"id": "x", "name": "read_file", "args": {}}])
 
 
-def test_large_draft_is_folded_with_receipt_and_readable_by_page(tmp_path, monkeypatch, caplog):
+def test_large_draft_stays_complete_in_model_context(tmp_path, monkeypatch, caplog):
     async def run():
         service, req, _, messages, tools = setup(tmp_path, monkeypatch, [])
         source = "MATH-SOURCE-" * 5000
@@ -189,53 +189,17 @@ def test_large_draft_is_folded_with_receipt_and_readable_by_page(tmp_path, monke
             if name == "load_presentation":
                 tools.presentation_loaded = True
                 return {"ok": True, "guidance": "验证再保存"}
-            if name == "presentation":
-                assert args == draft_args
-                return {"ok": True, "draft_id": "geometry-1"}
-            raise AssertionError(name)
+            assert name == "presentation" and args == draft_args
+            return {"ok": True, "draft_id": "geometry-1"}
 
         monkeypatch.setattr(tools, "invoke", invoke)
-
-        class DraftModel:
-            def bind_tools(self, schemas, **kwargs):
-                self.names = {schema["function"]["name"] for schema in schemas}
-                return self
-
-            async def astream(self, model_input):
-                results = [m for m in model_input if isinstance(m, ToolMessage)]
-                assert not any(source in str(m) for m in model_input)
-                assert sum(len(str(m.content)) + len(str(getattr(m, "tool_calls", [])))
-                           for m in model_input[2:]) <= RECENT_CHARS + INDEX_CHARS + 1000
-                if not results:
-                    assert "presentation" not in self.names
-                    call = ("load_presentation", {}, "load")
-                elif "read_voice_tool_context" not in self.names:
-                    assert "presentation" in self.names
-                    call = ("presentation", draft_args, "draft")
-                elif results[-1].name != "read_voice_tool_context":
-                    entries = [line for m in model_input for line in m.content.splitlines()
-                               if line.startswith("{") and '"draft_id": "geometry-1"' in line]
-                    record_id = json.loads(entries[0])["record_id"]
-                    call = ("read_voice_tool_context", {"record_id": record_id, "field": "arguments"}, "read")
-                else:
-                    page = json.loads(results[-1].content)
-                    assert page["ok"] and page["next_offset"] == 4000 and "MATH-SOURCE-" in page["text"]
-                    paired = {call["id"] for m in model_input for call in getattr(m, "tool_calls", [])}
-                    assert paired == {result.tool_call_id for result in results}
-                    yield AIMessageChunk(content="图形草稿已准备。", usage_metadata={
-                        "input_tokens": 123, "output_tokens": 5, "total_tokens": 128,
-                        "input_token_details": {"cache_read": 70}})
-                    return
-                name, args, identity = call
-                yield AIMessageChunk(content="", tool_calls=[{"name": name, "args": args, "id": identity}])
-
-        assert await collect(react.react_text(req, service, DraftModel(), messages)) == ["图形草稿已准备。"]
-        assert tools.invoked == ["load_presentation", "presentation"]
-        assert "input_tokens=123 output_tokens=5 cache_read_tokens=70" in caplog.text
+        llm = FakeLLM([[{"name": "load_presentation", "args": {}, "id": "load"}],
+                       [{"name": "presentation", "args": draft_args, "id": "draft"}], "草稿已准备。"])
+        assert await collect(react.react_text(req, service, llm, messages)) == ["草稿已准备。"]
+        calls_seen = [c for m in llm.seen[-1] for c in getattr(m, "tool_calls", [])]
+        assert next(c for c in calls_seen if c["id"] == "draft")["args"] == draft_args
         assert "MATH-SOURCE" not in caplog.text
         await service.shutdown()
-
-    caplog.set_level("INFO", logger=react.__name__)
     asyncio.run(run())
 
 
@@ -261,23 +225,18 @@ def test_loading_pack_enables_next_model_round_and_survives_next_user_turn(tmp_p
     asyncio.run(run())
 
 
-def test_context_keeps_receipt_but_requires_scope_recheck_and_drops_expired_records():
+def test_context_keeps_full_receipt_until_scope_invalidation():
     context = VoiceToolContext({"read_file"})
-    scoped = {"name": "query_status", "id": "file", "args": {"tool_task_id": "job-file"}}
-    context.append([scoped], [{"tool_name": "read_file", "tool_task_id": "job-file",
-                               "status": "succeeded", "result": "private-file" * 2000}])
+    context.append([{"name": "query_status", "id": "file", "args": {"tool_task_id": "job-file"}}],
+                   [{"tool_name": "read_file", "tool_task_id": "job-file", "status": "succeeded",
+                     "result": "private-file" * 2000}])
     record_id = context.records[0].record_id
-    model_messages, indexed, _ = context.model_messages()
-    assert indexed and "job-file" in model_messages[0].content
-    assert "private-file" not in model_messages[0].content
-    assert context.read(record_id, "result", 0)["error"] == "scope_recheck_required"
+    messages, compressed, _ = context.model_messages()
+    assert not compressed and "private-file" in str(messages)
+    assert context.read(record_id, "result", 0)["ok"]
     context.clear_project()
     assert context.read(record_id, "result", 0)["error"] == "context_record_unavailable"
-    first_public = {"name": "inspect_screen", "id": "first", "args": {}}
-    context.append([first_public], [{"result": "first image"}])
-    public_id = context.records[0].record_id
-    for i in range(ARCHIVE_RECORDS):
-        context.append([first_public | {"id": str(i)}], [{"result": "evidence" * 4000}])
-    assert len(context.records) <= ARCHIVE_RECORDS and context.size <= ARCHIVE_CHARS
-    assert context.read(public_id, "result", 0)["error"] == "context_record_unavailable"
-    assert VoiceToolContext(set()).read(context.records[-1].record_id, "result", 0)["error"] == "context_record_unavailable"
+    for i in range(110):
+        context.append([{"name": "inspect_screen", "id": str(i), "args": {}}], [{"result": "evidence" * 1000}])
+    assert len(context.records) == 110
+    assert context.read(context.records[0].record_id, "result", 0)["ok"]

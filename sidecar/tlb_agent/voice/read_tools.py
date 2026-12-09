@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .b_bridge import B_TOOLS, B_WRITES
 from . import page_state
 from .models import VoiceError
-from .mcp_tools import CallMcpTool, ListMcpTools, MCP_TOOLS
+from .mcp_tools import CallMcpTool, ListMcpTools, ListDesktopApps, MCP_TOOLS
 from .tool_tasks import QueryScope
 from .speech import SpeakTextArgs
 from .user_response import WaitForUserArgs
@@ -330,7 +330,7 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "capture_screen": ScreenCapture, "inspect_screen": ScreenCapture,
              "capture_camera": CameraCapture, "inspect_camera": CameraCapture,
              "web_search": WebSearch, "current_time": CurrentTime,
-             "list_mcp_tools": ListMcpTools, "call_mcp_tool": CallMcpTool,
+             "list_mcp_tools": ListMcpTools, "call_mcp_tool": CallMcpTool, "list_desktop_apps": ListDesktopApps,
              "fetch_webpage": FetchWebpage, "playwright_browse": PlaywrightBrowse, "fetch_json": FetchJson,
              "query_status": QueryReference, "cancel_query": QueryReference,
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
@@ -344,7 +344,7 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
 DESCRIPTIONS = {
     "load_tool_pack": "按本次任务加载更多语音工具，下一轮可用，可合并请求多个包。"
                       + "；".join(f"{pack}：{detail}" for pack, (detail, _) in VOICE_TOOL_PACKS.items()),
-    "read_voice_tool_context": "分页回读本轮已折叠的工具参数或结果。用上下文摘要给出的record_id，按next_offset续读。"
+    "read_voice_tool_context": "分页回读当前语音会话已保留的工具参数或结果。用record_id，按next_offset续读。"
                                "它只返回已有资料，不重新执行工具；文件和应用现状仍须按当前范围重新核对。",
     "wait_for_user_response": "仅在用户明确要求当前讲解或演示每步等他回应时使用。当前一步播完后传入question，由工具朗读并在本轮等10或20秒（默认20秒）。用户说直接讲或不用问就结束逐步确认。根据response_text决定继续、解释本步或停止。timed_out按用户约定处理，超时不算确认。收到结果后再发下一步工具。授权依审批卡片和实际回执。",
     "load_presentation": "需要图形、画布或交互页面时按需加载展示工具及内置presentation-authoring技能。核对原题和图形约束，复用已知原题及已有页面。"
@@ -392,8 +392,10 @@ DESCRIPTIONS = {
     "fetch_json": "GET读取真实的公开JSON接口；保留source、fetched_at与缓存时效。ttl_seconds=0跳过缓存，默认600秒，最多3600秒。接口地址需有依据，不能编造；HTML改用fetch_webpage。",
     "current_time": "获取真实当前时间；默认Asia/Shanghai，可指定IANA时区。",
     "list_mcp_tools": "分页查找当前可用的 MCP 服务工具。通用桌面服务可能不含目标应用名，应用名无匹配时列目录。找到候选后同时传 server_id 和 tool，"
-                      "读取参数定义、已确认的服务说明及本轮 tool_ref。服务说明仅供参考。",
-    "call_mcp_tool": "用本轮 tool_ref 和符合参数定义的 arguments 调用 MCP。需要授权时等确认卡片。"
+                      "读取参数定义和已确认的服务说明，下一轮直接调用返回的call_name；同一工具无需反复查询。服务说明仅供参考。",
+    "list_desktop_apps": "只读查询当前运行的macOS应用的真实名称、PID、bundle_id和路径；query匹配这些字段。"
+                         "界面名称可能只是模式名。操作已有窗口先取真实PID，需激活时用清单中的path或bundle_id，不猜名称、不用pid=0。",
+    "call_mcp_tool": "兼容入口：用本语音会话的 tool_ref 和符合参数定义的 arguments 调用 MCP，优先直接调用已加载的具体工具。需要授权时等确认卡片。"
                      "提交结果未知时先核对外部状态。调用回执不等于桌面或业务操作已完成，按工具结果核对。",
     "query_status": "按本语音会话的tool_task_id读取查询状态/已完成结果，避免重复搜索；running时不紧密轮询。",
     "cancel_query": "用户明确表示不再查询时，取消本会话指定查询；多个查询需准确指向，不控制B任务。",

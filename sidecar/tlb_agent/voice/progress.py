@@ -10,6 +10,8 @@ PROGRESS_INTERVAL_SECONDS = 20
 
 # Labels describe a real execution stage; no arguments, source text or percentages.
 STAGES = {
+    "list_desktop_apps": ("核对桌面应用", "Checking desktop applications"),
+    "context_compression": ("整理会话上下文", "Compressing conversation context"),
     "inspect_screen": ("识别屏幕", "Reading screen"),
     "inspect_camera": ("识别画面", "Reading camera"),
     "read_image": ("识别图片", "Reading image"),

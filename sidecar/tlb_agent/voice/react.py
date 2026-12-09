@@ -11,16 +11,17 @@ import uuid
 from itertools import count
 
 from langchain_core.messages import AIMessageChunk, SystemMessage
+from pydantic import ValidationError
 
 from .dialogue import public_text
 from .models import SpeechFragment, VoiceError
 from .speech_lang import language_lock_directive, speech_language_directive
 from .read_tools import ARGUMENTS, FILE_TOOLS, VOICE_CORE_TOOLS, VOICE_TOOL_PACKS, VoiceReadTools, tool_schemas
 from .app_tools import APP_ACTIONS, APP_READS
-from .mcp_tools import MCP_TOOLS, VoiceMcpTools
+from .mcp_tools import MCP_TOOLS, VoiceMcpTools, list_desktop_apps
 from .progress import VoiceProgress
 from .tool_context import VoiceToolContext
-from tlb_agent.core.context_usage import cache_usage_metadata, usage_metadata
+from tlb_agent.core.context_usage import cache_usage_metadata, usage_metadata, estimate_prompt_tokens, resolve_context_window
 from tlb_agent.core.llm_retry import astream_with_retry
 
 logger = logging.getLogger(__name__)
@@ -179,7 +180,7 @@ def _invalid_calls(calls: list) -> bool:
     for c in calls:
         if not c.get("id") or not isinstance(c.get("args"), dict):
             return True
-        schema = ARGUMENTS.get(c.get("name"))
+        schema = ARGUMENTS.get(c.get("name")) if c.get("name") not in MCP_TOOLS else None
         # 无名调用无法判定 schema，先放行，交由 invoke 按 unknown tool 拒绝。
         if schema is None:
             continue
@@ -196,10 +197,10 @@ def tool_trace_entry(call: dict, result: dict, started: float) -> dict:
     参数只留 200 字符摘要：历史面板要回答的是「它查了什么」，不是把整份文件内容
     再抄一遍——那既占空间，也会把正文里的敏感内容摊到列表里。
     """
-    if call.get("name") in MCP_TOOLS:
+    if call.get("name") in MCP_TOOLS or str(call.get("name", "")).startswith("mcp_"):
         args = call.get("args") or {}
         call = {**call, "args": {"fields": sorted(args), "argument_names": sorted(args.get("arguments") or {})}}
-        result = {key: result[key] for key in ("ok", "error", "submission_status") if key in result}
+        result = {key: result[key] for key in ("ok", "error", "submission_status", "server_id", "tool_name", "diagnostic") if key in result}
     try:
         arguments = json.dumps(call.get("args") or {}, ensure_ascii=False, sort_keys=True)
     except (TypeError, ValueError):
@@ -257,7 +258,7 @@ def _update_task_trace(trace: list[dict], result: dict) -> None:
 
 def _repeat_signature(call: dict, result: dict, scope_revision: int) -> str | None:
     status, _ = _tool_state(result)
-    if status == "running" or (call["name"] not in FILE_TOOLS | {"load_tool_pack"} and status != "failed"):
+    if status == "running" or (call["name"] not in FILE_TOOLS | {"load_tool_pack", "list_mcp_tools"} and status != "failed"):
         return None
     payload = result.get("result", result)
     if isinstance(payload, str):
@@ -269,12 +270,14 @@ def _repeat_signature(call: dict, result: dict, scope_revision: int) -> str | No
     def stable(value):
         if isinstance(value, dict):
             return {k: stable(v) for k, v in value.items()
-                    if k not in {"tool_task_id", "origin_turn_id", "finished_at", "observed_at", "fetched_at"}}
+                    if k not in {"tool_task_id", "origin_turn_id", "finished_at", "observed_at", "fetched_at", "tool_ref"}}
         if isinstance(value, list):
             return [stable(v) for v in value]
         return value
 
     args = {k: v for k, v in call["args"].items() if k != "reason"}
+    if call["name"] == "list_mcp_tools" and result.get("tools") == []:
+        args.pop("query", None)  # Changing search words is not progress if every catalog is empty.
     body = json.dumps([call["name"], args, scope_revision, _tool_state(result), stable(payload)],
                       sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode()).hexdigest()
@@ -400,7 +403,6 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     """
     messages = list(messages)
     tools = VoiceReadTools(req, service)
-    mcp_tools = VoiceMcpTools(tools, emit_event)
     progress = progress or VoiceProgress(req, emit_event)
     system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     # reply_events has already assembled trusted attachment/persona context.
@@ -432,8 +434,6 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                      if getattr(message, "type", "") == "human"]
     # Historical intent may help with discovery. Approval sees only current intent.
     user_intent = user_messages[-1] if user_messages else ""
-    context = VoiceToolContext(_SCOPED_EVIDENCE)
-    context.receipts(await tools.receipts(), "initial")
     # 核心工具固定在最前，领域工具按加载顺序追加；显式请求新包且满额时
     # 卸载较早的领域工具，不能为了保留缓存前缀让请求的工具永久无法装载。
     loaded_order: list[str] = []
@@ -441,10 +441,35 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     thread_key = getattr(req, "thread_id", None) or req.session_id
     if session.tool_thread_id != thread_key:
         session.loaded_tools.clear()
+        session.mcp_selected.clear()
+        session.tool_context = None
         session.tool_thread_id = thread_key
+    if session.tool_context is None:
+        session.tool_context = VoiceToolContext(_SCOPED_EVIDENCE)
+    context = session.tool_context
+    scoped_content = any(r.scoped and any(json.loads(r.result).get(key) is not None for key in ("result", "text"))
+                         for r in context.records)
+    if hasattr(tools, "file_scope") and (session.project_selected or session.scope.roots) and scoped_content:
+        try:
+            await tools.file_scope()
+        except VoiceError as error:
+            if error.code in {"stale_turn", "session_inactive"}:
+                raise
+            context.clear_project()
+    context.model_messages(scope_revision=session.scope.revision)
+    context.user_intents.append((context.batch + 1, user_intent))
+    context.receipts(await tools.receipts(), "initial")
+    mcp_tools = VoiceMcpTools(tools, emit_event)
+    await mcp_tools.restore()
+
+    def _schemas():
+        dynamic = mcp_tools.schemas()
+        builtins = {s["function"]["name"]: s for s in tool_schemas(names=loaded_order)}
+        return [builtins.get(name) or dynamic[name] for name in loaded_order if name in builtins or name in dynamic]
 
     def _attach(names, *, prioritize=False) -> list[str]:
-        names = sorted(set(names) & ARGUMENTS.keys())
+        available = ARGUMENTS.keys() | mcp_tools.schemas().keys()
+        names = sorted(set(names) & available)
         if prioritize:
             protected = set(names) | VOICE_CORE_TOOLS | _TEMPORARY_TOOLS | {
                 "read_voice_tool_context", "presentation", "get_app_state", "open_workspace_file",
@@ -458,7 +483,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     loaded_seen.remove(old)
         added = []
         for name in names:
-            if name in loaded_seen or name not in ARGUMENTS:
+            if name in loaded_seen or name not in available:
                 continue
             if len(loaded_order) >= _MAX_LOADED_TOOLS:
                 break
@@ -482,7 +507,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     if _WAIT_OPT_IN.search(user_intent) and not _WAIT_OPT_OUT.search(user_intent):
         _attach(("wait_for_user_response",))
     bound_names = tuple(loaded_order)
-    schemas = tool_schemas(names=loaded_order)
+    schemas = _schemas()
     try:
         bound = llm.bind_tools(schemas, tool_choice="auto")
     except (NotImplementedError, AttributeError):
@@ -520,13 +545,56 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     speech_requested = False
     repeated_steps: dict[str, int] = {}
     pending_calls: dict[str, dict] = {}
+    last_compression_attempt_tokens = 0
+
+    from tlb_agent.core.llm import current_llm_override, effective_llm_settings
+
+    effective = effective_llm_settings(service.settings)
+    override = current_llm_override() or {}
+    context_window, _ = resolve_context_window(
+        effective.tlb_llm_provider, effective.tlb_llm_model,
+        override.get("contextWindowTokens") or override.get("context_window_tokens"),
+        getattr(llm, "n_ctx", None), base_url=effective.tlb_llm_base_url)
 
     def stalled(call, result):
-        signature = _repeat_signature(call, result, session.scope.revision)
+        signature = _repeat_signature(mcp_tools.repeat_call(call), result, session.scope.revision)
         if signature is None:
             return False
         repeated_steps[signature] = repeated_steps.get(signature, 0) + 1
         return repeated_steps[signature] >= _REPEAT_LIMIT
+
+    async def compress_context():
+        plan = context.compression_input(max(1024, int(context_window * .65) - 4096))
+        if plan is None:
+            return False
+        compression_messages, through, signature = plan
+        await progress.begin(tool="context_compression", status="generating", key="context-compression")
+        applied = False
+        try:
+            aggregate_summary = None
+            async with asyncio.timeout(25):
+                async for kind, chunk in astream_with_retry(llm, compression_messages, max_attempts=2, max_delay=2):
+                    tools.current()
+                    if kind != "retry":
+                        aggregate_summary = chunk if aggregate_summary is None else aggregate_summary + chunk
+            tools.current()
+            if (aggregate_summary is None or getattr(aggregate_summary, "tool_calls", None)
+                    or (getattr(aggregate_summary, "response_metadata", None) or {}).get("finish_reason") in {"length", "max_tokens"}):
+                return False
+            applied = context.apply_summary(public_text(aggregate_summary.content), through, signature)
+            summary_input, summary_output, _ = usage_metadata(aggregate_summary)
+            logger.info("Voice context compression applied=%s through_batch=%s input_tokens=%s output_tokens=%s",
+                        applied, through, summary_input, summary_output,
+                        extra={"run_id": req.request_id, "event": "voice.context_compression"})
+            return applied
+        except Exception as error:
+            if isinstance(error, VoiceError) and error.code in {"stale_turn", "session_inactive"}:
+                raise
+            logger.warning("Voice context compression failed (%s); keeping full evidence", type(error).__name__,
+                           extra={"run_id": req.request_id, "event": "voice.context_compression"})
+            return False
+        finally:
+            await progress.finish(ok=applied)
 
     for round_index in count():
         tools.current()
@@ -534,18 +602,32 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         await progress.begin(status="generating", key=generation_key)
         generating = None
         tool_messages, has_context_index, context_chars = context.model_messages(scope_revision=session.scope.revision)
-        if has_context_index:
+        if has_context_index or context.records:
             _attach(("read_voice_tool_context",), prioritize=True)
         if tools.presentation_loaded:
             _attach(("presentation",), prioritize=True)
         if tuple(loaded_order) != bound_names:
             bound_names = tuple(loaded_order)
-            schemas = tool_schemas(names=loaded_order)
+            schemas = _schemas()
             bound = llm.bind_tools(schemas, tool_choice="auto")
         capability_note = ("\n\n【本轮能力状态】当前已加载：" + ", ".join(loaded_order)
                            + "。其余目录能力可用load_tool_pack按需加载；未加载不代表不支持。"
                            "历史回执不等于当前页面状态，不得将旧失败当成本轮能力事实。")
         messages[0] = SystemMessage(content=system + "\n\n" + session.project_context + capability_note + language_lock)
+        # No age-based folding. Summarize only at the actual model-window
+        # threshold, atomically, retaining raw records and unresolved receipts.
+        prompt_tokens = estimate_prompt_tokens(messages + tool_messages, schemas)
+        if (prompt_tokens >= min(int(context_window * .7), context_window - 4096)
+                and (not last_compression_attempt_tokens
+                     or prompt_tokens >= last_compression_attempt_tokens + max(1024, int(context_window * .05)))):
+            last_compression_attempt_tokens = prompt_tokens
+            if await compress_context():
+                last_compression_attempt_tokens = 0
+                tool_messages, has_context_index, context_chars = context.model_messages(scope_revision=session.scope.revision)
+                prompt_tokens = estimate_prompt_tokens(messages + tool_messages, schemas)
+        if prompt_tokens + 4096 >= context_window:
+            yield SpeechFragment("上下文压缩暂时没能腾出足够空间，原始操作记录仍保留。请切换更大上下文的模型，或开启新会话继续。")
+            return
         aggregate = None
         public_buffer = ""
         muted = False
@@ -641,7 +723,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     if receipt.get("playback_completed") is not True:
                         return
                     status_notified = True
-            batch_results = []
+            evidence_batch = context.batch + 1
             speech_incomplete = False
             response_incomplete = False
             response_barrier = False
@@ -697,8 +779,17 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                         result = context.read(**ARGUMENTS[call["name"]].model_validate(call["args"]).model_dump())
                     elif call["name"] in MCP_TOOLS:
                         args = ARGUMENTS[call["name"]].model_validate(call["args"]).model_dump()
-                        operation = mcp_tools.list_tools if call["name"] == "list_mcp_tools" else mcp_tools.call
-                        result = await operation(**args)
+                        operation = (list_desktop_apps if call["name"] == "list_desktop_apps" else
+                                     mcp_tools.list_tools if call["name"] == "list_mcp_tools" else mcp_tools.call)
+                        if call["name"] == "call_mcp_tool":
+                            result = await operation(**args, call_id=call["id"])
+                        else:
+                            result = await operation(**args)
+                        if call["name"] == "list_mcp_tools" and result.get("call_name"):
+                            _attach((result["call_name"], "shell_exec_global"), prioritize=True)
+                    elif (ref := mcp_tools.reference(call["name"])) is not None:
+                        result = await mcp_tools.call(tool_ref=ref, arguments=call["args"],
+                                                      call_id=call["id"], call_name=call["name"])
                     elif (call["name"] == "speak_text" and last_navigation is not None
                           and not await _navigation_completed(
                               tools, last_navigation, waited, service.trace_dialogue(req.request_id))):
@@ -735,6 +826,10 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                                 result = await tools.invoke(call["name"], call["args"], call["id"])
                             for pack in _AFTER_TOOL_PACKS.get(call["name"], ()):
                                 _attach(VOICE_TOOL_PACKS[pack][1], prioritize=True)
+                except ValidationError as error:
+                    fields = [".".join(map(str, item["loc"])) for item in error.errors(include_input=False)]
+                    result = {"ok": False, "error": "invalid_tool_arguments", "submission_status": "not_sent",
+                              "message": "参数无效，请按工具定义修正字段：" + ", ".join(fields)}
                 except VoiceError as error:
                     if error.code in {"stale_turn", "session_inactive"}:
                         raise
@@ -796,18 +891,24 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                         loaded_seen.discard("wait_for_user_response")
                         if "wait_for_user_response" in loaded_order:
                             loaded_order.remove("wait_for_user_response")
-                if call["name"] == "call_mcp_tool" and not result.get("skipped"):
+                if (call["name"] == "call_mcp_tool" or mcp_tools.reference(call["name"])) and not result.get("skipped"):
                     mcp_failed = not result.get("ok")
+                    if result.get("ok"):
+                        repeated_steps.clear()
                 # 只记模型主动发起的调用：后面那批 query_status 是给已完成任务收尾的
                 # 内部轮询，记进来会让一条链路看起来比实际长一倍。
                 service.trace_dialogue(req.request_id).append(tool_trace_entry(call, result, started))
                 if not result.get("skipped"):
                     state, _ = _tool_state(result)
                     await progress.finish(ok=state == "succeeded", waiting=state == "running")
-                batch_results.append(result)
                 if call["name"] == "switch_project" and result.get("ok") is True:
                     context.clear_project()
-            context.append(calls, batch_results)
+                    await mcp_tools.restore()
+                    available = ARGUMENTS.keys() | mcp_tools.schemas().keys()
+                    loaded_order[:] = [name for name in loaded_order if name in available]
+                    loaded_seen.intersection_update(available)
+                result.setdefault("scope_revision", session.scope.revision)
+                context.append([call], [result], batch=evidence_batch)
             if no_progress:
                 yield SpeechFragment("同一步骤反复返回相同结果，任务没有推进，我先停止重复执行。")
                 return

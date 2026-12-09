@@ -101,16 +101,16 @@ def test_real_tool_loop_saves_long_document_waits_for_receipt_and_only_speaks_su
             def bind_tools(self, *_args, **_kwargs):
                 return self
             async def astream(self, messages):
-                indexed = [json.loads(line) for m in messages if isinstance(m, AIMessage)
-                           and isinstance(m.content, str) and m.content.startswith("本轮工具回执索引")
-                           for line in m.content.splitlines()[1:]]
-                if not indexed:
+                receipts = [json.loads(m.content) for m in messages
+                            if isinstance(m, ToolMessage) and m.name == "present_markdown"]
+                if not receipts:
                     yield AIMessageChunk(content="", tool_calls=[{"name": "present_markdown", "args": {"title": "比较", "markdown": body}, "id": "doc", "type": "tool_call"}])
                 else:
-                    value = next(entry for entry in indexed if entry["tool"] == "present_markdown")
+                    value = receipts[-1]
                     assert value["saved"] is True and value["shown"] is True
-                    assert value["result_ref"]["revision"] == 1
-                    assert all(body not in str(message) for message in messages)
+                    assert value["result"]["revision"] == 1
+                    calls = [call for m in messages for call in getattr(m, "tool_calls", [])]
+                    assert next(call for call in calls if call["id"] == "doc")["args"]["markdown"] == body
                     yield AIMessageChunk(content="我推荐第二种，完整比较放在旁边了。")
         async def emit(event):
             if event["type"] == "tool_progress":

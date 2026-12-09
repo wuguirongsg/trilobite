@@ -85,7 +85,7 @@ def test_fragmented_structured_calls_are_validated_then_executed_without_speakin
         model = Model(planner)
         spoken = "".join([text async for text in react_text(req, service, model, messages())])
         assert spoken == "已经查到当前时间。" and "timezone" not in spoken and "PRIVATE" not in spoken
-        assert {s["function"]["name"] for s in model.schemas} == read_tools.VOICE_CORE_TOOLS
+        assert {s["function"]["name"] for s in model.schemas} == read_tools.VOICE_CORE_TOOLS | {"read_voice_tool_context"}
         assert len(service.tool_tasks.sessions["session"].jobs) == 1
         await service.shutdown()
     asyncio.run(exercise())

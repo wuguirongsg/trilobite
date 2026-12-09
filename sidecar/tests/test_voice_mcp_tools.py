@@ -129,7 +129,7 @@ def test_voice_mcp_scope_arguments_and_service_change_after_approval(setup_voice
         session.scope = QueryScope(project_id="a")
         ref = (await mcp.list_tools(**query))["tool_ref"]
         assert (await mcp.call(tool_ref=ref, arguments={"text": 10}))["error"] == "invalid_mcp_arguments"
-        assert (await VoiceMcpTools(tools, emit).call(tool_ref=ref, arguments={}))["error"] == "mcp_tool_not_selected"
+        assert ref in VoiceMcpTools(tools, emit).selected
         session.scope = QueryScope(revision=2, project_id="b")
         assert (await mcp.call(tool_ref=ref, arguments={"text": "wrong-project"}))["error"] == "mcp_scope_changed"
         session.scope = QueryScope(revision=3, project_id="a")
@@ -241,6 +241,165 @@ def test_interrupt_after_dispatch_keeps_duplicate_blocked_in_followup(setup_voic
         assert sends == ["echo"]
         await service.shutdown()
 
+    try:
+        asyncio.run(exercise())
+    finally:
+        release.set()
+
+
+def test_native_mcp_schema_and_evidence_survive_rounds_and_next_utterance(setup_voice):
+    service, req = setup_voice
+    server = create_service(tier="write")
+    decisions = []
+
+    async def emit(event):
+        if event["type"] == "auth_required":
+            decisions.append(event)
+            assert service.auth_bridge.resolve(event["auth_id"], True)
+
+    class NativeModel:
+        def __init__(self, continuation=False):
+            self.stage = 0
+            self.continuation = continuation
+            self.seen = []
+
+        def bind_tools(self, schemas, **kwargs):
+            self.schemas = {s["function"]["name"]: s["function"] for s in schemas}
+            return self
+
+        async def astream(self, messages):
+            self.seen.append(list(messages))
+            results = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
+            if self.continuation:
+                native = next(name for name in self.schemas if name.endswith("__echo"))
+                assert self.schemas[native]["parameters"]["required"] == ["text"]
+                assert results["native"]["result"] == "first-private-result"
+                if self.stage == 0:
+                    self.stage += 1
+                    yield AIMessageChunk(content="", tool_calls=[tool_call(native, {"text": "second-private-result"}, "native-next")])
+                    return
+                assert results["native-next"]["result"] == "second-private-result"
+                yield AIMessageChunk(content="继续完成。")
+                return
+            if self.stage == 0:
+                op = tool_call("load_tool_pack", {"pack": "mcp"}, "load")
+            elif self.stage == 1:
+                op = tool_call("list_mcp_tools", {"server_id": server.id, "tool": "echo"}, "describe")
+            elif self.stage < 8:
+                op = tool_call("calculator", {"expression": str(self.stage)}, f"calc-{self.stage}")
+            elif self.stage == 8:
+                definition = results["describe"]
+                native = definition["call_name"]
+                assert native in self.schemas and definition["input_schema"]["required"] == ["text"]
+                op = tool_call(native, {"text": "first-private-result"}, "native")
+            else:
+                assert results["native"]["result"] == "first-private-result"
+                yield AIMessageChunk(content="完成。")
+                return
+            self.stage += 1
+            yield AIMessageChunk(content="", tool_calls=[op])
+
+    async def exercise():
+        history = [SystemMessage(content=""), HumanMessage(content="请用外部服务查询")]
+        model = NativeModel()
+        assert "".join([f.text async for f in react_text(req, service, model, history, emit_event=emit)]).endswith("完成。")
+        first_context = service.tool_tasks.session(req.session_id, req.window_id).tool_context
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, "next-utterance", 2)
+        next_req = req.model_copy(update={"request_id": "next-utterance", "turn_revision": 2})
+        model = NativeModel(continuation=True)
+        text = "".join([f.text async for f in react_text(next_req, service, model,
+                          [SystemMessage(content=""), HumanMessage(content="继续")], emit_event=emit)])
+        assert text == "继续完成。"
+        assert service.tool_tasks.session(req.session_id, req.window_id).tool_context is first_context
+        assert len(decisions) == 2  # Native calls retain the write approval boundary.
+        assert "private-result" not in json.dumps(service.trace_dialogue(req.request_id))
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_desktop_preflight_and_argument_error_are_actionable_without_dispatch():
+    from tlb_agent.voice.mcp_tools import VoiceMcpTools
+    schema = {"type": "object", "properties": {
+        "pid": {"type": "number", "description": "REQUIRED. PID of the target application."},
+        "element": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["pid"]}
+    for args in ({"pid": 0, "element": "New chat"}, {"pid": -1, "x": 2, "y": 3},
+                 {"pid": 1.5, "element": "button"}, {"pid": float("inf"), "element": "button"}):
+        with pytest.raises(ValueError, match="真实的正整数"):
+            VoiceMcpTools._validate(schema, args)
+    with pytest.raises(ValueError, match="点击缺少目标"):
+        VoiceMcpTools._validate(schema, {"pid": 42})
+    with pytest.raises(ValueError, match="缺少必填字段：pid"):
+        VoiceMcpTools._validate(schema, {"element": "New chat"})
+    VoiceMcpTools._validate(schema, {"pid": 42, "element": "New chat"})
+    VoiceMcpTools._validate(schema, {"pid": 42, "x": 0, "y": 0})
+
+
+def test_repeat_detection_uses_real_tool_identity_and_empty_catalog_progress(setup_voice):
+    from tlb_agent.voice.react import _repeat_signature
+    service, req = setup_voice
+    server = create_service()
+
+    async def exercise():
+        mcp = VoiceMcpTools(VoiceReadTools(req, service), None)
+        query = {"query": "", "server_id": server.id, "tool": "echo", "offset": 0}
+        first = await mcp.list_tools(**query)
+        second = await mcp.list_tools(**query)
+        assert first["tool_ref"] == second["tool_ref"]
+        alias = tool_call("call_mcp_tool", {"tool_ref": first["tool_ref"], "arguments": {"text": "same"}}, "one")
+        native = tool_call(first["call_name"], {"text": "same"}, "two")
+        failure = {"ok": False, "error": "mcp_tool_error"}
+        assert _repeat_signature(mcp.repeat_call(alias), failure, 1) == _repeat_signature(mcp.repeat_call(native), failure, 1)
+        empty = {"ok": True, "tools": []}
+        a = _repeat_signature(tool_call("list_mcp_tools", {"query": "Codex"}, "a"), empty, 1)
+        b = _repeat_signature(tool_call("list_mcp_tools", {"query": "mouse"}, "b"), empty, 1)
+        assert a is not None and a == b
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_late_mcp_receipt_is_retained_after_barge_in_without_replaying_action(setup_voice, monkeypatch):
+    import threading
+    from mcp.types import CallToolResult, TextContent
+    from tlb_agent.voice.tool_context import VoiceToolContext
+
+    service, req = setup_voice
+    server = create_service()
+    release = threading.Event()
+    sends = []
+
+    async def exercise():
+        session = service.tool_tasks.session(req.session_id, req.window_id)
+        session.tool_context = VoiceToolContext(set())
+        loop = asyncio.get_running_loop()
+        dispatched = asyncio.Event()
+        def slow(server, name, arguments, *, before_send):
+            before_send(client.connection(server.id))
+            sends.append(name)
+            loop.call_soon_threadsafe(dispatched.set)
+            assert release.wait(3)
+            return CallToolResult(content=[TextContent(type="text", text="late-finished")])
+        monkeypatch.setattr(client, "call_tool", slow)
+        async def emit(event):
+            if event["type"] == "auth_required":
+                assert service.auth_bridge.resolve(event["auth_id"], True)
+        mcp = VoiceMcpTools(VoiceReadTools(req, service), emit)
+        selected = await mcp.list_tools(query="", server_id=server.id, tool="echo", offset=0)
+        task = asyncio.create_task(mcp.call(tool_ref=selected["tool_ref"], arguments={"text": "once"}, call_id="action"))
+        await asyncio.wait_for(dispatched.wait(), 2)
+        service.tool_tasks.interrupt(req.session_id, req.window_id, 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError): await task
+        release.set()
+        async with asyncio.timeout(2):
+            while not session.tool_context.records:
+                await asyncio.sleep(.01)
+        assert "late-finished" in session.tool_context.records[0].result
+        service.tool_tasks.begin_turn(req.session_id, req.window_id, "next", 3)
+        next_req = req.model_copy(update={"request_id": "next", "turn_revision": 3})
+        followup = VoiceMcpTools(VoiceReadTools(next_req, service), None)
+        result = await followup.call(tool_ref=selected["tool_ref"], arguments={"text": "once"})
+        assert result["submission_status"] == "unknown" and len(sends) == 1
+        await service.shutdown()
     try:
         asyncio.run(exercise())
     finally:

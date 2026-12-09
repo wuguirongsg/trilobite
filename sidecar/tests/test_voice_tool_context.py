@@ -1,113 +1,110 @@
-"""折叠索引必须让模型看出「上次查了什么、返回了什么」。"""
-
+"""Full voice evidence survives planning rounds and threshold compression."""
 import json
 from langchain_core.messages import ToolMessage
 
 from tlb_agent.voice import read_tools
-from tlb_agent.voice.tool_context import PREVIEW_ITEMS, RECENT_CHARS, VoiceToolContext
+from tlb_agent.voice.tool_context import VoiceToolContext
 
 
-def _call(name: str, args: dict, call_id: str = "call-0") -> dict:
+def _call(name, args, call_id="call-0"):
     return {"name": name, "args": args, "id": call_id}
 
 
-def _search_result() -> dict:
-    return {"ok": True, "hits": [
-        {"title": "语音延迟排查记录", "url": "https://example.com/a"},
-        {"title": "前缀缓存与首字延迟", "url": "https://example.com/b"},
-        {"title": "第三条标题", "url": "https://example.com/c"},
-        {"title": "超出预览上限的标题", "url": "https://example.com/d"},
-    ]}
+def _body(context):
+    messages, _, _ = context.model_messages()
+    return "\n".join(str(m.content) for m in messages)
 
 
-def _folded_index(context: VoiceToolContext) -> str:
-    messages, has_index, _ = context.model_messages()
-    assert has_index, "预期至少有一批记录被折叠进索引"
-    return str(messages[0].content)
+def test_all_results_and_arguments_survive_more_than_three_batches():
+    context = VoiceToolContext({"list_mcp_tools", "call_mcp_tool"})
+    schema = {"type": "object", "properties": {"pid": {"type": "integer"}}, "required": ["pid"]}
+    context.append([_call("list_mcp_tools", {"server_id": "desktop", "tool": "click"}, "describe")],
+                   [{"ok": True, "tool_ref": "stable", "input_schema": schema, "service_instructions": "use AX"}])
+    context.append([_call("call_mcp_tool", {"tool_ref": "stable", "arguments": {"pid": 42}}, "click")],
+                   [{"ok": False, "error": "mcp_tool_error", "result": "element not found", "scope_revision": 1}])
+    for n in range(20):
+        context.append([_call("calculator", {"expression": str(n)}, str(n))], [{"ok": True, "result": n}])
+    messages, compressed, _ = context.model_messages(scope_revision=1)
+    assert not compressed
+    results = {m.tool_call_id: json.loads(m.content) for m in messages if isinstance(m, ToolMessage)}
+    assert results["describe"]["input_schema"] == schema
+    assert results["click"]["result"] == "element not found"
+    assert len(results) == 22
+    assert context.read(context.records[1].record_id, "result", 0)["ok"]
 
 
-def test_async_file_completion_keeps_all_script_parts_and_original_arguments():
+def test_large_file_body_and_complete_parameters_are_not_folded():
     context = VoiceToolContext({"read_file"})
-    for index in range(3):
-        task_id = f"part-{index}"
-        args = {"path": "deck.script.md", "offset": index * 80 + 1, "limit": 80}
-        context.append([_call("read_file", args, task_id)],
-                       [{"tool_task_id": task_id, "tool_name": "read_file", "status": "running", "result": None}])
-        context.receipts([{"tool_task_id": task_id, "tool_name": "read_file", "status": "succeeded",
-                           "scope_revision": 1, "result": json.dumps({"ok": True, "data": {
-                               "content": f"SCRIPT-PART-{index}-" * 30, "offset": args["offset"],
-                               "content_hash": "same-file", "next_line": args["offset"] + 80 if index < 2 else None,
-                               "next_char_offset": 0, "total_lines": 234}})}], task_id)
-    for index in range(4):
-        context.append([_call("calculator", {"expression": str(index)}, f"other-{index}")], [{"ok": True}])
-    messages, _, chars = context.model_messages()
-    body = "\n".join(str(m.content) for m in messages if isinstance(m, ToolMessage))
-    assert all(f"SCRIPT-PART-{index}-" in body for index in range(3))
-    assert chars <= RECENT_CHARS + 5000
-    file_calls = [call for m in messages for call in getattr(m, "tool_calls", []) if call["name"] == "read_file"]
-    assert [call["args"]["offset"] for call in file_calls] == [1, 81, 161]
-    assert len([r for r in context.records if r.receipt.get("tool_task_id", "").startswith("part-")]) == 3
-
-
-def test_folded_file_receipt_preserves_nonempty_counts_and_paging_without_old_text():
-    context = VoiceToolContext({"read_file"})
-    context.append([_call("read_file", {"path": "script.md", "offset": 81, "limit": 80, "char_offset": 0})],
+    content = "PRIVATE-SCRIPT" * 3000
+    path = "项目/" + "目录/" * 100 + "script.md"
+    context.append([_call("read_file", {"path": path, "offset": 81})],
                    [{"tool_task_id": "large", "tool_name": "read_file", "status": "succeeded",
-                     "result": json.dumps({"ok": True, "data": {"content": "PRIVATE-SCRIPT" * 2000,
-                         "content_hash": "revision-a", "offset": 81, "next_line": None,
-                         "next_char_offset": 0, "total_lines": 234, "truncated": False}})}])
-    entry = json.loads(_folded_index(context).splitlines()[1])
-    assert entry["offset"] == 81 and entry["limit"] == 80
-    assert entry["result_ref"]["data"]["content_chars"] == 28000
-    assert entry["result_ref"]["data"]["next_line"] is None
-    assert "PRIVATE-SCRIPT" not in str(entry)
+                     "scope_revision": 1, "result": {"content": content, "next_line": None}}])
+    for n in range(5):
+        context.append([_call("calculator", {"expression": str(n)}, str(n))], [{"ok": True}])
+    assert content in _body(context)
+    messages, _, _ = context.model_messages()
+    calls = [c for m in messages for c in getattr(m, "tool_calls", [])]
+    assert calls[0]["args"]["path"] == path
 
 
-def test_retained_script_is_removed_when_scope_revision_changes():
+def test_terminal_receipt_updates_original_and_handle_restore_does_not_erase_body():
     context = VoiceToolContext({"read_file"})
-    context.append([_call("read_file", {"path": "script.md"})],
-                   [{"tool_name": "read_file", "tool_task_id": "old-job", "scope_revision": 1,
-                     "result": json.dumps({"ok": True, "data": {"content": "OLD-PROJECT-SCRIPT"}})}])
+    context.append([_call("read_file", {"path": "deck.script.md"}, "read")],
+                   [{"tool_task_id": "job", "tool_name": "read_file", "status": "running"}])
+    terminal = {"tool_task_id": "job", "tool_name": "read_file", "status": "succeeded",
+                "scope_revision": 1, "result": "FULL-SCRIPT" * 1000}
+    context.receipts([terminal], "done")
+    context.receipts([{**terminal, "result": None, "requires_scope_check": True}], "next-utterance")
+    assert len(context.records) == 1 and "FULL-SCRIPT" in _body(context)
+    assert json.loads(context.records[0].arguments) == {"path": "deck.script.md"}
+
+
+def test_scope_revision_change_invalidates_raw_records_and_summary():
+    context = VoiceToolContext({"read_file"})
+    context.append([_call("read_file", {"path": "secret"})],
+                   [{"scope_revision": 1, "result": "OLD-PROJECT"}])
     record_id = context.records[0].record_id
+    context.summary = "OLD-PROJECT summary"
     messages, _, _ = context.model_messages(scope_revision=2)
     assert not messages
+    assert not context.summary
     assert context.read(record_id, "result", 0)["error"] == "context_record_unavailable"
 
 
-def test_folded_index_keeps_query_argument_and_result_preview():
+def test_threshold_summary_keeps_contracts_unknown_actions_and_raw_history_readable():
+    context = VoiceToolContext({"list_mcp_tools", "call_mcp_tool"})
+    for n in range(10):
+        result = {"ok": True, "result": "large evidence " * 300}
+        name = "calculator"
+        if n == 0:
+            name, result = "list_mcp_tools", {"ok": True, "input_schema": {"required": ["pid"]}, "tool_ref": "ref"}
+        if n == 1:
+            name, result = "call_mcp_tool", {"ok": False, "submission_status": "unknown", "result": "UNKNOWN-ACTION"}
+        context.append([_call(name, {}, str(n))], [result])
+    raw = context.records[2]
+    plan = context.compression_input(20000)
+    assert plan
+    source, through, signature = plan
+    assert "UNKNOWN-ACTION" not in str(source)
+    assert context.apply_summary("Earlier evidence checked; next step remains.", through, signature)
+    messages, compressed, _ = context.model_messages()
+    assert compressed
+    kept = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    assert {"0", "1", "7", "8", "9"} <= kept
+    assert "2" not in kept
+    assert context.read(raw.record_id, "result", 0)["text"] == raw.result[:4000]
+    assert len(context.records) == 10
+
+
+def test_empty_or_stale_summary_never_replaces_evidence():
     context = VoiceToolContext(set())
-    context.append([_call("search_conversation_history", {"query": "语音首字延迟"})], [_search_result()])
-    # 再补三批，把第一批挤出「最近批次」窗口，迫使其折叠进索引。
-    for index in range(3):
-        context.append([_call("read_conversation_history", {"session_id": f"s{index}"}, f"call-{index + 1}")],
-                       [{"ok": True, "messages": []}])
-
-    content = _folded_index(context)
-    assert "语音首字延迟" in content, "索引里必须有调用参数，否则模型会重复检索"
-    assert "语音延迟排查记录" in content, "索引里必须能看到结果标题"
-    assert "超出预览上限的标题" not in content, f"预览最多 {PREVIEW_ITEMS} 条"
-
-
-def test_long_argument_survives_as_excerpt():
-    context = VoiceToolContext(set())
-    long_path = "项目/" + "深层目录/" * 60 + "文件.md"
-    context.append([_call("read_document", {"file_path": long_path})], [{"ok": True}])
-    for index in range(3):
-        context.append([_call("list_dir", {"path": f"d{index}"}, f"call-{index + 1}")], [{"ok": True}])
-
-    content = _folded_index(context)
-    assert "file_path_excerpt" in content, "超长路径应按 excerpt 保留而不是整条丢弃"
-
-
-def test_scoped_result_keeps_no_cached_preview():
-    context = VoiceToolContext({"inspect_screen"})
-    context.append([_call("inspect_screen", {"prompt": "看屏幕"})],
-                   [{"ok": True, "hits": [{"title": "旧标题"}]}])
-    for index in range(3):
-        context.append([_call("list_dir", {"path": f"d{index}"}, f"call-{index + 1}")], [{"ok": True}])
-
-    content = _folded_index(context)
-    assert "旧标题" not in content, "范围性工具需重新核对，不能沿用旧标题"
+    for n in range(8):
+        context.append([_call("calculator", {}, str(n))], [{"ok": True, "result": "original"}])
+    _, through, signature = context.compression_input(10000)
+    assert not context.apply_summary("", through, signature)
+    assert not context.apply_summary("summary", through, (("missing", "stale"),))
+    assert "original" in _body(context) and not context.summary
 
 
 def test_tool_schemas_are_sorted_by_name():
@@ -134,3 +131,26 @@ def test_appending_a_tool_keeps_the_existing_prefix():
     after = [s["function"]["name"]
              for s in read_tools.tool_schemas(names=core + ["list_dir", "read_file"])]
     assert after[:len(before)] == before
+
+
+def test_pending_receipt_completed_after_summary_is_not_accidentally_hidden():
+    context = VoiceToolContext(set())
+    context.append([_call("query_status", {"tool_task_id": "pending"}, "pending")],
+                   [{"tool_task_id": "pending", "status": "running"}])
+    for n in range(10):
+        context.append([_call("calculator", {}, str(n))], [{"ok": True, "result": "old evidence " * 300}])
+    _, through, signature = context.compression_input(20000)
+    assert context.apply_summary("Earlier calculations checked.", through, signature)
+    context.receipts([{"tool_task_id": "pending", "status": "succeeded", "result": "LATE-COMPLETION"}], "late")
+    assert any(isinstance(m, ToolMessage) and m.tool_call_id == "pending" and "LATE-COMPLETION" in m.content
+               for m in context.model_messages()[0])
+
+
+def test_readback_cannot_carry_private_scope_data_into_another_project():
+    context = VoiceToolContext({"read_file"})
+    context.append([_call("read_file", {"path": "secret"}, "file")],
+                   [{"scope_revision": 1, "result": "PRIVATE-PROJECT"}])
+    read = context.read(context.records[0].record_id, "result", 0)
+    context.append([_call("read_voice_tool_context", {}, "readback")], [read])
+    assert "PRIVATE-PROJECT" in _body(context)
+    assert not context.model_messages(scope_revision=2)[0]
