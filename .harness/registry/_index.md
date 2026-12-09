@@ -1,3 +1,4 @@
+[2026-12-09 21:39] VERIFY 语音/主Agent MCP操作Codex对照：语音31次目录/9次调用全失败，实锤pid=0、按Codex应用名发现失败及缺点击目标；主Agent真实PID/辅助功能树完成提问并读回回答。离线确认语音定义折叠不可回读、随机引用绕开重复检测/空目录不计停滞。仅诊断，修复proposed，版本/features不变。 → ../../docs/testing/2026-12-09-voice-mcp-codex-audit.md
 [2026-12-09 21:18] FIX 0.4.143→0.4.144。语音机器人闭眼：交流压过休眠/悬停并刷新休息计时，普通播报睁眼且保留情绪差异；补挂件/标题栏emotion漏传，已有逐句语气跟随PCM边界并在停播/插话清理。519前端回归、TS/生产构建/版本及WebGL六态检查通过；原生连续语音待加载验收，features不变。 → ../../docs/testing/2026-12-09-voice-robot-expression-audit.md
 [2026-12-09 21:06] VERIFY 语音机器人持续闭眼：speaking仍被90/180秒休息覆盖，语音未刷新休息时钟；说话映射收敛到笑眼/好奇，内容情绪仅用户态度，逐句表达未接眼型。33既有测试通过、9组当前函数复现；仅诊断，运行代码/0.4.143/features不变，原生现场待验。 → ../../docs/testing/2026-12-09-voice-robot-expression-audit.md
 [2026-12-08 22:05] VERIFY API Key缺失排查：开发配置仍标记opencode/voice_doubao已配置，2026-12-08 21:16侧车启动日志has_api_key=False；get_llm在远端请求前因未取得Key报错，不能据此判定过期。Keychain read_json吞掉读取错误并可能缓存空表；尚未确认具体读取失败原因，未改凭据/运行代码/版本/features。 → ../product/backlog.md#待评估
