@@ -64,47 +64,6 @@ def test_backfill_fills_runs_that_have_usage_events(tmp_path):
     assert store.get_run("old-2").model_calls == 1
 
 
-def test_previews_and_missing_provider_usage_do_not_add_phantom_calls(tmp_path):
-    from langchain_core.messages import AIMessage, HumanMessage
-    from tlb_agent.core.context_usage import ContextUsageTracker
-    store = _store(tmp_path)
-    _run(store, "compacted")
-    tracker = ContextUsageTracker(1048576)
-    store.append_event("compacted", tracker.preview([HumanMessage(content="raw history")]))
-    aux = tracker.record_auxiliary({"input_tokens": 500, "output_tokens": 60, "source": "exact"})
-    store.append_event("compacted", aux)
-    assert aux["preserve_current"]
-    store.append_event("compacted", tracker.begin("tool_selection", [HumanMessage(content="compacted")]))
-    # Provider returns no usage; finish and final are still estimates, not new calls.
-    store.append_event("compacted", tracker.finish("tool_selection", AIMessage(content="ok")))
-    store.append_event("compacted", tracker.final())
-    cost = store.record_cost("compacted")
-    assert cost["model_calls"] == 2
-    assert cost["input_tokens"] == tracker.final()["run_total"]["input_tokens"]
-    assert cost["output_tokens"] == 60
-
-
-def test_legacy_preparation_event_is_not_miscounted_as_an_invocation(tmp_path):
-    store = _store(tmp_path)
-    _run(store, "preview-only")
-    store.append_event("preview-only", {"type": "context_usage", "phase": "context_preparation",
-        "current": {"source": "estimate", "input_tokens": 150000}, "run_total": {"input_tokens": 0}})
-    assert store.record_cost("preview-only")["model_calls"] == 0
-
-
-def test_completed_call_is_accounted_even_if_run_stops_before_final_event(tmp_path):
-    from langchain_core.messages import AIMessage, HumanMessage
-    from tlb_agent.core.context_usage import ContextUsageTracker
-    store = _store(tmp_path)
-    _run(store, "stopped-after-result")
-    tracker = ContextUsageTracker(128000)
-    store.append_event("stopped-after-result", tracker.begin("tool_selection", [HumanMessage(content="question")]))
-    store.append_event("stopped-after-result", tracker.finish("tool_selection", AIMessage(content="ok", usage_metadata={
-        "input_tokens": 100, "output_tokens": 20, "total_tokens": 120})))
-    assert store.record_cost("stopped-after-result")["input_tokens"] == 100
-    assert store.record_cost("stopped-after-result")["output_tokens"] == 20
-
-
 def test_backfill_matches_record_cost_exactly(tmp_path):
     """回填必须与实时记账同一口径，否则历史与新数据在图上接不上。"""
     store = _store(tmp_path)

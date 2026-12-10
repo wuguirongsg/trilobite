@@ -60,12 +60,6 @@ _CLAIM_EXCLUDE = re.compile(
 _STATUS_STATEMENT = re.compile(
     r"\d+\s*(?:个|项|处|条|次|张|篇|页|份)[^，。；！？\n]{0,12}?(?:已经|已|刚刚|刚才)"
 )
-_EXISTING_WORKSPACE_STATUS = re.compile(
-    r"(?:工作区|仓库|目录)[^，。；！？\n]{0,8}(?:已有|已经有|已存在)"
-    r"[^，。；！？\n]{0,40}(?:未提交|脏文件|既有改动)"
-)
-_PAST_TURN_STATUS = re.compile(r"(?:上一轮|上次|此前|之前|先前).{0,12}(?:已经|已)")
-_CURRENT_TURN_STATUS = re.compile(r"(?:本轮|本次|这次|刚才|刚刚)")
 # 带标点切句，保留句末问号以便排除疑问句。
 _CLAIM_SENTENCE = re.compile(r"[^。！？；\n]+[。！？；\n]?")
 
@@ -141,16 +135,10 @@ def detect_completion_claim(draft_answer: str) -> str:
             continue
         if _CLAIM_EXCLUDE.search(sentence):
             continue
-        # Verify new completion claims against this run's evidence. A reminder
-        # about existing dirty files or a previous turn is not a new write claim.
-        # Split clauses so a historical preface cannot hide a new claim after it.
-        for clause in re.split(r"[，,]", sentence):
-            if _STATUS_STATEMENT.search(clause) or _EXISTING_WORKSPACE_STATUS.search(clause):
-                continue
-            if _PAST_TURN_STATUS.search(clause) and not _CURRENT_TURN_STATUS.search(clause):
-                continue
-            if _COMPLETION_CLAIM.search(clause) or _COMPLETION_CLAIM_EN.search(clause):
-                return clause.strip()[:80]
+        if _STATUS_STATEMENT.search(sentence):
+            continue
+        if _COMPLETION_CLAIM.search(sentence) or _COMPLETION_CLAIM_EN.search(sentence):
+            return sentence[:80]
     return ""
 
 

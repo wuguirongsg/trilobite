@@ -1679,7 +1679,6 @@ pub fn delete_conv(
         return Err("conversation belongs to a different owner".into());
     }
     // 级联：原始消息文件 + 该会话的压缩产物（若存在）
-    super::context_cleanup::purge_compaction_data(&state.app_data_dir, &id)?;
     let _ = fs::remove_file(dir.join(format!("{id}.json")));
     let _ = fs::remove_file(dir.join(format!("{id}.compressed.json")));
     index.retain(|c| c.id != id);

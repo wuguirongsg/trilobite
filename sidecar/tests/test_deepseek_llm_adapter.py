@@ -65,7 +65,7 @@ def test_deepseek_assistant_without_thought_still_sends_reasoning_content_field(
     assert assistant["reasoning_content"] == ""
 
 
-def test_chat_history_drops_welcome_and_completed_turn_thought():
+def test_chat_history_drops_welcome_and_replays_thought():
     history = _chat_history_for_model(
         [
             ChatMessage(role="assistant", content="我是 InkAgent"),
@@ -81,8 +81,7 @@ def test_chat_history_drops_welcome_and_completed_turn_thought():
     assert [msg.role for msg in history] == ["user", "assistant"]
     replayed = _assistant_from_history(history[1])
     assert replayed.content == "先开一盏灯"
-    assert "reasoning_content" not in replayed.additional_kwargs
-    assert history[1].thought == "先开 A 等热再开 B"  # Audit original remains intact.
+    assert replayed.additional_kwargs["reasoning_content"] == "先开 A 等热再开 B"
 
 
 def test_chat_history_replays_deep_analysis_stage_conclusions():

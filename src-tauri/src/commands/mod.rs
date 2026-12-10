@@ -1,7 +1,6 @@
 pub mod app_logs;
 pub mod config;
 pub mod conv_history;
-mod context_cleanup;
 pub mod events;
 pub mod database;
 pub mod fonts;

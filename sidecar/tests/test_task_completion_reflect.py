@@ -21,18 +21,6 @@ from tlb_agent.memory.task_review_agent import (
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 
 
-def test_existing_uncommitted_files_are_not_a_new_completion_claim():
-    draft = "另外提醒：工作区已有 **17 个未提交文件**（feat-168 的 15 个 + 本次 playbook 改动），git_commit 工具仍不可用。"
-    assert not detect_completion_claim(draft)
-    assert review_task_completion(user_goal="核对进度", draft_answer=draft, tool_names=[], enabled=True)["ok"]
-
-
-def test_prior_turn_status_does_not_hide_new_write_claim():
-    assert not detect_completion_claim("上一轮已经修改了配置。")
-    assert detect_completion_claim("之前已经修改了配置，这次已经新增了文件。") == "这次已经新增了文件。"
-    assert detect_completion_claim("工作区已有未提交文件，我已经修复了执行问题。") == "我已经修复了执行问题。"
-
-
 def test_disabled_always_ok() -> None:
     result = review_task_completion(
         user_goal="写一篇关于 Rust 的笔记",

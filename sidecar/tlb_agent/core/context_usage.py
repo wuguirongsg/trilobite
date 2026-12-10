@@ -266,18 +266,6 @@ class ContextUsageTracker:
             },
         }
 
-    def preview(self, messages: list[Any], tools: list[Any] | None = None) -> dict:
-        """Show prepared input before compaction without counting an LLM call."""
-        event = self._event(phase="context_preparation", source="estimate",
-                            input_tokens=estimate_prompt_tokens(messages, tools), output_tokens=None)
-        # A prepared prompt has no provider cache receipt. Preserve accumulated
-        # real usage without mutating the current/completed invocation state.
-        for key in ("cache_read_tokens", "cache_write_tokens"):
-            event["current"].pop(key, None)
-        event["run_total"] = self.final()["run_total"]
-        event["usage_stage"] = "preparation"
-        return event
-
     def begin(self, phase: str, messages: list[Any], tools: list[Any] | None = None) -> dict:
         if self._has_current:
             self.run_input_tokens += self._current_input
@@ -289,9 +277,7 @@ class ContextUsageTracker:
         self._current_cache_read = self._current_cache_write = None
         self._has_current = True
         self._current_source = "estimate"
-        event = self._event(phase=phase, source="estimate", input_tokens=self._current_input, output_tokens=None)
-        event["usage_stage"] = "invocation_start"
-        return event
+        return self._event(phase=phase, source="estimate", input_tokens=self._current_input, output_tokens=None)
 
     def finish(self, phase: str, message: Any) -> dict:
         self._current_cache_read, self._current_cache_write = cache_usage_metadata(message)
@@ -304,25 +290,12 @@ class ContextUsageTracker:
             self._current_output = max(0, exact_total - exact_input)
         source = "exact" if exact_input is not None else "estimate"
         self._current_source = source
-        event = self._event(
+        return self._event(
             phase=phase,
             source=source,
             input_tokens=self._current_input,
             output_tokens=self._current_output if source == "exact" else None,
         )
-        event["run_total"] = self.final()["run_total"]
-        event["usage_stage"] = "invocation_result"
-        return event
-
-    def record_auxiliary(self, usage: dict) -> dict:
-        """Account a received summary response without replacing foreground usage."""
-        self.run_input_tokens += usage["input_tokens"]
-        self.run_output_tokens += usage["output_tokens"]
-        self._run_cache_read = self._cache_total(self._run_cache_read, usage.get("cache_read_tokens"))
-        self._run_cache_write = self._cache_total(self._run_cache_write, usage.get("cache_write_tokens"))
-        event = self.final(phase="history_summary")
-        event.update(usage_stage="auxiliary_result", preserve_current=True, call_usage=usage)
-        return event
 
     def final(self, phase: str = "complete") -> dict:
         run_input = self.run_input_tokens + (self._current_input if self._has_current else 0)
@@ -344,7 +317,4 @@ class ContextUsageTracker:
                 self._cache_total(self._run_cache_read, self._current_cache_read),
                 self._cache_total(self._run_cache_write, self._current_cache_write),
             )
-        else:
-            self._cache_fields(event["run_total"], self._run_cache_read, self._run_cache_write)
-        event["usage_stage"] = "complete"
         return event

@@ -155,7 +155,7 @@ def test_full_prompt_budget_triggers_summary_when_visible_history_is_short(extra
     assert changed
     assert any(m is current for m in result)
     assert any("[历史摘要" in str(m.content) for m in result)
-    assert llm.ainvoke.await_count >= 1
+    llm.ainvoke.assert_awaited_once()
 
 
 def test_current_request_and_later_hints_survive_long_tool_turn_summary():
@@ -174,7 +174,7 @@ def test_current_request_and_later_hints_survive_long_tool_turn_summary():
     assert changed
     assert any(m is current for m in result)
     assert any(m is hint for m in result)
-    assert result[-2:] == messages[-2:]  # Keep latest complete batch; shrink oversized tail.
+    assert result[-8:] == messages[-8:]
     calls = {c["id"] for m in result if isinstance(m, AIMessage) for c in m.tool_calls}
     results = {m.tool_call_id for m in result if isinstance(m, ToolMessage)}
     assert calls == results

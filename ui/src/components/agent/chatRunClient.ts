@@ -261,7 +261,7 @@ async function applyRunEvent(
         windowSource: typeof evt.window_source === "string"
           ? (evt.window_source as MessageContextUsage["windowSource"])
           : null,
-        current: evt.preserve_current && last.contextUsage ? last.contextUsage.current : current,
+        current,
         runTotal,
       },
     }));
