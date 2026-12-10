@@ -112,7 +112,7 @@ def test_full_long_message_tail_and_arguments_reach_summary_model():
     llm.ainvoke.side_effect = reply
     asyncio.run(summarize("证" * 24000 + "尾部纠正：不删除源文件", llm))
     assert any("尾部纠正：不删除源文件" in chunk for chunk in seen)
-    assert len(seen) == 5  # 3 complete chunks plus 2 bounded merges.
+    assert len(seen) == 4  # 3 complete chunks plus one packed merge.
     assert all("目标" in call.args[0][0].content for call in llm.ainvoke.await_args_list)
 
 
@@ -231,8 +231,16 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
             sent.append(copy.deepcopy(messages))
             yield AIMessageChunk(content="已经修改并保存了文件。" if mode == "completion_gap" else "已核对历史记录。")
 
-    monkeypatch.setattr(agent, "get_llm", lambda *args, **kwargs:
-                        summary if kwargs.get("purpose") == "background" else Model())
+    summary_options = []
+
+    def model_factory(*args, **kwargs):
+        if kwargs.get("purpose") == "background":
+            summary_options.append(args[1])
+            return summary
+        assert args[1].tool_selection_reasoning == "follow"
+        return Model()
+
+    monkeypatch.setattr(agent, "get_llm", model_factory)
     old = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"{i}:" + "旧" * 2500,
             "thought": "无关的旧推演" * 1000} for i in range(60)]
     first_messages = [*old, {"role": "user", "content": "核对当前进度"}]
@@ -252,6 +260,8 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
         assert first[-1]["type"] == "done"
         return
     assert sum(e["type"] == "history_compressed" for e in first) == 1
+    assert any(option.tool_selection_reasoning == "auto" and option.max_output_tokens == 2048
+               for option in summary_options)
     calls_after_first = summary.ainvoke.await_count
     second = asyncio.run(collect([*first_messages, {"role": "assistant", "content": "核对完成"},
                                  {"role": "user", "content": "纠正：不要执行写入"}]))
@@ -260,3 +270,117 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
     assert summary.ainvoke.await_count == calls_after_first
     assert any(m.content == "纠正：不要执行写入" for m in sent[-1])
     assert all("reasoning_content" not in m.additional_kwargs for m in sent[-1])
+
+
+def test_parallel_summary_bounds_concurrency_preserves_order_and_uses_one_merge():
+    active = peak = 0
+    merge_inputs, stages = [], []
+
+    class Model:
+        async def ainvoke(self, messages):
+            nonlocal active, peak
+            text = messages[-1].content
+            active += 1
+            peak = max(peak, active)
+            try:
+                if text.startswith("合并"):
+                    merge_inputs.append(text)
+                    return AIMessage(content="merged with source references")
+                index = int(text.split("字符区间 ")[1].split(":")[0])
+                await asyncio.sleep(.02 if index == 0 else .001)
+                return AIMessage(content=f"source-{index}")
+            finally:
+                active -= 1
+
+    result = asyncio.run(summarize("证" * 24000, Model(), progress=stages.append))
+    assert result == "merged with source references"
+    assert peak == 3 and active == 0
+    assert len(merge_inputs) == 1
+    text = merge_inputs[0]
+    assert text.index("source-0") < text.index("source-11936") < text.index("source-23872")
+    assert any(e["stage"] == "chunks" and e["completed"] == 3 for e in stages)
+
+
+def test_summary_deadline_cancels_all_workers_and_keeps_full_history(monkeypatch):
+    from tlb_agent.context import compaction
+    monkeypatch.setattr(compaction, "SUMMARY_TIMEOUT_SECONDS", .02)
+    active = 0
+
+    class Model:
+        async def ainvoke(self, messages):
+            nonlocal active
+            active += 1
+            try:
+                await asyncio.sleep(100)
+            finally:
+                active -= 1
+
+    nodes = [SystemMessage(content="rules"), *sources(30), HumanMessage(content="current")]
+    nodes[5].content = "证" * 65000
+
+    async def check():
+        result, changed = await agent._maybe_compress(nodes, Model())
+        assert not changed and result is nodes
+        assert active == 0
+
+    asyncio.run(check())
+
+
+def test_summary_failure_cancels_siblings_without_replacing_partial_result():
+    active = 0
+
+    class Model:
+        async def ainvoke(self, messages):
+            nonlocal active
+            active += 1
+            try:
+                if "字符区间 0:" in messages[-1].content:
+                    await asyncio.sleep(.001)
+                    raise RuntimeError("failed chunk")
+                await asyncio.sleep(100)
+            finally:
+                active -= 1
+
+    async def check():
+        with pytest.raises(RuntimeError):
+            await summarize("证" * 24000, Model())
+        assert active == 0
+
+    asyncio.run(check())
+
+
+def test_closing_progress_stream_cancels_inflight_summary():
+    active = 0
+
+    class Model:
+        async def ainvoke(self, messages):
+            nonlocal active
+            active += 1
+            try:
+                await asyncio.sleep(100)
+            finally:
+                active -= 1
+
+    async def check():
+        nodes = [SystemMessage(content="rules"), *sources(50), HumanMessage(content="current")]
+        stream = agent._compress_history_events(nodes, Model())
+        event = await anext(stream)
+        assert event["type"] == "commentary" and "整理历史片段" in event["content"]
+        await stream.aclose()
+        assert active == 0
+
+    asyncio.run(check())
+
+
+def test_fast_summary_uses_actual_opencode_deepseek_non_thinking_payload():
+    from tlb_agent.core.inference import InferenceOptions
+    from tlb_agent.core.llm import _build_chat_model
+    original = InferenceOptions(reasoning_effort="high", tool_selection_reasoning="follow",
+                                max_output_tokens=8192)
+    fast = original.model_copy(update={"tool_selection_reasoning": "auto", "max_output_tokens": 2048})
+    model = _build_chat_model("opencode", "deepseek-v4.1-flash", "test-key",
+                             "https://opencode.ai/zen/go/v1", fast, purpose="background")
+    payload = model._get_request_payload([HumanMessage(content="摘要")])
+    assert payload["max_tokens"] == 2048
+    assert payload["extra_body"]["thinking"]["type"] == "disabled"
+    assert original.tool_selection_reasoning == "follow" and original.max_output_tokens == 8192

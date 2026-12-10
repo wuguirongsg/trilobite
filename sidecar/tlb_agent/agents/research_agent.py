@@ -2187,7 +2187,7 @@ def _message_groups(messages: list) -> list[list]:
 async def _maybe_compress(
     messages: list, llm, window_tokens: int | None = None, tools: list | None = None,
     *, current_user: HumanMessage | None = None, max_output_tokens: int | None = None,
-    archive_store=None, summary_metadata: dict | None = None,
+    archive_store=None, summary_metadata: dict | None = None, progress=None,
 ) -> tuple[list, bool]:
     """Summarize old complete exchanges using the same budget as usage/trim.
 
@@ -2251,10 +2251,10 @@ async def _maybe_compress(
             for block in m.content
         ):
             parts.append("[历史图片附件；原图未包含在此文本摘要中，不得推断图片细节]")
-    from tlb_agent.context.compaction import summarize, summary_message
+    from tlb_agent.context.compaction import SUMMARY_INPUT_CAP, summarize, summary_message
     try:
-        summary_input_budget = min(12000, ((window_tokens or 32768) - (max_output_tokens or 0) - 1024) // 2)
-        summary = await summarize("\n".join(parts), llm, input_budget=summary_input_budget)
+        summary_input_budget = min(SUMMARY_INPUT_CAP, ((window_tokens or 32768) - (max_output_tokens or 0) - 1024) // 2)
+        summary = await summarize("\n".join(parts), llm, input_budget=summary_input_budget, progress=progress)
     except Exception as exc:
         logger.warning("history compression failed (%s); keeping original context", type(exc).__name__)
         return messages, False
@@ -2286,6 +2286,43 @@ async def _maybe_compress(
             logger.warning("history archive failed (%s); keeping original context", type(exc).__name__)
             return messages, False
     return result, True
+
+
+async def _compress_history_events(*args, **kwargs):
+    """Report actual stages and elapsed waiting; never detach a paid model call."""
+    queue = asyncio.Queue()
+    worker = asyncio.create_task(_maybe_compress(*args, progress=queue.put_nowait, **kwargs))
+    started = asyncio.get_running_loop().time()
+    pending = None
+    try:
+        while not worker.done() or not queue.empty():
+            if not queue.empty():
+                event = queue.get_nowait()
+            else:
+                pending = asyncio.create_task(queue.get())
+                done, _ = await asyncio.wait({worker, pending}, timeout=10,
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if pending in done:
+                    event = pending.result()
+                    pending = None
+                else:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                    pending = None
+                    if worker.done():
+                        break
+                    elapsed = int(asyncio.get_running_loop().time() - started)
+                    yield {"type": "commentary", "content": f"历史整理仍在等待模型返回，已用时 {elapsed} 秒。"}
+                    continue
+            label = "整理历史片段" if event["stage"] == "chunks" else "合并任务状态摘要"
+            yield {"type": "commentary", "content": f"{label}：{event['completed']}/{event['total']}。"}
+        result = await worker
+        yield {"type": "__compressed__", "result": result}
+    finally:
+        for task in (pending, worker):
+            if task is not None and not task.done():
+                task.cancel()
+        await asyncio.gather(*[task for task in (pending, worker) if task is not None], return_exceptions=True)
 
 
 _DSML_PREFIX = r"(?:[|｜]\s*)+DSML\s*(?:[|｜]\s*)+"
@@ -3578,6 +3615,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     yield _sse({"type": "history_compressed", "reused": True})
             except Exception as exc:
                 logger.warning("history checkpoint unavailable (%s)", type(exc).__name__)
+        summary_llm = None
         compression_failed = False
         compression_after = 0
         while rounds_used < max_rounds:
@@ -3601,15 +3639,27 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                          > _history_token_budget(window_tokens, output_tokens)
                          or (not window_tokens and len(messages) - 1 > _MAX_HISTORY_MSGS))):
                 yield _sse({"type": "commentary", "content": "正在整理历史上下文，保留当前目标与执行证据。"})
-                messages, was_compressed = await _maybe_compress(
-                    messages, background_llm, window_tokens, tools,
+                if summary_llm is None:
+                    summary_options = request_inference.model_copy(update={
+                        "tool_selection_reasoning": "auto", "max_output_tokens": 2048,
+                    })
+                    summary_llm = get_llm(settings, summary_options, purpose="background", session_id=req.session_id)
+                async with aclosing(_compress_history_events(
+                    messages, summary_llm, window_tokens, tools,
                     current_user=current_user, max_output_tokens=output_tokens,
                     archive_store=archive_store,
                     summary_metadata={"provider": settings.tlb_llm_provider,
                                       "model": settings.tlb_llm_model, "run_id": req.run_id},
-                )
+                )) as compression_events:
+                    async for event in compression_events:
+                        if event["type"] == "__compressed__":
+                            messages, was_compressed = event["result"]
+                        else:
+                            yield _sse(event)
                 compression_after = estimate_prompt_tokens(messages, tools)
                 compression_failed = not was_compressed
+                if not was_compressed:
+                    yield _sse({"type": "commentary", "content": "历史整理未完成，已保留原始上下文，继续处理本轮请求。"})
                 if was_compressed:
                     yield _sse({"type": "history_compressed", "before_tokens": prompt_tokens,
                                 "after_tokens": compression_after,

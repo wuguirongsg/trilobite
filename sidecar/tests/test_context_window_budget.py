@@ -518,7 +518,7 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
     assert estimate_prompt_tokens(sent[0], [tool]) < int(32_768 * .70)
     assert not any("[历史摘要" in str(m.content) for m in sent[0])
     if summary_fails:
-        summary.ainvoke.assert_awaited_once()  # Failure never retries every tool round.
+        assert 1 <= summary.ainvoke.await_count <= 3  # At most one bounded parallel attempt.
     else:
         assert summary.ainvoke.await_count > 1  # Full source chunks and hierarchical merges.
     compressed = [e for e in events if e["type"] == "history_compressed"]
