@@ -73,11 +73,11 @@ def test_non_local_provider_does_not_use_props(monkeypatch):
 
 
 def test_history_budget_scales_with_window():
-    assert ra._history_token_budget(8_192) == int(8_192 * .70)
+    assert ra._history_token_budget(8_192) == int(8_192 * .50)
     assert ra._history_token_budget(8_192) < ra._history_token_budget(32_768)
-    assert ra._history_token_budget(1_048_576) == int(1_048_576 * .70)
+    assert ra._history_token_budget(1_048_576) == 128_000
     assert ra._history_token_budget(None) == ra._FALLBACK_HISTORY_TOKENS
-    assert ra._history_token_budget(8_192, 4_096) == 4_096
+    assert ra._history_token_budget(8_192, 6_000) == 2_192
 
 
 def test_large_screenshots_do_not_evict_text_history_due_to_base64_length():
@@ -517,8 +517,11 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
     assert len(sent) == 4
     assert estimate_prompt_tokens(sent[0], [tool]) < int(32_768 * .70)
     assert not any("[历史摘要" in str(m.content) for m in sent[0])
-    summary.ainvoke.assert_awaited_once()  # Failure never causes a retry every tool round.
+    if summary_fails:
+        summary.ainvoke.assert_awaited_once()  # Failure never retries every tool round.
+    else:
+        assert summary.ainvoke.await_count > 1  # Full source chunks and hierarchical merges.
     compressed = [e for e in events if e["type"] == "history_compressed"]
-    assert len(compressed) == (0 if summary_fails else 1)
+    assert len(compressed) == (0 if summary_fails else 3)
     assert any("[历史摘要" in str(m.content) for m in sent[1]) is not summary_fails
     assert events[-1]["type"] == "done"

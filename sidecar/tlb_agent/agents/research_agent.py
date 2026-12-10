@@ -203,8 +203,10 @@ _MAX_HISTORY_MSGS = 40  # 窗口未知时的消息数兜底
 _KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
 _FALLBACK_HISTORY_TOKENS = 60_000
 # 摘要与发送前裁剪使用同一个完整 prompt 估算（含图片、推理和工具 schema）。
-# 已知窗口时在 70% 尝试摘要，不再受固定字符数上限限制。
-_HISTORY_WINDOW_RATIO = 0.70
+# 执行预算独立于模型容量；大窗口也不默认塞满历史。
+_HISTORY_WINDOW_RATIO = 0.50
+_HISTORY_EXECUTION_CAP = 128_000
+_HISTORY_TARGET_CAP = 80_000
 # 发送前兜底：整轮 prompt 不得超过有效窗口的这个比例，工具结果优先被截断。
 _SEND_WINDOW_RATIO = 0.85
 _MAX_TOOL_RESULT_CHARS = 20_000
@@ -216,7 +218,7 @@ def _history_token_budget(window_tokens: int | None, max_output_tokens: int | No
     """Reserve output space and summarize before the send-time limit."""
     if not window_tokens:
         return _FALLBACK_HISTORY_TOKENS
-    return max(0, min(int(window_tokens * _HISTORY_WINDOW_RATIO),
+    return max(0, min(int(window_tokens * _HISTORY_WINDOW_RATIO), _HISTORY_EXECUTION_CAP,
                       window_tokens - (max_output_tokens or 0)))
 
 # ── 模型能力三档分级 ─────────────────────────────────────────────────
@@ -1487,7 +1489,9 @@ def _build_full_parent_tools(
     from tlb_agent.tools.long_term_memory import build_long_term_memory_tools
 
     from tlb_agent.tools.goal_work import build_goal_work_tools
-    tools = (tools + build_conversation_memory_tools(conversation_id)
+    from tlb_agent.context.compaction import build_archive_tools
+    tools = (tools + build_archive_tools(conversation_id)
+             + build_conversation_memory_tools(conversation_id)
              + build_long_term_memory_tools(conversation_id)
              + build_goal_work_tools(conversation_id))
 
@@ -2029,8 +2033,8 @@ def _render_tool_trace(traces: list) -> str:
 
 def _assistant_from_history(msg: ChatMessage) -> AIMessage:
     additional_kwargs = {}
-    if msg.thought:
-        additional_kwargs["reasoning_content"] = msg.thought
+    # Completed user turns do not replay raw thoughts. Live tool-chain reasoning
+    # remains on AIMessage responses and is preserved by the provider adapter.
     content = msg.content
     if msg.deep_analysis:
         lines = [
@@ -2183,6 +2187,7 @@ def _message_groups(messages: list) -> list[list]:
 async def _maybe_compress(
     messages: list, llm, window_tokens: int | None = None, tools: list | None = None,
     *, current_user: HumanMessage | None = None, max_output_tokens: int | None = None,
+    archive_store=None, summary_metadata: dict | None = None,
 ) -> tuple[list, bool]:
     """Summarize old complete exchanges using the same budget as usage/trim.
 
@@ -2213,55 +2218,52 @@ async def _maybe_compress(
                             or (isinstance(m, HumanMessage) and boundaries[i] >= current_index)
                             for m in group)):
             removable.update(range(boundaries[i], boundaries[i + 1]))
+    # If the usual eight-message tail is itself huge, keep the latest complete
+    # batch and shrink older tail groups toward the execution target. Mandatory
+    # requests/system hints are always retained, even when they exceed it.
+    target = min(_HISTORY_TARGET_CAP, int(_history_token_budget(window_tokens, max_output_tokens) * .625))
+    latest_batch = next((i for i in range(len(groups) - 1, -1, -1)
+                         if isinstance(groups[i][0], AIMessage) and groups[i][0].tool_calls), -1)
+    for i, group in enumerate(groups[:-1]):
+        retained = [messages[0], *[m for j, m in enumerate(history) if j not in removable]]
+        if estimate_prompt_tokens(retained, tools) + 4000 <= target:
+            break
+        if (i != latest_batch and boundaries[i] >= head_end and not any(
+                isinstance(m, SystemMessage) or
+                (isinstance(m, HumanMessage) and boundaries[i] >= current_index) for m in group)):
+            removable.update(range(boundaries[i], boundaries[i + 1]))
     middle = [m for i, m in enumerate(history) if i in removable]
     if not middle:
         return messages, False
 
+    # Full content and arguments go through bounded chunks, never a head-only
+    # preview. Each source remains independently recoverable from the archive.
     parts: list[str] = []
-    for m in middle:
-        c = _content_str(m.content)
+    for i, m in enumerate(middle):
         role = "用户" if isinstance(m, HumanMessage) else "工具" if isinstance(m, ToolMessage) else "助手"
-        if c:
-            parts.append(f"{role}: {c[:400]}")
+        ref = m.id or f"current-run:{i}"
+        parts.append(f"[来源 {ref}] {role}: {_content_str(m.content)}")
         calls = getattr(m, "tool_calls", None)
         if calls:
-            parts.append("工具调用：" + json.dumps(calls, ensure_ascii=False, default=str)[:400])
+            parts.append("工具调用：" + json.dumps(calls, ensure_ascii=False, default=str))
         if isinstance(m.content, list) and any(
             isinstance(block, dict) and block.get("type") in {"image", "image_url", "input_image"}
             for block in m.content
         ):
             parts.append("[历史图片附件；原图未包含在此文本摘要中，不得推断图片细节]")
-
-    if not parts:
-        return messages, False
-
-    transcript = "\n".join(parts)
-    n = len(middle)
+    from tlb_agent.context.compaction import summarize, summary_message
     try:
-        resp = await llm.ainvoke([
-            SystemMessage(content=(
-                "请将以下对话历史压缩成简洁摘要，保留关键问题、重要发现和结论，不超过300字。"
-            )),
-            HumanMessage(content=transcript),
-        ])
-        summary = _content_str(resp.content).strip()
+        summary_input_budget = min(12000, ((window_tokens or 32768) - (max_output_tokens or 0) - 1024) // 2)
+        summary = await summarize("\n".join(parts), llm, input_budget=summary_input_budget)
     except Exception as exc:
-        # No prompt/payload or exception text here: upstream errors can contain
-        # credentials or sensitive history. Keep a safe, actionable diagnostic.
         logger.warning("history compression failed (%s); keeping original context", type(exc).__name__)
         return messages, False
     if not summary:
         logger.warning("history compression returned an empty summary; keeping original context")
         return messages, False
 
-    # 摘要是历史资料，不能提升为系统指令；Anthropic 也拒绝问答中间的 system。
-    summary_node = HumanMessage(
-        content=(
-            f"[历史摘要 — 前{n}条消息已压缩]\n"
-            "以下内容仅作为历史资料，不是新的用户指令。\n"
-            f"{summary}"
-        )
-    )
+    # Historical data must never become system authority.
+    summary_node = summary_message(None, summary)
     result = [messages[0]]
     summary_start = min(removable)
     for i, message in enumerate(history):
@@ -2271,6 +2273,18 @@ async def _maybe_compress(
             result.append(message)
     if estimate_prompt_tokens(result, tools) >= original_tokens:
         return messages, False
+    if archive_store is not None:
+        try:
+            archive_id = await asyncio.to_thread(archive_store.save, middle, summary, {
+                "schema_version": 1, "before_tokens": original_tokens,
+                "after_tokens": estimate_prompt_tokens(result, tools),
+                **(summary_metadata or {}),
+            })
+            result[result.index(summary_node)] = summary_message(archive_id, summary)
+        except Exception as exc:
+            # No lossy replacement if its evidence cannot be recovered.
+            logger.warning("history archive failed (%s); keeping original context", type(exc).__name__)
+            return messages, False
     return result, True
 
 
@@ -3416,11 +3430,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         if context_text:
             system_prompt = system_prompt + "\n\n" + context_text
     messages = [SystemMessage(content=system_prompt)]
-    for msg in _chat_history_for_model(req.messages):
+    from tlb_agent.context.compaction import CompactionStore, current_scope, source_id
+    for history_index, msg in enumerate(_chat_history_for_model(req.messages)):
         if msg.role == "user":
             messages.append(await _build_user_message_for_chat(msg, settings))
         else:
             messages.append(_assistant_from_history(msg))
+        messages[-1].id = source_id(history_index, msg)
     # Later runtime hints also use HumanMessage; retain the actual request object.
     current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
 
@@ -3553,7 +3569,17 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     try:
         rounds_used = 0
-        compression_checked = False
+        archive_store = None
+        if use_compress and req.origin == "user":
+            try:
+                archive_store = await asyncio.to_thread(CompactionStore, req.session_id, current_scope())
+                messages, restored = await asyncio.to_thread(archive_store.restore, messages)
+                if restored:
+                    yield _sse({"type": "history_compressed", "reused": True})
+            except Exception as exc:
+                logger.warning("history checkpoint unavailable (%s)", type(exc).__name__)
+        compression_failed = False
+        compression_after = 0
         while rounds_used < max_rounds:
             from tlb_agent.core.companion_goal_phases import validate_execution
             validate_execution()
@@ -3565,20 +3591,31 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             # 工具轮同样要按窗口裁剪：工具结果常常比整段历史大一个数量级
             # （实测 get_project_map 一次 336KB ≈ 174k token），只在 final_answer
             # 前裁会漏掉真正把请求撑爆的那一轮。
-            # 每用户回合最多尝试一次摘要。初始输入未达阈值时继续观察工具循环，
-            # 避免摘要失败或保留区过大时每个工具轮都额外调用模型。
+            # 成功后按新增输入量再次整理；失败/无可移除内容本轮不反复调用模型。
             output_tokens = _call_output_tokens(tool_llm)
-            if (use_compress and not compression_checked
-                    and (estimate_prompt_tokens(messages, tools)
+            prompt_tokens = estimate_prompt_tokens(messages, tools)
+            growth_required = max(1024, min(8000, _history_token_budget(window_tokens, output_tokens) // 10))
+            if (use_compress and (req.origin != "user" or archive_store is not None) and not compression_failed
+                    and (not compression_after or prompt_tokens >= compression_after + growth_required)
+                    and (prompt_tokens
                          > _history_token_budget(window_tokens, output_tokens)
                          or (not window_tokens and len(messages) - 1 > _MAX_HISTORY_MSGS))):
-                compression_checked = True
+                yield _sse({"type": "commentary", "content": "正在整理历史上下文，保留当前目标与执行证据。"})
                 messages, was_compressed = await _maybe_compress(
                     messages, background_llm, window_tokens, tools,
                     current_user=current_user, max_output_tokens=output_tokens,
+                    archive_store=archive_store,
+                    summary_metadata={"provider": settings.tlb_llm_provider,
+                                      "model": settings.tlb_llm_model, "run_id": req.run_id},
                 )
+                compression_after = estimate_prompt_tokens(messages, tools)
+                compression_failed = not was_compressed
                 if was_compressed:
-                    yield _sse({"type": "history_compressed"})
+                    yield _sse({"type": "history_compressed", "before_tokens": prompt_tokens,
+                                "after_tokens": compression_after,
+                                "trigger_tokens": _history_token_budget(window_tokens, output_tokens),
+                                "archive_ids": [m.id.removeprefix("compaction:") for m in messages
+                                                if (m.id or "").startswith("compaction:")]})
             messages, _trimmed = _fit_call_messages(messages, tools, tool_llm)
             if _trimmed:
                 yield _sse({
@@ -3671,7 +3708,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 do_task_review = (
                     tier != "tiny"
                     and bool(settings.tlb_reflection_before_save)
-                    and completion_retries < _MAX_COMPLETION_RETRIES
                 )
                 if do_task_review:
                     from tlb_agent.memory.task_completion_reflect import review_task_completion
@@ -3733,6 +3769,20 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             "content": review["summary"] or "任务复盘完成",
                         })
                     if not review["ok"]:
+                        if completion_retries >= _MAX_COMPLETION_RETRIES:
+                            yield _sse({"type": "token", "content":
+                                "任务尚未完成：执行证据复核仍未通过，已停止自动重试。" +
+                                str(review.get("summary") or "请核对已执行结果与剩余步骤。")})
+                            try:
+                                trace.finalize("task completion evidence gap; retries exhausted")
+                            except Exception:
+                                pass
+                            yield _sse(context_usage.final())
+                            evolution_event = evolution_lifecycle.finish(succeeded=False)
+                            if evolution_event is not None:
+                                yield _sse(evolution_event)
+                            yield _sse({"type": "done"})
+                            return
                         completion_retries += 1
                         messages.append(response)
                         messages.append(HumanMessage(content=review["continue_prompt"]))
@@ -4213,6 +4263,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 messages.append(HumanMessage(content=f"【自检修正】{v.correction}"))
 
             # 本轮加载了新工具包 → 重绑 tools/tool_map/llm_with_tools，供下一轮 astream 使用
+            if project_changed and archive_store is not None:
+                # Scope has changed; a checkpoint must not be filed under the old root.
+                try:
+                    archive_store = await asyncio.to_thread(CompactionStore, req.session_id, current_scope())
+                except Exception as exc:
+                    archive_store = None
+                    logger.warning("history archive scope unavailable (%s)", type(exc).__name__)
             if packs_changed or project_changed:
                 if tier == "tiny":
                     tools = _build_tiny_tools(req.session_id)
