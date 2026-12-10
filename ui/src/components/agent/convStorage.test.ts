@@ -253,7 +253,7 @@ describe("toSidecarChatHistory", () => {
     expect(history[1].content).toBe("请确认");
   });
 
-  it("keeps recent tool outputs and drops old ones beyond the recent window", () => {
+  it("keeps bounded tool previews stable as new turns are appended", () => {
     const messages: Message[] = [{ role: "user", content: "start" }];
     for (let turn = 0; turn < 6; turn += 1) {
       messages.push({
@@ -264,10 +264,33 @@ describe("toSidecarChatHistory", () => {
         ],
       });
     }
+    const before = toSidecarChatHistory(messages.slice(0, 5));
     const history = toSidecarChatHistory(messages);
     const traces = history.slice(1).map((message) => message.tool_trace[0]);
-    expect(traces[0].output).toBe("");
+    expect(traces[0].output).toBe("out-0");
     expect(traces[5].output).toBe("out-5");
     expect(traces[5].name).toBe("read_file");
+    expect(history.slice(0, before.length)).toEqual(before);
+    for (let turn = 0; turn < 8; turn += 1) {
+      messages.push({ role: "user", content: `next ${turn}` }, {
+        role: "assistant", content: `result ${turn}`,
+        toolCalls: [{ name: "read_file", input: { path: "next" }, output: "new evidence", status: "done" }],
+      });
+      expect(toSidecarChatHistory(messages).slice(0, history.length)).toEqual(history);
+    }
+    messages[1].toolCalls![0].output = "corrected evidence";
+    expect(toSidecarChatHistory(messages)[1]).not.toEqual(history[1]);
+  });
+
+  it("bounds each message independently by entries and output length", () => {
+    const history = toSidecarChatHistory([{ role: "user", content: "start" }, {
+      role: "assistant", content: "result",
+      toolCalls: Array.from({ length: 18 }, (_, i) => ({
+        name: "read_file", input: { path: `f${i}` }, output: "x".repeat(4000), status: "done" as const,
+      })),
+    }]);
+    expect(history[1].tool_trace).toHaveLength(12);
+    expect(history[1].tool_trace[0].input).toEqual({ path: "f6" });
+    expect(history[1].tool_trace.every((trace) => trace.output.length === 2000)).toBe(true);
   });
 });

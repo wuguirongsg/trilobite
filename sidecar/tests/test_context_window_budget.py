@@ -521,6 +521,11 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
         assert 1 <= summary.ainvoke.await_count <= 3  # At most one bounded parallel attempt.
     else:
         assert summary.ainvoke.await_count > 1  # Full source chunks and hierarchical merges.
+    prep = next(i for i, e in enumerate(events) if e.get("phase") == "context_preparation")
+    notice = next(i for i, e in enumerate(events) if e.get("type") == "commentary" and "正在整理历史" in e.get("content", ""))
+    assert prep < notice
+    assert events[prep]["current"]["source"] == "estimate"
+    assert events[prep]["current"]["input_tokens"] > ra._history_token_budget(32768, 4096)
     compressed = [e for e in events if e["type"] == "history_compressed"]
     assert len(compressed) == (0 if summary_fails else 3)
     assert any("[历史摘要" in str(m.content) for m in sent[1]) is not summary_fails

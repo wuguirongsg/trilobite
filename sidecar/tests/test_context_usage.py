@@ -14,6 +14,28 @@ from tlb_agent.core.context_usage import (
 )
 
 
+def test_preparation_preview_shows_current_input_without_counting_a_model_call():
+    tracker = ContextUsageTracker(window_tokens=1_048_576)
+    messages = [HumanMessage(content="字" * 156322)]
+    event = tracker.preview(messages)
+    assert event["phase"] == "context_preparation"
+    assert event["current"]["source"] == "estimate"
+    assert event["current"]["input_tokens"] > 156000
+    assert event["run_total"]["total_tokens"] == 0
+    assert tracker.final()["run_total"]["total_tokens"] == 0
+    tracker.begin("tool_selection", [HumanMessage(content="after compaction")])
+    tracker.finish("tool_selection", AIMessage(content="ok", usage_metadata={
+        "input_tokens": 31758, "output_tokens": 423, "total_tokens": 32181,
+    }))
+    before = tracker.final()
+    event = tracker.preview(messages)
+    assert event["current"]["input_tokens"] > 156000
+    assert event["run_total"] == before["run_total"]
+    assert tracker.final() == before
+    tracker.begin("tool_selection", [HumanMessage(content="next")])
+    assert tracker.run_input_tokens == 31758  # No phantom preview invocation.
+
+
 def test_estimate_includes_message_framing_and_text():
     assert estimate_prompt_tokens([HumanMessage(content="hello")]) >= 10
 

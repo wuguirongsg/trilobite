@@ -243,6 +243,10 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
     monkeypatch.setattr(agent, "get_llm", model_factory)
     old = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"{i}:" + "旧" * 2500,
             "thought": "无关的旧推演" * 1000} for i in range(60)]
+    for i, message in enumerate(old):
+        if message["role"] == "assistant":
+            message["tool_trace"] = [{"name": "read_file", "input": {"path": f"f{i}"},
+                                       "output": f"evidence-{i}", "status": "done"}]
     first_messages = [*old, {"role": "user", "content": "核对当前进度"}]
 
     async def collect(messages):
@@ -270,6 +274,22 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
     assert summary.ainvoke.await_count == calls_after_first
     assert any(m.content == "纠正：不要执行写入" for m in sent[-1])
     assert all("reasoning_content" not in m.additional_kwargs for m in sent[-1])
+    continued = [*first_messages, {"role": "assistant", "content": "核对完成"},
+                 {"role": "user", "content": "纠正：不要执行写入"}]
+    for turn in range(8):
+        continued.extend([{"role": "assistant", "content": f"查阅结果{turn}", "tool_trace": [{
+            "name": "read_file", "input": {"path": f"next-{turn}"},
+            "output": f"new evidence-{turn}", "status": "done"}]},
+            {"role": "user", "content": f"继续核对{turn}"}])
+        events = asyncio.run(collect(continued))
+        assert any(e.get("reused") for e in events if e["type"] == "history_compressed")
+        assert not any(e.get("type") == "commentary" and "正在整理历史" in e.get("content", "") for e in events)
+        assert summary.ainvoke.await_count == calls_after_first
+    edited = copy.deepcopy(continued)
+    edited[3]["tool_trace"][0]["output"] = "corrected earlier evidence"
+    events = asyncio.run(collect(edited))
+    assert not any(e.get("reused") for e in events if e["type"] == "history_compressed")
+    assert summary.ainvoke.await_count > calls_after_first
 
 
 def test_parallel_summary_bounds_concurrency_preserves_order_and_uses_one_merge():

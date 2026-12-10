@@ -266,6 +266,17 @@ class ContextUsageTracker:
             },
         }
 
+    def preview(self, messages: list[Any], tools: list[Any] | None = None) -> dict:
+        """Show prepared input before compaction without counting an LLM call."""
+        event = self._event(phase="context_preparation", source="estimate",
+                            input_tokens=estimate_prompt_tokens(messages, tools), output_tokens=None)
+        # A prepared prompt has no provider cache receipt. Preserve accumulated
+        # real usage without mutating the current/completed invocation state.
+        for key in ("cache_read_tokens", "cache_write_tokens"):
+            event["current"].pop(key, None)
+        event["run_total"] = self.final()["run_total"]
+        return event
+
     def begin(self, phase: str, messages: list[Any], tools: list[Any] | None = None) -> dict:
         if self._has_current:
             self.run_input_tokens += self._current_input

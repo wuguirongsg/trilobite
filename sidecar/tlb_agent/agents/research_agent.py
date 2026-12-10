@@ -3638,6 +3638,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     and (prompt_tokens
                          > _history_token_budget(window_tokens, output_tokens)
                          or (not window_tokens and len(messages) - 1 > _MAX_HISTORY_MSGS))):
+                # The last provider count may be from the previous user turn.
+                # Show the actual prepared input before any summary model wait.
+                yield _sse(context_usage.preview(messages, tools))
                 yield _sse({"type": "commentary", "content": "正在整理历史上下文，保留当前目标与执行证据。"})
                 if summary_llm is None:
                     summary_options = request_inference.model_copy(update={
