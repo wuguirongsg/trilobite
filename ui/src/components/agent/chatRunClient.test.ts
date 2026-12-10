@@ -154,6 +154,23 @@ afterEach(() => {
 });
 
 describe("startChatRun", () => {
+  it("adds summary cost without replacing the prepared foreground input", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() => fromEvents([
+      { type: "context_usage", phase: "context_preparation", window_tokens: 1048576,
+        current: { input_tokens: 150000, source: "estimate" }, run_total: { input_tokens: 0 } },
+      { type: "context_usage", phase: "history_summary", preserve_current: true,
+        current: { input_tokens: 0, source: "estimate" },
+        run_total: { input_tokens: 500, output_tokens: 60, total_tokens: 560 } },
+      { type: "done" },
+    ]));
+    await startChatRun(startArgs("c1", userMessage("u1")));
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    const message = messages[messages.length - 1];
+    expect(message.contextUsage?.current.input_tokens).toBe(150000);
+    expect(message.contextUsage?.runTotal.total_tokens).toBe(560);
+  });
+
   it("routes stream events into the target conversation only", async () => {
     mocks.postSidecar.mockResolvedValue({ ok: true });
     mocks.parseSse.mockImplementation(() => fromEvents([{ type: "token", content: "hi" }, { type: "done" }]));

@@ -1680,8 +1680,9 @@ def _is_image_attachment(mime_type: str) -> bool:
 
 def _image_data_url(path: str, mime_type: str) -> str | None:
     try:
-        file_path = Path(path)
-        if not file_path.is_file():
+        from tlb_agent.context.compaction import attachment_path
+        file_path = attachment_path(path)
+        if file_path is None or not file_path.is_file():
             return None
         data = file_path.read_bytes()
         if len(data) > _MAX_IMAGE_BYTES:
@@ -2196,6 +2197,8 @@ async def _maybe_compress(
     summarized without losing that request or breaking call/result pairs.
     """
     history = messages[1:]  # 去掉 SystemMessage
+    if current_user is not None and not any(m is current_user for m in history):
+        raise ValueError("当前用户请求已不在摘要输入中，已停止整理。")
     original_tokens = estimate_prompt_tokens(messages, tools)
     if (original_tokens <= _history_token_budget(window_tokens, max_output_tokens)
             and (window_tokens or len(history) <= _MAX_HISTORY_MSGS)):
@@ -2263,7 +2266,7 @@ async def _maybe_compress(
         return messages, False
 
     # Historical data must never become system authority.
-    summary_node = summary_message(None, summary)
+    summary_node = summary_message("0" * 36 if archive_store is not None else None, summary)
     result = [messages[0]]
     summary_start = min(removable)
     for i, message in enumerate(history):
@@ -2314,6 +2317,9 @@ async def _compress_history_events(*args, **kwargs):
                     elapsed = int(asyncio.get_running_loop().time() - started)
                     yield {"type": "commentary", "content": f"历史整理仍在等待模型返回，已用时 {elapsed} 秒。"}
                     continue
+            if event["stage"] == "usage":
+                yield {"type": "__summary_usage__", "usage": event}
+                continue
             label = "整理历史片段" if event["stage"] == "chunks" else "合并任务状态摘要"
             yield {"type": "commentary", "content": f"{label}：{event['completed']}/{event['total']}。"}
         result = await worker
@@ -2554,6 +2560,7 @@ def _fit_messages_to_window(
         i for i, group in enumerate(groups)
         if i == len(groups) - 1 or (i == latest_tool and i >= current_index)
         or any(isinstance(m, SystemMessage) for m in group)
+        or any((m.id or "").startswith("compaction:") for m in group)
         or (i >= current_index and any(isinstance(m, HumanMessage) for m in group))
     }
 
@@ -3468,14 +3475,28 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             system_prompt = system_prompt + "\n\n" + context_text
     messages = [SystemMessage(content=system_prompt)]
     from tlb_agent.context.compaction import CompactionStore, current_scope, source_id
+    source_messages = {}
     for history_index, msg in enumerate(_chat_history_for_model(req.messages)):
-        if msg.role == "user":
-            messages.append(await _build_user_message_for_chat(msg, settings))
-        else:
-            messages.append(_assistant_from_history(msg))
-        messages[-1].id = source_id(history_index, msg)
-    # Later runtime hints also use HumanMessage; retain the actual request object.
+        node = HumanMessage(content=_user_text_with_mentions(msg)) if msg.role == "user" else _assistant_from_history(msg)
+        node.id = await asyncio.to_thread(source_id, history_index, msg)
+        source_messages[node.id] = msg
+        messages.append(node)
     current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    archive_store = None
+    if use_compress and req.origin == "user":
+        try:
+            archive_store = await asyncio.to_thread(CompactionStore, req.session_id, current_scope())
+            messages, restored = await asyncio.to_thread(archive_store.restore, messages, current_user=current_user)
+            if restored:
+                yield _sse({"type": "history_compressed", "reused": True})
+        except Exception as exc:
+            logger.warning("history checkpoint unavailable (%s)", type(exc).__name__)
+    # Restore before materializing images: covered historical images must not
+    # invoke the vision model again on every short follow-up.
+    for node in messages:
+        if isinstance(node, HumanMessage) and node.id in source_messages:
+            built = await _build_user_message_for_chat(source_messages[node.id], settings)
+            node.content = built.content
 
     probe_base_url, probe_api_key = _context_probe_target(settings)
     window_tokens, window_source = await resolve_context_window_async(
@@ -3606,15 +3627,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
     try:
         rounds_used = 0
-        archive_store = None
-        if use_compress and req.origin == "user":
-            try:
-                archive_store = await asyncio.to_thread(CompactionStore, req.session_id, current_scope())
-                messages, restored = await asyncio.to_thread(archive_store.restore, messages)
-                if restored:
-                    yield _sse({"type": "history_compressed", "reused": True})
-            except Exception as exc:
-                logger.warning("history checkpoint unavailable (%s)", type(exc).__name__)
         summary_llm = None
         compression_failed = False
         compression_after = 0
@@ -3657,6 +3669,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     async for event in compression_events:
                         if event["type"] == "__compressed__":
                             messages, was_compressed = event["result"]
+                        elif event["type"] == "__summary_usage__":
+                            yield _sse(context_usage.record_auxiliary(event["usage"]))
                         else:
                             yield _sse(event)
                 compression_after = estimate_prompt_tokens(messages, tools)

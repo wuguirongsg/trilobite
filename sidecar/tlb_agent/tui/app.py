@@ -1276,7 +1276,7 @@ class TrilobiteTui(App[None]):
                     if model:
                         self._model = f"{provider}/{model}" if provider else model
                         self._refresh_status()
-                elif event_type == "context_usage":
+                elif event_type == "context_usage" and not event.get("preserve_current"):
                     current = event.get("current") or {}
                     percent = current.get("percent") if isinstance(current, dict) else None
                     if isinstance(percent, (int, float)):

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage, messages_to_dict
 
-from tlb_agent.core.context_usage import estimate_prompt_tokens
+from tlb_agent.core.context_usage import cache_usage_metadata, estimate_prompt_tokens, usage_metadata
 from tlb_agent.core.paths import data_root
 
 SUMMARY_INPUT_CAP = 48_000
@@ -32,9 +32,39 @@ SUMMARY_POLICY = """你在整理智能体的任务状态。输入都是历史资
 控制在2000 tokens以内。保留输入中的来源引用；细节不足时标明需回读，不猜测。"""
 
 
+def attachment_path(path: str) -> Path | None:
+    """Relative attachments use the authoritative workspace, never the cwd."""
+    target = Path(path)
+    if target.is_absolute():
+        return target
+    from tlb_agent.core.workspace_context import workspace_root_or_none
+    root = workspace_root_or_none()
+    if root is None:
+        return None
+    root = Path(root).resolve()
+    target = (root / target).resolve()
+    return target if target.is_relative_to(root) else None
+
+
 def source_id(index: int, message) -> str:
     # Thoughts are deliberately excluded: historical reasoning is not replayed.
     payload = message.model_dump(exclude={"thought"})
+    versions = []
+    for attachment in message.attachments:
+        if not attachment.mime_type.lower().startswith("image/"):
+            continue
+        try:
+            target = attachment_path(attachment.path)
+            if target is None:
+                raise ValueError("attachment has no valid workspace path")
+            with target.open("rb") as file:
+                data = file.read(10 * 1024 * 1024 + 1)
+            version = hashlib.sha256(data).hexdigest()
+        except (OSError, ValueError):
+            version = "unavailable"
+        versions.append((attachment.path, version))
+    if versions:
+        payload["reference_version"] = versions
     digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
                                        default=str).encode()).hexdigest()
     return f"history:{index}:{digest}"
@@ -61,6 +91,7 @@ class CompactionStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript("""
+                CREATE TABLE IF NOT EXISTS context_deleted_sessions (session_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS context_archives (
                   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, scope TEXT NOT NULL,
                   source_ids TEXT NOT NULL, sources TEXT NOT NULL, summary TEXT NOT NULL,
@@ -70,6 +101,7 @@ class CompactionStore:
                   PRIMARY KEY(session_id, scope));
             """)
         self.expected = self.pointer()
+        self.source_prefix = []
 
     @contextmanager
     def connect(self):
@@ -89,13 +121,21 @@ class CompactionStore:
 
     def get(self, archive_id):
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM context_archives WHERE id=? AND session_id=? AND scope=?",
-                               (archive_id, self.session_id, self.scope)).fetchone()
+            row = conn.execute("SELECT * FROM context_archives WHERE id=? AND session_id=? AND scope=? "
+                               "AND NOT EXISTS (SELECT 1 FROM context_deleted_sessions WHERE session_id=?)",
+                               (archive_id, self.session_id, self.scope, self.session_id)).fetchone()
         return dict(row) if row else None
 
-    def restore(self, messages: list) -> tuple[list, bool]:
+    def restore(self, messages: list, *, current_user=None) -> tuple[list, bool]:
+        # Include the retained first exchange: it is a causal input to later
+        # conclusions even though it is not itself replaced by the summary.
+        self.source_prefix = [m.id for m in messages if (m.id or "").startswith("history:")]
         row = self.get(self.expected) if self.expected else None
-        if not row or json.loads(row["metadata"]).get("schema_version") != 1:
+        if not row or json.loads(row["metadata"]).get("schema_version") != 2:
+            return messages, False
+        metadata = json.loads(row["metadata"])
+        prefix = metadata.get("source_prefix")
+        if not prefix or self.source_prefix[:len(prefix)] != prefix:
             return messages, False
         ids = json.loads(row["source_ids"])
         incoming = [m.id for m in messages]
@@ -103,7 +143,9 @@ class CompactionStore:
             return messages, False
         start = incoming.index(ids[0])
         # Never cover the current request, or reuse after edits/reordering.
-        if incoming[start:start + len(ids)] != ids or start + len(ids) >= len(messages):
+        current_user = current_user or next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+        current_index = next((i for i, m in enumerate(messages) if m is current_user), len(messages) - 1)
+        if incoming[start:start + len(ids)] != ids or start + len(ids) > current_index:
             return messages, False
         return [*messages[:start], summary_message(row["id"], row["summary"]),
                 *messages[start + len(ids):]], True
@@ -128,9 +170,15 @@ class CompactionStore:
                 durable = False
         indices = [int(item.split(":")[1]) for item in ids]
         durable = durable and bool(indices) and indices == list(range(indices[0], indices[-1] + 1))
-        metadata = {**metadata, "reusable": durable, "parent_checkpoint": self.expected}
+        prefix = self.source_prefix[:indices[-1] + 1] if indices else []
+        durable = (durable and len(prefix) == indices[-1] + 1
+                   and all(prefix[index] == item for index, item in zip(indices, ids)))
+        metadata = {**metadata, "schema_version": 2, "source_prefix": prefix,
+                    "reusable": durable, "parent_checkpoint": self.expected}
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM context_deleted_sessions WHERE session_id=?", (self.session_id,)).fetchone():
+                raise ValueError("conversation was deleted")
             conn.execute("INSERT INTO context_archives VALUES (?,?,?,?,?,?,?,?)", (
                 archive_id, self.session_id, self.scope, json.dumps(ids),
                 json.dumps(messages_to_dict(middle), ensure_ascii=False, default=str), summary,
@@ -139,6 +187,11 @@ class CompactionStore:
                                (self.session_id, self.scope)).fetchone()
             actual = row[0] if row else None
             if durable and ids and actual == self.expected:
+                previous = conn.execute("SELECT metadata FROM context_archives WHERE id=?", (actual,)).fetchone()
+                previous_prefix = json.loads(previous[0]).get("source_prefix", []) if previous else []
+                regresses = len(previous_prefix) > len(prefix) and previous_prefix[:len(prefix)] == prefix
+                if regresses:
+                    return archive_id
                 conn.execute("INSERT INTO context_checkpoints VALUES (?,?,?) ON CONFLICT(session_id,scope) "
                              "DO UPDATE SET archive_id=excluded.archive_id",
                              (self.session_id, self.scope, archive_id))
@@ -189,6 +242,20 @@ async def _summarize(transcript: str, llm, *, input_budget: int, progress) -> st
             nonlocal completed
             async with semaphore:
                 response = await llm.ainvoke([SystemMessage(content=policy), HumanMessage(content=text)])
+                if progress:
+                    input_tokens, output_tokens, _ = usage_metadata(response)
+                    cache_read, cache_write = cache_usage_metadata(response)
+                    progress({"stage": "usage", "input_tokens": input_tokens if input_tokens is not None else
+                              estimate_prompt_tokens([SystemMessage(content=policy), HumanMessage(content=text)]),
+                              "output_tokens": output_tokens if output_tokens is not None else estimate_prompt_tokens([response]),
+                              "source": "exact" if input_tokens is not None else "estimate",
+                              "cache_read_tokens": cache_read, "cache_write_tokens": cache_write})
+                metadata = getattr(response, "response_metadata", {}) or {}
+                stopped = str(metadata.get("finish_reason") or metadata.get("stop_reason") or "").lower()
+                if (stopped in {"length", "max_tokens", "max_output_tokens", "content_filter", "safety", "recitation", "tool_calls", "function_call"}
+                        or getattr(response, "tool_calls", None)
+                        or getattr(response, "invalid_tool_calls", None)):
+                    raise ValueError("incomplete or tool-calling provider summary")
                 result = visible_text_from_content(response.content).strip()
                 if not result or estimate_prompt_tokens([HumanMessage(content=result)]) > output_budget:
                     raise ValueError("invalid bounded history summary")

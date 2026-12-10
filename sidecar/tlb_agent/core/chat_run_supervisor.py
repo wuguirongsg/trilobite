@@ -348,14 +348,18 @@ class ChatRunStore:
     def _cost_snapshot(self, conn: sqlite3.Connection, run_id: str) -> dict:
         """按既有口径算出某个 run 的成本，不写库。
 
-        口径来自 run 自己的 context_usage 事件：``current.source == 'estimate'``
-        是每次模型调用开始时的快照，``exact`` 是拿到真实 usage 后的同一次调用。
-        因此调用次数 = ``estimate`` 条数，token 取末条的 ``run_total``（累计值）。
+        新事件按 usage_stage 区分调用开始、回执、准备输入和累计快照；摘要
+        回执单独计一次，预览/结束不计次。旧事件沿用估算开始的兼容口径，
+        排除已知预览/完成阶段；无usage的超时不据此推断供应商实际账单。
+        token 取末条 run_total，回执即时包含本次用量，取消也不漏已知结果。
         """
         prefix = self._CONTEXT_USAGE_PREFIX
         calls = conn.execute(
             "SELECT COUNT(*) FROM chat_run_events WHERE run_id=? AND event LIKE ? "
-            "  AND json_extract(event,'$.current.source')='estimate'",
+            "  AND (json_extract(event,'$.usage_stage') IN ('invocation_start','auxiliary_result') "
+            "    OR (json_extract(event,'$.usage_stage') IS NULL "
+            "      AND COALESCE(json_extract(event,'$.phase'),'') NOT IN ('context_preparation','complete') "
+            "      AND json_extract(event,'$.current.source')='estimate'))",
             (run_id, prefix),
         ).fetchone()[0]
         if not calls:

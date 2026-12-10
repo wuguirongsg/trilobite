@@ -8,7 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from tlb_agent.agents import research_agent as agent
-from tlb_agent.context.compaction import CompactionStore, source_id, summary_message, summarize
+from tlb_agent.context.compaction import CompactionStore as _CompactionStore, source_id, summary_message, summarize
 from tlb_agent.core.models import ChatMessage
 
 
@@ -22,13 +22,19 @@ def sources(n=20):
     return result
 
 
+def store_for_history(*args, **kwargs):
+    store = _CompactionStore(*args, **kwargs)
+    store.restore(sources())
+    return store
+
+
 def test_restart_reuses_only_unchanged_covered_sources_and_keeps_new_request(tmp_path):
     path = tmp_path / "runs.db"
-    store = CompactionStore("chat-a", "project-a", path)
+    store = store_for_history("chat-a", "project-a", path)
     original = [SystemMessage(content="rules"), *sources()]
     archive = store.save(original[3:11], "目标/修订/证据/待办", {"schema_version": 1})
     current = HumanMessage(content="纠正：只分析，不写文件")
-    restored, changed = CompactionStore("chat-a", "project-a", path).restore([*original, current])
+    restored, changed = store_for_history("chat-a", "project-a", path).restore([*original, current])
     assert changed
     assert restored[-1] is current
     assert any(m.id == f"compaction:{archive}" for m in restored)
@@ -38,7 +44,7 @@ def test_restart_reuses_only_unchanged_covered_sources_and_keeps_new_request(tmp
 
 @pytest.mark.parametrize("mutation", ["edit", "delete", "reorder", "branch", "current"])
 def test_edits_and_branching_never_reuse_stale_checkpoint(tmp_path, mutation):
-    store = CompactionStore("chat", "project", tmp_path / "runs.db")
+    store = store_for_history("chat", "project", tmp_path / "runs.db")
     original = sources()
     store.save(original[2:10], "old summary", {"schema_version": 1})
     incoming = copy.deepcopy(original)
@@ -59,7 +65,7 @@ def test_edits_and_branching_never_reuse_stale_checkpoint(tmp_path, mutation):
 
 def test_archive_is_scoped_and_readable_without_truncating_long_tail(tmp_path):
     path = tmp_path / "runs.db"
-    store = CompactionStore("chat-a", "root-a", path)
+    store = store_for_history("chat-a", "root-a", path)
     raw = HumanMessage(content="x" * 20000 + "禁止删除源文件")
     archive = store.save([raw], "需回读原文", {"schema_version": 1})
     offset, chunks = 0, []
@@ -71,7 +77,7 @@ def test_archive_is_scoped_and_readable_without_truncating_long_tail(tmp_path):
         offset = page["next_offset"]
     assert "禁止删除源文件" in "".join(chunks)
     for session, scope in [("chat-b", "root-a"), ("chat-a", "root-b")]:
-        other = CompactionStore(session, scope, path)
+        other = store_for_history(session, scope, path)
         assert "error" in other.read(archive)
         assert not other.restore(sources())[1]
     assert "error" in store.read(archive, -1)
@@ -80,8 +86,8 @@ def test_archive_is_scoped_and_readable_without_truncating_long_tail(tmp_path):
 
 def test_concurrent_stale_writer_does_not_replace_new_checkpoint(tmp_path):
     path = tmp_path / "runs.db"
-    first = CompactionStore("chat", "root", path)
-    stale = CompactionStore("chat", "root", path)
+    first = store_for_history("chat", "root", path)
+    stale = store_for_history("chat", "root", path)
     newer = first.save(sources()[2:12], "new", {"schema_version": 1})
     older = stale.save(sources()[2:8], "stale", {"schema_version": 1})
     assert stale.pointer() == newer
@@ -89,7 +95,7 @@ def test_concurrent_stale_writer_does_not_replace_new_checkpoint(tmp_path):
 
 
 def test_incremental_checkpoint_expands_prior_coverage_and_parent_is_readable(tmp_path):
-    store = CompactionStore("chat", "root", tmp_path / "runs.db")
+    store = store_for_history("chat", "root", tmp_path / "runs.db")
     original = sources()
     first = store.save(original[2:8], "first", {"schema_version": 1})
     second = store.save([summary_message(first, "first"), *original[8:14]],
@@ -135,7 +141,7 @@ def test_real_compaction_archives_exact_live_reasoning_and_unknown_receipt(tmp_p
                               tool_call_id=str(i))]
     llm = AsyncMock()
     llm.ainvoke.return_value = AIMessage(content="未知回执不可重发；目标：核实")
-    store = CompactionStore("chat", "root", tmp_path / "runs.db")
+    store = store_for_history("chat", "root", tmp_path / "runs.db")
     result, changed = asyncio.run(agent._maybe_compress(nodes, llm, 32768,
                                   current_user=current, archive_store=store))
     assert changed and any(m is current for m in result)
@@ -151,7 +157,7 @@ def test_archive_failure_retains_full_context(tmp_path, monkeypatch):
     nodes = [SystemMessage(content="rules"), *sources(50), HumanMessage(content="current")]
     llm = AsyncMock()
     llm.ainvoke.return_value = AIMessage(content="summary")
-    store = CompactionStore("chat", "root", tmp_path / "runs.db")
+    store = store_for_history("chat", "root", tmp_path / "runs.db")
     monkeypatch.setattr(store, "save", lambda *args: (_ for _ in ()).throw(OSError("disk unavailable")))
     result, changed = asyncio.run(agent._maybe_compress(nodes, llm, archive_store=store))
     assert not changed and result is nodes
@@ -167,7 +173,7 @@ def test_fingerprint_invalidates_content_arguments_and_ignores_audit_thought():
 
 
 def test_runtime_archive_cannot_be_promoted_to_checkpoint_by_later_summary(tmp_path):
-    store = CompactionStore("chat", "root", tmp_path / "runs.db")
+    store = store_for_history("chat", "root", tmp_path / "runs.db")
     original = sources()
     runtime = store.save([*original[2:8], ToolMessage(content="unknown", tool_call_id="x")],
                          "unknown action; do not retry", {"schema_version": 1})
@@ -183,7 +189,7 @@ def test_runtime_archive_cannot_be_promoted_to_checkpoint_by_later_summary(tmp_p
 ])
 def test_restored_fingerprinted_messages_serialize_for_actual_provider_adapters(tmp_path, provider, model, url):
     from tlb_agent.core.llm import _build_chat_model
-    store = CompactionStore("chat", "root", tmp_path / "runs.db")
+    store = store_for_history("chat", "root", tmp_path / "runs.db")
     original = [SystemMessage(content="rules"), *sources(), HumanMessage(content="current")]
     archive = store.save(original[3:11], "尚未验证；回读证据", {"schema_version": 1})
     restored, changed = store.restore(original)
@@ -218,7 +224,8 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
 
     monkeypatch.setattr(agent, "_resolve_run_workspace", workspace)
     summary = AsyncMock()
-    summary.ainvoke.return_value = AIMessage(content="目标：完成任务；待办需核验；证据见原文")
+    summary.ainvoke.return_value = AIMessage(content="目标：完成任务；待办需核验；证据见原文",
+        usage_metadata={"input_tokens": 1200, "output_tokens": 60, "total_tokens": 1260})
     sent = []
 
     class Model:
@@ -247,6 +254,19 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
         if message["role"] == "assistant":
             message["tool_trace"] = [{"name": "read_file", "input": {"path": f"f{i}"},
                                        "output": f"evidence-{i}", "status": "done"}]
+    image_path = tmp_path / "historical-image.png"
+    image_path.write_bytes(b"original-image")
+    old[4]["attachments"] = [{"path": str(image_path), "name": "historical-image.png", "mime_type": "image/png"}]
+    image_materializations = []
+    original_builder = agent._build_user_message_for_chat
+
+    async def build_user(msg, settings):
+        if msg.attachments:
+            image_materializations.append(msg.attachments[0].path)
+            return HumanMessage(content=msg.content + "\nsynthetic image evidence")
+        return await original_builder(msg, settings)
+
+    monkeypatch.setattr(agent, "_build_user_message_for_chat", build_user)
     first_messages = [*old, {"role": "user", "content": "核对当前进度"}]
 
     async def collect(messages):
@@ -264,6 +284,15 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
         assert first[-1]["type"] == "done"
         return
     assert sum(e["type"] == "history_compressed" for e in first) == 1
+    from tlb_agent.core.chat_run_supervisor import ChatRunRecord, ChatRunStore
+    ledger = ChatRunStore(tmp_path / "event-accounting.db")
+    ledger.create_run(ChatRunRecord(run_id="accounted", conversation_id="same-chat", turn_id="test", status="completed", created_at=0))
+    for event in first:
+        ledger.append_event("accounted", event)
+    cost = ledger.record_cost("accounted")
+    assert cost["model_calls"] == len(sent) + summary.ainvoke.await_count
+    assert cost["output_tokens"] == 60 * summary.ainvoke.await_count
+    assert sum(e.get("usage_stage") == "auxiliary_result" for e in first) == summary.ainvoke.await_count
     assert any(option.tool_selection_reasoning == "auto" and option.max_output_tokens == 2048
                for option in summary_options)
     calls_after_first = summary.ainvoke.await_count
@@ -272,6 +301,7 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
     assert not [e for e in second if e["type"] == "error"]
     assert any(e.get("reused") for e in second if e["type"] == "history_compressed")
     assert summary.ainvoke.await_count == calls_after_first
+    assert len(image_materializations) == 1  # Covered image never calls the vision path again.
     assert any(m.content == "纠正：不要执行写入" for m in sent[-1])
     assert all("reasoning_content" not in m.additional_kwargs for m in sent[-1])
     continued = [*first_messages, {"role": "assistant", "content": "核对完成"},
@@ -290,6 +320,12 @@ def test_run_chat_checkpoint_reuse_and_bounded_evidence_replanning(tmp_path, mon
     events = asyncio.run(collect(edited))
     assert not any(e.get("reused") for e in events if e["type"] == "history_compressed")
     assert summary.ainvoke.await_count > calls_after_first
+    after_edit = summary.ainvoke.await_count
+    image_path.write_bytes(b"modified-image")
+    events = asyncio.run(collect(edited))
+    assert not any(e.get("reused") for e in events if e["type"] == "history_compressed")
+    assert summary.ainvoke.await_count > after_edit
+    assert len(image_materializations) == 3
 
 
 def test_parallel_summary_bounds_concurrency_preserves_order_and_uses_one_merge():
