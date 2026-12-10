@@ -13,7 +13,7 @@ import {
 } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
-import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
+import { isVoiceInteractionActive, selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import {
   applyEmotionEvent, decayEmotion, emotionIntensity, fromServerEmotion, neutralEmotion,
   type EmotionEvent, type EmotionState,
@@ -734,6 +734,7 @@ interface ScreenState {
   /** 语音会话阶段（REQ-159）：非 idle 时整屏让给聆听/思考/播报图形。 */
   voice: VoiceSessionState;
   speechTone: string | null;
+  userSpeaking: boolean;
   toolProgress: VoiceToolProgress | null;
   progressAt: number;
   english: boolean;
@@ -1018,7 +1019,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     const progress = started ? (performance.now() - started.startedAt) / MENU_SWIPE_MS : 1;
     // 语音形态一变就记起点：入场只跟「进入这个形态」有关，与情绪变化无关。
     const voiceMode = voiceScreenMode(base.voice);
-    if (voiceMode !== "idle") activityRef.current = performance.now();
+    if (isVoiceInteractionActive(voiceMode, base.userSpeaking)) activityRef.current = performance.now();
     if (voiceRef.current.mode !== voiceMode) voiceRef.current = { mode: voiceMode, since: elapsed };
     // 情绪按真实时钟衰减（REQ-EMO-1）：页面隐藏再回来会一次性散掉，不在帧率里累积。
     const emotionState = decayEmotion(emotionRef.current, performance.now());
@@ -1030,6 +1031,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
       emotion: emotionState,
       voice: voiceMode,
       speechTone: base.speechTone,
+      userSpeaking: base.userSpeaking,
     });
     paintScreen(surface, current, expression, emotionIntensity(emotionState), reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
@@ -1040,8 +1042,8 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
           : null,
         voiceAge: elapsed - voiceRef.current.since,
       }, videoRef.current);
-    // 语音进行中不算睡眠，灯带与屏幕共用这一判断。
-    sleepingRef.current = expression === "sleep" && !base.menuOpen && progress >= 1 && voiceMode === "idle";
+    // 被动开麦也可以休息，灯带与屏幕共用实际显示的睡眠状态。
+    sleepingRef.current = expression === "sleep" && !base.menuOpen && progress >= 1;
   }, -1); // 先绘制眼睛，再让同帧灯带读取实际显示的睡眠状态。
 
   return (
@@ -1321,7 +1323,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", voiceProgress = null, emotion = null, speechTone = null, variant = "full" }: {
+export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle", voiceProgress = null, emotion = null, speechTone = null, userSpeaking = false, voiceActivityAt = 0, variant = "full" }: {
   onExpand: () => void;
   onVoice: () => void;
   /** 屏上「对话」页：唤出桌面气泡（REQ-173）。与表情态轻点不是同一件事。 */
@@ -1333,6 +1335,10 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   emotion?: VoiceEmotionState | null;
   /** 当前音频段的语气，播放结束/中断即清空。 */
   speechTone?: string | null;
+  /** VAD 确认用户正在发言，而不是麦克风仅处于开启状态。 */
+  userSpeaking?: boolean;
+  /** 实际转写、回复或输入变化的标记；只用来触发唤醒，不混用墙钟与动画时钟。 */
+  voiceActivityAt?: number;
   /**
    * 画面范围（REQ-ROBOT-HEADER）：`full` 是挂件态全身，机身手脚齐全；
    * `head` 只留屏幕，给工作台标题栏那种几十像素高的位置用——缩到那么小以后
@@ -1352,7 +1358,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   // 真实状态变化会唤醒；相同状态的三秒轮询不会重置休息计时。
   useEffect(wake, [wake, mood.state, mood.emotion, mood.attention]);
   // 帧循环暂停时也记住语音开始/结束；结束后重新计算完整的清醒时长。
-  useEffect(wake, [wake, voiceState]);
+  useEffect(wake, [wake, voiceState, userSpeaking, voiceActivityAt]);
 
   /**
    * 内在情绪（REQ-EMO-1）：屏上的表情从这份状态来，不再是 60 秒相位轮播。
@@ -1409,7 +1415,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   /** 头部变体是否该按全速画：悬停或语音进行中。挂件态恒为 false（它本来就该是活的）。 */
   const [headAwake, setHeadAwake] = useState(false);
   /** 真值：head 之外一律按全速画，行为与改动前完全一致。 */
-  const headAwakeNow = head && (headAwake || voiceState !== "idle");
+  const headAwakeNow = head && (headAwake || isVoiceInteractionActive(voiceScreenMode(voiceState), userSpeaking));
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1446,7 +1452,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   const swipeAnimRef = useRef<ScreenTransition | null>(null);
   const screenRef = useRef<ScreenState>({
     menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, media: null, transition: null,
-    voice: voiceState, speechTone, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
+    voice: voiceState, speechTone, userSpeaking, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
   });
   screenRef.current = {
     menuOpen,
@@ -1456,7 +1462,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     pressed: pressedRef.current,
     media,
     transition: swipeAnimRef.current,
-    voice: voiceState, speechTone, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
+    voice: voiceState, speechTone, userSpeaking, toolProgress: voiceProgress, progressAt: progressRef.current.at, english: document.documentElement.lang.startsWith("en"),
   };
 
   /**

@@ -51,6 +51,21 @@ beforeEach(() => {
   loops.length = 0; dialogues.length = 0; listeners.clear(); realtime.mockClear(); });
 
 describe("window-owned voice session", () => {
+  it("distinguishes an open microphone from actual user speech and clears activity on stop", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    expect(result.current.userSpeaking).toBe(false);
+    act(() => loops[0].handlers.onSpeechStart());
+    expect(result.current.userSpeaking).toBe(true);
+    act(() => loops[0].handlers.onSpeechEnd());
+    expect(result.current.userSpeaking).toBe(false);
+    act(() => loops[0].handlers.onSpeechStart());
+    act(() => result.current.toggle());
+    expect(result.current.userSpeaking).toBe(false);
+    act(() => loops[0].handlers.onSpeechStart()); // Old capture callback cannot wake a stopped session.
+    expect(result.current.userSpeaking).toBe(false);
+  });
   it("用户一直不回话时最多主动两次，之后彻底安静（REQ-292）", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // 固定在白天：22:00 起是静默时段，那时候本来就不该主动开口。

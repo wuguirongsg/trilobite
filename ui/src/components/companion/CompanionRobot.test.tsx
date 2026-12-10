@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
 import type { RootState } from "@react-three/fiber";
 import { Clock } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,12 +24,19 @@ vi.mock("react/jsx-dev-runtime", async (importOriginal) => {
   };
 });
 const frames = vi.hoisted(() => [] as { callback: (state: RootState) => void; priority: number }[]);
-vi.mock("@react-three/fiber", () => ({
-  Canvas: ({ children }: { children: React.ReactNode }) => children,
-  useFrame: (callback: (state: RootState) => void, priority = 0) => frames.push({ callback, priority }),
-  useThree: () => ({}),
+vi.mock("@react-three/fiber", () => {
+  const environment = { gl: {}, scene: { environment: null } };
+  return {
+    Canvas: ({ children }: { children: React.ReactNode }) => children,
+    useFrame: (callback: (state: RootState) => void, priority = 0) => frames.push({ callback, priority }),
+    useThree: () => environment,
+  };
+});
+vi.mock("three", async (original) => ({ ...await original<typeof import("three")>(),
+  PMREMGenerator: class { fromScene() { return { texture: {}, dispose() {} }; } dispose() {} },
 }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock("./companionMessagesClient", () => ({ getCompanionDesire: vi.fn(async () => ({ enabled: false, status: "no_goal" })) }));
 vi.mock("./companionVoiceScreen", () => ({ paintVoiceStatus: vi.fn(), paintToolProgress: vi.fn(), paintGlassSheen: vi.fn(),
   VOICE_INSET: { cx: 304, cy: 58, width: 118, height: 72, scale: 0.4 } }));
 
@@ -43,7 +52,8 @@ describe("robot animation after render-clock reset", () => {
     frames.length = 0;
     vi.clearAllMocks();
     vi.spyOn(performance, "now").mockImplementation(() => milliseconds);
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     clearRect = vi.fn();
     fillText = vi.fn();
     const context = new Proxy({
@@ -76,7 +86,7 @@ describe("robot animation after render-clock reset", () => {
     clock.running = false;
     clock.autoStart = false;
     const state = { clock } as RootState;
-    for (const { callback } of [...frames].sort((a, b) => a.priority - b.priority)) callback(state);
+    for (const { callback } of frames.slice(-4).sort((a, b) => a.priority - b.priority)) callback(state);
   }
 
   it("repaints immediately after hours of runtime and repeated hide/show resets", () => {
@@ -123,6 +133,49 @@ describe("robot animation after render-clock reset", () => {
     frame(7200, 0.01);
     expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ voice: "speaking", idleSeconds: 0 }));
     expect(select.mock.results.every(result => result.value !== "sleep" && result.value !== "drowsy")).toBe(true);
+  });
+
+  it("rests under a stationary pointer or open microphone, wakes on actual speech, playback and input, then rests again", async () => {
+    const select = vi.spyOn(eyeExpressions, "selectEyeExpression");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let props: Partial<ComponentProps<typeof CompanionRobot>> = { voiceState: "idle" };
+    const render = async (patch: typeof props = {}) => {
+      props = { ...props, ...patch };
+      await act(async () => root.render(<CompanionRobot onExpand={() => {}} onVoice={() => {}} onShowBubble={() => {}} {...props} />));
+    };
+    const expression = () => select.mock.results[select.mock.results.length - 1]?.value;
+    try {
+      await render();
+      act(() => container.querySelector(".companion-robot")!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+      frame(2, 2);
+      expect(select.mock.calls[select.mock.calls.length - 1]?.[0].hovered).toBe(true);
+      frame(91, 91); expect(expression()).toBe("drowsy");
+      frame(181, 181); expect(expression()).toBe("sleep");
+
+      await render({ voiceState: "listening" });
+      frame(271, 271); expect(expression()).toBe("drowsy");
+      frame(361, 361); expect(expression()).toBe("sleep");
+      await render({ userSpeaking: true });
+      frame(600, 600); expect(expression()).toBe("attentive");
+      await render({ userSpeaking: false });
+      frame(690, 690); expect(expression()).toBe("drowsy");
+      frame(780, 780); expect(expression()).toBe("sleep");
+
+      await render({ voiceState: "thinking" });
+      frame(1000, 1000); expect(expression()).toBe("focused");
+      await render({ voiceState: "speaking" });
+      frame(1200, 1200); expect(expression()).toBe("curious");
+      await render({ voiceState: "idle" });
+      frame(1290, 1290); expect(expression()).toBe("drowsy");
+      frame(1380, 1380); expect(expression()).toBe("sleep");
+      act(() => container.querySelector(".companion-robot")!.dispatchEvent(new MouseEvent("pointermove", { bubbles: true })));
+      frame(1380.04, 1380.04); expect(["happy", "wink"]).toContain(expression());
+      frame(1600, 1600); expect(expression()).toBe("sleep");
+      await render({ voiceActivityAt: 123 }); // e.g. typing in the separate dialogue bubble
+      frame(1600.04, 1600.04); expect(expression()).toBe("happy");
+    } finally { act(() => root.unmount()); container.remove(); }
   });
 
   it("shows the current tool step on the actual screen instead of the thinking glyph", () => {

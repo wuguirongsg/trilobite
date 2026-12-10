@@ -25,8 +25,9 @@ describe("companion rest and wake", () => {
   it("重新交互重置休息时长后恢复清醒，悬停立即回应", () => {
     expect(eye(600)).toBe("sleep");
     expect(eye(0)).toBe("idle");
-    expect(eye(600, { hovered: true })).toBe("happy");
-    expect(eye(600, { hovered: true, elapsed: 6.2 })).toBe("wink");
+    expect(eye(600, { hovered: true })).toBe("sleep");
+    expect(eye(0, { hovered: true })).toBe("happy");
+    expect(eye(0, { hovered: true, elapsed: 6.2 })).toBe("wink");
   });
 
   it.each<RobotEmotion>(["burning", "loading", "jiong", "angry", "surprised", "confused"])(
@@ -46,7 +47,8 @@ describe("companion rest and wake", () => {
     expect(eye(0, { reducedMotion: true })).toBe("idle");
     expect(eye(100, { reducedMotion: true })).toBe("drowsy");
     expect(eye(200, { reducedMotion: true })).toBe("sleep");
-    expect(eye(200, { hovered: true, reducedMotion: true })).toBe("happy");
+    expect(eye(200, { hovered: true, reducedMotion: true })).toBe("sleep");
+    expect(eye(0, { hovered: true, reducedMotion: true })).toBe("happy");
   });
 });
 
@@ -79,10 +81,18 @@ describe("emotion driven expression", () => {
   it.each(["listening", "thinking", "speaking"] as const)("%s持续对话超过三分钟仍清醒，悬停不盖掉语音眼神", (voice) => {
     const expected = { listening: "attentive", thinking: "focused", speaking: "curious" }[voice];
     for (const idleSeconds of [90, 180, 600]) {
-      expect(eye(idleSeconds, { voice })).toBe(expected);
-      expect(eye(idleSeconds, { voice, hovered: true })).toBe(expected);
+      expect(eye(idleSeconds, { voice, userSpeaking: true })).toBe(expected);
+      expect(eye(idleSeconds, { voice, userSpeaking: true, hovered: true })).toBe(expected);
     }
     expect(eye(600, { voice: "idle" })).toBe("sleep");
+  });
+
+  it.each(["idle", "listening"] as const)("%s无人说话或静止悬停也会困倦、睡眠", (voice) => {
+    expect(eye(90, { voice, hovered: true })).toBe("drowsy");
+    expect(eye(180, { voice, hovered: true })).toBe("sleep");
+    expect(eye(180, { voice, reducedMotion: true })).toBe("sleep");
+    // 新的实际互动会先重置计时，再给出倾听/悬停回应。
+    expect(eye(0, { voice: "listening", userSpeaking: true })).toBe("attentive");
   });
 
   it("睡眠只由无交互时长决定：情绪再强也不会把睡着的机器人叫醒或反过来", () => {

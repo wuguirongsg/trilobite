@@ -373,6 +373,8 @@ export default function CompanionWindow() {
                   voiceProgress={voice.toolProgress}
                   emotion={voice.emotion}
                   speechTone={voice.speechTone}
+                  userSpeaking={voice.userSpeaking}
+                  voiceActivityAt={voice.lastActivityAt}
                 />
               </Suspense>
               {voiceNotice && (
@@ -414,6 +416,8 @@ export default function CompanionWindow() {
                 voiceProgress={voice.toolProgress}
                 emotion={voice.emotion}
                 speechTone={voice.speechTone}
+                userSpeaking={voice.userSpeaking}
+                voiceActivityAt={voice.lastActivityAt}
               />
             </Suspense>
             {voiceNotice && (
@@ -449,6 +453,8 @@ export default function CompanionWindow() {
                 voiceProgress={voice.toolProgress}
                 emotion={voice.emotion}
                 speechTone={voice.speechTone}
+                userSpeaking={voice.userSpeaking}
+                voiceActivityAt={voice.lastActivityAt}
               />
             </Suspense>
           </span>

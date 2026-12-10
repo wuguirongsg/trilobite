@@ -43,6 +43,8 @@ export interface CompanionVoiceSession {
    */
   emotion?: VoiceEmotionState | null;
   speechTone?: string | null;
+  /** 实际用户发言活动，单纯开麦等待时为 false。 */
+  userSpeaking?: boolean;
   /**
    * 会话内的对话轮次（REQ-173）：气泡按它渲染，也可用来判断「机器人是否已经回过话」。
    * 只保留最近若干条——气泡只显示当下这几轮，不是长期记录。
@@ -122,6 +124,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
   /** 后端情绪快照（REQ-EMO-2）：唯一真源，前端只做时间外推。 */
   const [emotion, setEmotion] = useState<VoiceEmotionState | null>(null);
   const [speechTone, setSpeechTone] = useState<string | null>(null);
+  const [userSpeaking, setUserSpeaking] = useState(false);
   /** 是否还有更早的一段可以接着聊（REQ-196）；决定空态要不要给那个入口。 */
   const [hasPrevious, setHasPrevious] = useState(false);
   /** 待点按的授权请求（REQ-204）：同时只会有一条，后到的覆盖前一条。 */
@@ -223,6 +226,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     interruptedRef.current = false;
     playingRef.current = false;
     speakingRef.current = false;
+    setUserSpeaking(false);
     // 会话结束清空上文：下一次是从零开始的一段对话，不能带着上次的语境判接话。
     recentTurns.current = [];
     assistantDraft.current = "";
@@ -300,6 +304,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onSpeechStart: () => {
             if (!valid()) return;
             speakingRef.current = true;
+            setUserSpeaking(true);
             // 只有「正在播报时被插话」才可能需要续说；安静状态下开口从来不算。
             interruptedRef.current = playingRef.current;
             current.dialogue?.setUserSpeaking(true);
@@ -311,6 +316,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onSpeechEnd: () => {
             if (!valid()) return;
             speakingRef.current = false;
+            setUserSpeaking(false);
             current.dialogue?.setUserSpeaking(false);
             setState((state) => reduceVoiceSession(state, { type: "user_speech_end" }));
           },
@@ -712,7 +718,7 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     };
   }, [stop]);
 
-  return { state, error, active: isVoiceSessionActive(state), toolProgress, emotion, speechTone, messages, lastActivityAt, toggle, start, sendText, touch,
+  return { state, error, active: isVoiceSessionActive(state), toolProgress, emotion, speechTone, userSpeaking, messages, lastActivityAt, toggle, start, sendText, touch,
     beginFilePicker, endFilePicker,
     hasPrevious, resumePrevious, pendingAuth, decideAuth };
 }
