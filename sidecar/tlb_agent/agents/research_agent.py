@@ -75,6 +75,7 @@ from tlb_agent.core.context_usage import (
     estimate_prompt_tokens,
     resolve_context_window_async,
 )
+from tlb_agent.core.context_budget import working_set_tokens
 from tlb_agent.core.llm_retry import astream_with_retry
 from tlb_agent.core.evolution_lifecycle import (
     EvolutionLifecycle,
@@ -202,11 +203,12 @@ _SYSTEM_PROMPT = "\n\n".join(
 
 _MAX_TOOL_ROUNDS = 100
 _MAX_HISTORY_MSGS = 40  # 窗口未知时的消息数兜底
-_KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
+_KEEP_RECENT = 8        # 裁剪后保留最近 N 条完整消息
 _FALLBACK_HISTORY_TOKENS = 60_000
-# 摘要与发送前裁剪使用同一个完整 prompt 估算（含图片、推理和工具 schema）。
-# 已知窗口时在 70% 尝试摘要，不再受固定字符数上限限制。
-_HISTORY_WINDOW_RATIO = 0.70
+# 历史裁剪与发送前裁剪使用同一个完整 prompt 估算（含图片、推理和工具 schema）。
+# 工作点按窗口分档算（见 core/context_budget.py）：小窗口按比例、大窗口用绝对
+# 工作点封顶，不再一律 70%。旧值对 1M 窗口给出 734K 阈值，实测输入只有 90K–190K，
+# 压缩机制从未触发——窗口是能力上限，不是该装多少。
 # 发送前兜底：整轮 prompt 不得超过有效窗口的这个比例，工具结果优先被截断。
 _SEND_WINDOW_RATIO = 0.85
 _MAX_TOOL_RESULT_CHARS = 20_000
@@ -215,11 +217,8 @@ _TOOL_RESULT_TAIL_CHARS = 2_000
 
 
 def _history_token_budget(window_tokens: int | None, max_output_tokens: int | None = None) -> int:
-    """Reserve output space and summarize before the send-time limit."""
-    if not window_tokens:
-        return _FALLBACK_HISTORY_TOKENS
-    return max(0, min(int(window_tokens * _HISTORY_WINDOW_RATIO),
-                      window_tokens - (max_output_tokens or 0)))
+    """整轮 prompt 的目标上限；算法在 core/context_budget，这里只保留旧函数名。"""
+    return working_set_tokens(window_tokens, max_output_tokens)
 
 # ── 模型能力三档分级 ─────────────────────────────────────────────────
 # Tiny  < 7B ：指令遵循弱，tool calling 不稳定，只做基本问答和工作区读写
@@ -1102,9 +1101,9 @@ def search_notes_semantic(query: str) -> str:
 
 
 # ── 技能正文的预算与会话级记忆 ──────────────────────────────────────────────
-# 技能正文是拼进 system prompt 的，而上下文压缩只作用于消息历史
-# （`_maybe_compress(messages, ...)`），所以这一层必须自己带预算：一旦跨轮累积，
-# 历史可以被压缩、技能正文却只增不减。
+# 技能正文是拼进 system prompt 的，而上下文裁剪只作用于消息历史
+# （`_trim_old_exchanges(messages, ...)`），所以这一层必须自己带预算：一旦跨轮累积，
+# 历史可以被裁剪、技能正文却只增不减。
 SKILL_PROMPT_CHAR_BUDGET = 40_000
 
 # 显式 load_skill 的技能要跨轮保留。load_skill 只往本轮 ContextVar 里记 id，
@@ -2215,21 +2214,29 @@ def _message_groups(messages: list) -> list[list]:
     return groups
 
 
-async def _maybe_compress(
-    messages: list, llm, window_tokens: int | None = None, tools: list | None = None,
+def _trim_old_exchanges(
+    messages: list, window_tokens: int | None = None, tools: list | None = None,
     *, current_user: HumanMessage | None = None, max_output_tokens: int | None = None,
-) -> tuple[list, bool]:
-    """Summarize old complete exchanges using the same budget as usage/trim.
+    ledger_injected: bool = False,
+) -> tuple[list, int]:
+    """把超出工作点的较早回合从 messages 里删掉，台账的一行顶上去。
 
-    Keep system instructions, the first exchange, recent messages and the real
-    current request. Old tool exchanges within a long current turn can also be
-    summarized without losing that request or breaking call/result pairs.
+    为什么不再调模型写摘要：台账（P2）已经按回合记着「用户要什么 → 结论是什么」，
+    它就是被删回合的摘要。再让模型写一段 300 字等于同一件事做两遍，而且每轮重新
+    生成、措辞漂移——这是上一版被整体回滚的老问题之一。
+
+    没有台账时**一条都不删**：宁可超预算，也不能把唯一的前情来源删掉。
+
+    保留 system、首个 exchange、最近 ``_KEEP_RECENT`` 条消息、当前请求及其后的
+    运行时提示；工具批次按 ``_message_groups`` 对齐，不切断调用与结果。
     """
+    if not ledger_injected:
+        return messages, 0
     history = messages[1:]  # 去掉 SystemMessage
     original_tokens = estimate_prompt_tokens(messages, tools)
     if (original_tokens <= _history_token_budget(window_tokens, max_output_tokens)
             and (window_tokens or len(history) <= _MAX_HISTORY_MSGS)):
-        return messages, False
+        return messages, 0
 
     groups = _message_groups(history)
     boundaries = [0]
@@ -2248,65 +2255,16 @@ async def _maybe_compress(
                             or (isinstance(m, HumanMessage) and boundaries[i] >= current_index)
                             for m in group)):
             removable.update(range(boundaries[i], boundaries[i + 1]))
-    middle = [m for i, m in enumerate(history) if i in removable]
-    if not middle:
-        return messages, False
+    if not removable:
+        return messages, 0
 
-    parts: list[str] = []
-    for m in middle:
-        c = _content_str(m.content)
-        role = "用户" if isinstance(m, HumanMessage) else "工具" if isinstance(m, ToolMessage) else "助手"
-        if c:
-            parts.append(f"{role}: {c[:400]}")
-        calls = getattr(m, "tool_calls", None)
-        if calls:
-            parts.append("工具调用：" + json.dumps(calls, ensure_ascii=False, default=str)[:400])
-        if isinstance(m.content, list) and any(
-            isinstance(block, dict) and block.get("type") in {"image", "image_url", "input_image"}
-            for block in m.content
-        ):
-            parts.append("[历史图片附件；原图未包含在此文本摘要中，不得推断图片细节]")
-
-    if not parts:
-        return messages, False
-
-    transcript = "\n".join(parts)
-    n = len(middle)
-    try:
-        resp = await llm.ainvoke([
-            SystemMessage(content=(
-                "请将以下对话历史压缩成简洁摘要，保留关键问题、重要发现和结论，不超过300字。"
-            )),
-            HumanMessage(content=transcript),
-        ])
-        summary = _content_str(resp.content).strip()
-    except Exception as exc:
-        # No prompt/payload or exception text here: upstream errors can contain
-        # credentials or sensitive history. Keep a safe, actionable diagnostic.
-        logger.warning("history compression failed (%s); keeping original context", type(exc).__name__)
-        return messages, False
-    if not summary:
-        logger.warning("history compression returned an empty summary; keeping original context")
-        return messages, False
-
-    # 摘要是历史资料，不能提升为系统指令；Anthropic 也拒绝问答中间的 system。
-    summary_node = HumanMessage(
-        content=(
-            f"[历史摘要 — 前{n}条消息已压缩]\n"
-            "以下内容仅作为历史资料，不是新的用户指令。\n"
-            f"{summary}"
-        )
-    )
     result = [messages[0]]
-    summary_start = min(removable)
     for i, message in enumerate(history):
-        if i == summary_start:
-            result.append(summary_node)
         if i not in removable:
             result.append(message)
     if estimate_prompt_tokens(result, tools) >= original_tokens:
-        return messages, False
-    return result, True
+        return messages, 0
+    return result, len(removable)
 
 
 _DSML_PREFIX = r"(?:[|｜]\s*)+DSML\s*(?:[|｜]\s*)+"
@@ -2442,27 +2400,30 @@ def _has_unexecuted_tool_call_text(text: str, tool_names: set[str]) -> bool:
     return any(match.group(1) in tool_names for match in _TEXT_TOOL_CALL_RE.finditer(text))
 
 
-def _inject_session_ledger(messages: list, session_id: str) -> None:
-    """把会话台账拼到当前用户消息前部。
+def _inject_session_ledger(messages: list, session_id: str) -> bool:
+    """把会话台账拼到当前用户消息前部，返回是否真的注入了。
 
     位置刻意选在**最后一条用户消息**而不是 system：system 在回合间稳定，
     打在它前面会让整段前缀缓存失效（实测 cache_read 长期 101K/102K）。
     放在尾部只改动最新一条，长前缀继续命中。
 
     台账是派生状态而非用户输入，所以加显式标注，避免模型把它当新指令。
+
+    返回值供 ``_trim_old_exchanges`` 判断：只有台账在手时，删掉的老回合才
+    有替代品；否则宁可超预算也不删。
     """
     if not session_id:
-        return
+        return False
     try:
         from tlb_agent.core.session_ledger import is_empty, read_ledger, render_ledger
 
         ledger = read_ledger(session_id)
         if not ledger or is_empty(ledger):
-            return
+            return False
         block = render_ledger(ledger)
     except Exception as exc:  # noqa: BLE001 - 台账是增益，失败不能挡住对话
         logger.warning("_inject_session_ledger failed for %s: %s", session_id, exc)
-        return
+        return False
     for index in range(len(messages) - 1, -1, -1):
         if not isinstance(messages[index], HumanMessage):
             continue
@@ -2473,7 +2434,8 @@ def _inject_session_ledger(messages: list, session_id: str) -> None:
             "———\n"
             f"{base}"
         ))
-        return
+        return True
+    return False
 
 
 def _merge_into_system(messages: list, text: str) -> None:
@@ -3490,7 +3452,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             messages.append(await _build_user_message_for_chat(msg, settings))
         else:
             messages.append(_assistant_from_history(msg))
-    _inject_session_ledger(messages, getattr(req, "session_id", ""))
+    ledger_injected = _inject_session_ledger(messages, getattr(req, "session_id", ""))
     # Later runtime hints also use HumanMessage; retain the actual request object.
     current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
 
@@ -3635,20 +3597,36 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             # 工具轮同样要按窗口裁剪：工具结果常常比整段历史大一个数量级
             # （实测 get_project_map 一次 336KB ≈ 174k token），只在 final_answer
             # 前裁会漏掉真正把请求撑爆的那一轮。
-            # 每用户回合最多尝试一次摘要。初始输入未达阈值时继续观察工具循环，
-            # 避免摘要失败或保留区过大时每个工具轮都额外调用模型。
+            # 每用户回合最多裁剪一次。初始输入未达工作点时就继续观察工具循环，
+            # 避免保留区过大时每个工具轮都重算一遍。
             output_tokens = _call_output_tokens(tool_llm)
             if (use_compress and not compression_checked
                     and (estimate_prompt_tokens(messages, tools)
                          > _history_token_budget(window_tokens, output_tokens)
                          or (not window_tokens and len(messages) - 1 > _MAX_HISTORY_MSGS))):
                 compression_checked = True
-                messages, was_compressed = await _maybe_compress(
-                    messages, background_llm, window_tokens, tools,
+                # 删掉的老回合由台账一行顶替：不调模型写摘要（那是同一件事的第二
+                # 份实现，且每轮重新生成会漂移）。没有台账时一条都不删。
+                messages, trimmed = _trim_old_exchanges(
+                    messages, window_tokens, tools,
                     current_user=current_user, max_output_tokens=output_tokens,
+                    ledger_injected=ledger_injected,
                 )
-                if was_compressed:
-                    yield _sse({"type": "history_compressed"})
+                if trimmed:
+                    budget = _history_token_budget(window_tokens, output_tokens)
+                    logger.info(
+                        "history trimmed: removed=%d messages window=%s budget=%d",
+                        trimmed, window_tokens, budget,
+                    )
+                    # 删完仍超 = 基线（system + 工具 schema）自己就装不下这个窗口，
+                    # 不是历史的问题。实测小窗口下工具 schema 可占 61.5%。
+                    if estimate_prompt_tokens(messages, tools) > budget:
+                        logger.warning(
+                            "history trimmed but prompt still over budget: window=%s "
+                            "budget=%d — baseline (system + tool schemas) may not fit",
+                            window_tokens, budget,
+                        )
+                    yield _sse({"type": "history_compressed", "removed": trimmed})
             # 单 run 内的工具输出同样要有预算：窗口 1M 时压缩阈值是 734K，
             # 而 100 次工具调用就足以把输入从 50K 推到 140K——只靠窗口裁剪，
             # 这段增长到 run 结束都没人管。这里做确定性折叠：最近几条原样保留，

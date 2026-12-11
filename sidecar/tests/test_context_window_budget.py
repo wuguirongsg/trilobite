@@ -72,12 +72,19 @@ def test_non_local_provider_does_not_use_props(monkeypatch):
     assert window > 8192
 
 
-def test_history_budget_scales_with_window():
-    assert ra._history_token_budget(8_192) == int(8_192 * .70)
-    assert ra._history_token_budget(8_192) < ra._history_token_budget(32_768)
-    assert ra._history_token_budget(1_048_576) == int(1_048_576 * .70)
+def test_history_budget_is_a_window_function_not_a_fixed_ratio():
+    """工作点必须随窗口变：固定 70% 对 1M 窗口给出 734K，实测从未触发过。"""
+    small = ra._history_token_budget(8_192)
+    mid = ra._history_token_budget(131_072)
+    huge = ra._history_token_budget(1_048_576)
+
+    assert small < mid <= huge
+    # 大窗口用绝对工作点封顶：8M 窗口不会换来 8 倍的上下文
+    assert huge == ra._history_token_budget(8_388_608)
+    assert huge < int(1_048_576 * .70)
     assert ra._history_token_budget(None) == ra._FALLBACK_HISTORY_TOKENS
-    assert ra._history_token_budget(8_192, 4_096) == 4_096
+    # 输出预留先扣掉，再按档位分配
+    assert ra._history_token_budget(8_192, 4_096) == 2_048
 
 
 def test_large_screenshots_do_not_evict_text_history_due_to_base64_length():
@@ -439,11 +446,9 @@ def test_real_chat_stream_fits_before_model_invocation(tmp_path, monkeypatch, ov
         assert events[-1]["type"] == "done"
 
 
-@pytest.mark.parametrize("summary_fails", [False, True])
-def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkeypatch, summary_fails):
+def test_real_chat_trims_old_turns_backed_by_ledger(tmp_path, monkeypatch):
     import asyncio
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
     from langchain_core.messages import AIMessageChunk
     from langchain_core.tools import StructuredTool
     from tlb_agent.core.models import ChatRequest
@@ -459,6 +464,13 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
     monkeypatch.setattr(ra, "_get_model_tier", lambda: "full")
     monkeypatch.setattr(ra, "_memory_prompt_blocks", lambda *args: "")
     monkeypatch.setattr(ra, "_compose_system_prompt", lambda *args: "rules")
+    # 台账在手才允许裁剪：它是被删回合的替代品。
+    monkeypatch.setattr(
+        "tlb_agent.core.session_ledger.read_ledger",
+        lambda session_id: {"task": "旧任务", "turns": [
+            {"n": 1, "user": "旧问题", "final": "旧结论"},
+        ], "total_turns": 1},
+    )
 
     def workspace(req):
         req._run_scope_resolved = SimpleNamespace(binding=None)
@@ -473,11 +485,6 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
     tool = StructuredTool.from_function(coroutine=read_evidence, name="read_evidence", description="test")
     monkeypatch.setattr(ra, "_build_tools", lambda *args, **kwargs: [tool])
     monkeypatch.setattr(ra, "_tool_needs_auth", lambda *args: False)
-    summary = AsyncMock()
-    if summary_fails:
-        summary.ainvoke.side_effect = RuntimeError("summary unavailable")
-    else:
-        summary.ainvoke.return_value = AIMessage(content="之前的发现已核对。")
     sent = []
 
     class Model:
@@ -489,7 +496,8 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
         async def astream(self, messages):
             sent.append(copy.deepcopy(messages))
             assert estimate_prompt_tokens(messages, [tool]) <= int(32_768 * ra._SEND_WINDOW_RATIO)
-            assert any(m.content == "当前问题" for m in messages)
+            # 台账注入在前面，所以按包含判断而不是相等。
+            assert any("当前问题" in str(m.content) for m in messages)
             # Validate complete tool exchanges in every actual model request.
             ra._message_groups(messages)
             if len(sent) <= 3:
@@ -499,10 +507,9 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
             else:
                 yield AIMessageChunk(content="核对结果见证据。")
 
-    monkeypatch.setattr(ra, "get_llm", lambda *args, **kwargs:
-                        summary if kwargs.get("purpose") == "background" else Model())
+    monkeypatch.setattr(ra, "get_llm", lambda *args, **kwargs: Model())
     old_history = [
-        {"role": "user" if i % 2 == 0 else "assistant", "content": "旧" * 1_000}
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"旧{i}" * 500}
         for i in range(14)
     ]
 
@@ -513,12 +520,15 @@ def test_real_chat_summarizes_after_tool_growth_before_trimming(tmp_path, monkey
         return [json.loads(chunk.removeprefix("data: ").strip()) async for chunk in ra.run_chat(req)]
 
     events = asyncio.run(collect())
+
     assert not [e for e in events if e["type"] == "error"]
     assert len(sent) == 4
-    assert estimate_prompt_tokens(sent[0], [tool]) < int(32_768 * .70)
-    assert not any("[历史摘要" in str(m.content) for m in sent[0])
-    summary.ainvoke.assert_awaited_once()  # Failure never causes a retry every tool round.
-    compressed = [e for e in events if e["type"] == "history_compressed"]
-    assert len(compressed) == (0 if summary_fails else 1)
-    assert any("[历史摘要" in str(m.content) for m in sent[1]) is not summary_fails
+    trimmed = [e for e in events if e["type"] == "history_compressed"]
+    assert len(trimmed) == 1 and trimmed[0]["removed"] > 0
+    # 台账顶替被删回合：注入块在，而模型摘要不再出现。
+    assert any("【会话状态" in str(m.content) for m in sent[0])
+    assert not any("[历史摘要" in str(m.content) for m in sent[1])
+    # 中段旧回合消失了（首个 exchange 仍作背景保留），当前请求仍在。
+    assert not any("旧6" in str(m.content) for m in sent[1])
+    assert any("当前问题" in str(m.content) for m in sent[1])
     assert events[-1]["type"] == "done"
