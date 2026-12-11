@@ -138,6 +138,42 @@ def _clean_bullet(text: str) -> str:
     return _BULLET.sub("", text.strip()).strip()
 
 
+# 渲染层统一给每条规则加 ``- ``，所以「以 - 开头」本身就是叠加痕迹；
+# 编号（``1.``）是用户自己写的结构，不能跟着剥。
+_LIST_PREFIX = re.compile(r"^[-*•·]\s+")
+
+
+def _normalize_rules(rules) -> list[str]:
+    """清掉约束区的叠加前缀并去重。
+
+    旧版注入前缀没被剥离时，台账会把自己渲染出的「- 1. …」当成用户新说的话
+    再收一遍，约束区于是叠成「- 1.」「- - 1.」「- - - 1.」——同一句话多层。
+    这种脏数据落盘后不会自愈：新抽取的规则为空时 write_ledger 会继承旧规则。
+    所以读取与写入两侧都归一化，让它收敛回一条。
+    """
+    out: list[str] = []
+    for raw in rules or []:
+        text = str(raw or "").strip()
+        # 逐层剥：污染是每轮叠一层的，一次替换去不干净。
+        while True:
+            stripped = _LIST_PREFIX.sub("", text).strip()
+            if stripped == text:
+                break
+            text = stripped
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _is_self_reference(user: object) -> bool:
+    """这个回合的「用户原话」其实是台账自己被记回去的。
+
+    注入前缀未被剥离时（旧版本）会产生这种回合：user 整段是「【会话状态｜…」。
+    它会长期留在落盘台账里，每轮注入都重现一次，所以读取与合并时都丢弃。
+    """
+    return str(user or "").lstrip().startswith("【会话状态")
+
+
 def _clip(text: str, limit: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -575,7 +611,17 @@ def read_ledger(session_id: str) -> dict | None:
         if not path.exists():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        return _migrate_legacy(data) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        data = _migrate_legacy(data)
+        # 旧版留下的脏数据就地收敛：叠加的规则前缀去重、自指回合丢弃。
+        data["rules"] = _normalize_rules(data.get("rules"))
+        data["turns"] = [
+            turn
+            for turn in (data.get("turns") or [])
+            if isinstance(turn, dict) and not _is_self_reference(turn.get("user"))
+        ]
+        return data
     except Exception:
         return None
 
@@ -587,7 +633,9 @@ def _merge_turns(old: dict | None, new: list[dict]) -> list[dict]:
     fresh = {turn.get("user") for turn in new}
     carried = [
         turn for turn in (old.get("turns") or [])
-        if isinstance(turn, dict) and turn.get("user") not in fresh
+        if isinstance(turn, dict)
+        and turn.get("user") not in fresh
+        and not _is_self_reference(turn.get("user"))
     ]
     merged = carried + new
     merged = merged[-MAX_TURNS:]
@@ -618,6 +666,13 @@ def write_ledger(session_id: str, messages: list) -> dict | None:
             int(old.get("total_turns") or 0),
             len(ledger["turns"]),
         )
+    # 落盘前再收敛一次：本轮抽取也可能带出不干净的前缀（旧注入残留）。
+    ledger["rules"] = _normalize_rules(ledger.get("rules"))
+    ledger["turns"] = [
+        turn
+        for turn in (ledger.get("turns") or [])
+        if isinstance(turn, dict) and not _is_self_reference(turn.get("user"))
+    ]
     path = ledger_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")

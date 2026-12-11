@@ -379,3 +379,67 @@ def test_did_skips_evidence_without_content():
         'shell_exec(command="grep TODO"): exit=0 · 4148',
         'shell_exec(command="pytest -q"): exit=0 · 25 passed in 0.52s',
     ]
+
+
+
+def test_normalize_rules_collapses_stacked_prefixes():
+    """污染是逐轮叠一层的：四条只差前缀的规则必须收敛成一条，编号要留住。"""
+    dirty = [
+        "1. 关于 P2：优先优化这个",
+        "- 1. 关于 P2：优先优化这个",
+        "- - 1. 关于 P2：优先优化这个",
+        "- - - 1. 关于 P2：优先优化这个",
+    ]
+    assert session_ledger._normalize_rules(dirty) == ["1. 关于 P2：优先优化这个"]
+
+
+def test_normalize_rules_keeps_distinct_items():
+    dirty = ["- 先别提交", "2. 关于 P3 晚点再定"]
+    assert session_ledger._normalize_rules(dirty) == ["先别提交", "2. 关于 P3 晚点再定"]
+
+
+def test_self_reference_turn_is_dropped_on_read(tmp_path, monkeypatch):
+    """落盘的旧台账里有自指回合时，读取阶段就丢弃，不再注入。"""
+    monkeypatch.setattr(session_ledger, "data_root", lambda: tmp_path)
+    path = session_ledger.ledger_path("s1")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "task": "优化上下文",
+                "rules": ["- 1. 规则甲", "1. 规则甲"],
+                "turns": [
+                    {"n": 1, "user": "行，你改一下吧", "did": [], "final": "改完了"},
+                    {
+                        "n": 2,
+                        "user": "【会话状态｜系统自动维护】\n【会话状态】\n任务：…",
+                        "did": [],
+                        "final": "",
+                    },
+                ],
+                "total_turns": 2,
+                "open": [],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    ledger = session_ledger.read_ledger("s1")
+    assert ledger["rules"] == ["1. 规则甲"]
+    assert [turn["user"] for turn in ledger["turns"]] == ["行，你改一下吧"]
+    # 渲染头本身就是【会话状态】，所以判断的是「没有自指回合」，不是「没有这个词」。
+    assert "用户：【会话状态" not in session_ledger.render_ledger(ledger)
+
+
+def test_merge_turns_drops_carried_self_reference():
+    """历史里已有的自指回合不能靠合并带回来。"""
+    old = {
+        "turns": [
+            {"n": 1, "user": "【会话状态｜系统自动维护", "did": [], "final": ""},
+            {"n": 2, "user": "先做 P0", "did": [], "final": "开工"},
+        ]
+    }
+    merged = session_ledger._merge_turns(
+        old, [{"user": "行，你改一下吧", "did": [], "final": ""}]
+    )
+    assert [turn["user"] for turn in merged] == ["先做 P0", "行，你改一下吧"]
