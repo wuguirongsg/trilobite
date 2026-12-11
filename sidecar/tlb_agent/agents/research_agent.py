@@ -44,6 +44,7 @@ from langchain_core.tools import tool
 from tlb_agent.core.async_io import run_sync_write
 from tlb_agent.core import approval as approval_policy
 from tlb_agent.core.tool_evidence import build_tool_evidence, summarize_tool_args
+from tlb_agent.core.run_tool_budget import condense_tool_outputs as _condense_tool_outputs
 from tlb_agent.core.project_intent import (
     PROJECT_ACCESS_VERBS as _PROJECT_ACCESS_VERBS,
     PROJECT_FILE_REFERENCE_RE as _PROJECT_FILE_REFERENCE_RE,
@@ -3613,6 +3614,18 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 )
                 if was_compressed:
                     yield _sse({"type": "history_compressed"})
+            # 单 run 内的工具输出同样要有预算：窗口 1M 时压缩阈值是 734K，
+            # 而 100 次工具调用就足以把输入从 50K 推到 140K——只靠窗口裁剪，
+            # 这段增长到 run 结束都没人管。这里做确定性折叠：最近几条原样保留，
+            # 更早的长输出换成一行证据，原始输出仍在账本与会话存储里。
+            if use_compress:
+                messages, _condensed = _condense_tool_outputs(messages)
+                if _condensed.changed:
+                    logger.info(
+                        "run tool outputs condensed: replaced=%d saved_chars=%d remaining_chars=%d",
+                        _condensed.replaced, _condensed.saved_chars,
+                        _condensed.remaining_chars,
+                    )
             messages, _trimmed = _fit_call_messages(messages, tools, tool_llm)
             if _trimmed:
                 yield _sse({
