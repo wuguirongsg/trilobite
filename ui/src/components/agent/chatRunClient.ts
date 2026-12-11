@@ -402,10 +402,11 @@ async function applyRunEvent(
     const toolOk = evt.ok !== false;
     const toolDisplay = evt.display as ToolDisplay | undefined;
     const toolCallId = typeof evt.call_id === "string" ? evt.call_id : undefined;
+    const toolEvidence = typeof evt.evidence === "string" ? evt.evidence : undefined;
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(
         last,
-        applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay, toolCallId),
+        applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay, toolCallId, toolEvidence),
       ),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {

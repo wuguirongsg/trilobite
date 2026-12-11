@@ -247,6 +247,7 @@ export function applyToolEnd(
   ok = true,
   display?: ToolDisplay,
   callId?: string,
+  evidence?: string,
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
   // 优先按 callId 精确配对：同一轮并发多个同名工具时，按「名字 + 后进先出」会把
@@ -277,7 +278,13 @@ export function applyToolEnd(
     if (block.type === "tool") {
       next[index] = {
         type: "tool",
-        tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}) },
+        tool: {
+          ...block.tool,
+          output,
+          status: ok ? "done" : "error",
+          ...(display ? { display } : {}),
+          ...(evidence ? { evidence } : {}),
+        },
       };
     }
   }

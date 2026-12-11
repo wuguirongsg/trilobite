@@ -93,6 +93,12 @@ export interface ToolCall {
   // 旧数据中残留的 source 在解析时被忽略、不参与渲染；此处有意不再保留该字段。
   input: Record<string, unknown>;
   output?: string;
+  /**
+   * 后端 `tool_end` 给的一行可核对结论（退出码/行数/命中数/写入结果）。
+   * 历史装配丢弃原始输出后，sidecar 靠它告诉模型「这一步做成了什么」；
+   * 旧会话没有该字段，回放时回落为「输出已省略」。
+   */
+  evidence?: string;
   status: "running" | "done" | "error";
   display?: ToolDisplay;
   /**

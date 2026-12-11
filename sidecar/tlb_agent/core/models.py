@@ -44,6 +44,9 @@ class ChatToolTrace(BaseModel):
     input: dict = Field(default_factory=dict)
     output: str = ""
     status: str = ""
+    # 一行可核对结论（退出码/行数/命中数/写入结果）。历史装配丢弃原始输出后，
+    # 靠它让模型知道「这步到底做成了没有」；旧会话没有该字段时为空。
+    evidence: str = ""
     # 历史消息可能仍带已退役的 source 字段；pydantic 默认忽略未知字段，
     # 因此旧会话可正常反序列化。
 

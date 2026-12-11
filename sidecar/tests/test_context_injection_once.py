@@ -106,6 +106,38 @@ def test_render_tool_trace_empty() -> None:
     assert _render_tool_trace([]) == ""
 
 
+def test_render_tool_trace_uses_evidence_when_output_is_dropped() -> None:
+    traces = [
+        ChatToolTrace(
+            name="shell_exec",
+            input={"command": "git status --short"},
+            output="",
+            status="done",
+            evidence="exit=0 · M sidecar/a.py",
+        ),
+    ]
+    rendered = _render_tool_trace(traces)
+    assert 'shell_exec(command="git status --short") → exit=0 · M sidecar/a.py' in rendered
+    assert "输出已省略" not in rendered
+
+
+def test_render_tool_trace_keeps_bulk_args_out_of_history() -> None:
+    traces = [
+        ChatToolTrace(
+            name="write_file",
+            input={"path": "note.md", "content": "正文" * 4000},
+            output="",
+            status="done",
+            evidence="已更新：note.md",
+        ),
+    ]
+    rendered = _render_tool_trace(traces)
+    assert "path=note.md" in rendered
+    assert "content=<8000字符>" in rendered
+    assert "正文正文" not in rendered
+    assert "已更新：note.md" in rendered
+
+
 
 def test_project_context_workspace_prefers_bound_project_workspace() -> None:
     """REQ-59 回归：项目规则/仓库状态取对话绑定项目工作区，而非进程级 vault。

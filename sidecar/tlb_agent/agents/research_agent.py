@@ -43,6 +43,7 @@ from langchain_core.tools import tool
 
 from tlb_agent.core.async_io import run_sync_write
 from tlb_agent.core import approval as approval_policy
+from tlb_agent.core.tool_evidence import build_tool_evidence, summarize_tool_args
 from tlb_agent.core.project_intent import (
     PROJECT_ACCESS_VERBS as _PROJECT_ACCESS_VERBS,
     PROJECT_FILE_REFERENCE_RE as _PROJECT_FILE_REFERENCE_RE,
@@ -1995,6 +1996,33 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(_mcp_display_fields(event), ensure_ascii=False)}\n\n"
 
 
+def _tool_end_event(
+    name: str,
+    call_id: Any,
+    output: Any,
+    ok: bool = True,
+    evidence: str | None = None,
+    **extra: Any,
+) -> dict:
+    """工具结束事件：除原始输出外附一行证据。
+
+    前端会把 ``evidence`` 随消息持久化，历史装配丢弃原始输出后仍能告诉模型
+    「这一步做成了什么」。``evidence=None`` 表示按工具语义自动生成；显式传入
+    用于「等待用户决定」这类既非成功也非失败的中间态。
+    """
+    text = str(output or "")
+    event = {
+        "type": "tool_end",
+        "name": name,
+        "call_id": call_id,
+        "output": text,
+        "ok": ok,
+        "evidence": build_tool_evidence(name, text, ok) if evidence is None else evidence,
+    }
+    event.update(extra)
+    return event
+
+
 def _chat_history_for_model(messages: list[ChatMessage]) -> list[ChatMessage]:
     """Drop UI-only leading assistant turns (welcome) before the first user message."""
     for index, message in enumerate(messages):
@@ -2008,22 +2036,27 @@ def _render_tool_trace(traces: list) -> str:
 
     Kept as plain text inside the assistant history message so the provider
     never sees an orphaned tool call (which would break OpenAI-style pairing).
+
+    近期回合带原始输出；更早的回合只带一行证据（动作 + 关键参数 → 结论）。
+    参数走 ``summarize_tool_args``：正文/代码这类体积参数只报大小，不把
+    ``write_file`` 的整篇内容带进下一轮上下文。
     """
     if not traces:
         return ""
     lines = ["【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】"]
     for trace in traces:
         name = getattr(trace, "name", "") or "tool"
-        args = getattr(trace, "input", None) or {}
-        try:
-            args_text = json.dumps(args, ensure_ascii=False)
-        except (TypeError, ValueError):
-            args_text = "{}"
+        args_text = summarize_tool_args(getattr(trace, "input", None) or {})
+        call = f"{name}({args_text})" if args_text else name
         output = str(getattr(trace, "output", "") or "").strip()
         if output:
-            lines.append(f"- {name}({args_text}) →\n{output}")
+            lines.append(f"- {call} →\n{output}")
+            continue
+        evidence = str(getattr(trace, "evidence", "") or "").strip()
+        if evidence:
+            lines.append(f"- {call} → {evidence}")
         else:
-            lines.append(f"- {name}({args_text}) →（输出已省略）")
+            lines.append(f"- {call} →（输出已省略；需要细节请重新调用该工具）")
     return "\n".join(lines)
 
 
@@ -3855,8 +3888,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     output = "本批未执行：项目切换、任务派发/控制、goal_plan、goal_finish 必须单独调用；提交状态变更后重新核对，避免在旧状态上继续执行。"
                     yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
                                 "input": tc.get("args") or {}})
-                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                                "output": output, "ok": False})
+                    yield _sse(_tool_end_event(tc["name"], tc["id"], output, ok=False))
                     messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
                 continue
             def _needs_auth(tc: dict) -> bool:
@@ -3878,8 +3910,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     skipped = "本批未执行：request_confirmation 必须单独调用，需等用户确认后再发起。"
                     yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"],
                                 "input": tc.get("args") or {}})
-                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                                "output": skipped, "ok": False})
+                    yield _sse(_tool_end_event(tc["name"], tc["id"], skipped, ok=False))
                     messages.append(ToolMessage(content=skipped, tool_call_id=tc["id"]))
                 payload = confirmation_call.get("args") or {}
                 reason = str(payload.get("reason") or "需要用户确认")
@@ -3901,8 +3932,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 fn = tool_map.get(confirmation_call["name"])
                 output = (str(await fn.ainvoke(payload)) if fn is not None
                           else "已登记待确认事项。")
-                yield _sse({"type": "tool_end", "name": confirmation_call["name"],
-                            "call_id": confirmation_call["id"], "output": output, "ok": True})
+                yield _sse(_tool_end_event(confirmation_call["name"], confirmation_call["id"], output))
                 messages.append(ToolMessage(content=output, tool_call_id=confirmation_call["id"]))
                 continue
 
@@ -3990,10 +4020,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             "args": tc.get("args") or {},
                             "output": output,
                         })
-                        end_event = {
-                            "type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                            "output": output, "ok": ok,
-                        }
+                        end_event = _tool_end_event(tc["name"], tc["id"], output, ok=ok)
                         if display:
                             end_event["display"] = display
                         yield _sse(end_event)
@@ -4054,7 +4081,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     if blocked_by_prior_failure(tc["name"]):
                         output = '{"ok":false,"skipped":true,"reason":"前序相关操作未确认完成，本批后续相关操作未执行；先响应用户或核对状态。"}'
                         yield _sse({"type": "tool_start", "name": tc["name"], "call_id": tc["id"], "input": tc["args"]})
-                        yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"], "output": output, "ok": False})
+                        yield _sse(_tool_end_event(tc["name"], tc["id"], output, ok=False))
                         messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))
                         continue
                     fn = tool_map.get(tc["name"])
@@ -4170,8 +4197,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         from tlb_agent.mcp import adapter as mcp_adapter
                         failed_entry = mcp_adapter.lookup_tool(tc["name"])
                         failed_mcp_servers.add(failed_entry[0] if failed_entry else tc["name"])
-                    yield _sse({"type": "tool_end", "name": tc["name"], "call_id": tc["id"],
-                                "output": str(output), "ok": ok})
+                    yield _sse(_tool_end_event(tc["name"], tc["id"], str(output), ok=ok))
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
@@ -4285,9 +4311,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     except Exception as e:
         from tlb_agent.core.companion_goal_policy import GoalActionPending
         if isinstance(e, GoalActionPending):
-            yield _sse({"type": "tool_end", "name": e.decision["action"]["tool"], "ok": False,
-                        "call_id": e.decision.get("call_id"),
-                        "output": "等待用户决定，工具尚未执行。", "pending_decision": e.decision["decision_id"]})
+            yield _sse(_tool_end_event(
+                e.decision["action"]["tool"], e.decision.get("call_id"),
+                "等待用户决定，工具尚未执行。", ok=False,
+                # 不是失败：工具根本没执行，别让历史把它读成「试过但失败了」。
+                evidence="等待用户决定，尚未执行",
+                pending_decision=e.decision["decision_id"],
+            ))
             raise
         try:
             trace.finalize(f"error: {e}")

@@ -84,6 +84,9 @@ export function toSidecarChatHistory(messages: Message[]) {
                 index >= recentCutoff
                   ? (call.output ?? "").slice(0, TOOL_TRACE_MAX_OUTPUT)
                   : "",
+              // 旧回合不再只有空输出：带上后端给的一行结论，sidecar 渲染成
+              // 「动作 → 结论」，模型不会把「调过」误读成「没结果」。
+              evidence: call.evidence ?? "",
               status: call.status,
             }))
         : [];

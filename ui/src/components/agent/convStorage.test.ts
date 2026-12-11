@@ -248,7 +248,7 @@ describe("toSidecarChatHistory", () => {
     const history = toSidecarChatHistory(messages);
     expect(history[1]).not.toHaveProperty("blocks");
     expect(history[1].tool_trace).toEqual([
-      { name: "create_plan", input: {}, output: "{}", status: "done" },
+      { name: "create_plan", input: {}, output: "{}", evidence: "", status: "done" },
     ]);
     expect(history[1].content).toBe("请确认");
   });
@@ -260,13 +260,21 @@ describe("toSidecarChatHistory", () => {
         role: "assistant",
         content: `turn ${turn}`,
         toolCalls: [
-          { name: "read_file", input: { path: `f${turn}` }, output: `out-${turn}`, status: "done" },
+          {
+            name: "read_file",
+            input: { path: `f${turn}` },
+            output: `out-${turn}`,
+            evidence: `已读 10 行 · line-${turn}`,
+            status: "done",
+          },
         ],
       });
     }
     const history = toSidecarChatHistory(messages);
     const traces = history.slice(1).map((message) => message.tool_trace[0]);
     expect(traces[0].output).toBe("");
+    // 旧回合丢掉原始输出，但必须留下可核对结论，否则模型会以为这次调用没有结果。
+    expect(traces[0].evidence).toBe("已读 10 行 · line-0");
     expect(traces[5].output).toBe("out-5");
     expect(traces[5].name).toBe("read_file");
   });
