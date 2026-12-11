@@ -47,6 +47,12 @@ _SEARCH_TOOLS = frozenset({
 })
 
 _LINES_META = re.compile(r"lines=(\d+)-(\d+)/(\d+)")
+_TRACEBACK_HEAD = "Traceback (most recent call last):"
+# 装饰行不含结论：纯符号分隔线、首尾同款符号包裹的横幅、pytest 进度条。
+# 取「首个有效行」时若撞上这些，会把「=== 标题 ===」当成工具结论。
+_DECORATION_ONLY = re.compile(r"^[\s=#*~_+\-|/\\·.,:;!?\[\](){}<>\"'`]+$")
+_BANNER_WRAP = re.compile(r"^([=\-#*~_+])\1{1,}\s*\S.*?\s*\1{2,}$")
+_PROGRESS_LINE = re.compile(r"^\s*[.sFExX ]*\[\s*\d{1,3}%\]\s*$")
 _EXIT_CODE = re.compile(r"exit_code=(-?\d+)")
 _HIT_COUNT = re.compile(r"(?:返回|命中|found)\s*(\d+)\s*(?:条|个|hits?)", re.IGNORECASE)
 _WROTE_PREFIXES = ("已更新：", "已创建：", "已写入：", "已保存：", "已删除：")
@@ -144,23 +150,53 @@ def summarize_tool_args(args: Any) -> str:
     return ", ".join(parts)
 
 
-def _first_content_line(text: str) -> str:
+def _is_decoration(line: str) -> bool:
+    """这条行只是排版，不含任何可核对结论。"""
+    return bool(
+        _DECORATION_ONLY.match(line)
+        or _BANNER_WRAP.match(line)
+        or _PROGRESS_LINE.match(line)
+    )
+
+
+def _first_content_line(text: str, *, skip_decoration: bool = True) -> str:
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith(_HEADER_PREFIXES):
+            continue
+        if skip_decoration and _is_decoration(line):
             continue
         return line
     return ""
 
 
+def _failure_reason(text: str) -> str:
+    """失败原因：首行是真实错误就用它，只有 traceback 才往下找异常行。"""
+    first = _first_content_line(text)
+    if first and not first.startswith((_TRACEBACK_HEAD, 'File "')):
+        return first
+    for raw in reversed(text.splitlines()):
+        line = raw.strip()
+        if not line or line.startswith(_HEADER_PREFIXES):
+            continue
+        if line.startswith(_TRACEBACK_HEAD) or line.startswith('File "'):
+            continue
+        if _is_decoration(line):
+            continue
+        return line
+    return _first_content_line(text, skip_decoration=False)
+
+
 def _shell_evidence(name: str, text: str) -> str:
     match = _EXIT_CODE.search(text)
     body = text.split("\n", 1)[1] if "\n" in text else ""
-    first = _first_content_line(body)
     if match:
-        head = f"exit={match.group(1)}"
+        code = match.group(1)
+        # 非零退出码是失败语义：结论要能说清为什么失败，异常末行比 traceback 头有用。
+        first = _first_content_line(body) if code == "0" else _failure_reason(body)
+        head = f"exit={code}"
         return f"{head} · {first}" if first else head
-    return first
+    return _first_content_line(body)
 
 
 def _read_evidence(text: str) -> str:
@@ -179,7 +215,9 @@ def _search_evidence(text: str) -> str:
     first = ""
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith(_HEADER_PREFIXES) or _HIT_COUNT.search(line):
+        if not line or line.startswith(_HEADER_PREFIXES) or _is_decoration(line):
+            continue
+        if _HIT_COUNT.search(line):
             continue
         first = line
         break
@@ -210,8 +248,7 @@ def build_tool_evidence(name: str, output: Any, ok: bool = True) -> str:
         return "无输出"
 
     if not ok:
-        first = _first_content_line(text) or text
-        return _clip(_one_line(f"失败：{first}"), MAX_EVIDENCE_CHARS)
+        return _clip(_one_line(f"失败：{_failure_reason(text)}"), MAX_EVIDENCE_CHARS)
 
     if tool in _SHELL_TOOLS:
         evidence = _shell_evidence(tool, text)
@@ -225,5 +262,6 @@ def build_tool_evidence(name: str, output: Any, ok: bool = True) -> str:
         evidence = _first_content_line(text)
 
     if not evidence:
-        evidence = _first_content_line(text) or text[:MAX_EVIDENCE_CHARS]
+        # 全是装饰行时宁可不加工，也不编造结论。
+        evidence = _first_content_line(text, skip_decoration=False) or text[:MAX_EVIDENCE_CHARS]
     return _clip(_one_line(evidence), MAX_EVIDENCE_CHARS)

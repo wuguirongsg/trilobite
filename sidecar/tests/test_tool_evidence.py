@@ -119,3 +119,64 @@ def test_tool_end_event_carries_evidence_and_extra_fields():
     )
     assert pending["evidence"] == "等待用户决定，尚未执行"
     assert pending["pending_decision"] == "d1"
+
+def test_banner_headline_is_not_taken_as_conclusion():
+    """echo 出来的横幅不是结论：要取它下面的真实输出。"""
+    output = (
+        "shell=/bin/sh exit_code=0 timeout_seconds=120 encoding=utf-8\n"
+        "=== 显式不支持的能力（工具层）===\n"
+        "tlb_agent/tools/operations_research.py:13:V1 不开放路由模块\n"
+    )
+    assert build_tool_evidence("shell_exec", output) == (
+        "exit=0 · tlb_agent/tools/operations_research.py:13:V1 不开放路由模块"
+    )
+
+
+def test_progress_line_and_rule_are_skipped():
+    output = (
+        "shell=/bin/sh exit_code=0 timeout_seconds=600 encoding=utf-8\n"
+        ".........                                                                [100%]\n"
+        "9 passed in 0.09s\n"
+    )
+    assert build_tool_evidence("shell_exec", output) == "exit=0 · 9 passed in 0.09s"
+
+    rules = "shell=/bin/sh exit_code=0\n----------\n========\nreal line\n"
+    assert build_tool_evidence("shell_exec", rules) == "exit=0 · real line"
+
+
+def test_markdown_heading_is_still_content():
+    """单个 # 是标题内容，不是装饰，不能被误跳过。"""
+    output = 'path_meta: unit=line lines=1-3/3\n\n# 使用说明\n正文\n'
+    assert build_tool_evidence("read_file", output).endswith("· # 使用说明")
+
+
+def test_failure_prefers_exception_line_over_traceback_head():
+    output = (
+        "shell=/bin/sh exit_code=1 timeout_seconds=120\n"
+        "Traceback (most recent call last):\n"
+        '  File "x.py", line 3, in <module>\n'
+        "    foo()\n"
+        "ValueError: bad value\n"
+    )
+    evidence = build_tool_evidence("shell_exec", output, ok=False)
+    assert evidence == "失败：ValueError: bad value"
+
+
+def test_decoration_only_output_does_not_fabricate():
+    """整段只有分隔线时，保留原始行而不是编造结论。"""
+    assert build_tool_evidence("shell_exec", "shell=/bin/sh exit_code=0\n=====\n") == "exit=0"
+    assert build_tool_evidence("get_current_time", "---\n=====\n") == "---"
+
+def test_nonzero_exit_reports_exception_not_traceback_head():
+    """ok=True 但退出码非零时，结论也要说清失败原因。"""
+    output = (
+        "shell=/bin/sh exit_code=1 timeout_seconds=120\n"
+        "Traceback (most recent call last):\n"
+        '  File "x.py", line 3, in <module>\n'
+        "KeyError: 'missing'\n"
+    )
+    assert build_tool_evidence("shell_exec", output) == "exit=1 · KeyError: 'missing'"
+
+
+def test_nonzero_exit_without_body_keeps_exit_code():
+    assert build_tool_evidence("shell_exec", "shell=/bin/sh exit_code=1\n") == "exit=1"
