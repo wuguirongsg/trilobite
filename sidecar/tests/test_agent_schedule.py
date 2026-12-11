@@ -369,6 +369,55 @@ def test_blocked_run_raises_inbox_item(store, monkeypatch, tmp_path):
 
 
 
+def test_project_gate_uses_schedule_intent_not_history(store, monkeypatch):
+    """项目门控只认日程正文，不被「上次结果」里的日常措辞拦住。
+
+    回归：磁盘清理日程从 11-28 起天天卡在「要读取或操作项目文件，请先选择要绑定的
+    项目」。前一天的总结写了「白名单内可以自动清理的项目仍有余量」，关键词门控把
+    「项目」+「读取」当成「要读项目文件」；拦下后卡点文案又写回 summary，第二天再从
+    「上次结果」命中同一路径，日程从此无法自愈。
+    """
+    import tlb_agent.core.chat_observer as chat_observer
+    from tlb_agent.agents.research_agent import _needs_unbound_project_selection
+    from tlb_agent.core.agent_schedule import runtime as schedule_runtime
+
+    seen: list = []
+
+    async def fake_observe(req):
+        seen.append(req)
+        yield {"type": "done"}
+
+    monkeypatch.setattr(chat_observer, "observe_chat", fake_observe)
+    real_build = schedule_runtime.build_prompt
+    monkeypatch.setattr(
+        schedule_runtime, "build_prompt",
+        lambda s, h: real_build(s, [{
+            "status": "blocked",
+            "summary": "白名单内可以自动清理的项目仍有余量，读取完成后汇报",
+            "planned_at": time.time(),
+        }]),
+    )
+
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 5, action_kind="prompt"))
+
+    run_id = (store.claim(schedule, schedule["next_fire_at"]) or {})["run_id"]
+    assert run_id
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        await runtime._execute_task(schedule, run_id, late=False)
+
+    asyncio.run(run())
+
+    assert seen, "应当真的发起一次执行"
+    req = seen[0]
+    assert "项目" in req.messages[0].content  # 系统拼装的 prompt 里确实埋了这个坑
+    assert "项目" not in req._project_selection_text
+    assert _needs_unbound_project_selection(req, req.messages[0].content) is False
+
+
 # ---------- 待处理对账 ----------
 
 def test_pending_schedule_ids_drops_after_todo_resolved(tmp_path, monkeypatch):

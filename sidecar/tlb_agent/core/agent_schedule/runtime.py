@@ -471,6 +471,13 @@ class AgentScheduleRuntime:
             origin="companion_loop",
         )
         req.plugin_prompts.append(_SCHEDULE_SYSTEM)
+        # 项目门控只看日程正文（标题 + 用户原话），不要把 build_prompt 拼进来的
+        # 「上次结果」算作意图：历史摘要里出现「可清理的项目」这类日常措辞时，
+        # 关键词门控会误判成「要读项目文件」把日程拦下；一旦被拦，卡点文案又写回
+        # summary，第二天再从「上次结果」命中同一条路径，日程就永久卡在选项目。
+        req._project_selection_text = "\n".join(
+            part for part in (schedule.get("title"), schedule.get("intent_text")) if part
+        )
 
         report: list[str] = []
         blocked_reason = ""
