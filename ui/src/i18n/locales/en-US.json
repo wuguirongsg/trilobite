@@ -702,7 +702,13 @@
       "window_percent": " · {{percent}}% used",
       "unknown": "Context window: unknown (no window table entry for this model; set it in Settings → Model)",
       "waiting": "Context stats appear after the first model call; you can set the window limit in model settings.",
-      "aria": "Context usage: {{text}}"
+      "aria": "Context usage: {{text}}",
+      "bd_title": "Breakdown",
+      "bd_system": "system",
+      "bd_tools": "tools",
+      "bd_ledger": "ledger",
+      "bd_current": "request",
+      "bd_history": "history"
     },
     "voice_ctl": {
       "stop_and_transcribe": "Stop recording and transcribe",

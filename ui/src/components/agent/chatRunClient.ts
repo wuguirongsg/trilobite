@@ -47,6 +47,7 @@ import {
   RENDER_UI_TOOL,
 } from "./streamBlocks";
 import type { ContextUsage, Message, MessageContextUsage, ToolDisplay } from "./types";
+import type { PromptBreakdown } from "./types";
 
 export interface ChatRunInference {
   reasoning_effort: string;
@@ -254,6 +255,17 @@ async function applyRunEvent(
       output_tokens: Number(rawTotal.output_tokens ?? 0),
       total_tokens: Number(rawTotal.total_tokens ?? 0),
     };
+    // 拆解是估算口径：exact 用量下它与 input_tokens 之和可能不同，两者不互相校平。
+    const rawBreakdown = (evt.breakdown as Record<string, unknown> | undefined) ?? null;
+    const breakdown: PromptBreakdown | undefined = rawBreakdown
+      ? {
+          system: Number(rawBreakdown.system ?? 0),
+          tools: Number(rawBreakdown.tools ?? 0),
+          ledger: Number(rawBreakdown.ledger ?? 0),
+          current: Number(rawBreakdown.current ?? 0),
+          history: Number(rawBreakdown.history ?? 0),
+        }
+      : undefined;
     patchTarget(conversationId, targetMessageId, (last) => ({
       ...last,
       contextUsage: {
@@ -263,6 +275,7 @@ async function applyRunEvent(
           : null,
         current,
         runTotal,
+        breakdown,
       },
     }));
   } else if (type === "token") {

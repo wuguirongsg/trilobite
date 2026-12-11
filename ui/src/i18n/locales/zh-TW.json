@@ -702,7 +702,13 @@
       "window_percent": " · 已用 {{percent}}%",
       "unknown": "上下文窗口：未知（該模型未收錄窗口表；可在設定 → 模型 中填寫上下文窗口）",
       "waiting": "等待首個模型調用後統計上下文；可在模型設定中填寫上下文窗口上限。",
-      "aria": "上下文使用：{{text}}"
+      "aria": "上下文使用：{{text}}",
+      "bd_title": "構成",
+      "bd_system": "系統",
+      "bd_tools": "工具",
+      "bd_ledger": "台帳",
+      "bd_current": "本輪",
+      "bd_history": "歷史"
     },
     "voice_ctl": {
       "stop_and_transcribe": "結束錄音並轉寫",

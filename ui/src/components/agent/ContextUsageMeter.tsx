@@ -1,5 +1,5 @@
 import { useT, type I18nKey } from "../../i18n";
-import type { ContextWindowSource, MessageContextUsage } from "./types";
+import type { ContextWindowSource, MessageContextUsage, PromptBreakdown } from "./types";
 
 /** 环形进度圈：直径与描边按状态栏行高收敛。 */
 const RING_SIZE = 16;
@@ -38,6 +38,15 @@ const WINDOW_SOURCE_RANK: Record<string, number> = {
   catalog: 2,
   builtin: 1,
   default: 0,
+};
+
+/** 拆解各块的展示顺序与文案键；实际渲染按体积降序，不按这里的声明顺序。 */
+const BREAKDOWN_LABELS: Record<keyof PromptBreakdown, I18nKey> = {
+  tools: "agent.ctx.bd_tools",
+  history: "agent.ctx.bd_history",
+  system: "agent.ctx.bd_system",
+  ledger: "agent.ctx.bd_ledger",
+  current: "agent.ctx.bd_current",
 };
 
 export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowSource }: {
@@ -100,6 +109,18 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
           : t("agent.ctx.unknown"),
       ]
     : [t("agent.ctx.waiting")];
+  // 拆解是估算口径：exact 用量下它和 input_tokens 不互相校平，所以只作相对比较。
+  // 按体积降序，最大项排在最前——「这轮为什么这么大」一眼可见。
+  const breakdownParts = usage?.breakdown
+    ? (Object.keys(BREAKDOWN_LABELS) as Array<keyof PromptBreakdown>)
+        .map((key) => ({ label: t(BREAKDOWN_LABELS[key]), value: usage.breakdown?.[key] ?? 0 }))
+        .filter((part) => part.value > 0)
+        .sort((a, b) => b.value - a.value)
+    : [];
+  const breakdownText = breakdownParts.length > 0
+    ? breakdownParts.map((part) => `${part.label} ${formatTokens(part.value)}`).join(" · ")
+    : "";
+
   const dashOffset = percent != null
     ? RING_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, percent)) / 100)
     : RING_CIRCUMFERENCE;
@@ -135,6 +156,12 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
       <span className="min-w-[74px] text-right font-mono text-on-surface-variant/55">{text}</span>
       <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-2 w-64 rounded-md border border-outline-variant/25 bg-surface-container-high px-2.5 py-2 text-left font-sans text-2xs leading-relaxed text-on-surface-variant opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         {detail.map((line) => <div key={line}>{line}</div>)}
+        {breakdownText && (
+          <div className="mt-1 border-t border-outline-variant/20 pt-1 text-on-surface-variant/70">
+            <span className="opacity-70">{t("agent.ctx.bd_title")} </span>
+            {breakdownText}
+          </div>
+        )}
       </div>
     </div>
   );

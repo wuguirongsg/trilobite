@@ -342,6 +342,19 @@ export interface ContextUsage extends ContextUsageCounts {
   percent?: number;
 }
 
+/**
+ * prompt 构成拆解（各块之和等于估算输入）。
+ * 由后端 prompt_breakdown 计算；exact 用量下 current.input_tokens 来自 provider，
+ * 与拆解之和可能有差异——拆解始终是估算口径，展示时必须标注。
+ */
+export interface PromptBreakdown {
+  system: number;
+  tools: number;
+  ledger: number;
+  current: number;
+  history: number;
+}
+
 /** 上下文窗口来源：默认值必须能被识别，不能和实测混在一起。 */
 export type ContextWindowSource =
   | "manual"
@@ -351,12 +364,16 @@ export type ContextWindowSource =
   | "builtin"
   | "default";
 
+
+
 export interface MessageContextUsage {
   windowTokens: number | null;
   /** 窗口来源；旧版后端不带该字段时为 null。 */
   windowSource?: ContextWindowSource | null;
   current: ContextUsage;
   runTotal: Required<ContextUsageCounts>;
+  /** prompt 构成拆解；旧版后端不带该字段时为 undefined。 */
+  breakdown?: PromptBreakdown;
 }
 
 export interface Message {

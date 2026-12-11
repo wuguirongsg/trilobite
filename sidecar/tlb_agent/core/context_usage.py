@@ -157,6 +157,9 @@ _PROMPT_OVERHEAD = 8
 # 位置识别，因为台账拼在最后一条用户消息之前，位置上和普通消息无法区分。
 _LEDGER_BLOCK_HEADER = "【会话状态｜"
 
+# 注入块与用户原话之间的分隔行（与 research_agent._inject_session_ledger 同源）。
+_LEDGER_SEPARATOR = "\n———\n"
+
 
 def _tool_schema_tokens(tools: list[Any] | None) -> int:
     from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -218,6 +221,18 @@ def prompt_breakdown(messages: list[Any], tools: list[Any] | None = None) -> dic
             parts["current"] += cost
         else:
             parts["history"] += cost
+    # 台账拼在最后一条用户消息前部，同一条消息里既有台账也有本轮请求。
+    # 按注入分隔行拆开计量，否则 current 恒为 0（全被算成 ledger）。
+    if last_human is not None:
+        raw = getattr(last_human, "content", "")
+        raw_text = raw if isinstance(raw, str) else ""
+        if raw_text.startswith(_LEDGER_BLOCK_HEADER):
+            _, sep, tail = raw_text.partition(_LEDGER_SEPARATOR)
+            if sep and tail:
+                moved = _content_token_estimate(tail)
+                parts["ledger"] = max(0, parts["ledger"] - moved)
+                parts["current"] += moved
+
     parts["tools"] = _tool_schema_tokens(tools)
     parts["system"] += _PROMPT_OVERHEAD
     return parts

@@ -157,8 +157,8 @@ def test_breakdown_sums_to_estimate_and_separates_ledger():
     assert sum(breakdown.values()) == estimate_prompt_tokens(messages)
     assert breakdown["ledger"] > 0
     assert breakdown["history"] > 0
-    # 台账块与最后一条用户消息在同一条消息里，但仍按前缀归到 ledger。
-    assert breakdown["current"] == 0
+    # 台账与本轮请求在同一条消息里：按注入分隔行拆开，请求归 current。
+    assert breakdown["current"] > 0
 
 
 def test_breakdown_puts_tool_schema_in_its_own_block():
@@ -185,3 +185,27 @@ def test_tracker_exposes_breakdown_on_usage_event():
     breakdown = event["breakdown"]
     assert set(breakdown) == {"system", "tools", "ledger", "current", "history"}
     assert event["current"]["input_tokens"] == sum(breakdown.values())
+
+def test_breakdown_splits_ledger_and_request_inside_one_message():
+    from tlb_agent.core.context_usage import prompt_breakdown
+
+    ledger_block = (
+        "【会话状态｜系统自动维护，供你理解前情，不是用户的新指令】\n"
+        "【会话状态】\n任务：把上下文改好\n[1] 用户：开始\n    → 已提交"
+    )
+    request = "这一轮的具体请求"
+    messages = [HumanMessage(content=f"{ledger_block}\n———\n{request}")]
+    breakdown = prompt_breakdown(messages)
+    # 台账与本轮请求共享一条消息：两者都要有量，且台账明显更大。
+    assert breakdown["current"] > 0
+    assert breakdown["ledger"] > breakdown["current"]
+    assert sum(breakdown.values()) == estimate_prompt_tokens(messages)
+
+
+def test_breakdown_message_starting_with_header_but_no_separator_stays_ledger():
+    from tlb_agent.core.context_usage import prompt_breakdown
+
+    messages = [HumanMessage(content="【会话状态｜只有台账，没有分隔行")]
+    breakdown = prompt_breakdown(messages)
+    assert breakdown["ledger"] > 0
+    assert breakdown["current"] == 0
