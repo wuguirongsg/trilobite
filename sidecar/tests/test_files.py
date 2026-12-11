@@ -78,15 +78,12 @@ def test_list_dir_rejects_escape(tmp_path, monkeypatch):
 
 
 def test_write_file_uses_host_and_reports_created(tmp_path, monkeypatch):
-    _vault(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        files_mod.host_client,
-        "write_workspace_file",
-        lambda **kw: {"path": kw["path"], "created": True, "bytes": len(kw["content"].encode())},
-    )
+    root = _vault(tmp_path, monkeypatch)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
     out = files_mod.write_file.invoke({"path": "docs/new.md", "content": "hi"})
     assert "docs/new.md" in out
     assert "created=true" in out.lower()
+    assert (root / "docs" / "new.md").read_text(encoding="utf-8") == "hi"
 
 
 def test_edit_file_does_not_create_missing(tmp_path, monkeypatch):
@@ -106,20 +103,14 @@ def test_edit_file_does_not_create_missing(tmp_path, monkeypatch):
 def test_edit_file_str_replace(tmp_path, monkeypatch):
     root = _vault(tmp_path, monkeypatch)
     (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
-    saved = {}
-
-    def fake_write(*, path, content):
-        saved["content"] = content
-        return {"path": path, "created": False, "bytes": len(content.encode())}
-
-    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
     out = files_mod.edit_file.invoke({
         "path": "a.md",
         "mode": "str_replace",
         "old_str": "bbb",
         "new_str": "ccc",
     })
-    assert saved["content"] == "aaa ccc aaa"
+    assert (root / "a.md").read_text(encoding="utf-8") == "aaa ccc aaa"
     assert "updated=true" in out
 
 
@@ -156,11 +147,7 @@ def test_edit_file_accepts_matching_expected_hash(tmp_path, monkeypatch):
     root = _vault(tmp_path, monkeypatch)
     (root / "a.md").write_text("hello", encoding="utf-8")
     digest = hashlib.sha256(b"hello").hexdigest()
-    monkeypatch.setattr(
-        files_mod.host_client,
-        "write_workspace_file",
-        lambda **kw: {"path": kw["path"], "created": False, "bytes": len(kw["content"])},
-    )
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
     out = files_mod.edit_file.invoke({
         "path": "a.md",
         "mode": "str_replace",
@@ -253,18 +240,12 @@ def test_edit_file_str_replace_refuses_emptying_file(tmp_path, monkeypatch):
 def test_edit_file_force_allows_destructive_replace(tmp_path, monkeypatch):
     root = _vault(tmp_path, monkeypatch)
     (root / "big.md").write_text("a" * 5000, encoding="utf-8")
-    saved = {}
-
-    def fake_write(*, path, content):
-        saved["content"] = content
-        return {"path": path, "created": False, "bytes": len(content)}
-
-    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
     out = files_mod.edit_file.invoke(
         {"path": "big.md", "mode": "replace", "content": "x", "force": True}
     )
     assert "updated=true" in out
-    assert saved["content"] == "x"
+    assert (root / "big.md").read_text(encoding="utf-8") == "x"
 
 
 def test_write_file_refuses_empty_overwrite(tmp_path, monkeypatch):
@@ -282,15 +263,9 @@ def test_edit_file_default_mode_is_str_replace(tmp_path, monkeypatch):
     """省略 mode 时，old_str/new_str 应被当作 str_replace 执行，而非整文件覆盖。"""
     root = _vault(tmp_path, monkeypatch)
     (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
-    saved = {}
-
-    def fake_write(*, path, content):
-        saved["content"] = content
-        return {"path": path, "created": False, "bytes": len(content)}
-
-    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
     out = files_mod.edit_file.invoke({"path": "a.md", "old_str": "bbb", "new_str": "ccc"})
-    assert saved.get("content") == "aaa ccc aaa", out
+    assert (root / "a.md").read_text(encoding="utf-8") == "aaa ccc aaa", out
     assert "mode=str_replace" in out
 
 
@@ -353,9 +328,10 @@ def test_read_file_outline_only_still_works(tmp_path, monkeypatch):
 def _write_through_host(root):
     def fake_write(*, path, content, **_kw):
         target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
         created = not target.exists()
         target.write_bytes(content.encode("utf-8"))
-        return {"path": path, "created": created}
+        return {"path": path, "created": created, "bytes": len(content.encode("utf-8"))}
 
     return fake_write
 
@@ -486,3 +462,65 @@ def test_edit_file_returns_hash_for_next_edit(tmp_path, monkeypatch):
     assert "stale_revision" not in out2, out2
     assert "updated=true" in out2
     assert (root / "a.md").read_bytes() == b"HEAD\n\nA\n\nB\n"
+
+
+
+# ── 写入校验与 str_replace 参数防误用（REQ-TOOL-WRITE-VERIFY）──────────
+
+def test_edit_file_str_replace_refuses_content_instead_of_new_str(tmp_path, monkeypatch):
+    """正文误传给 content（write_file 的参数名）时须报冲突，而不是静默删掉 old_str。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "str_replace",
+        "old_str": "bbb",
+        "content": "ccc",
+    })
+    assert "参数冲突" in out
+    assert called["n"] == 0
+    assert (root / "a.md").read_text(encoding="utf-8") == "aaa bbb aaa"
+
+
+def test_write_file_reports_failure_when_host_writes_nothing(tmp_path, monkeypatch):
+    """Host 返回成功但目标文件没变时，不得声称已写入。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("old", encoding="utf-8")
+    monkeypatch.setattr(
+        files_mod.host_client,
+        "write_workspace_file",
+        lambda **kw: {"path": kw["path"], "created": False, "bytes": len(kw["content"].encode())},
+    )
+    out = files_mod.write_file.invoke({"path": "a.md", "content": "new content"})
+    assert "写入校验失败" in out
+    assert (root / "a.md").read_text(encoding="utf-8") == "old"
+
+
+def test_edit_file_reports_failure_when_host_writes_nothing(tmp_path, monkeypatch):
+    """同上：编辑通道也要以文件系统真实字节为准。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
+    monkeypatch.setattr(
+        files_mod.host_client,
+        "write_workspace_file",
+        lambda **kw: {"path": kw["path"], "created": False, "bytes": len(kw["content"].encode())},
+    )
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "str_replace",
+        "old_str": "bbb",
+        "new_str": "ccc",
+    })
+    assert "写入校验失败" in out
+    assert (root / "a.md").read_text(encoding="utf-8") == "aaa bbb aaa"
+
+
+def test_write_file_verify_passes_when_host_writes(tmp_path, monkeypatch):
+    """正常写入不得被校验误判。"""
+    root = _vault(tmp_path, monkeypatch)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
+    out = files_mod.write_file.invoke({"path": "a.md", "content": "hello"})
+    assert "已写入" in out
+    assert "写入校验失败" not in out
+    assert (root / "a.md").read_text(encoding="utf-8") == "hello"

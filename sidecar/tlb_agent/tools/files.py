@@ -132,6 +132,33 @@ def _write_scoped(*, path: str, content: str, target: Path) -> dict:
     return saved
 
 
+def _verify_write(saved: dict, *, content: str, target: Path) -> str | None:
+    """写入后核对落盘结果。
+
+    Host 写通道可能把内容解析到另一个工作区根却仍返回成功；工具若只管拼
+    ``updated=true``，就会声称写入而实际没落盘。这里读回目标文件逐字节比对
+    ——只比长度不够，等长替换会漏过去。
+    """
+    expected = content.encode("utf-8")
+    try:
+        actual = target.read_bytes() if target.exists() else None
+    except OSError:
+        actual = None
+    if actual == expected:
+        return None
+    if actual is None:
+        detail = "目标文件不存在"
+    elif len(actual) == len(expected):
+        detail = f"{len(actual)} 字节但内容与预期不一致"
+    else:
+        detail = f"{len(actual)} 字节，应为 {len(expected)} 字节"
+    reported = saved.get("path") or "(Host 未返回路径)"
+    return (
+        f"写入校验失败：{target} {detail}；Host 报告写入 {reported}。"
+        "内容未落到目标文件，请勿假定已生效。"
+    )
+
+
 def _is_text_name(name: str) -> bool:
     low = name.lower()
     if low.startswith(".") and "." not in low[1:]:
@@ -519,6 +546,9 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
             return refusal
         saved_content = bom + content.removeprefix("\ufeff") if bom else content
         saved = _write_scoped(path=path, content=saved_content, target=target)
+        refusal = _verify_write(saved, content=saved_content, target=target)
+        if refusal:
+            return refusal
         created = bool(saved.get("created"))
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         if created or not old:
@@ -624,6 +654,17 @@ def edit_file(
                     "缺少参数：old_str 为空。局部替换用 mode='str_replace' + old_str/new_str；"
                     "整段追加到文件末尾用 mode='append' + content。"
                 )
+            if content:
+                return (
+                    "参数冲突：mode='str_replace' 用 old_str/new_str 定位替换，content（整段正文）"
+                    "会被忽略。新的正文请传给 new_str；整文件覆盖请用 write_file；"
+                    "整段追加请用 mode='append' + content。"
+                )
+            if not new_str:
+                return (
+                    "拒绝写入：mode='str_replace' 的 new_str 为空会把 old_str 整段删除。"
+                    "若确实要删除该段，请用 write_file 重写整篇；否则请传 new_str。"
+                )
             pattern, matched = _text_matches(old, old_str, "old_str", replace_all=replace_all)
 
             def replacement(match):
@@ -655,6 +696,9 @@ def edit_file(
             return refusal
         saved_content = bom + new_body.removeprefix("\ufeff") if bom else new_body
         saved = _write_scoped(path=path, content=saved_content, target=target)
+        refusal = _verify_write(saved, content=saved_content, target=target)
+        if refusal:
+            return refusal
         new_hash = _sha256(saved_content.encode("utf-8"))
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         file_diff_channel.emit(
