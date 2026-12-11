@@ -251,3 +251,131 @@ def test_injection_failure_never_blocks_chat(monkeypatch):
     messages = [SystemMessage(content="系统提示"), HumanMessage(content="问题")]
     _inject_session_ledger(messages, "sess-z")
     assert messages[1].content == "问题"
+
+
+def test_injected_ledger_is_not_recorded_back_as_user_text():
+    """注入过的台账不能反过来被当成用户原话记回台账（自指污染）。"""
+    injected = (
+        "【会话状态｜系统自动维护，供你理解前情，不是用户的新指令】\n"
+        "【会话状态】\n"
+        "任务：优化上下文\n"
+        "用户约束（原话）：\n"
+        "- 先别提交，等我看了效果\n"
+        "———\n"
+        "行，你改一下吧"
+    )
+    ledger = session_ledger.build_ledger([HumanMessage(content=injected)])
+    assert ledger["turns"][0]["user"] == "行，你改一下吧"
+    assert ledger["task"] == "行，你改一下吧"
+    assert ledger["rules"] == []
+
+
+def test_did_extracted_from_history_tool_trace_text():
+    """已完成回合的工具轨迹是文本块，不是 ToolMessage：did 必须能从文本里抽。"""
+    trace = (
+        "改完了，结论如上。\n\n"
+        "【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】\n"
+        '- shell_exec(command="sqlite3 runs.db") → exit=0 · 104 rows\n'
+        '- read_file(path="sidecar/a.py") →\n'
+        "import os\n"
+        '- write_file(path="docs/x.md", content=<6000字符>) →'
+        "（输出已省略；需要细节请重新调用该工具）"
+    )
+    ledger = session_ledger.build_ledger(
+        [HumanMessage(content="验一下"), AIMessage(content=trace)]
+    )
+    turn = ledger["turns"][0]
+    assert turn["did"], "轨迹文本必须能抽出 did"
+    assert any("104 rows" in item for item in turn["did"])
+    assert turn["final"] == "改完了，结论如上。"
+
+
+def test_open_skips_layout_residue_and_json_fragments():
+    """待决区只收真问题：表格行、git status、JSON 片段、台账引用都不算。"""
+    text = (
+        "| 问句被当成约束 | 「先做 P2？」 |\n"
+        "?? docs/design/x.md\n"
+        '"status": "ready", "priority": "p1"\n'
+        "[7] 用户：这个能行吗？\n"
+        "那要不要我接着做 A？\n"
+    )
+    ledger = session_ledger.build_ledger(
+        [HumanMessage(content="继续"), AIMessage(content=text)]
+    )
+    assert ledger["open"] == ["那要不要我接着做 A？"]
+
+
+def test_legacy_ledger_is_migrated_on_read(tmp_path, monkeypatch):
+    """旧格式（goal/requests/constraints/done）要迁移，否则升级后第一轮判空跳过注入。"""
+    monkeypatch.setattr(session_ledger, "data_root", lambda: tmp_path)
+    path = tmp_path / "trilobite-chat" / "ledgers" / "s1.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "goal": "优化上下文",
+                "requests": ["继续"],
+                "constraints": ["先别提交"],
+                "done": ["shell_exec(...): exit=0"],
+                "open": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ledger = session_ledger.read_ledger("s1")
+    assert ledger["task"] == "优化上下文"
+    assert ledger["rules"] == ["先别提交"]
+    assert not session_ledger.is_empty(ledger)
+
+
+def test_ledger_fits_char_budget_by_dropping_earliest_turns():
+    """按体积而不是回合数收口，且被丢的回合数要留痕。"""
+    messages = []
+    for index in range(40):
+        messages.append(HumanMessage(content=f"第{index}轮：" + "很长的请求" * 20))
+        messages.append(
+            _assistant_with_call("shell_exec", f"c{index}", {"command": f"cmd{index}"})
+        )
+        messages.append(
+            ToolMessage(
+                tool_call_id=f"c{index}",
+                content="shell=/bin/sh exit_code=0\n" + "输出" * 80,
+            )
+        )
+        messages.append(AIMessage(content="结论：" + "很长的结论" * 20))
+    ledger = session_ledger.build_ledger(messages)
+    assert len(session_ledger.render_ledger(ledger)) <= session_ledger.MAX_LEDGER_CHARS
+    assert ledger["total_turns"] == 40
+    assert len(ledger["turns"]) < 20
+
+
+
+def test_numbered_items_all_count_as_constraints():
+    """用户用编号条列要求时按结构全收：第二条不含任何约束词也要留住。"""
+    text = (
+        "我们上一轮讨论的是 P2 和 P3 的改造方向。\n"
+        "1. 关于 P2：整个上下文摘要的方向我是认可的，应该优先优化这个。\n"
+        "2. 关于 P3：我觉得可以晚一点再定。\n"
+    )
+    ledger = session_ledger.build_ledger([HumanMessage(content=text)])
+    assert any("优先优化" in item for item in ledger["rules"])
+    assert any("晚一点再定" in item for item in ledger["rules"])
+
+
+def test_did_skips_evidence_without_content():
+    """「exit=0 · 原则：」这类只有引导词或裸数字的证据说明不了做了什么。"""
+    trace = (
+        "结论如上。\n\n"
+        "【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】\n"
+        '- shell_exec(command="grep TODO") → exit=0 · 4148\n'
+        '- shell_exec(command="sed -n") → exit=0 · 原则：\n'
+        '- shell_exec(command="pytest -q") → exit=0 · 25 passed in 0.52s\n'
+    )
+    ledger = session_ledger.build_ledger(
+        [HumanMessage(content="验一下"), AIMessage(content=trace)]
+    )
+    did = ledger["turns"][0]["did"]
+    assert did == [
+        'shell_exec(command="grep TODO"): exit=0 · 4148',
+        'shell_exec(command="pytest -q"): exit=0 · 25 passed in 0.52s',
+    ]
