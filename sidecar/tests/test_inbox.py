@@ -63,6 +63,38 @@ def test_stale_action_expires_but_info_stays(store):
     assert store.get(info["id"])["status"] == "pending"
 
 
+def test_new_block_reraises_expiry_clock(store):
+    """新一次卡住复用同一行时要续期，否则旧时间会让它立刻过期。
+
+    回归：12-09 13:00 磁盘清理日程卡住，内容写进 12-08 13:16 建的那一行，
+    created_at 没变，13:16 就被判「超过时限未处理」过期，用户在列表里什么
+    都没看到——只看到日程页写着「等待你确认」。
+    """
+    first = store.add(kind=ACTION, source="schedule", ref_id="s1", title="卡住了",
+                      detail={"run_id": "run_a"})
+    with store._connect() as conn:
+        conn.execute("UPDATE inbox_items SET created_at = ? WHERE id = ?",
+                     (time.time() - 23 * 3600, first["id"]))
+
+    second = store.add(kind=ACTION, source="schedule", ref_id="s1", title="又卡住了",
+                       detail={"run_id": "run_b"})
+    assert second["id"] == first["id"]
+    assert second["created_at"] > first["created_at"]
+    assert store.expire_stale() == 0
+    assert store.get(second["id"])["status"] == "pending"
+
+
+def test_same_block_keeps_created_at(store):
+    """同一次卡住被重复登记只刷新内容，不该借机延长过期时间。"""
+    first = store.add(kind=ACTION, source="schedule", ref_id="s1", title="卡住了",
+                      detail={"run_id": "run_a"})
+    again = store.add(kind=ACTION, source="schedule", ref_id="s1", title="还是卡住",
+                      detail={"run_id": "run_a"})
+    assert again["created_at"] == first["created_at"]
+    assert again["title"] == "还是卡住"
+    assert len(store.list_items()) == 1
+
+
 def test_invalid_kind_rejected(store):
     with pytest.raises(InboxValidationError):
         store.add(kind="urgent", source="schedule", title="x")

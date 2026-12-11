@@ -136,11 +136,23 @@ class InboxStore:
                     (source, ref_id),
                 ).fetchone()
                 if row is not None:
-                    # 同一次卡住被重复登记：刷新内容，不新增行，也不改创建时间。
+                    # 同一条来源反复卡住只占一行：刷新内容，不新增行。
+                    # 但「同一次卡住被重复登记」和「新一次卡住复用这行」要分开：
+                    # 过期按 created_at 算，新一次若沿用旧时间，刚登记的待办会在
+                    # 十几分钟内被判「超过时限未处理」而静默消失——磁盘清理日程
+                    # 12-09 13:00 卡住，内容写进 12-08 13:16 建的那一行，13:16 就
+                    # 过期，用户在待办列表里什么都看不到。用明细里的 run_id 区分：
+                    # 不同即续期，相同则保持原创建时间（幂等重复登记不延长寿命）。
+                    prev_detail = _loads(row["detail_json"], {})
+                    prev_run = prev_detail.get("run_id") if isinstance(prev_detail, dict) else None
+                    this_run = (detail or {}).get("run_id")
+                    created = now if (this_run and this_run != prev_run) else row["created_at"]
                     conn.execute(
                         "UPDATE inbox_items SET title = ?, summary = ?, detail_json = ?,"
-                        " kind = ?, project_id = COALESCE(?, project_id) WHERE id = ?",
-                        (title, summary or None, detail_json, kind, project_id, row["id"]),
+                        " kind = ?, project_id = COALESCE(?, project_id), created_at = ?"
+                        " WHERE id = ?",
+                        (title, summary or None, detail_json, kind, project_id,
+                         created, row["id"]),
                     )
                     fresh = conn.execute(
                         "SELECT * FROM inbox_items WHERE id = ?", (row["id"],)
