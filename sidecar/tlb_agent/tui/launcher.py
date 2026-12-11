@@ -89,10 +89,17 @@ TUI_OWNER_FILE_NAME = "tui-sidecar.owner.json"
 TUI_OWNER_TAG = "tlb-tui-launcher/independent-sidecar"
 #: 关掉回收的开关（CLI ``--no-reclaim`` 或环境变量 ``TLB_TUI_NO_RECLAIM=1``）。
 NO_RECLAIM_ENV = "TLB_TUI_NO_RECLAIM"
-#: 回收时 SIGTERM 的等待窗口，以及 SIGKILL 之后的复核窗口。
+#: 回收时 SIGTERM 的等待窗口，以及强制终止之后的复核窗口。
 RECLAIM_GRACE_SECONDS = 5.0
 RECLAIM_KILL_WAIT_SECONDS = 5.0
 RECLAIM_POLL_SECONDS = 0.05
+
+#: 强制终止的载体：POSIX 用 ``SIGKILL``；Windows 没有信号等级，``os.kill`` 直接
+#: 落到 ``TerminateProcess``，只能复用 ``SIGTERM`` 当载体——``signal.SIGKILL``
+#: 在 Windows 上根本不存在，直接访问会 ``AttributeError``。
+FORCE_KILL_SIGNAL = getattr(signal, "SIGKILL", None) or signal.SIGTERM
+#: 对外措辞：Windows 上不该谎称「发了 SIGKILL」。
+FORCE_KILL_LABEL = "SIGKILL" if hasattr(signal, "SIGKILL") else "TerminateProcess"
 
 
 class LauncherError(RuntimeError):
@@ -598,11 +605,14 @@ def reclaim_stale_sidecar(
             port=record.port,
         )
 
-    problem = signal_pid(record.pid, signal.SIGKILL)
+    problem = signal_pid(record.pid, FORCE_KILL_SIGNAL)
     if problem:
         return ReclaimResult(
             status="failed",
-            message=f"{prefix} → SIGTERM {grace:.0f}s 未退出，SIGKILL 未发出（{problem}）",
+            message=(
+                f"{prefix} → SIGTERM {grace:.0f}s 未退出，"
+                f"{FORCE_KILL_LABEL} 未发出（{problem}）"
+            ),
             pid=record.pid,
             port=record.port,
         )
@@ -611,7 +621,8 @@ def reclaim_stale_sidecar(
         return ReclaimResult(
             status="reclaimed",
             message=(
-                f"{prefix} → SIGTERM {grace:.0f}s 内未退出，SIGKILL 后已退出（记录已清理）"
+                f"{prefix} → SIGTERM {grace:.0f}s 内未退出，"
+                f"{FORCE_KILL_LABEL} 后已退出（记录已清理）"
             ),
             pid=record.pid,
             port=record.port,
@@ -619,7 +630,7 @@ def reclaim_stale_sidecar(
     return ReclaimResult(
         status="failed",
         message=(
-            f"{prefix} → SIGTERM {grace:.0f}s + SIGKILL {kill_wait:.0f}s 后进程仍在，"
+            f"{prefix} → SIGTERM {grace:.0f}s + {FORCE_KILL_LABEL} {kill_wait:.0f}s 后进程仍在，"
             "需人工检查"
         ),
         pid=record.pid,
@@ -710,8 +721,17 @@ def stop_sidecar(proc: subprocess.Popen, *, grace: float = SHUTDOWN_GRACE_SECOND
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            return "SIGKILL 后仍未回收，需手工检查"
-        return f"SIGTERM 超过 {grace:.0f}s，已 SIGKILL（exit={proc.returncode}）"
+            return f"{FORCE_KILL_LABEL} 后仍未回收，需手工检查"
+        return f"SIGTERM 超过 {grace:.0f}s，已 {FORCE_KILL_LABEL}（exit={proc.returncode}）"
+
+
+def stray_probe_available() -> bool:
+    """本平台能否做「按标记串找残留进程」的复核。
+
+    ``pgrep`` 只在 POSIX 存在；Windows 没有等价物。返回 ``False`` 让调用方
+    明确打出「复核不可用」，而不是用一个空列表暗示「确认没有残留」。
+    """
+    return sys.platform != "win32"
 
 
 def stray_sidecars() -> list[str]:
@@ -1078,19 +1098,28 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"[tlb-tui] 清理 sidecar pid {proc.pid}：{stop_sidecar(proc)}", flush=True)
             alive = pid_alive(proc.pid)
-            strays = stray_sidecars()
-            if not alive and not strays:
+            if not stray_probe_available():
+                # Windows 没有 pgrep：明确打出「复核不可用」，不用空列表伪装成「确认无残留」。
+                verdict = "无残留" if not alive else "仍有残留"
                 print(
-                    f"[tlb-tui] 无孤儿：pid {proc.pid} 已回收，"
-                    f"pgrep -f {SIDECAR_MARKER} 无输出",
+                    f"[tlb-tui] {verdict}：pid_alive({proc.pid})={alive}；"
+                    "按标记串复核不可用（本平台没有 pgrep），未做进程名扫描",
                     flush=True,
                 )
             else:
-                print(
-                    f"[tlb-tui] 仍有残留：pid_alive({proc.pid})={alive} "
-                    f"pgrep={strays or '无'}",
-                    flush=True,
-                )
+                strays = stray_sidecars()
+                if not alive and not strays:
+                    print(
+                        f"[tlb-tui] 无孤儿：pid {proc.pid} 已回收，"
+                        f"pgrep -f {SIDECAR_MARKER} 无输出",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[tlb-tui] 仍有残留：pid_alive({proc.pid})={alive} "
+                        f"pgrep={strays or '无'}",
+                        flush=True,
+                    )
             try:
                 port_file.unlink()
             except OSError:

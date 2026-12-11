@@ -11,6 +11,8 @@ mod devtools;
 mod mac;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+mod win_dialog;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // macOS maps the framework out of the .app bundle at runtime, and every CEF

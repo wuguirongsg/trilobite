@@ -59,6 +59,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-12-09] [用户·VERIFY] 语音机器人说话持续闭眼：已复现speaking被90秒困倦/180秒睡眠覆盖，语音未刷新机器人休息计时；speaking又主要压成happy/curious，happy为闭合笑眼。情绪快照链存在，但内容主要为用户态度、非当前回复逐句表情。33既有回归通过，9组当前函数探针确认；原生现场具体眼型未取证。后续用户授权FIX implemented（0.4.143→0.4.144）：语音压过休息并刷新计时、普通播报睁眼且保留情绪差异，补普通挂件/标题栏emotion漏传，已有逐句语气跟随PCM边界/取消清理。519前端回归/TS/生产构建通过，原生观感待验；features不变。见 `docs/testing/2026-12-09-voice-robot-expression-audit.md`。
 
 - [2026-12-08] [用户·VERIFY] 模型opencode/deepseek-v4.1-flash提示缺少API Key：开发配置保留opencode及voice_doubao配置标记，但2026-12-08 21:16侧车启动has_api_key=False。提示来自本地get_llm配置检查，尚未请求供应商，不能视为过期证据。Keychain read_json将读取错误吞为空表，load_all_keys可缓存空结果；真实凭据缺失/钥匙串访问失败/启动缓存的具体原因待确认。本轮只诊断，未改凭据或运行代码，版本/features不变。
+- [2026-12-07] [用户·VERIFY/proposed] Windows 功能适配全路径审查：通用 Shell/文件工具已有适配；新增语音安全文件与Office/PDF读取仍POSIX专属，本地语音默认解释器为bin/python，日程Shell固定/bin/sh且无Windows进程树清理；另确认系统文件粘贴、源码隔离评测、资源/硬件探测、TUI SIGKILL、Rust有根路径契约及版本校验CRLF误报缺口。CEF已有Windows宿主但文件选择和打包未补齐，设备/Node/WebView2/干净安装仍待验。14定向通过、2环境阻塞、1POSIX跳过及原生小探针；仅审查记录，未修runtime/features/版本。建议先语音文件/本地语音/日程，再桌面交互与受管评测，原延期Hook/媒体保持。见 `docs/testing/2026-12-07-windows-adaptation-audit.md`。
 
 - [2026-12-03] [用户·VERIFY→FIX·implemented] 语音项目近音澄清与选择题：0.4.142→0.4.143。用户Trilobite被转写为Trial by，机器人反复列项目并混用旧PPT；增加语音近音/自我修正提示，query无命中附独立真实候选页，歧义才做简短是非/编号选择，短答仅接最近未答闭合问题，不新增读取/项目审批。修项目不一致预检查未提交却被查询成unknown、导航后无法首次打开；未知真实提交仍不盲重发。610语音/56前端与TS/版本/生产构建通过，原生ASR/模型组合待验，features不变。见 `docs/testing/2026-12-03-voice-spoken-project-clarification.md`。
 
@@ -930,10 +931,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
-
 - [2026-12-09] 跨发言保留工具上下文必须保留来源轮次：全部旧ToolMessage不能拼在最新用户之后；旧动作晚到不等于本轮结果，自动恢复沿用原request_id，本轮显式查询才产生本轮回执。旧上下文应保留为带来源的证据，不用删历史或末尾重复用户消息掩盖顺序错误。
 
 - [2026-12-09] 语音正常窗口内保留完整工具证据，接近模型窗口才压缩；摘要失败/取消保原文，未知动作保留保护且不重放。回读副本必须继承来源scope，查询TTL过期或仅句柄回执不得覆盖已读正文；仅恢复任务句柄时不为普通时间/闲聊增加Host范围往返。原始记录目前随运行中语音会话驻内存，不等于重启持久恢复。见 `docs/testing/2026-12-09-voice-mcp-codex-audit.md`。
+- [2026-12-07] Windows适配须沿真实调用入口核对：主Agent通用文件工具已适配不代表语音descriptor worker可用，CEF启动分支存在不代表文件选择/打包完成；资源/硬件空实现与未知能力不得视作通过。安全边界需要Windows实现，不能直接去掉POSIX闸门。版本校验对生成TS逐字节比对会将CRLF检出误报漂移，官方sync只修本次检出，长期换行契约待修。— 见 `docs/testing/2026-12-07-windows-adaptation-audit.md`。
 
 - [2026-12-03] 语音转写名称不是精确拼写，近音候选必须来自真实项目并与匹配结果分开；只在语义有歧义时用少量选项确认，不能变成切换授权口令。not_submitted预检查失败不能查询不存在的Host动作或污染为unknown，纠正前提后允许新调用首次提交；已提交未知动作仍只查回执。
 

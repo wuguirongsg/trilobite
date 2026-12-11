@@ -180,3 +180,12 @@ pub fn setup() {
     }
     NSApp(mtm).setMainMenu(Some(&menu));
 }
+
+
+/// macOS already observes every wheel event through `ProbeApplication`'s
+/// `sendEvent:` override, which calls `native_scroll_down` directly. There is
+/// nothing to attach per window, so this exists only so the call sites in
+/// `host.rs` stay platform-agnostic.
+pub fn install_scroll_source(_window_handle: cef::sys::cef_window_handle_t) -> bool {
+    true
+}

@@ -37,10 +37,197 @@ def safe_parts(path: str, root: Path) -> tuple[str, ...]:
     return parts
 
 
+_WIN_SHARE_ALL = 0x00000007
+_WIN_GENERIC_READ = 0x80000000
+_WIN_OPEN_EXISTING = 3
+_WIN_FLAG_BACKUP_SEMANTICS = 0x02000000
+_WIN_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_WIN_FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
+_WIN_FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+_WIN_ERROR_MISSING = {2, 3}  # ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
+_WIN_ERROR_DENIED = 5
+_WIN_API = None
+
+
+def _win_api():
+    """惰性构建 Windows API（POSIX 上永远不会执行到）。"""
+    global _WIN_API
+    if _WIN_API is not None:
+        return _WIN_API
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class ByHandleFileInformation(ctypes.Structure):
+        _fields_ = [("dwFileAttributes", wintypes.DWORD),
+                    ("ftCreationTime", wintypes.FILETIME),
+                    ("ftLastAccessTime", wintypes.FILETIME),
+                    ("ftLastWriteTime", wintypes.FILETIME),
+                    ("dwVolumeSerialNumber", wintypes.DWORD),
+                    ("nFileSizeHigh", wintypes.DWORD),
+                    ("nFileSizeLow", wintypes.DWORD),
+                    ("nNumberOfLinks", wintypes.DWORD),
+                    ("nFileIndexHigh", wintypes.DWORD),
+                    ("nFileIndexLow", wintypes.DWORD)]
+
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    kernel32.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(ByHandleFileInformation)]
+    kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    kernel32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _WIN_API = (ctypes, wintypes, kernel32, ByHandleFileInformation)
+    return _WIN_API
+
+
+def _win_close(handle) -> None:
+    _, _, kernel32, _ = _win_api()
+    kernel32.CloseHandle(handle)
+
+
+def _win_open(path: Path, *, read: bool = False):
+    """打开路径并返回 (handle, info)，不跟随重解析点。
+
+    ``read=False`` 时以零访问权限打开：这里只需要属性，不需要读权限，
+    避免因为文件被独占而把「不安全」误报成「读不了」。
+    """
+    ctypes, wintypes, kernel32, info_type = _win_api()
+    handle = kernel32.CreateFileW(
+        str(path), _WIN_GENERIC_READ if read else 0, _WIN_SHARE_ALL, None, _WIN_OPEN_EXISTING,
+        _WIN_FLAG_BACKUP_SEMANTICS | _WIN_FLAG_OPEN_REPARSE_POINT, None,
+    )
+    if handle in (None, -1, ctypes.c_void_p(-1).value):
+        error = ctypes.get_last_error()
+        if error in _WIN_ERROR_MISSING:
+            raise FileNotFoundError(2, "path not found", str(path))
+        if error == _WIN_ERROR_DENIED:
+            raise PermissionError(13, "permission denied", str(path))
+        raise OSError(error, "open failed", str(path))
+    info = info_type()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        error = ctypes.get_last_error()
+        _win_close(handle)
+        raise OSError(error, "stat failed", str(path))
+    return handle, info
+
+
+def _win_final(handle) -> str:
+    ctypes, _, kernel32, _ = _win_api()
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = kernel32.GetFinalPathNameByHandleW(handle, buffer, len(buffer), 0)
+    if not length or length >= len(buffer):
+        raise OSError(ctypes.get_last_error(), "final path failed")
+    return buffer.value
+
+
+def _win_norm(path: str) -> str:
+    """把 ``\\\\?\\C:\\...`` 归一成可比较的形式（大小写不敏感、去掉尾部分隔符）。"""
+    path = path.replace("/", "\\")
+    if path.startswith("\\\\?\\UNC\\"):
+        path = "\\\\" + path[8:]
+    elif path.startswith("\\\\?\\"):
+        path = path[4:]
+    return os.path.normcase(path.rstrip("\\"))
+
+
+def _win_secure(root: Path, parts: tuple[str, ...], *, read: bool):
+    """逐层核对路径上每一环都不是重解析点，再打开目标。
+
+    Windows 没有 ``dir_fd`` 也没有 ``O_NOFOLLOW``：这里用
+    ``FILE_FLAG_OPEN_REPARSE_POINT`` 逐层「先检查后打开」。这**不等于** POSIX 的
+    句柄遍历——两层检查之间理论上存在极窄的替换窗口。因此除了逐层检查，还要用
+    ``GetFinalPathNameByHandleW`` 复核最终路径确实落在可信根内，两道一起用。
+    root 自身是调用方指定的信任锚点且已由调用方排除了符号链接，故不再拒绝。
+    """
+    node = root
+    for part in parts[:-1]:
+        node = node / part
+        handle, info = _win_open(node)
+        try:
+            if info.dwFileAttributes & _WIN_FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError("path_outside_scope")
+        finally:
+            _win_close(handle)
+    target = root.joinpath(*parts) if parts else root
+    handle, info = _win_open(target, read=read)
+    try:
+        if info.dwFileAttributes & _WIN_FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("path_outside_scope")
+        final = _win_norm(_win_final(handle))
+        root_handle, _info = _win_open(root)
+        try:
+            root_final = _win_norm(_win_final(root_handle))
+        finally:
+            _win_close(root_handle)
+        if final != root_final and not final.startswith(root_final + "\\"):
+            raise ValueError("path_outside_scope")
+    except BaseException:
+        _win_close(handle)
+        raise
+    return handle, info, target
+
+
+@contextmanager
+def _open_scoped_windows(root: Path, parts: tuple[str, ...], *, directory: bool = False):
+    if directory:
+        # os.scandir 在 Windows 不接受目录句柄，目录统一交给 _entries_windows。
+        raise ValueError("file_queries_unsupported_on_this_platform")
+    handle, info, _target = _win_secure(root, parts, read=True)
+    try:
+        if info.dwFileAttributes & _WIN_FILE_ATTRIBUTE_DIRECTORY:
+            raise ValueError("not_a_regular_single_link_file")
+        if info.nNumberOfLinks != 1:
+            raise ValueError("not_a_regular_single_link_file")
+        import msvcrt
+        # O_BINARY 必须给：默认文本模式会把 \r\n 折成 \n，content_hash 就不再对应真实字节。
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    except BaseException:
+        _win_close(handle)
+        raise
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _entries_windows(root: Path, parts: tuple[str, ...]) -> list[dict]:
+    handle, info, target = _win_secure(root, parts, read=False)
+    try:
+        if not info.dwFileAttributes & _WIN_FILE_ATTRIBUTE_DIRECTORY:
+            raise ValueError("not_a_directory")
+    finally:
+        _win_close(handle)
+    found = []
+    # Bound directory enumeration before sorting (not only the output).
+    with os.scandir(target) as scan:
+        for item in scan:
+            if len(found) >= 5000:
+                raise ValueError("directory_too_large_narrow_scope")
+            try:
+                safe_parts(str(Path(*parts, item.name)), root)
+                item_info = item.stat(follow_symlinks=False)
+            except (OSError, ValueError):
+                continue
+            # Windows 用重解析点表达符号链接与目录联接：枚举时既不跟随也不列出。
+            if getattr(item_info, "st_file_attributes", 0) & _WIN_FILE_ATTRIBUTE_REPARSE_POINT:
+                continue
+            if stat.S_ISDIR(item_info.st_mode) or stat.S_ISREG(item_info.st_mode):
+                found.append({"name": item.name, "kind": "dir" if stat.S_ISDIR(item_info.st_mode) else "file"})
+    return sorted(found, key=lambda item: (item["kind"] != "dir", item["name"].lower()))
+
+
 @contextmanager
 def open_scoped(root: Path, parts: tuple[str, ...], *, directory: bool = False):
     # Walk descriptors with NOFOLLOW instead of checking resolve() then opening
     # a path which could have been replaced by a link in between.
+    if os.name != "posix" and sys.platform == "win32":
+        with _open_scoped_windows(root, parts, directory=directory) as fd:
+            yield fd
+        return
     if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
         raise ValueError("file_queries_unsupported_on_this_platform")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -75,6 +262,9 @@ def read_bytes(root: Path, parts: tuple[str, ...], *, limit: int = 2 * 1024 * 10
 
 
 def entries(root: Path, parts: tuple[str, ...]) -> list[dict]:
+    if sys.platform == "win32":
+        # os.scandir 不接受目录句柄，Windows 走独立的枚举校验实现。
+        return _entries_windows(root, parts)
     with open_scoped(root, parts, directory=True) as fd:
         found = []
         # Bound directory enumeration before sorting (not only the output).
@@ -122,7 +312,12 @@ def file_query(name: str, args: dict, root: Path) -> dict:
         raw_ignore = read_bytes(root, (".gitignore",))
     except FileNotFoundError:
         raw_ignore = b""
-    except (OSError, ValueError) as error:
+    except ValueError as error:
+        # 平台不支持要如实上报：伪装成 gitignore_unreadable 会让人去查配置文件。
+        if str(error) == "file_queries_unsupported_on_this_platform":
+            raise
+        raise ValueError("gitignore_unreadable") from error
+    except OSError as error:
         raise ValueError("gitignore_unreadable") from error
     if len(raw_ignore) > 128 * 1024:
         raise ValueError("gitignore_unreadable")

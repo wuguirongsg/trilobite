@@ -58,13 +58,13 @@ pub struct ModelRecommendation {
 }
 
 pub fn probe_hardware(install_root: &Path) -> HardwareProfile {
-    let (total_memory_bytes, available_memory_bytes) = unix_memory();
+    let (total_memory_bytes, available_memory_bytes) = host_memory();
     HardwareProfile {
         os: std::env::consts::OS.to_string(),
         architecture: std::env::consts::ARCH.to_string(),
         total_memory_bytes,
         available_memory_bytes,
-        available_disk_bytes: unix_available_disk(install_root),
+        available_disk_bytes: host_available_disk(install_root),
         accelerators: accelerator_status(),
     }
 }
@@ -191,7 +191,7 @@ fn accelerator_status() -> Vec<AccelerationStatus> {
 }
 
 #[cfg(target_os = "linux")]
-fn unix_memory() -> (Option<u64>, Option<u64>) {
+fn host_memory() -> (Option<u64>, Option<u64>) {
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     let total_pages = unsafe { libc::sysconf(libc::_SC_PHYS_PAGES) };
     let available_pages = unsafe { libc::sysconf(libc::_SC_AVPHYS_PAGES) };
@@ -213,7 +213,7 @@ fn unix_memory() -> (Option<u64>, Option<u64>) {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn unix_memory() -> (Option<u64>, Option<u64>) {
+fn host_memory() -> (Option<u64>, Option<u64>) {
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     let total_pages = unsafe { libc::sysconf(libc::_SC_PHYS_PAGES) };
     let total = u64::try_from(page_size).ok().and_then(|size| {
@@ -225,13 +225,26 @@ fn unix_memory() -> (Option<u64>, Option<u64>) {
     (total, None)
 }
 
-#[cfg(not(unix))]
-fn unix_memory() -> (Option<u64>, Option<u64>) {
+#[cfg(target_os = "windows")]
+fn host_memory() -> (Option<u64>, Option<u64>) {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: dwLength 按结构体实际大小填好，接口只写这一块调用方提供的缓冲区。
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return (None, None);
+    }
+    (Some(status.ullTotalPhys), Some(status.ullAvailPhys))
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
+fn host_memory() -> (Option<u64>, Option<u64>) {
     (None, None)
 }
 
 #[cfg(unix)]
-fn unix_available_disk(path: &Path) -> Option<u64> {
+fn host_available_disk(path: &Path) -> Option<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -247,8 +260,32 @@ fn unix_available_disk(path: &Path) -> Option<u64> {
     })
 }
 
-#[cfg(not(unix))]
-fn unix_available_disk(_: &Path) -> Option<u64> {
+#[cfg(target_os = "windows")]
+fn host_available_disk(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut available: u64 = 0;
+    // SAFETY: 路径以 NUL 结尾；只传一个可写输出指针，其余为 null。
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        None
+    } else {
+        Some(available)
+    }
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
+fn host_available_disk(_: &Path) -> Option<u64> {
     None
 }
 
@@ -302,5 +339,24 @@ mod tests {
         let recommendation = recommend_model(&model(), &profile).expect("model recommendation");
         assert_eq!(recommendation.level, RecommendationLevel::NotRecommended);
         assert_eq!(recommendation.required_disk_bytes, 4 * GIB * 12 / 10);
+    }
+}
+
+
+/// Windows 硬件探测必须给出真实数值；失败只允许返回 None，不能凭猜测填数。
+#[cfg(all(test, target_os = "windows"))]
+mod windows_hardware_tests {
+    use super::*;
+
+    #[test]
+    fn reports_real_memory_and_disk() {
+        let (total, available) = host_memory();
+        let total = total.expect("GlobalMemoryStatusEx 应返回总物理内存");
+        let available = available.expect("GlobalMemoryStatusEx 应返回可用物理内存");
+        assert!(total >= 1024 * 1024 * 1024, "总内存异常：{total}");
+        assert!(available <= total, "可用内存 {available} 大于总内存 {total}");
+
+        let disk = host_available_disk(Path::new(".")).expect("GetDiskFreeSpaceExW 应返回可用空间");
+        assert!(disk > 0, "可用磁盘为 0，查询实际失败");
     }
 }

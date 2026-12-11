@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::Serialize;
@@ -23,15 +23,29 @@ fn is_root_ref(relative: Option<&str>) -> bool {
     matches!(relative.map(str::trim), None | Some("") | Some("."))
 }
 
-/// 将工作区相对路径解析为真实绝对路径，拒绝绝对路径、`..` 逃逸与盘符。
+/// 拒绝「有根但不出现在 `is_absolute()` 里」的路径形态。
+///
+/// Windows 上 `is_absolute()` 只认「盘符 + 根」或 UNC：`/etc/passwd` 既不是绝对
+/// 路径、也不含 `..`，会被当成工作区相对路径拼成 `<vault>/etc/passwd`，也就是把
+/// 宿主根路径静默解释成工作区内文件。这里用 `has_root()` 补齐根目录分量，
+/// 用 `Component::Prefix` 补齐盘符相对（`C:foo`）与设备前缀（`\\?\`、`\\server\share`）。
+fn reject_rooted_or_prefixed(path: &Path) -> Result<(), String> {
+    if path.is_absolute() || path.has_root() {
+        return Err("invalid path".into());
+    }
+    if path.components().any(|c| matches!(c, Component::Prefix(_))) {
+        return Err("invalid path".into());
+    }
+    Ok(())
+}
+
+/// 将工作区相对路径解析为真实绝对路径，拒绝绝对路径、有根路径、盘符、`..` 逃逸。
 pub fn resolve_in_vault(vault_root: &Path, relative: &str) -> Result<PathBuf, String> {
     let trimmed = relative.trim();
     if trimmed.is_empty() || trimmed == "." {
         return Ok(vault_root.to_path_buf());
     }
-    if Path::new(trimmed).is_absolute() {
-        return Err("invalid path".into());
-    }
+    reject_rooted_or_prefixed(Path::new(trimmed))?;
     let mut joined = PathBuf::new();
     for raw in trimmed.replace('\\', "/").split('/') {
         if raw.is_empty() || raw == "." {
@@ -142,9 +156,7 @@ fn parse_relative_parts(relative: &str) -> Result<Vec<String>, String> {
     if trimmed.is_empty() || trimmed == "." {
         return Err("invalid path".into());
     }
-    if Path::new(trimmed).is_absolute() {
-        return Err("invalid path".into());
-    }
+    reject_rooted_or_prefixed(Path::new(trimmed))?;
     let mut parts = Vec::new();
     for raw in trimmed.replace('\\', "/").split('/') {
         if raw.is_empty() || raw == "." {
@@ -787,6 +799,36 @@ mod tests {
             resolve_for_create(&vault, "/etc/passwd").unwrap_err(),
             "invalid path"
         );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    /// Windows 上 `/etc/passwd` 有根但没有盘符：`is_absolute()` 判 false，
+    /// 旧实现会把它静默解析成 `<vault>/etc/passwd`。这里覆盖根目录分量、
+    /// 盘符相对（`C:foo`）与 UNC/设备前缀三类形态。
+    #[test]
+    fn rejects_rooted_and_prefixed_paths() {
+        let vault = temp_vault("rooted");
+        for bad in [
+            "/etc/passwd",
+            "/",
+            "C:foo",
+            r"\\?\C:\Windows\win.ini",
+            r"\\server\share\x.txt",
+        ] {
+            assert_eq!(
+                resolve_in_vault(&vault, bad).unwrap_err(),
+                "invalid path",
+                "resolve_in_vault 应拒绝 {bad}"
+            );
+            assert_eq!(
+                resolve_for_create(&vault, bad).unwrap_err(),
+                "invalid path",
+                "resolve_for_create 应拒绝 {bad}"
+            );
+        }
+        // 普通相对路径不受新契约影响。
+        fs::write(vault.join("ok.md"), "x").unwrap();
+        assert!(resolve_in_vault(&vault, "ok.md").is_ok());
         fs::remove_dir_all(&vault).ok();
     }
 

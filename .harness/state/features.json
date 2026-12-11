@@ -1669,6 +1669,82 @@
       "passes": true
     },
     {
+      "id": "feat-win-vault-path-contract",
+      "priority": "P1",
+      "description": "工作区相对路径拒绝有根、盘符相对与设备/UNC 前缀",
+      "acceptance": "Windows 上 /x、C:foo、\\\\?\\ 与 UNC 一律视为 invalid path，不再被拼进 vault；普通相对路径不受影响；resolve_in_vault 与 resolve_for_create 共用同一契约；trilobite-capability 测试全通过",
+      "depends_on": [
+        "feat-win-path-boundaries"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-win-version-eol",
+      "priority": "P2",
+      "description": "版本校验对 CRLF 检出免疫",
+      "acceptance": "CRLF 检出下 check 通过且 sync 不因纯换行重写；真实版本号漂移仍报错并点名文件",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-voice-local-engine",
+      "priority": "P0",
+      "description": "本地离线语音解释器按平台选择 venv 布局",
+      "acceptance": "Windows 默认解析到 venv/Scripts/python.exe；状态检测与安装后检查读同一属性；标准布局下 engine_ready 为真；手配 engine_python 优先；POSIX 仍为 bin/python",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-tui-reclaim",
+      "priority": "P1",
+      "description": "TUI 残留 sidecar 强制回收平台化",
+      "acceptance": "不再无保护访问 signal.SIGKILL；Windows 走 TerminateProcess 且用户可见措辞按平台给出；pgrep 复核在 Windows 明确报不可用而非暗示无残留；POSIX 行为与文案不变；真实残留进程可被回收",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-schedule-script",
+      "priority": "P0",
+      "description": "日程脚本的平台契约：shell 解释器、脚本扩展名与整棵进程树回收",
+      "acceptance": "Windows 上 shell 脚本可执行并落 .cmd；成功/非零退出/中文输出均可诊断；超时后派生进程一起退出（Job Object 绑定失败会退化并被记录）；Python 脚本路径不变",
+      "depends_on": [
+        "feat-win-shell-runtime"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-win-voice-file-read",
+      "priority": "P0",
+      "description": "语音链路在 Windows 上读取工作区文件与文档（句柄级安全读取）",
+      "acceptance": "list_dir / read_file / search_files 与 PDF、DOCX、XLSX、PPTX 在 Windows 原生可用；符号链接与目录联接指向可信根外被拒且不在枚举中出现；硬链接被拒；按字节读取且 content_hash 对应真实内容；平台不支持不再被伪装成 gitignore_unreadable；POSIX 分支行为不变",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-clipboard-files",
+      "priority": "P1",
+      "description": "从资源管理器复制文件后粘贴到工作区（CF_HDROP 读取）",
+      "acceptance": "Windows 上读取 CF_HDROP 文件列表并解析成路径；DROPFILES 解析有单元测试且不写入剪贴板；OpenClipboard/CloseClipboard 成对释放；已人工验收：资源管理器复制文件后应用内粘贴导入成功（2026-12-08）",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-resource-telemetry",
+      "priority": "P2",
+      "description": "状态栏与本机硬件探测的 CPU/RSS/内存/可用磁盘",
+      "acceptance": "Windows 用 GetProcessTimes + K32GetProcessMemoryInfo 取 CPU 累计时间与工作集，GlobalMemoryStatusEx 取总/可用内存，GetDiskFreeSpaceExW 取可用磁盘；实测数值非零且可用内存不大于总内存；查询失败返回 None 由界面显示未知，不显示 0；加速器无可靠来源时保持未知",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-win-tbrowser-files",
+      "priority": "P2",
+      "description": "Tbrowser Windows 宿主：网页文件选择的原生对话框与安装目录打包",
+      "acceptance": "Windows 用 GetOpenFileNameW / GetSaveFileNameW / SHBrowseForFolderW 打开原生对话框，取消返回 None；多选缓冲区按「目录 + 裸文件名 + 双 NUL」解析、单选不拼接；OPENFILENAMEW 与 BROWSEINFOW 布局与 Windows SDK 一致；打包器按 cargo 实际的 build 目录定位 CEF 运行时、跳过 include/lib/CMake 等开发文件，产物含可执行文件、运行时 dll 与资源并能真正启动（CEF initialized / content browser created）。构建前置：PATH 需 CMake≥3.21 与 Ninja。已达成打包端到端；未达成：网页选择文件到原生对话框的人工点击验证",
+      "depends_on": [],
+      "passes": false
+    },
+    {
       "id": "feat-win-text-search",
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",

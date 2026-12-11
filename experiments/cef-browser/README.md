@@ -27,7 +27,8 @@ The macOS app display name, native menu, window title and toolbar brand are
 `scripts/generate-app-icon.py`. The executable, bundle directory and identifiers
 retain their existing internal names so the main app can still discover it.
 
-Independent macOS-only Rust/CEF host. The main app's managed entry launches it;
+Independent Rust/CEF host. macOS is the reference path; Windows has its own
+platform layer (`win.rs`) sharing the same host code. The main app's managed entry launches it;
 WK remains a fallback. It does not start its own sidecar, read credentials, or
 import browser profiles, and it exposes no debug port by default. The dropdown controls use a native menu; no control-overlay BrowserView is created.
 The main Agent drives page operations through the existing private parent/child
@@ -79,6 +80,23 @@ The lockfile is committed here; the application workspace/lockfile is untouched.
 The generated app and SDK stay under ignored `target/`. Do not use `cargo run`
 for the browser itself: macOS requires the framework and helper app layout.
 This development bundle is not signed/notarized for distribution.
+
+On Windows the build additionally needs **CMake and Ninja on `PATH`**: `cef-dll-sys`
+generates the CEF wrapper with `-G Ninja`, and a missing Ninja fails the build
+script (`cmake` exiting during generation) before any crate code is compiled.
+The dialog and bundling modules are deliberately kept free of `cef` types so they
+can still be compiled and tested under plain `rustc` when that toolchain is not
+available:
+
+```sh
+rustc --edition 2024 --test src/win_dialog.rs -o win_dialog_test.exe && ./win_dialog_test.exe
+rustc --edition 2024 --test src/win_bundle.rs -o win_bundle_test.exe && ./win_bundle_test.exe
+```
+
+`scripts/tbrowser-build.ps1` runs the whole Windows cycle in one step: build the
+binaries, assemble the install folder, mirror it into the data root, and record
+the revision it was built from. Use it instead of copying files by hand - a stale
+anchored copy is what makes an already-shipped fix look like a regression.
 
 ## Run the isolated app
 
@@ -165,7 +183,8 @@ Downloads and file dialogs are user-triggered OS operations, not part of the
 sandbox boundary: `http`/`https`/`blob`/`data` downloads are saved to
 `~/Downloads` (falling back to the temp directory) under a host-chosen name that
 never overwrites an existing file, and file inputs open the native open/save
-panel. Both read or write the user's disk, so they carry the same weight as a
+panel (`NSOpenPanel`/`NSSavePanel` on macOS; `GetOpenFileNameW`/`GetSaveFileNameW`
+with `SHBrowseForFolderW` for folders on Windows). Both read or write the user's disk, so they carry the same weight as a
 manual click and are announced on the tab strip. Popup creation and permission
 requests are still denied by the host callbacks. These code paths do not
 constitute a full security audit.

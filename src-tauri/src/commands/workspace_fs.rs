@@ -614,11 +614,87 @@ fn clipboard_file_paths(app: &tauri::AppHandle) -> Vec<String> {
         rx.recv_timeout(std::time::Duration::from_secs(3))
             .unwrap_or_default()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        // Windows 的剪贴板不要求主线程（与 macOS 的 AppKit 不同），可直接读。
+        let _ = app;
+        read_clipboard_file_paths_windows()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = app;
         Vec::new()
     }
+}
+
+/// 读出剪贴板里的 `CF_HDROP`（资源管理器复制文件时写入的格式）。
+///
+/// 剪贴板是全局共享状态，必须成对 `OpenClipboard` / `CloseClipboard`，否则其它
+/// 程序会读不到剪贴板。格式不存在时返回空列表，交由前端提示「剪贴板没有文件」。
+#[cfg(target_os = "windows")]
+fn read_clipboard_file_paths_windows() -> Vec<String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    };
+
+    // SAFETY: 全部是只读查询；成功打开后才关闭，句柄不跨调用保存。
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Vec::new();
+        }
+        let paths = if IsClipboardFormatAvailable(CF_HDROP) == 0 {
+            Vec::new()
+        } else {
+            let handle = GetClipboardData(CF_HDROP);
+            if handle.is_null() {
+                Vec::new()
+            } else {
+                parse_file_drop(handle)
+            }
+        };
+        CloseClipboard();
+        paths
+    }
+}
+
+/// `CF_HDROP` 的剪贴板格式号（`RegisterClipboardFormat` 时代的固定值，不会变）。
+#[cfg(target_os = "windows")]
+const CF_HDROP: u32 = 15;
+
+/// 把 `HDROP`（`DROPFILES` 结构 + 双 NUL 结尾的文件名列表）解析成路径列表。
+///
+/// 与 `DragQueryFileW` 的行为一致：`fWide` 为真时按 UTF-16 读，否则按 ANSI 读。
+#[cfg(target_os = "windows")]
+fn parse_file_drop(hdrop: *mut core::ffi::c_void) -> Vec<String> {
+    use windows_sys::Win32::UI::Shell::DragQueryFileW;
+
+    let mut paths = Vec::new();
+    // SAFETY: hdrop 由调用方保证是有效的 HDROP；这里只读，且每次都用局部缓冲接收。
+    let count = unsafe { DragQueryFileW(hdrop, u32::MAX, std::ptr::null_mut(), 0) };
+    for index in 0..count {
+        let length = unsafe { DragQueryFileW(hdrop, index, std::ptr::null_mut(), 0) };
+        if length == 0 {
+            continue;
+        }
+        let mut buffer = vec![0u16; length as usize + 1];
+        let written = unsafe {
+            DragQueryFileW(
+                hdrop,
+                index,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        if written == 0 {
+            continue;
+        }
+        buffer.truncate(written as usize);
+        let path = String::from_utf16_lossy(&buffer);
+        if !path.trim().is_empty() {
+            paths.push(path);
+        }
+    }
+    paths
 }
 
 /// 读出 NSPasteboard 中每个条目声明的 `public.file-url`（REQ-131）。
@@ -763,5 +839,65 @@ mod clipboard_path_tests {
         assert_eq!(percent_decode("a%20b%E4%B8%AD.md"), "a b中.md");
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("%zz"), "%zz");
+    }
+}
+
+
+/// Windows 剪贴板文件列表的解析用例（不读写真实剪贴板，避免影响用户当前内容）。
+#[cfg(all(test, target_os = "windows"))]
+mod windows_drop_files_tests {
+    use super::*;
+
+    /// 构造 `DROPFILES` 内存块：20 字节头 + UTF-16 双 NUL 结尾的文件名列表。
+    fn build_drop_files(names: &[&str]) -> Vec<u64> {
+        let mut payload: Vec<u16> = Vec::new();
+        for name in names {
+            payload.extend(name.encode_utf16());
+            payload.push(0);
+        }
+        payload.push(0);
+        let total = 20 + payload.len() * 2;
+        // 用 u64 承载，保证块首按 8 字节对齐：DROPFILES 头里有 DWORD 与 POINT。
+        let mut storage = vec![0u64; (total + 7) / 8];
+        // SAFETY: storage 至少覆盖 total 字节，两处写入都在其范围内。
+        unsafe {
+            let base = storage.as_mut_ptr() as *mut u8;
+            std::ptr::write_unaligned(base as *mut u32, 20); // pFiles：列表起始偏移
+            std::ptr::write_unaligned((base as *mut i32).add(4), 1); // fWide = TRUE
+            std::ptr::copy_nonoverlapping(
+                payload.as_ptr() as *const u8,
+                base.add(20),
+                payload.len() * 2,
+            );
+        }
+        storage
+    }
+
+    #[test]
+    fn parses_file_list_from_drop_structure() {
+        let names = ["C:\\Users\\me\\笔记.md", "D:\\tmp\\b c.txt"];
+        let block = build_drop_files(&names);
+        let parsed = parse_file_drop(block.as_ptr() as *mut core::ffi::c_void);
+        assert_eq!(parsed, names);
+    }
+
+    #[test]
+    fn empty_drop_structure_yields_no_paths() {
+        let block = build_drop_files(&[]);
+        assert!(parse_file_drop(block.as_ptr() as *mut core::ffi::c_void).is_empty());
+    }
+}
+
+
+/// 真实剪贴板服务的连通性：不写入任何内容，只确认读取路径成对释放且不 panic。
+#[cfg(all(test, target_os = "windows"))]
+mod windows_clipboard_smoke_tests {
+    use super::*;
+
+    #[test]
+    fn reading_clipboard_is_safe_without_file_content() {
+        let paths = read_clipboard_file_paths_windows();
+        // 用例不假定剪贴板里有没有文件：只要求解出的路径都是非空字符串。
+        assert!(paths.iter().all(|path| !path.trim().is_empty()));
     }
 }

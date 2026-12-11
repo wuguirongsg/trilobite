@@ -1,7 +1,9 @@
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
@@ -33,15 +35,14 @@ async def completed(tools, name, args, call_id="call"):
     return result
 
 
-@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker currently requires POSIX")
 def test_real_file_workers_page_read_hash_and_search_names_or_contents(tmp_path, monkeypatch):
     async def exercise():
         root, service, tools = setup(tmp_path, monkeypatch)
-        (root / "README.md").write_text("第一行\n目标是实时语音\n第三行\n")
-        (root / "hello.py").write_text("# 实时语音\n")
-        (root / "ignored.txt").write_text("实时语音\n")
-        (root / ".gitignore").write_text("ignored.txt\n")
-        (root / ".env").write_text("DO_NOT_READ=实时语音\n")
+        (root / "README.md").write_text("第一行\n目标是实时语音\n第三行\n", encoding="utf-8")
+        (root / "hello.py").write_text("# 实时语音\n", encoding="utf-8")
+        (root / "ignored.txt").write_text("实时语音\n", encoding="utf-8")
+        (root / ".gitignore").write_text("ignored.txt\n", encoding="utf-8")
+        (root / ".env").write_text("DO_NOT_READ=实时语音\n", encoding="utf-8")
         listing = await completed(tools, "list_dir", {"limit": 1}, "list")
         data = json.loads(listing["result"])["data"]
         assert len(data["entries"]) == 1 and data["next_offset"] == 1
@@ -57,7 +58,6 @@ def test_real_file_workers_page_read_hash_and_search_names_or_contents(tmp_path,
     asyncio.run(exercise())
 
 
-@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker requires POSIX")
 @pytest.mark.parametrize("name,args,error", [
     ("list_dir", {"path": "missing"}, "path_not_found"),
     ("read_file", {"path": "missing.txt"}, "path_not_found"),
@@ -101,10 +101,9 @@ def test_special_and_hardlinked_files_are_rejected_without_blocking(tmp_path):
             file_query("read_file", {"path": "fifo", "offset": 1, "limit": 10, "encoding": "auto"}, root)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker currently requires POSIX")
 def test_long_lines_expose_a_continuation_cursor_instead_of_silently_losing_text(tmp_path):
     body = "中文长行" * 1500
-    (tmp_path / "long.txt").write_text(body)
+    (tmp_path / "long.txt").write_text(body, encoding="utf-8")
     args = {"path": "long.txt", "offset": 1, "limit": 1, "encoding": "auto"}
     found = ""
     while True:
@@ -147,7 +146,6 @@ def test_clock_and_web_queries_use_typed_arguments_and_minimal_worker_credential
     assert "TLB_TAVILY_API_KEY" not in read_tools.worker_environment(settings, "read_file")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker currently requires POSIX")
 def test_project_changes_invalidate_cached_files_but_keep_global_queries(tmp_path, monkeypatch):
     async def exercise():
         root, service, tools = setup(tmp_path, monkeypatch)
@@ -212,7 +210,6 @@ def test_scope_comes_from_validated_host_snapshot_not_model_path_or_process_cwd(
         read_tools.resolve_scope()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="descriptor-scoped file worker currently requires POSIX")
 def test_scope_revoked_while_reading_hides_result_before_exposing_it(tmp_path, monkeypatch):
     async def exercise():
         root, service, tools = setup(tmp_path, monkeypatch)
@@ -261,3 +258,43 @@ def test_cancel_reaps_worker_and_its_child_instead_of_cancelling_only_waiter(tmp
         assert not marker.exists()
         await service.shutdown()
     asyncio.run(exercise())
+
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="目录联接是 Windows 专有概念")
+def test_junction_directory_cannot_redirect_reads_outside_the_root(tmp_path):
+    """根目录内的目录联接指向外面时，读取、枚举与搜索都必须拒绝。
+
+    Windows 用重解析点同时表达符号链接和目录联接，后者比符号链接更宽松（不需要
+    额外权限即可创建），POSIX 的 O_NOFOLLOW 语义覆盖不到它，所以单独验一次。
+    """
+    root = tmp_path / "root"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "secret.txt").write_text("PRIVATE", encoding="utf-8")
+    link = root / "bridge"
+    created = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                             capture_output=True, text=True)
+    if created.returncode != 0:
+        pytest.skip(f"无法创建目录联接：{(created.stderr or created.stdout).strip()}")
+    scope = root.resolve()
+    with pytest.raises(ValueError):
+        file_query("read_file", {"path": "bridge/secret.txt", "offset": 1, "limit": 10, "encoding": "auto"}, scope)
+    with pytest.raises(ValueError):
+        file_query("list_dir", {"path": "bridge", "offset": 0, "limit": 10}, scope)
+    listing = file_query("list_dir", {"path": "", "offset": 0, "limit": 10}, scope)
+    assert "bridge" not in {entry["name"] for entry in listing["entries"]}
+    search = file_query("search_files", {"query": "PRIVATE", "mode": "content", "glob": "", "limit": 10,
+                                         "offset": 0}, scope)
+    assert search["matches"] == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="只在 Windows 上验证句柄级读取的字节完整性")
+def test_binary_read_preserves_crlf_bytes(tmp_path):
+    """按字节读取不能做换行转换：content_hash 必须对应磁盘上的真实内容。"""
+    root = tmp_path.resolve()
+    payload = b"line1\r\nline2\r\n"
+    (root / "crlf.txt").write_bytes(payload)
+    result = file_query("read_file", {"path": "crlf.txt", "offset": 1, "limit": 10, "encoding": "auto"}, root)
+    assert result["content_hash"] == hashlib.sha256(payload).hexdigest()

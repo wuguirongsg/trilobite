@@ -25,11 +25,11 @@ def prepare(tmp_path, monkeypatch):
     conv.mkdir()
     (conv / "_index.json").write_text(json.dumps(
         [{"id": "main-1", "title": "长对话列表懒加载", "owner": "main_agent"}]
-    ))
+    ), encoding="utf-8")
     (conv / "main-1.json").write_text(json.dumps(
         [{"role": "user", "messageId": "m1", "content": "主智能体那边讨论的分页方案"},
          {"role": "assistant", "messageId": "m2", "content": "先按每窗十条加载"}]
-    ))
+    ), encoding="utf-8")
 
     # 语音账本：昨天一段（问天气），今天一段（数学题）。
     now = time.time()
@@ -47,7 +47,7 @@ def prepare(tmp_path, monkeypatch):
     ledger = data / "memory" / "events-v1"
     ledger.mkdir(parents=True)
     (ledger / "voice-turns.jsonl").write_text(
-        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8"
     )
     (data / "memory/conversations-v1/lancedb").mkdir(parents=True)
     return data
