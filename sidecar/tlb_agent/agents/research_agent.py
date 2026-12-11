@@ -3626,6 +3626,14 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         _condensed.replaced, _condensed.saved_chars,
                         _condensed.remaining_chars,
                     )
+                # P2 影子阶段：只生成并落盘会话台账，不注入提示词、不改 messages。
+                # 纯规则抽取，失败只留 debug 日志，绝不影响本轮对话。
+                try:
+                    from tlb_agent.core.session_ledger import write_ledger as _write_ledger
+
+                    _write_ledger(getattr(req, "session_id", ""), messages)
+                except Exception:
+                    logger.debug("session ledger shadow write failed", exc_info=True)
             messages, _trimmed = _fit_call_messages(messages, tools, tool_llm)
             if _trimmed:
                 yield _sse({
