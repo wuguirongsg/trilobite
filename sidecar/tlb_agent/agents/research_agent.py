@@ -2028,9 +2028,10 @@ def _render_tool_trace(traces: list) -> str:
 
 
 def _assistant_from_history(msg: ChatMessage) -> AIMessage:
-    additional_kwargs = {}
-    if msg.thought:
-        additional_kwargs["reasoning_content"] = msg.thought
+    # 已完成用户轮次的思考不再回放。同一工具链内的 reasoning 仍挂在
+    # AIMessage 响应上、由 provider adapter 原样带回；跨轮重放只会把过时的
+    # 判断重新注入上下文——长会话实测 thought 可达正文的 20 倍，模型会沿着
+    # 旧结论继续推理，而不是重新看当前证据。
     content = msg.content
     if msg.deep_analysis:
         lines = [
@@ -2060,7 +2061,7 @@ def _assistant_from_history(msg: ChatMessage) -> AIMessage:
     trace_block = _render_tool_trace(msg.tool_trace)
     if trace_block:
         content = f"{content}\n\n{trace_block}" if content else trace_block
-    return AIMessage(content=content, additional_kwargs=additional_kwargs)
+    return AIMessage(content=content)
 
 
 _LLM_DEBUG = os.environ.get("TLB_LLM_DEBUG", "").strip().lower() in ("1", "true", "yes")
