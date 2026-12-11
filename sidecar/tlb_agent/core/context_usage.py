@@ -152,18 +152,16 @@ def _content_token_estimate(content: Any) -> int:
     return total
 
 
-def estimate_prompt_tokens(messages: list[Any], tools: list[Any] | None = None) -> int:
+_PROMPT_OVERHEAD = 8
+# 台账注入块的起始标记（session_ledger._LEDGER_HEAD 同源）。用标记识别而不是
+# 位置识别，因为台账拼在最后一条用户消息之前，位置上和普通消息无法区分。
+_LEDGER_BLOCK_HEADER = "【会话状态｜"
+
+
+def _tool_schema_tokens(tools: list[Any] | None) -> int:
     from langchain_core.utils.function_calling import convert_to_openai_tool
 
     total = 0
-    for message in messages:
-        total += _content_token_estimate(getattr(message, "content", message)) + 4
-        extra = dict(getattr(message, "additional_kwargs", None) or {})
-        calls = getattr(message, "tool_calls", None)
-        if calls:
-            extra["tool_calls"] = calls
-        if extra:
-            total += _token_estimate(extra)
     for tool in tools or []:
         try:
             raw_tool = convert_to_openai_tool(tool)
@@ -179,7 +177,54 @@ def estimate_prompt_tokens(messages: list[Any], tools: list[Any] | None = None) 
                 "parameters": raw_schema,
             }
         total += _token_estimate(raw_tool)
-    return total + 8
+    return total
+
+
+def _message_tokens(message: Any) -> int:
+    total = _content_token_estimate(getattr(message, "content", message)) + 4
+    extra = dict(getattr(message, "additional_kwargs", None) or {})
+    calls = getattr(message, "tool_calls", None)
+    if calls:
+        extra["tool_calls"] = calls
+    if extra:
+        total += _token_estimate(extra)
+    return total
+
+
+def prompt_breakdown(messages: list[Any], tools: list[Any] | None = None) -> dict[str, int]:
+    """把 prompt 拆成可核对的几块，各块之和等于 :func:`estimate_prompt_tokens`。
+
+    口径刻意按「这条消息是什么」而不是「它写了什么」来分：system 指系统提示，
+    ledger 指会话台账注入块，current 指最后一条用户消息（本轮请求），其余归
+    history。工具 schema 单独一块——它和对话无关，却常常是最大的一块。
+    """
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    last_human = None
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            last_human = message
+
+    parts = {"system": 0, "tools": 0, "ledger": 0, "current": 0, "history": 0}
+    for message in messages:
+        cost = _message_tokens(message)
+        content = getattr(message, "content", "")
+        text = content if isinstance(content, str) else ""
+        if isinstance(message, SystemMessage):
+            parts["system"] += cost
+        elif text.startswith(_LEDGER_BLOCK_HEADER):
+            parts["ledger"] += cost
+        elif message is last_human:
+            parts["current"] += cost
+        else:
+            parts["history"] += cost
+    parts["tools"] = _tool_schema_tokens(tools)
+    parts["system"] += _PROMPT_OVERHEAD
+    return parts
+
+
+def estimate_prompt_tokens(messages: list[Any], tools: list[Any] | None = None) -> int:
+    return sum(prompt_breakdown(messages, tools).values())
 
 
 def usage_metadata(message: Any) -> tuple[int | None, int | None, int | None]:
@@ -231,6 +276,9 @@ class ContextUsageTracker:
     _current_cache_write: int | None = None
     _run_cache_read: int | None = 0
     _run_cache_write: int | None = 0
+    # 最近一次 begin() 的构成拆解。provider 回报精确总量后不清空——它描述的是
+    # 这一轮实际发出去的 prompt，比精确总量多一层可核对的信息。
+    _current_breakdown: dict[str, int] | None = None
 
     @staticmethod
     def _cache_total(previous: int | None, current: int | None) -> int | None:
@@ -253,7 +301,7 @@ class ContextUsageTracker:
         if self.window_tokens:
             current["percent"] = min(100, round(input_tokens / self.window_tokens * 100, 1))
         self._cache_fields(current, self._current_cache_read, self._current_cache_write)
-        return {
+        event = {
             "type": "context_usage",
             "phase": phase,
             "window_tokens": self.window_tokens,
@@ -265,6 +313,10 @@ class ContextUsageTracker:
                 "total_tokens": self.run_input_tokens + self.run_output_tokens,
             },
         }
+        if self._current_breakdown is not None:
+            # 放在事件顶层：拆解描述的是整份 prompt 的构成，不是 current 的字段。
+            event["breakdown"] = dict(self._current_breakdown)
+        return event
 
     def begin(self, phase: str, messages: list[Any], tools: list[Any] | None = None) -> dict:
         if self._has_current:
@@ -272,7 +324,9 @@ class ContextUsageTracker:
             self.run_output_tokens += self._current_output
             self._run_cache_read = self._cache_total(self._run_cache_read, self._current_cache_read)
             self._run_cache_write = self._cache_total(self._run_cache_write, self._current_cache_write)
-        self._current_input = estimate_prompt_tokens(messages, tools)
+        # 一次拆解同时给出总量与构成，避免对 68 个工具 schema 序列化两遍。
+        self._current_breakdown = prompt_breakdown(messages, tools)
+        self._current_input = sum(self._current_breakdown.values())
         self._current_output = 0
         self._current_cache_read = self._current_cache_write = None
         self._has_current = True

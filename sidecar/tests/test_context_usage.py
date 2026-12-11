@@ -143,3 +143,45 @@ def test_async_resolver_skips_network_when_manual_value_exists():
             "opencode", "some-model", 32_000, base_url="http://127.0.0.1:1/v1"
         )
     ) == (32_000, "manual")
+
+
+def test_breakdown_sums_to_estimate_and_separates_ledger():
+    from tlb_agent.core.context_usage import prompt_breakdown
+
+    messages = [
+        HumanMessage(content="system-ish"),
+        AIMessage(content="第一轮回答"),
+        HumanMessage(content="【会话状态｜系统自动维护】\n任务：x\n———\n本轮请求"),
+    ]
+    breakdown = prompt_breakdown(messages)
+    assert sum(breakdown.values()) == estimate_prompt_tokens(messages)
+    assert breakdown["ledger"] > 0
+    assert breakdown["history"] > 0
+    # 台账块与最后一条用户消息在同一条消息里，但仍按前缀归到 ledger。
+    assert breakdown["current"] == 0
+
+
+def test_breakdown_puts_tool_schema_in_its_own_block():
+    from langchain_core.tools import StructuredTool
+    from tlb_agent.core.context_usage import prompt_breakdown
+
+    def _echo(text: str) -> str:
+        """回显。
+
+        :param text: 要回显的文本。
+        """
+        return text
+
+    tool = StructuredTool.from_function(_echo, name="echo")
+    breakdown = prompt_breakdown([HumanMessage(content="hi")], [tool])
+    assert breakdown["tools"] > 0
+    assert breakdown["history"] == 0
+    assert sum(breakdown.values()) == estimate_prompt_tokens([HumanMessage(content="hi")], [tool])
+
+
+def test_tracker_exposes_breakdown_on_usage_event():
+    tracker = ContextUsageTracker(1_048_576, window_source="catalog")
+    event = tracker.begin("tool_selection", [HumanMessage(content="hi")], None)
+    breakdown = event["breakdown"]
+    assert set(breakdown) == {"system", "tools", "ledger", "current", "history"}
+    assert event["current"]["input_tokens"] == sum(breakdown.values())
