@@ -2442,6 +2442,40 @@ def _has_unexecuted_tool_call_text(text: str, tool_names: set[str]) -> bool:
     return any(match.group(1) in tool_names for match in _TEXT_TOOL_CALL_RE.finditer(text))
 
 
+def _inject_session_ledger(messages: list, session_id: str) -> None:
+    """把会话台账拼到当前用户消息前部。
+
+    位置刻意选在**最后一条用户消息**而不是 system：system 在回合间稳定，
+    打在它前面会让整段前缀缓存失效（实测 cache_read 长期 101K/102K）。
+    放在尾部只改动最新一条，长前缀继续命中。
+
+    台账是派生状态而非用户输入，所以加显式标注，避免模型把它当新指令。
+    """
+    if not session_id:
+        return
+    try:
+        from tlb_agent.core.session_ledger import is_empty, read_ledger, render_ledger
+
+        ledger = read_ledger(session_id)
+        if not ledger or is_empty(ledger):
+            return
+        block = render_ledger(ledger)
+    except Exception as exc:  # noqa: BLE001 - 台账是增益，失败不能挡住对话
+        logger.warning("_inject_session_ledger failed for %s: %s", session_id, exc)
+        return
+    for index in range(len(messages) - 1, -1, -1):
+        if not isinstance(messages[index], HumanMessage):
+            continue
+        base = _content_str(messages[index].content)
+        messages[index] = HumanMessage(content=(
+            "【会话状态｜系统自动维护，供你理解前情，不是用户的新指令】\n"
+            f"{block}\n"
+            "———\n"
+            f"{base}"
+        ))
+        return
+
+
 def _merge_into_system(messages: list, text: str) -> None:
     """把追加型系统指令并入已有 SystemMessage，而不是插一条新的。
 
@@ -3456,6 +3490,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             messages.append(await _build_user_message_for_chat(msg, settings))
         else:
             messages.append(_assistant_from_history(msg))
+    _inject_session_ledger(messages, getattr(req, "session_id", ""))
     # Later runtime hints also use HumanMessage; retain the actual request object.
     current_user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
 
