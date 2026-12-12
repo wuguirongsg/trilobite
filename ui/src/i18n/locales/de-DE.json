@@ -289,7 +289,7 @@
     "pin_auto": "Auf automatisches Einklappen umschalten (klappt aus, wenn die Maus nach oben kommt)",
     "pin_fixed": "Symbolleiste dauerhaft anzeigen",
     "apps": "Apps",
-    "browser": "Browser",
+    "browser": "Mensch-KI-Browser",
     "back": "Zurück",
     "forward": "Vorwärts",
     "sidebar_collapse": "Seitenleiste einklappen",
@@ -730,7 +730,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "Mensch-KI-Browser",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

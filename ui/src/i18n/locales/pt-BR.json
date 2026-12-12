@@ -289,7 +289,7 @@
     "pin_auto": "Alternar para recolher automaticamente (expande quando o mouse se aproxima do topo)",
     "pin_fixed": "Fixar a barra de ferramentas",
     "apps": "Aplicativos",
-    "browser": "Navegador",
+    "browser": "Navegador humano-IA",
     "back": "Voltar",
     "forward": "Avançar",
     "sidebar_collapse": "Recolher o painel lateral",
@@ -730,7 +730,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "Navegador humano-IA",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

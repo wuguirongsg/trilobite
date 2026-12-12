@@ -19,7 +19,11 @@ def public_dns(monkeypatch):
 def test_only_three_selected_readers_are_exposed_and_arguments_remain_strict():
     names = {t["function"]["name"] for t in read_tools.tool_schemas()}
     assert names >= {"fetch_webpage", "playwright_browse", "fetch_json"}
-    assert not names & {"fetch_article_previews", "browser_act", "playwright_interact", "browser_tabs"}
+    assert not names & {"fetch_article_previews", "playwright_interact"}
+    # 浏览器窗口工具属于按需包：不进核心只读集，加载 browser 包后才露给语音模型。
+    core = {t["function"]["name"] for t in read_tools.tool_schemas(names=read_tools.VOICE_CORE_TOOLS)}
+    assert not core & {"browser_observe", "browser_act", "browser_tabs"}
+    assert read_tools.VOICE_TOOL_PACKS["browser"][1] == {"browser_observe", "browser_act", "browser_tabs"}
     for name, args in [("playwright_browse", {"url": "https://example.com", "actions": [{"type": "click"}]}),
                        ("fetch_json", {"url": "https://example.com", "ttl_seconds": "0"}),
                        ("fetch_json", {"url": "https://example.com", "ttl_seconds": 3601})]:

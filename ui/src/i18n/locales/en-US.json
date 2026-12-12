@@ -321,7 +321,7 @@
     "pin_auto": "Switch to auto-collapse (hover the top edge to reveal)",
     "pin_fixed": "Keep toolbar pinned",
     "apps": "Apps",
-    "browser": "Browser",
+    "browser": "Human-AI Browser",
     "back": "Back",
     "forward": "Forward",
     "sidebar_collapse": "Collapse sidebar",
@@ -762,7 +762,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "Human-AI Browser",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

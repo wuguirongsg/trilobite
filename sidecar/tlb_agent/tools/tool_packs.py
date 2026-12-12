@@ -149,7 +149,8 @@ CAPTURE_TOOLS = (
 )
 
 BROWSER_PACK_PROMPT = (
-    "browser_observe / browser_act / browser_tabs 直驱用户当前浏览器窗口（未打开或用户接管时会明确拒绝）；"
+    "browser_observe / browser_act / browser_tabs 直驱**人机协作浏览器**窗口："
+    "窗口没打开时会自动打开再操作，用户接管（「我来操作」）时拒绝；"
     "playwright_browse 用无头浏览器打开新页面。playwright_interact 与 browser_act 属需授权动作。"
 )
 
@@ -543,10 +544,11 @@ PACK_CATALOG: dict[str, ToolPack] = {
     ),
     "browser": ToolPack(
         id="browser",
-        name="浏览器与网页操作",
-        description="驱动用户浏览器窗口、无头浏览器打开页面与交互填表",
+        name="人机协作浏览器",
+        description="驱动人机协作浏览器窗口（没打开会自己打开）、无头浏览器打开页面与交互填表",
         tools=BROWSER_TOOLS,
         keywords=(
+            "人机协作浏览器",
             "浏览器",
             "网页操作",
             "打开网页",

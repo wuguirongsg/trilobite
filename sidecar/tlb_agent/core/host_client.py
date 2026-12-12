@@ -49,6 +49,15 @@ def browser_state() -> dict[str, Any]:
     return _get("/browser/state")
 
 
+def browser_open(*, timeout: float = 90) -> dict[str, Any]:
+    """请求宿主打开人机协作浏览器窗口，返回其打开结果。
+
+    只做一件事：**创建**窗口（等价于用户点「应用 → 人机协作浏览器」）。
+    不是接管通道：窗口已打开且用户已接管时，宿主返回 409，这里原样抛出。
+    """
+    return _post("/browser/open", {}, timeout=timeout, label="打开人机协作浏览器")
+
+
 def browser_op(op: dict[str, Any], *, timeout: float = 90) -> dict[str, Any]:
     """向正在运行的浏览器窗口发一个页面操作，返回其结果。
 

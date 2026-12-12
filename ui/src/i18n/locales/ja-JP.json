@@ -289,7 +289,7 @@
     "pin_auto": "自動収納に切り替え（マウスを上部に近づけると展開）",
     "pin_fixed": "ツールバーを常時表示",
     "apps": "アプリ",
-    "browser": "ブラウザ",
+    "browser": "人とAIの協働ブラウザ",
     "back": "戻る",
     "forward": "進む",
     "sidebar_collapse": "サイドパネルを収納",
@@ -730,7 +730,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "人とAIの協働ブラウザ",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

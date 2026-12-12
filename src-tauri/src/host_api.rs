@@ -547,6 +547,53 @@ async fn browser_state(State(host): State<HostState>) -> Json<BrowserStateRespon
     })
 }
 
+#[derive(Serialize)]
+struct BrowserOpenResponse {
+    ok: bool,
+    backend: String,
+    running: bool,
+    attached: bool,
+    agent_may_operate: bool,
+    reason: Option<String>,
+}
+
+/// Open the collaboration browser window on behalf of the sidecar agent.
+///
+/// Scope, deliberately narrow: this only *creates* the window when no session
+/// exists — the same thing the user's own click does. It is not a way to take a
+/// live session back: once the window is open and handed over to the user, the
+/// request is refused, so automation never races a human who is driving.
+async fn browser_open(
+    State(host): State<HostState>,
+) -> Result<Json<BrowserOpenResponse>, (StatusCode, String)> {
+    let session = host.app.state::<crate::browser_chat::BrowserSession>();
+    if session.attached() && !session.agent_may_operate() {
+        return Err((
+            StatusCode::CONFLICT,
+            "人机协作浏览器已交给你操作，Agent 不会重新接管。".into(),
+        ));
+    }
+    let webview = host.app.get_webview("main").ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "主窗口尚未就绪，无法打开人机协作浏览器".to_string(),
+        )
+    })?;
+    let helper = host.app.state::<crate::cef_helper::CefHelperState>();
+    match crate::cef_helper::open_cef_browser_workspace(host.app.clone(), webview, helper, None).await
+    {
+        Ok(outcome) => Ok(Json(BrowserOpenResponse {
+            ok: true,
+            backend: outcome.backend.to_string(),
+            running: outcome.running,
+            attached: session.attached(),
+            agent_may_operate: session.agent_may_operate(),
+            reason: outcome.reason,
+        })),
+        Err(message) => Err((StatusCode::BAD_GATEWAY, message)),
+    }
+}
+
 /// 绑定 127.0.0.1:0 启动 host API，返回 `(port, bearer_token)`。
 pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -599,6 +646,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/local-ai/models/install", post(local_models_install))
         .route("/local-ai/models/remove", post(local_models_remove))
         .route("/browser/state", get(browser_state))
+        .route("/browser/open", post(browser_open))
         .route(
             "/app/actions/:action_id",
             get(crate::app_control::get_action),

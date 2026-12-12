@@ -35,6 +35,10 @@ _REPEAT_LIMIT = 3
 
 # These are hints for clear requests. The model can discover all other packs.
 _PACK_HINTS = {
+    "browser": re.compile(
+        r"浏览器|网页(?:上|里)?(?:点|填|登录|下单|操作)|打开.{0,8}(?:网页|网站|后台)|"
+        r"标签页|人机协作浏览器|"
+        r"\b(?:browser|web ?page|website|tab|log ?in to|click (?:the|on)|fill (?:in|out))\b", re.I),
     "mcp": re.compile(r"(?<![a-zA-Z0-9_])mcp(?![a-zA-Z0-9_])|翻页|放映|操作.{0,10}(?:桌面|窗口|外部应用)"
                       r"|\b(?:slide show|slideshow|advance (?:the )?slides|control (?:the )?(?:desktop|window))\b", re.I),
     "app": re.compile(r"逐页|连续演示|工作区|PPT|演示文稿|打开.{0,12}(设置|页面|工作台|文档|文件)|\b(?:open settings|show each page)\b", re.I),

@@ -289,7 +289,7 @@
     "pin_auto": "Basculer en repli automatique (s'ouvre quand la souris approche du haut)",
     "pin_fixed": "Épingler la barre d'outils",
     "apps": "Applications",
-    "browser": "Navigateur",
+    "browser": "Navigateur humain-IA",
     "back": "Retour",
     "forward": "Avancer",
     "sidebar_collapse": "Replier le panneau latéral",
@@ -730,7 +730,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "Navigateur humain-IA",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

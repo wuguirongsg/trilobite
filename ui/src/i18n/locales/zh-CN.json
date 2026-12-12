@@ -321,7 +321,7 @@
     "pin_auto": "切换为自动收缩（鼠标靠上方展开）",
     "pin_fixed": "固定显示工具栏",
     "apps": "应用",
-    "browser": "浏览器",
+    "browser": "人机协作浏览器",
     "back": "后退",
     "forward": "前进",
     "sidebar_collapse": "收起侧栏面板",
@@ -762,7 +762,7 @@
       "aria": "深度思考强度"
     },
     "apps": {
-      "browser": "可见浏览器",
+      "browser": "人机协作浏览器",
       "you_operating": "你正在操作",
       "agent_operating": "Agent 可操作",
       "hand_back": "交还 Agent",

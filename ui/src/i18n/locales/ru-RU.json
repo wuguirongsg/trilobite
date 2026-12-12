@@ -289,7 +289,7 @@
     "pin_auto": "Переключить на автосворачивание (разворачивается при наведении курсора вверх)",
     "pin_fixed": "Закрепить панель инструментов",
     "apps": "Приложения",
-    "browser": "Браузер",
+    "browser": "Браузер для людей и ИИ",
     "back": "Назад",
     "forward": "Вперёд",
     "sidebar_collapse": "Свернуть боковую панель",
@@ -730,7 +730,7 @@
       "aria": "Deep thinking effort"
     },
     "apps": {
-      "browser": "Visible browser",
+      "browser": "Браузер для людей и ИИ",
       "you_operating": "You're in control",
       "agent_operating": "Agent can operate",
       "hand_back": "Hand back to Agent",

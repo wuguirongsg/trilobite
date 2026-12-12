@@ -321,7 +321,7 @@
     "pin_auto": "切換為自動收縮（滑鼠靠上方展開）",
     "pin_fixed": "固定顯示工具欄",
     "apps": "應用",
-    "browser": "瀏覽器",
+    "browser": "人機協作瀏覽器",
     "back": "後退",
     "forward": "前進",
     "sidebar_collapse": "收起側欄面板",
@@ -762,7 +762,7 @@
       "aria": "深度思考強度"
     },
     "apps": {
-      "browser": "可見瀏覽器",
+      "browser": "人機協作瀏覽器",
       "you_operating": "你正在操作",
       "agent_operating": "Agent 可操作",
       "hand_back": "交還 Agent",
