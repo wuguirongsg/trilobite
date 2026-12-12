@@ -342,6 +342,13 @@ fn page_op(event: &Value) {
                 return;
             };
             if trilobite_cef_c0::input_mode_synthetic(std::env::var("TLB_CEF_INPUT").ok().as_deref()) {
+                // Uploads are answered by the host's dialog handler, which the
+                // synthetic arm never reaches: refuse rather than hand the page
+                // an action its script cannot carry out.
+                if matches!(action, trilobite_cef_c0::PageAction::Upload { .. }) {
+                    reply_op(&id, false, json!({"message":"当前注入模式不支持文件上传，请改用默认注入模式。"}));
+                    return;
+                }
                 // Legacy arm, kept only so the driver study can compare both
                 // injectors against one build. JS-synthesised events carry
                 // isTrusted=false, which is exactly why this is not the default.
@@ -649,6 +656,13 @@ fn dispatch_action(id: &str, action: trilobite_cef_c0::PageAction) {
         post_delayed_task(ThreadId::UI, Some(&mut task), 30000);
         return;
     }
+    // An upload is answered by the file chooser, not by the click that opens it.
+    // Replying on click completion would report an upload that never happened,
+    // so this path reports from the chooser (or from its deadline) instead.
+    if let trilobite_cef_c0::PageAction::Upload { reference, files } = &action {
+        dispatch_upload(id, *reference, files);
+        return;
+    }
     if let trilobite_cef_c0::PageAction::Read { selector, max_chars } = action {
         request_read(id, selector, max_chars);
         return;
@@ -687,10 +701,91 @@ fn dispatch_action(id: &str, action: trilobite_cef_c0::PageAction) {
             crate::input::scroll(trilobite_cef_c0::wheel_point(viewport.0, viewport.1), dy, id);
         }
         // Navigation, reads and evals are handled before this point: none of the
-        // three is something the input pipeline can express.
+        // three is something the input pipeline can express. Uploads are handled
+        // before it too — their reply belongs to the chooser, not to the click.
         trilobite_cef_c0::PageAction::Navigate { .. }
         | trilobite_cef_c0::PageAction::Read { .. }
-        | trilobite_cef_c0::PageAction::Eval { .. } => {}
+        | trilobite_cef_c0::PageAction::Eval { .. }
+        | trilobite_cef_c0::PageAction::Upload { .. } => {}
+    }
+}
+
+/// How long an injected upload waits for the chooser to answer. The chooser opens
+/// inside the click's own task; the margin covers a slow machine without making
+/// the agent wait long to learn that the click opened nothing.
+const UPLOAD_CHOOSER_WAIT_MS: i64 = 5000;
+
+/// Park the files for the chooser, then click the input that opens it. The reply
+/// belongs to the chooser: `on_file_dialog` answers accepted uploads, and
+/// `UploadDeadline` answers the clicks that opened nothing.
+fn dispatch_upload(id: &str, reference: u32, files: &[String]) {
+    let (boxes, viewport) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.boxes.clone(), s.viewport)
+    });
+    let Some(rect) = lookup_box(&boxes, reference) else {
+        reply_op(id, false, json!({"message":"元素已失效，请重新感知。"}));
+        return;
+    };
+    // The host is the side that reads the disk, so it re-checks every path
+    // rather than trusting the action it was handed.
+    let mut paths = Vec::with_capacity(files.len());
+    for raw in files {
+        let path = std::path::Path::new(raw);
+        if !path.is_absolute() {
+            reply_op(id, false, json!({"message":"上传路径必须是绝对路径。"}));
+            return;
+        }
+        let Ok(meta) = std::fs::metadata(path) else {
+            reply_op(id, false, json!({"message":format!("找不到要上传的文件：{raw}")}));
+            return;
+        };
+        if !meta.is_file() {
+            reply_op(id, false, json!({"message":format!("只能上传文件，不能上传文件夹：{raw}")}));
+            return;
+        }
+        if meta.len() > trilobite_cef_c0::MAX_UPLOAD_FILE_BYTES {
+            reply_op(id, false, json!({"message":format!("单个文件不能超过 25 MB：{raw}")}));
+            return;
+        }
+        paths.push(raw.to_string());
+    }
+    crate::host::set_pending_upload(paths, id);
+    crate::input::click(trilobite_cef_c0::click_point(rect, viewport.0, viewport.1), id);
+    let mut deadline = UploadDeadline::new(id.to_string());
+    post_delayed_task(ThreadId::UI, Some(&mut deadline), UPLOAD_CHOOSER_WAIT_MS);
+}
+
+/// Report an upload the chooser actually accepted, against the request whose
+/// click opened it.
+pub fn answer_injected_upload(id: &str, files: &[String]) {
+    let names: Vec<&str> = files.iter()
+        .filter_map(|path| std::path::Path::new(path).file_name().and_then(|name| name.to_str()))
+        .collect();
+    let label = if names.is_empty() {
+        format!("{} 个文件", files.len())
+    } else {
+        names.join("、")
+    };
+    let note = format!("已上传 {label}");
+    send(json!({"type":"op_result","id":id,"ok":true,"data":{"note":note,"files":files}}));
+    sync();
+}
+
+wrap_task! {
+    struct UploadDeadline { id: String }
+    impl Task {
+        fn execute(&self) {
+            // Still parked means the click opened no chooser: `ref` was not a
+            // file input, or the sequence was interrupted. Saying so is the
+            // point — an agent that believes a missing upload landed goes on to
+            // submit an empty form.
+            if crate::host::clear_pending_upload_for(&self.id) {
+                reply_op(&self.id, false, json!({
+                    "message":"点击后没有唤起文件选择器，上传未发生。请确认 ref 指向 input[type=file]。"
+                }));
+            }
+        }
     }
 }
 

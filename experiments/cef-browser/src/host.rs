@@ -45,6 +45,54 @@ thread_local! {
 
 struct RestorePlan { remaining: std::collections::VecDeque<String>, active: usize }
 
+/// Paths the agent named for a chooser it is about to open, plus the deadline
+/// that keeps a stale choice from answering a later, human click.
+struct PendingUpload { files: Vec<String>, op_id: String, expires_at: Instant }
+
+/// How long a parked choice stays answerable. Long enough for the click to reach
+/// the chooser, short enough that a mis-aimed upload cannot answer the user's own
+/// upload well after the fact.
+const PENDING_UPLOAD_TTL: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// A `Mutex`, not thread-local: the paths are parked by the action dispatcher and
+/// consumed by CEF's dialog callback, and only one of those is guaranteed to run
+/// on the UI thread.
+static PENDING_UPLOAD: std::sync::Mutex<Option<PendingUpload>> = std::sync::Mutex::new(None);
+
+fn lock_pending() -> std::sync::MutexGuard<'static, Option<PendingUpload>> {
+    PENDING_UPLOAD.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Park files for the chooser the clicked input is about to open. `op_id` is the
+/// request the answer — or the absence of one — must be reported against.
+pub fn set_pending_upload(files: Vec<String>, op_id: &str) {
+    *lock_pending() = Some(PendingUpload {
+        files,
+        op_id: op_id.to_string(),
+        expires_at: Instant::now() + PENDING_UPLOAD_TTL,
+    });
+}
+
+/// Take the parked choice if it is still fresh. One-shot by construction: an
+/// answered chooser, an expired one, and one the agent never caused all leave
+/// nothing behind for the next click.
+fn take_pending_upload() -> Option<PendingUpload> {
+    let pending = lock_pending().take()?;
+    (Instant::now() < pending.expires_at).then_some(pending)
+}
+
+/// Drop the parked choice if it belongs to `op_id`, reporting whether it was
+/// still waiting. This is how a click that never opened a chooser is answered
+/// instead of silently leaving the agent to assume the upload happened.
+pub fn clear_pending_upload_for(op_id: &str) -> bool {
+    let mut slot = lock_pending();
+    if slot.as_ref().is_some_and(|pending| pending.op_id == op_id) {
+        *slot = None;
+        return true;
+    }
+    false
+}
+
 /// What a page's file input asked for, in host terms. Platform modules turn it
 /// into a native panel so this file stays free of AppKit/Win32 types.
 pub struct FileDialogRequest<'a> {
@@ -1104,7 +1152,7 @@ wrap_window_delegate! {
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(chrome)) = (window, self.browser_view.borrow_mut().take(), self.toolbar_view.borrow_mut().take()) {
                 WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
-                window.set_title(Some(&CefString::from("Tbrowser")));
+                window.set_title(Some(&CefString::from("人机协作浏览器")));
                 // Toolbar construction happens below; the main browser handle is
                 // captured earlier in ProbeLife::on_after_created.
 
@@ -1655,6 +1703,37 @@ wrap_dialog_handler! {
                 eprintln!("Tbrowser file dialog mode unsupported: {raw}");
                 return 1;
             }
+            // An agent upload answers the chooser itself: it parked the paths
+            // immediately before clicking the input, so showing the panel would
+            // be a dead end. Save and folder modes are never answered this way —
+            // an upload writes into a page, it does not hand one a directory.
+            if !save && !folder {
+                if let Some(pending) = take_pending_upload() {
+                    let chosen: Vec<String> = if multi {
+                        pending.files
+                    } else {
+                        pending.files.into_iter().take(1).collect()
+                    };
+                    let mut list = CefStringList::new();
+                    for path in &chosen { list.append(path.as_str()); }
+                    callback.cont(Some(&mut list));
+                    let names: Vec<&str> = chosen.iter()
+                        .filter_map(|path| std::path::Path::new(path).file_name().and_then(|name| name.to_str()))
+                        .collect();
+                    let joined = names.join("、");
+                    let notice = if joined.is_empty() {
+                        format!("已按智能体的选择上传 {} 个文件", chosen.len())
+                    } else {
+                        format!("已按智能体的选择上传 {}", joined.chars().take(60).collect::<String>())
+                    };
+                    show_toolbar_notice(&notice);
+                    // The click that opened this chooser replies only here: a
+                    // click that opened nothing must not look like an upload.
+                    crate::chat::answer_injected_upload(&pending.op_id, &chosen);
+                    eprintln!("Tbrowser file dialog answered with {} injected path(s)", chosen.len());
+                    return 1;
+                }
+            }
             let title = title.map(|value| value.to_string()).filter(|value| !value.is_empty());
             let suggested = default_file_path.map(|value| value.to_string()).filter(|value| !value.is_empty());
             let suggested_name = suggested.as_deref().and_then(|path| std::path::Path::new(path).file_name()).and_then(|name| name.to_str());
@@ -1789,5 +1868,25 @@ wrap_request_handler! {
             }
             0
         }
+    }
+}
+
+#[cfg(test)]
+mod upload_choice_tests {
+    use super::{clear_pending_upload_for, set_pending_upload, take_pending_upload};
+
+    /// One test, not several: the parked choice lives in one process-wide slot,
+    /// and parallel cases in the same binary would answer each other's choosers.
+    #[test]
+    fn a_parked_choice_is_answered_once_and_only_by_its_owner() {
+        set_pending_upload(vec!["/tmp/a.pdf".into()], "op-1");
+        assert!(!clear_pending_upload_for("op-0"), "另一请求不该清掉它");
+        let taken = take_pending_upload().expect("chooser 应当拿到这些路径");
+        assert_eq!(taken.files, vec!["/tmp/a.pdf".to_string()]);
+        assert_eq!(taken.op_id, "op-1");
+        assert!(take_pending_upload().is_none(), "应答过的选择器不能留下东西");
+        set_pending_upload(vec!["/tmp/b.pdf".into()], "op-2");
+        assert!(clear_pending_upload_for("op-2"));
+        assert!(take_pending_upload().is_none(), "被清掉的选择不能回答之后的手动点击");
     }
 }

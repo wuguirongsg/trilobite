@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tlb_agent.core import approval_rules
+from tlb_agent.core import approval_rules, workspace_context
 
 
 def _needs(tool: str, **args) -> bool | None:
@@ -63,6 +63,37 @@ def test_browser_readonly_is_free() -> None:
     assert _needs("browser_act", action="read") is False
     assert _needs("browser_act", action="click") is True
     assert _needs("browser_act", action="eval") is True
+
+
+def test_browser_upload_inside_workspace_is_free(tmp_path) -> None:
+    token = workspace_context.set_run_workspace(root=tmp_path)
+    try:
+        inside = str(tmp_path / "report.pdf")
+        assert _needs("browser_act", action="upload", ref=3, files=[inside]) is False
+        # 写法不同不该换个结论：相对路径就是工作区内的路径。
+        assert _needs("browser_act", action="upload", ref=3, files=["reports/a.pdf"]) is False
+        assert _needs("browser_act", action="upload", ref=3, files=[inside, "reports/b.pdf"]) is False
+    finally:
+        workspace_context.reset_run_workspace(token)
+
+
+def test_browser_upload_outside_workspace_needs_approval(tmp_path) -> None:
+    root = tmp_path / "ws"
+    token = workspace_context.set_run_workspace(root=root)
+    try:
+        outside = str(tmp_path / "elsewhere.pdf")
+        assert _needs("browser_act", action="upload", ref=3, files=[outside]) is True
+        needs, reason = approval_rules.assess("browser_act", {"action": "upload", "files": [outside]})
+        assert needs is True
+        assert "工作区外" in reason
+        # 混着一个工作区外文件就整次都要确认，不能只看第一个。
+        assert _needs(
+            "browser_act", action="upload", ref=3, files=[str(root / "a.pdf"), outside]
+        ) is True
+        # 参数不完整时宁可拦，也不猜。
+        assert _needs("browser_act", action="upload", ref=3) is True
+    finally:
+        workspace_context.reset_run_workspace(token)
 
 
 def test_playwright_readonly_is_free() -> None:

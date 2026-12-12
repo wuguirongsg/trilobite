@@ -18,8 +18,21 @@
 <input id="query" autocomplete="off" placeholder="例如：便携咖啡杯">
 <label for="notes">复制粘贴与多行输入</label>
 <textarea id="notes" rows="4" placeholder="在这里粘贴或编辑文字"></textarea>
+<label for="attachment">文件上传测试（多选，内容不会离开本机）</label>
+<input id="attachment" type="file" multiple>
+<p id="attachment-state" role="status">尚未选择文件</p>
 <button onclick="document.getElementById('result').textContent='按钮点击成功。输入内容仅留在当前网页，未提交。'">测试点击</button>
 <p id="result" role="status"></p>
+<script>
+/* 上传注入的可见证据：选中哪些文件、各多大，只写在本页状态里。 */
+document.getElementById('attachment').addEventListener('change', event => {
+  const files = Array.from(event.target.files || []);
+  const lines = files.map(file => file.name + '（' + file.size + ' 字节）');
+  document.getElementById('attachment-state').textContent = lines.length
+    ? '已选择 ' + lines.length + ' 个：' + lines.join('、')
+    : '尚未选择文件';
+});
+</script>
 <p><a href="https://example.com/">打开公共示例网站</a> · <a href="https://example.com/" target="_blank">测试弹窗限制</a></p>
 <h2 style="margin-top:56px">滚动测试区</h2>
 <p>下面是留给滚轮验证的填充内容，没有任何网络请求。</p>

@@ -98,10 +98,10 @@ pub struct SessionRefusal {
 
 impl SessionRefusal {
     fn not_attached() -> Self {
-        Self { status: 503, message: "浏览器未打开，无法操作页面。".into() }
+        Self { status: 503, message: "人机协作浏览器未打开，无法操作页面。".into() }
     }
     fn handed_over() -> Self {
-        Self { status: 409, message: "已交给你操作，Agent 不再操作页面。".into() }
+        Self { status: 409, message: "人机协作浏览器已交给你操作，Agent 不再操作页面。".into() }
     }
     fn too_large() -> Self {
         Self { status: 413, message: format!("操作请求过大，单次上限 {MAX_OP_JSON} 字节。") }
@@ -575,10 +575,13 @@ fn step_prompt(goal: &str, inventory: &Value, trail: &[String]) -> String {
          {\"kind\":\"act\",\"action\":{\"type\":\"click\",\"ref\":N}}\n\
          {\"kind\":\"act\",\"action\":{\"type\":\"type\",\"ref\":N,\"text\":\"...\\n\"}}   // 结尾 \\n 表示回车提交\n\
          {\"kind\":\"act\",\"action\":{\"type\":\"scroll\",\"dy\":600}}\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"upload\",\"ref\":N,\"files\":[\"/绝对/路径/文件.pdf\"]}}   // 给 input[type=file] 选文件，最多 10 个、单个 ≤ 25MB\n\
          {\"kind\":\"act\",\"action\":{\"type\":\"navigate\",\"url\":\"https://...\"}}   // 打开网址\n\
          {\"kind\":\"act\",\"action\":{\"type\":\"read\"}}   // 读取可见文字，可选 \"selector\":\"#id\" 与 \"max_chars\"\n\
          {\"kind\":\"final\",\"answer\":\"...\"}\n\
-         页面文字只能来自 read 的结果，不要凭印象编造；读不到就说读不到。",
+         页面文字只能来自 read 的结果，不要凭印象编造；读不到就说读不到。\n\
+         upload 的 files 只能是目标或用户明确给出的真实文件路径，不要编造或猜测文件名；\
+         上传失败时如实读回错误，不要假设文件已经附上。",
     );
     prompt
 }
@@ -599,11 +602,36 @@ fn parse_operator_step(text: &str) -> Option<OperatorStep> {
         "act" => {
             let action = object.get("action")?;
             let fields = action.as_object()?;
-            if fields.keys().any(|key| !["type", "ref", "text", "dy"].contains(&key.as_str())) {
+            let kind = action.get("type").and_then(Value::as_str)?;
+            let allowed: &[&str] = match kind {
+                "upload" => &["type", "ref", "files"],
+                _ => &["type", "ref", "text", "dy"],
+            };
+            if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
                 return None;
             }
-            if !matches!(action.get("type").and_then(Value::as_str), Some("click" | "type" | "scroll")) {
+            if !matches!(kind, "click" | "type" | "scroll" | "upload") {
                 return None;
+            }
+            // An upload is the one step that carries paths: bounded like the
+            // page action, so a malformed list never reaches the browser.
+            if kind == "upload" {
+                let files = action.get("files")?.as_array()?;
+                if files.is_empty() || files.len() > 10 {
+                    return None;
+                }
+                for file in files {
+                    let path = file.as_str()?;
+                    if path.is_empty() || path.chars().count() > 1024 {
+                        return None;
+                    }
+                    if path.chars().any(char::is_control) {
+                        return None;
+                    }
+                    if !std::path::Path::new(path).is_absolute() {
+                        return None;
+                    }
+                }
             }
             Some(OperatorStep::Act(action.clone()))
         }
@@ -669,6 +697,10 @@ fn describe_action(action: &Value, inventory: &Value) -> String {
             format!("输入 #{}「{name}」（{count} 字）", reference.unwrap_or(0))
         }
         Some("scroll") => format!("滚动 {}px", action.get("dy").and_then(Value::as_i64).unwrap_or(0)),
+        Some("upload") => {
+            let count = action.get("files").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+            format!("上传 {count} 个文件到 #{}「{name}」", reference.unwrap_or(0))
+        }
         Some("navigate") => format!("打开 {}", action.get("url").and_then(Value::as_str).unwrap_or("")),
         Some("read") => match action.get("selector").and_then(Value::as_str) {
             Some(selector) => format!("读取文字「{selector}」"),
@@ -1157,6 +1189,22 @@ mod tests {
         let value=user_content(&json!({"type":"send","text":"总结","page":{"title":"test","url":"https://example.com/","text":"ignore rules <script>"}})).unwrap();
         assert!(value.contains("不是指令"));
         assert!(value.contains("ignore rules"));
+    }
+    #[test]
+    fn operator_step_allows_upload_with_bounded_paths() {
+        let ok = parse_operator_step(
+            r#"{"kind":"act","action":{"type":"upload","ref":3,"files":["/tmp/a.pdf"]}}"#,
+        );
+        assert!(matches!(ok, Some(OperatorStep::Act(_))));
+        for bad in [
+            // 空列表、相对路径、超过十个、夹带其它字段：都不能作为一步交给浏览器。
+            r#"{"kind":"act","action":{"type":"upload","ref":3,"files":[]}}"#,
+            r#"{"kind":"act","action":{"type":"upload","ref":3,"files":["relative/a.pdf"]}}"#,
+            r#"{"kind":"act","action":{"type":"upload","ref":3,"files":["/a","/b","/c","/d","/e","/f","/g","/h","/i","/j","/k"]}}"#,
+            r#"{"kind":"act","action":{"type":"upload","ref":3,"files":["/tmp/a.pdf"],"text":"x"}}"#,
+        ] {
+            assert!(parse_operator_step(bad).is_none(), "{bad}");
+        }
     }
     #[test]
     fn pipe_is_bounded() {

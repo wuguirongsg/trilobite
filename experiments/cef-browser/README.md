@@ -137,7 +137,9 @@ three narrow user form intents are intercepted natively. Only an explicit checke
 attachment reads the current viewport via a fixed renderer extraction program.
 On 2026-10-14 a minimal operate loop was added: the parent drives
 observe → one model turn → a single whitelisted action → read result, at most
-8 steps, so the agent can click, type and scroll. Actions are proposed by the
+8 steps, so the agent can click, type and scroll. An upload action names files
+for a file input and the host answers the chooser itself, reporting from the
+chooser rather than from the click that opens it. Actions are proposed by the
 model but validated by both the parent and the browser process
 (`parse_page_action` / `validate_inventory`); the renderer only ever runs a
 fixed program. "我来操作" hands the page back to the user and stops the loop

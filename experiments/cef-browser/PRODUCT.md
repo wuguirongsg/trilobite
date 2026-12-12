@@ -19,8 +19,10 @@ Manual login and explicit human participation are essential; the browser is not 
 
 Implemented experimentally: visible left browser, isolated local HTML address/navigation toolbar, isolated right local view,
 dedicated profile, user-opened HTTP(S) links routed to the current view after navigation validation; right-panel chat
-with on-demand page text, and a bounded agent operate loop (perceive elements → click/type/scroll → read result) with
-"我来操作" handover and immediate stop. Every action is host-validated and limited to click/type/scroll.
+with on-demand page text, and a bounded agent operate loop (perceive elements → click/type/scroll/upload → read result) with
+"我来操作" handover and immediate stop. Every action is host-validated and limited to click/type/scroll/upload.
+An upload names files and the host answers the file chooser itself, so the agent never drives a native panel:
+paths must be absolute and are re-read from disk by the host, at most ten per action and 25 MB each.
 Not implemented: screenshots, multi-frame/tab, login popup, recording, data export, Windows, and tool-based page
 control for the general agent (the operate loop is host-owned, not a tool the main agent can call).
 No Agent/IPC bridge beyond the bounded operate loop, no credential/profile import. Keep native macOS window controls.

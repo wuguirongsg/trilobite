@@ -179,6 +179,9 @@ pub enum PageAction {
     Navigate { url: String },
     Read { selector: Option<String>, max_chars: usize },
     Eval { script: String, max_chars: usize },
+    /// Answer a file chooser with files the agent named, instead of a panel.
+    /// `reference` is the file input that was clicked to open it.
+    Upload { reference: u32, files: Vec<String> },
 }
 
 pub const MAX_ELEMENTS: usize = 80;
@@ -194,6 +197,15 @@ pub const MAX_ACTION_URL: usize = 2048;
 /// Longest script one eval action may run. A debug affordance, not a channel for
 /// shipping programs: small enough to be read back in a single log line.
 pub const MAX_EVAL_SCRIPT: usize = 4000;
+/// Most files one upload may attach. Batch forms are the reason the action
+/// exists; past ten the chooser is the user's job, not the agent's.
+pub const MAX_UPLOAD_FILES: usize = 10;
+/// Largest single file one upload may attach. The host re-reads this against the
+/// real metadata on disk before it answers the chooser.
+pub const MAX_UPLOAD_FILE_BYTES: u64 = 25 * 1024 * 1024;
+/// Longest path one upload may carry. Paths come from the agent, so they are
+/// bounded like any other action field.
+pub const MAX_UPLOAD_PATH_CHARS: usize = 1024;
 
 /// A viewport-relative box in CSS pixels, exactly as the inventory program
 /// reports it. Named to stay unambiguous next to `cef::Rect` in the host binary.
@@ -637,6 +649,7 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
         "navigate" => &["type", "url"],
         "read" => &["type", "selector", "max_chars"],
         "eval" => &["type", "script", "max_chars"],
+        "upload" => &["type", "ref", "files"],
         _ => return None,
     };
     if object.keys().any(|k| !allowed.contains(&k.as_str())) { return None; }
@@ -699,6 +712,23 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
             };
             if !(1..=MAX_READ_TEXT).contains(&max_chars) { return None; }
             Some(PageAction::Eval { script: script.to_string(), max_chars })
+        }
+        // File-chooser injection. A chooser is answered with paths, so this is
+        // the one action that carries them: absolute only, bounded count and
+        // length, no control characters. Whether a path exists and how big it is
+        // belongs to the host, which is the side that can read the disk.
+        "upload" => {
+            let entries = object.get("files")?.as_array()?;
+            if entries.is_empty() || entries.len() > MAX_UPLOAD_FILES { return None; }
+            let mut files = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let path = entry.as_str()?;
+                if path.is_empty() || path.chars().count() > MAX_UPLOAD_PATH_CHARS { return None; }
+                if path.chars().any(char::is_control) { return None; }
+                if !std::path::Path::new(path).is_absolute() { return None; }
+                files.push(path.to_string());
+            }
+            Some(PageAction::Upload { reference: reference()?, files })
         }
         _ => None,
     }
@@ -1545,6 +1575,36 @@ mod tests {
             r#"{"type":"click","ref":3,"extra":1}"#, "not json",
         ] { assert!(parse_page_action(raw).is_none(), "{raw}"); }
         assert!(parse_page_action(&format!(r#"{{"type":"type","ref":1,"text":"{}"}}"#, "x".repeat(2001))).is_none());
+    }
+    #[test]
+    fn upload_actions_carry_bounded_absolute_paths_only() {
+        // Built from the real temp dir so the absolute-path rule holds on every
+        // platform the probe builds for.
+        let file = std::env::temp_dir().join("tlb-upload.pdf");
+        let path = file.to_str().expect("temp path is utf-8");
+        let raw = serde_json::json!({"type":"upload","ref":7,"files":[path]}).to_string();
+        assert_eq!(
+            parse_page_action(&raw),
+            Some(PageAction::Upload { reference: 7, files: vec![path.to_string()] })
+        );
+        let files: Vec<String> = (0..MAX_UPLOAD_FILES).map(|i| path.replace("tlb-upload", &format!("tlb-upload-{i}"))).collect();
+        let at_limit = serde_json::json!({"type":"upload","ref":2,"files":files}).to_string();
+        assert!(parse_page_action(&at_limit).is_some());
+        let over_limit = serde_json::json!({"type":"upload","ref":2,"files":[path, path, path, path, path, path, path, path, path, path, path]}).to_string();
+        assert!(parse_page_action(&over_limit).is_none());
+        let long_path = format!("/{}", "a".repeat(MAX_UPLOAD_PATH_CHARS));
+        for raw in [
+            serde_json::json!({"type":"upload","ref":7,"files":[]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":path}).to_string(),
+            serde_json::json!({"type":"upload","ref":7}).to_string(),
+            serde_json::json!({"type":"upload","ref":0,"files":[path]}).to_string(),
+            serde_json::json!({"type":"upload","ref":MAX_ELEMENTS + 1,"files":[path]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":["relative/a.pdf"]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":[1]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":["/tmp/a\u{0}b"]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":[long_path]}).to_string(),
+            serde_json::json!({"type":"upload","ref":7,"files":[path],"extra":1}).to_string(),
+        ] { assert!(parse_page_action(&raw).is_none(), "{raw}"); }
     }
     #[test]
     fn inventory_is_bounded_and_sanitized() {

@@ -21,9 +21,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
-from tlb_agent.core import shell_policy
+from tlb_agent.core import shell_policy, workspace_context
 
 # 浏览器：纯读取类动作不打扰。
 _BROWSER_READONLY_ACTIONS = frozenset({"read", "scroll", "observe", "list", "navigate"})
@@ -156,12 +158,46 @@ def _assess_curl(args: dict) -> tuple[bool | None, str]:
     return False, ""
 
 
+def _assess_upload(args: dict) -> tuple[bool | None, str]:
+    """Uploads inside the workspace need no prompt; anything else does.
+
+    Handing a page a file from outside the workspace is data leaving the
+    machine, which is worth one look every time. Relative paths are resolved
+    against the workspace, which is where the tool will resolve them too.
+    """
+    files = args.get("files")
+    if not isinstance(files, list) or not files:
+        # The tool refuses an empty list before it can do anything; do not
+        # invent an authorisation decision for a call that will not run.
+        return True, "上传文件（参数不完整）"
+    root = workspace_context.workspace_root_or_none()
+    if root is None:
+        return True, "上传文件（当前没有工作区，无法判定路径范围）"
+    boundary = Path(root).resolve()
+    outside: list[str] = []
+    for raw in files:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        given = Path(os.path.expanduser(raw.strip()))
+        candidate = given if given.is_absolute() else boundary.joinpath(given)
+        try:
+            candidate.resolve().relative_to(boundary)
+        except (OSError, ValueError):
+            outside.append(raw.strip())
+    if not outside:
+        return False, ""
+    detail = outside[0] if len(outside) == 1 else f"{outside[0]} 等 {len(outside)} 个文件"
+    return True, f"上传工作区外的文件：{detail}"
+
+
 def _assess_browser(args: dict) -> tuple[bool | None, str]:
     action = str(args.get("action") or "").strip().lower()
     if not action:
         return None, ""
     if action in _BROWSER_READONLY_ACTIONS:
         return False, ""
+    if action == "upload":
+        return _assess_upload(args)
     return True, f"网页动作 {action}（可能改变页面状态）"
 
 
