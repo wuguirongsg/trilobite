@@ -370,12 +370,13 @@ def test_blocked_run_raises_inbox_item(store, monkeypatch, tmp_path):
 
 
 def test_project_gate_uses_schedule_intent_not_history(store, monkeypatch):
-    """项目门控只认日程正文，不被「上次结果」里的日常措辞拦住。
+    """日程执行不再做项目门控预判，不会被「上次结果」或日程措辞拦住。
 
-    回归：磁盘清理日程从 11-28 起天天卡在「要读取或操作项目文件，请先选择要绑定的
-    项目」。前一天的总结写了「白名单内可以自动清理的项目仍有余量」，关键词门控把
-    「项目」+「读取」当成「要读项目文件」；拦下后卡点文案又写回 summary，第二天再从
-    「上次结果」命中同一路径，日程从此无法自愈。
+    回归：磁盘清理日程曾天天卡在「要读取或操作项目文件，请先选择要绑定的项目」——
+    前一天的总结写了「白名单内可以自动清理的项目仍有余量」，关键词门控把「项目」
+    +「读取」当成「要读项目文件」；拦下后卡点文案又写回 summary，第二天再从
+    「上次结果」命中同一路径，日程从此无法自愈。现在门控整体移除：日程正文里
+    出现项目类词汇也不会中断执行，是否真需要项目作用域交给模型按语境判断。
     """
     import tlb_agent.core.chat_observer as chat_observer
     from tlb_agent.agents.research_agent import _needs_unbound_project_selection
@@ -414,8 +415,49 @@ def test_project_gate_uses_schedule_intent_not_history(store, monkeypatch):
     assert seen, "应当真的发起一次执行"
     req = seen[0]
     assert "项目" in req.messages[0].content  # 系统拼装的 prompt 里确实埋了这个坑
-    assert "项目" not in req._project_selection_text
+    # 日程不再被人为截取门控文本，也不再被关键词判成「要读项目文件」。
+    assert req._project_selection_text is None
     assert _needs_unbound_project_selection(req, req.messages[0].content) is False
+
+
+def test_schedule_keeps_running_when_project_selection_requested(store, monkeypatch):
+    """日程收到 project_selection_required 不得中断，也不该弹「绑定项目」待办。
+
+    无人值守执行停在「请先选择要绑定的项目」等于这条日程永久卡死，用户第二天只
+    看到同一条卡点。现在只把提示记进 trace，本轮照常跑完。
+    """
+    import tlb_agent.core.chat_observer as chat_observer
+    from tlb_agent.core.inbox import store as inbox_store_mod
+
+    box = inbox_store_mod.InboxStore(str(store.db_path) + ".inbox")
+    monkeypatch.setattr(inbox_store_mod, "get_inbox_store", lambda: box)
+
+    async def fake_observe(req):
+        yield {
+            "type": "project_selection_required",
+            "reason": "要读取或操作项目文件，请先选择要绑定的项目。",
+        }
+        yield {"type": "token", "content": "已按当前可写目录把稿件准备好了。"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(chat_observer, "observe_chat", fake_observe)
+
+    now = time.time()
+    schedule = store.create(fields=make_fields(
+        store, not_before=now + 5, action_kind="prompt"))
+    run_id = (store.claim(schedule, schedule["next_fire_at"]) or {})["run_id"]
+    assert run_id
+
+    async def run() -> None:
+        runtime = AgentScheduleRuntime(store=store)
+        await runtime._execute_task(schedule, run_id, late=False)
+
+    asyncio.run(run())
+
+    runs = store.list_runs(schedule["id"])
+    assert [r["status"] for r in runs] == ["success"]
+    assert "已按当前可写目录把稿件准备好了。" in (runs[0]["summary"] or "")
+    assert box.list_items() == []
 
 
 # ---------- 待处理对账 ----------

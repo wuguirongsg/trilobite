@@ -1281,6 +1281,7 @@ fn validate_open_view(args: &Map<String, Value>) -> Result<(), &'static str> {
         "workspace",
         "gallery",
         "projects",
+        "schedule",
         "agent",
         "git",
         "settings",
@@ -1294,7 +1295,7 @@ fn validate_open_view(args: &Map<String, Value>) -> Result<(), &'static str> {
 
 /// 顶层视图白名单，与前端 AppView 对齐。
 const OPEN_TARGET_VIEWS: &[&str] = &[
-    "workspace", "gallery", "projects", "agent", "git", "settings", "inbox",
+    "workspace", "gallery", "projects", "schedule", "agent", "git", "settings", "inbox",
 ];
 const OPEN_TARGET_PROJECT_TABS: &[&str] = &[
     "overview",

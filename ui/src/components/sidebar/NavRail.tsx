@@ -1,5 +1,12 @@
 import { AgentMascotIcon } from "../AgentMascotIcon";
-import { FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-react";
+import {
+  CalendarClock,
+  FolderKanban,
+  GitBranch,
+  LayoutGrid,
+  Rows3,
+  Settings,
+} from "lucide-react";
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
@@ -30,6 +37,13 @@ const RAIL_ITEMS: {
     labelKey: "nav.projects",
     icon: Rows3,
     hoverColorClass: "group-hover:text-tertiary",
+  },
+  {
+    // REQ-325：日程从设置页搬出来，与工作区/项目同级的常驻入口。
+    id: "schedule",
+    labelKey: "nav.schedule",
+    icon: CalendarClock,
+    hoverColorClass: "group-hover:text-secondary",
   },
   {
     id: "workspace",

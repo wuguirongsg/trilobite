@@ -557,6 +557,15 @@ class AgentScheduleStore:
             ).fetchone()
         return self._row_to_run(row) if row else None
 
+    def schedule_for_chat_run(self, chat_run_id: str) -> dict[str, Any] | None:
+        """由 chat run 反查它属于哪条日程（轨迹读取的归属校验用）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT schedule_id FROM agent_schedule_runs WHERE chat_run_id=? LIMIT 1",
+                (chat_run_id,),
+            ).fetchone()
+        return self.get(row["schedule_id"]) if row else None
+
     @staticmethod
     def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)

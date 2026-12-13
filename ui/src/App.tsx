@@ -14,6 +14,7 @@ import GitDashboard from "./components/GitDashboard";
 import InboxView from "./components/inbox/InboxView";
 import { GitDiffView } from "./components/GitDiffView";
 import ProjectsPage from "./components/ProjectsPage";
+import { SchedulePage } from "./components/schedule/SchedulePage";
 import SearchPanel from "./components/SearchPanel";
 import { FileWorkspace } from "./components/workspace/FileWorkspace";
 import { UnsavedChangesDialog } from "./components/workspace/UnsavedChangesDialog";
@@ -283,6 +284,8 @@ function MainApp() {
                 <GalleryView />
               ) : view === "projects" ? (
                 <ProjectsPage />
+              ) : view === "schedule" ? (
+                <SchedulePage />
               ) : view === "agent" ? (
                 <AgentPanel fullPage />
               ) : view === "git" ? (

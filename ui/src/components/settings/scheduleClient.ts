@@ -9,6 +9,10 @@ export interface ScheduleToolCall {
 }
 
 export interface ScheduleRun {
+  /** 运行记录主键；点开执行过程时要拿它去读 chat run 轨迹。 */
+  run_id: string;
+  /** 这次执行对应的 chat run（REQ-326 起才会有；历史记录是 null）。 */
+  chat_run_id?: string | null;
   planned_at: number;
   started_at?: number | null;
   finished_at?: number | null;
@@ -25,6 +29,8 @@ export interface ScheduleRun {
 /** 跨日程的执行流水（「已结束」下段），带来源日程标题。 */
 export interface ScheduleRunLog {
   run_id: string;
+  /** 这次执行对应的 chat run；有它才渲染「执行过程」入口（REQ-326）。 */
+  chat_run_id?: string | null;
   schedule_id: string;
   schedule_title: string;
   planned_at: number;
@@ -97,11 +103,26 @@ export interface ScheduleCommandResult {
 }
 
 export function scheduleCommand(
-  action: "create" | "update" | "delete" | "pause" | "resume" | "run" | "enabled" | "runs",
+  action: "create" | "update" | "delete" | "pause" | "resume" | "run" | "enabled" | "runs" | "trace",
   scheduleId: string | null,
   body?: Record<string, unknown> | null,
 ): Promise<ScheduleCommandResult> {
   return invoke<ScheduleCommandResult>("schedule_command", {
-    payload: { action, schedule_id: scheduleId, body: body ?? null },
+    // `after_seq` 是增量游标，Host 侧从 payload 顶层读，不能塞进 body。
+    payload: { action, schedule_id: scheduleId, body: body ?? null, ...(body ?? {}) },
+  });
+}
+
+export interface ScheduleTracePayload {
+  ok: boolean;
+  run?: { status?: string; error?: string | null; run_id?: string };
+  events?: unknown[];
+  has_more?: boolean;
+}
+
+/** 日程单次执行的 ReAct 轨迹（只读通道，与 companion 车道的路由分开）。 */
+export function scheduleRunTrace(runId: string, afterSeq = 0): Promise<ScheduleTracePayload> {
+  return invoke<ScheduleTracePayload>("schedule_command", {
+    payload: { action: "trace", schedule_id: runId, after_seq: afterSeq },
   });
 }

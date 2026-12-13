@@ -141,6 +141,9 @@ def _serialize_run(run: dict) -> dict:
         "finished_at": run.get("finished_at"),
         "status": run.get("status"),
         "outcome": run.get("outcome"),
+        # 有 chat_run_id 才能点开完整 ReAct 轨迹；白名单里漏掉它会让前端
+        # 的「执行过程」按钮条件恒为假，用户永远看不到循环过程。
+        "chat_run_id": run.get("chat_run_id") or None,
         "attempt": int(run.get("attempt") or 1),
         "summary": (run.get("summary") or "")[:300],
         "mode": detail.get("mode"),

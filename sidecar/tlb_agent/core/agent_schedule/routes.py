@@ -194,6 +194,7 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
             "outcome": run.get("outcome"),
             "attempt": int(run.get("attempt") or 1),
             "summary": run.get("summary") or "",
+            "chat_run_id": run.get("chat_run_id") or None,
         }
         for run in store.list_all_runs(limit=40)
     ]
@@ -351,6 +352,46 @@ def schedule_runs(schedule_id: str, limit: int = 20,
     if store.get(schedule_id) is None:
         raise HTTPException(status_code=404, detail="schedule_not_found")
     return {"ok": True, "runs": store.list_runs(schedule_id, limit=limit)}
+
+
+@router.get("/runs/{run_id}/trace")
+def schedule_run_trace(run_id: str, after_seq: int = 0,
+                       x_tlb_host_token: str | None = Header(None)) -> dict:
+    """日程执行的 ReAct 轨迹（REQ-326）。
+
+    单独开一条只读通道，而不是放宽 `/internal/companion/runs/{id}/events` 的
+    车道校验：那条路由只放行 companion_a/companion_b，若为日程放行就等于把
+    机器人车道的作用域校验一起松掉了。这里只认 `lane_kind='schedule'`，且
+    run 的 conversation 必须与账本里该日程记录的 conversation 一致。
+    """
+    from tlb_agent.core.agent_schedule.trace import trace_conversation_id
+    from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+
+    _require_host(x_tlb_host_token)
+    supervisor = get_chat_supervisor()
+    run = supervisor.get_run(run_id)
+    if run is None or run.lane_kind != "schedule":
+        raise HTTPException(status_code=404, detail="run_not_found")
+    store = get_schedule_store()
+    owner = store.schedule_for_chat_run(run_id)
+    if owner is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    # 归属校验要比两个 id 而不是一个：轨迹行的会话是 `schedule:<id>`（刻意避开
+    # `companion:` 前缀，否则前端会把日程当成机器人在跑），而日程记录自己的
+    # conversation_id 是 `companion:schedule:<id>`。只比后者会让每次读取都 404。
+    allowed_conversations = {
+        trace_conversation_id(str(owner.get("id") or "")),
+        str(owner.get("conversation_id") or ""),
+    }
+    if run.conversation_id not in allowed_conversations:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    events = supervisor.events_page(run_id, after_seq, 200)
+    return {
+        "ok": True,
+        "run": run.as_dict(),
+        "events": events,
+        "has_more": bool(events and events[-1]["seq"] < run.last_event_seq),
+    }
 
 
 @router.delete("/{schedule_id}")

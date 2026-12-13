@@ -76,6 +76,19 @@ pub async fn schedule_command(payload: Value, state: State<'_, AppState>) -> Res
         "runs" if !id.is_empty() => {
             send(&state, &format!("/{id}/runs"), reqwest::Method::GET, None).await
         }
+        "trace" if !id.is_empty() => {
+            let after = payload
+                .get("after_seq")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            send(
+                &state,
+                &format!("/runs/{}/trace?after_seq={}", id, after),
+                reqwest::Method::GET,
+                None,
+            )
+            .await
+        }
         _ => Err(format!("未知的日程操作：{action}")),
     }
 }

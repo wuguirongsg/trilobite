@@ -11,18 +11,15 @@ import {
 } from "lucide-react";
 
 import { useLocale, useT, type I18nKey, type TFunction } from "../../i18n";
-import {
-  SettingsTabHeader,
-  SettingsTabShell,
-  settingsHeaderActionClass,
-} from "./SettingsTabLayout";
+import { SettingsTabShell } from "../settings/SettingsTabLayout";
+import { ScheduleRunTrace } from "./ScheduleRunTrace";
 import {
   scheduleCommand,
   scheduleOverview,
   type ScheduleItem,
   type ScheduleOverview,
   type ScheduleRunLog,
-} from "./scheduleClient";
+} from "../settings/scheduleClient";
 
 const GROUPS = [
   { id: "overdue", labelKey: "schedule.group_overdue" },
@@ -100,13 +97,14 @@ function runBadgeClass(run: ScheduleRunLog): string {
   return "text-on-surface-variant/55";
 }
 
-export function SettingsScheduleTab() {
+export function SchedulePage() {
   const t = useT();
   const [data, setData] = useState<ScheduleOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<"active" | "history">("active");
+  const [traceRunId, setTraceRunId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -158,17 +156,28 @@ export function SettingsScheduleTab() {
   const attention = (data?.schedules ?? []).filter((item) => item.needs_attention || item.status === "missed");
 
   return (
-    <SettingsTabShell>
-      <SettingsTabHeader
-        title={t("schedule.title")}
-        description={t("schedule.description")}
-        actions={
-          <button type="button" className={settingsHeaderActionClass} onClick={() => void load()} disabled={busy === "refresh"}>
-            <RefreshCw size={12} className={busy === "refresh" ? "animate-spin" : ""} />
-            {t("schedule.refresh")}
-          </button>
-        }
-      />
+    <div className="schedule-page h-full overflow-y-auto bg-background">
+      <div className="mx-auto w-full max-w-[1080px] px-8 py-8">
+        <SettingsTabShell>
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold tracking-tight text-on-surface">
+                {t("schedule.title")}
+              </h1>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-on-surface-variant/60">
+                {t("schedule.description")}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant/30 px-2.5 py-1.5 text-xs text-on-surface-variant transition-colors hover:bg-surface-container-high disabled:opacity-40"
+              onClick={() => void load()}
+              disabled={busy === "refresh"}
+            >
+              <RefreshCw size={12} className={busy === "refresh" ? "animate-spin" : ""} />
+              {t("schedule.refresh")}
+            </button>
+          </header>
 
       {error ? (
         <div className="flex items-start gap-2 rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
@@ -232,6 +241,7 @@ export function SettingsScheduleTab() {
               busy={busy === item.id}
               onToggle={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
               onAct={act}
+              onOpenTrace={setTraceRunId}
             />
           ))}
         </section>
@@ -242,6 +252,7 @@ export function SettingsScheduleTab() {
           items={data?.history ?? []}
           runs={data?.recent_runs ?? []}
           onDelete={(id) => void act("delete", id)}
+          onOpenTrace={setTraceRunId}
         />
       ) : null}
 
@@ -271,13 +282,20 @@ export function SettingsScheduleTab() {
                   busy={busy === item.id}
                   onToggle={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
                   onAct={act}
+                  onOpenTrace={setTraceRunId}
                 />
               ))}
             </div>
           </section>
         );
       })}
-    </SettingsTabShell>
+        </SettingsTabShell>
+      </div>
+
+      {traceRunId ? (
+        <ScheduleRunTrace runId={traceRunId} onClose={() => setTraceRunId(null)} />
+      ) : null}
+    </div>
   );
 }
 
@@ -285,10 +303,12 @@ function HistoryList({
   items,
   runs,
   onDelete,
+  onOpenTrace,
 }: {
   items: ScheduleItem[];
   runs: ScheduleRunLog[];
   onDelete: (id: string) => void;
+  onOpenTrace: (chatRunId: string) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -311,6 +331,10 @@ function HistoryList({
       {items.map((item) => {
         const lastRun = item.recent_runs?.[0];
         const when = lastRun?.finished_at ?? lastRun?.planned_at ?? null;
+        // 已结束的日程条目本身也要有轨迹入口：只在下方「运行流水」里给按钮，
+        // 用户从条目上看就是「没有入口」。
+        const traceTarget =
+          item.recent_runs?.find((run) => run.chat_run_id)?.chat_run_id ?? null;
         return (
           <div
             key={item.id}
@@ -337,13 +361,24 @@ function HistoryList({
                   <p className="mt-1 text-[11px] text-on-surface-variant/45">{item.human_readable}</p>
                 ) : null}
               </div>
-              <button
-                type="button"
-                onClick={() => onDelete(item.id)}
-                className="shrink-0 rounded-lg px-2 py-1 text-xs text-on-surface-variant/50 transition-colors hover:bg-error/10 hover:text-error"
-              >
-                {t("schedule.action_delete")}
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {traceTarget ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTrace(traceTarget)}
+                    className="rounded-md border border-outline-variant/30 px-2 py-1 text-[10px] text-primary/85 transition-colors hover:bg-primary/10"
+                  >
+                    {t("schedule.trace_open")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onDelete(item.id)}
+                  className="rounded-lg px-2 py-1 text-xs text-on-surface-variant/50 transition-colors hover:bg-error/10 hover:text-error"
+                >
+                  {t("schedule.action_delete")}
+                </button>
+              </div>
             </div>
           </div>
         );
@@ -374,6 +409,15 @@ function HistoryList({
                   {run.schedule_title}
                   {run.attempt > 1 ? ` · ${t("schedule.run_attempt", { n: run.attempt })}` : ""}
                 </span>
+                {run.chat_run_id ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTrace(run.chat_run_id as string)}
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-primary/80 transition-colors hover:bg-primary/10"
+                  >
+                    {t("schedule.trace_open")}
+                  </button>
+                ) : null}
               </div>
             ))}
           </div>
@@ -389,22 +433,28 @@ function ScheduleCard({
   busy,
   onToggle,
   onAct,
+  onOpenTrace,
 }: {
   item: ScheduleItem;
   expanded: boolean;
   busy: boolean;
   onToggle: () => void;
   onAct: (action: "pause" | "resume" | "run" | "delete", id: string | null) => Promise<void>;
+  onOpenTrace: (chatRunId: string) => void;
 }) {
   const t = useT();
   const locale = useLocale();
   const statusKey = STATUS_KEY[item.status] ?? STATUS_KEY.active;
   const statusClass = STATUS_STYLE[item.status] ?? STATUS_STYLE.active;
   const last = item.recent_runs?.[0];
+  // 卡片收起时也要能直接点开执行过程：只放在展开区里，用户会以为没有入口。
+  const traceTarget =
+    item.recent_runs?.find((run) => run.chat_run_id)?.chat_run_id ?? null;
   const listSep = locale.startsWith("zh") ? "、" : ", ";
   return (
     <div className="rounded-xl border border-outline-variant/25 transition-colors hover:border-outline-variant/40">
-      <button type="button" onClick={onToggle} className="flex w-full items-start gap-2 px-4 py-3 text-left">
+      <div className="flex items-start gap-2 px-4 py-3">
+        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 items-start gap-2 text-left">
         <span className="mt-0.5 text-on-surface-variant/50">
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </span>
@@ -426,7 +476,17 @@ function ScheduleCard({
             ) : null}
           </span>
         </span>
-      </button>
+        </button>
+        {traceTarget ? (
+          <button
+            type="button"
+            onClick={() => onOpenTrace(traceTarget)}
+            className="mt-1 shrink-0 rounded-md border border-outline-variant/30 px-2 py-0.5 text-[10px] text-primary/85 transition-colors hover:bg-primary/10"
+          >
+            {t("schedule.trace_open")}
+          </button>
+        ) : null}
+      </div>
 
       {expanded ? (
         <div className="space-y-3 border-t border-outline-variant/20 px-4 py-3">
@@ -512,9 +572,20 @@ function ScheduleCard({
                   <div className="flex gap-2">
                     <span className="w-32 shrink-0 tabular-nums">{formatTs(run.planned_at, locale)}</span>
                     <span className="w-16 shrink-0">{run.status}</span>
-                    <span className="min-w-0 truncate">{run.summary || run.outcome || "-"}</span>
+                    <span className="min-w-0 flex-1 truncate">{run.summary || run.outcome || "-"}</span>
+                    {run.chat_run_id ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTrace(run.chat_run_id as string)}
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-primary/80 transition-colors hover:bg-primary/10"
+                      >
+                        {t("schedule.trace_open")}
+                      </button>
+                    ) : null}
                   </div>
-                  {run.tool_calls?.length ? (
+                  {/* 工具摘要只是没轨迹时的降级视图（历史记录没有 chat_run_id），
+                      有轨迹就走「执行过程」看完整 ReAct 循环。 */}
+                  {!run.chat_run_id && run.tool_calls?.length ? (
                     <ul className="ml-32 space-y-0.5 text-[10px] text-on-surface-variant/60">
                       {run.tool_calls.map((call, callIndex) => (
                         <li key={`${run.planned_at}-call-${callIndex}`} className="flex gap-1.5">
