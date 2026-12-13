@@ -1620,6 +1620,7 @@ pub fn run() {
             commands::config::upsert_custom_provider,
             commands::config::delete_custom_provider,
             commands::config::forget_llm_model,
+            commands::config::delete_llm_profile,
             commands::config::get_image_generation_config,
             commands::config::set_image_generation_config,
             commands::config::get_vision_config,

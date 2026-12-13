@@ -625,6 +625,11 @@ export function SettingsLlmTab() {
     () => Object.keys(providerProfiles ?? {}).sort(),
     [providerProfiles],
   );
+  /** 输入框补全用的历史候选：已经保存成配置的模型不再列出，避免和下面的列表重复。 */
+  const modelSuggestions = useMemo(() => {
+    const saved = new Set(savedModels);
+    return (modelHistory[selected.id] ?? []).filter((item) => !saved.has(item));
+  }, [modelHistory, savedModels, selected.id]);
 
   /** 把某个已保存模型（或历史模型）配置载入表单，便于按模型分别编辑。 */
   function loadModelIntoForm(targetModel: string) {
@@ -896,20 +901,47 @@ export function SettingsLlmTab() {
     }
   }
 
-  /** 仅删除该 Provider 历史记录里的这一个模型，不影响已保存的 profile。 */
-  async function handleForgetModel(historyModel: string) {
-    const providerId = selected.id;
-    setModelHistory((current) => {
-      const remaining = (current[providerId] ?? []).filter((m) => m !== historyModel);
-      const next = { ...current };
-      if (remaining.length > 0) next[providerId] = remaining;
-      else delete next[providerId];
-      return next;
-    });
+  /** 删除某个已保存模型的配置；同模型的历史候选由后端一并清理，这里同步本地状态。 */
+  async function handleDeleteSavedModel(targetModel: string) {
+    if (!window.confirm(t("settings.llm.saved_models_remove_confirm", { model: targetModel }))) {
+      return;
+    }
+    setActionState("saving");
     try {
-      await api.forgetLlmModel(providerId, historyModel);
+      const wasActive = await api.deleteLlmProfile(selected.id, targetModel);
+      setProfiles((current) => {
+        const remaining = { ...(current[selected.id] ?? {}) };
+        delete remaining[targetModel];
+        const next = { ...current };
+        if (Object.keys(remaining).length > 0) next[selected.id] = remaining;
+        else delete next[selected.id];
+        return next;
+      });
+      setModelHistory((current) => {
+        const remaining = (current[selected.id] ?? []).filter((m) => m !== targetModel);
+        const next = { ...current };
+        if (remaining.length > 0) next[selected.id] = remaining;
+        else delete next[selected.id];
+        return next;
+      });
+      // 表单正停在这个模型上时不清空输入：它仍是合法的模型 ID，只是回到跟随 Provider 默认地址。
+      if (targetModel === model.trim()) {
+        setBaseUrl(selected.defaultBaseUrl ?? "");
+        setReasoningEffort("provider_default");
+        setMaxOutputTokens("");
+        setTemperature("");
+        setContextWindowTokens("");
+        setModelProtocol("auto");
+      }
+      setFeedback(
+        wasActive
+          ? t("settings.llm.feedback_profile_deleted_active", { model: targetModel })
+          : t("settings.llm.feedback_profile_deleted", { model: targetModel }),
+      );
+      setActionState("success");
     } catch (error) {
-      console.error("Failed to forget model history", error);
+      setActionState("error");
+      setFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
     }
   }
 
@@ -1336,38 +1368,21 @@ export function SettingsLlmTab() {
               <input
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
+                list={`llm-model-suggestions-${selected.id}`}
+                autoComplete="off"
                 className="w-full text-xs font-mono bg-surface-container border rounded-md px-3 py-2.5"
               />
-              {(modelHistory[selected.id]?.length ?? 0) > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-on-surface-variant/60">
-                    {t("settings.llm.model_history")}
-                  </span>
-                  {modelHistory[selected.id].map((historyModel) => (
-                    <span
-                      key={historyModel}
-                      className="group inline-flex items-center gap-1 rounded-full border border-outline-variant/20 bg-surface-container-low px-2 py-0.5 text-[11px] font-mono text-on-surface-variant hover:border-primary/30 hover:text-on-surface transition-colors"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => loadModelIntoForm(historyModel)}
-                        className="max-w-[180px] truncate"
-                        title={historyModel}
-                      >
-                        {historyModel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleForgetModel(historyModel)}
-                        className="text-on-surface-variant/40 hover:text-error transition-colors"
-                        title={t("settings.llm.model_history_remove")}
-                        aria-label={t("settings.llm.model_history_remove")}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
+              {modelSuggestions.length > 0 && (
+                <>
+                  <datalist id={`llm-model-suggestions-${selected.id}`}>
+                    {modelSuggestions.map((suggestion) => (
+                      <option key={suggestion} value={suggestion} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1.5 text-[11px] text-on-surface-variant/55">
+                    {t("settings.llm.model_suggestions_hint")}
+                  </p>
+                </>
               )}
             </Field>
 
@@ -1383,29 +1398,42 @@ export function SettingsLlmTab() {
                     const isActiveModel =
                       activeLlm?.provider === selected.id && activeLlm?.model === savedModel;
                     return (
-                      <button
+                      <div
                         key={savedModel}
-                        type="button"
-                        onClick={() => loadModelIntoForm(savedModel)}
-                        title={t("settings.llm.saved_models_edit")}
-                        className={`flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors ${
+                        className={`flex w-full items-center gap-1 rounded-md border pr-1 transition-colors ${
                           isEditing
                             ? "border-primary/40 bg-primary/5"
                             : "border-outline-variant/20 bg-surface-container-low/40 hover:border-primary/25"
                         }`}
                       >
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface">
-                          {savedModel}
-                        </span>
-                        <span className="hidden max-w-[46%] shrink-0 truncate font-mono text-[10px] text-on-surface-variant/45 sm:block">
-                          {savedProfile?.base_url ?? t("settings.llm.saved_models_default_endpoint")}
-                        </span>
-                        {isActiveModel && (
-                          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                            {t("settings.llm.saved_models_current")}
+                        <button
+                          type="button"
+                          onClick={() => loadModelIntoForm(savedModel)}
+                          title={t("settings.llm.saved_models_edit")}
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-left"
+                        >
+                          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface">
+                            {savedModel}
                           </span>
-                        )}
-                      </button>
+                          <span className="hidden max-w-[46%] shrink-0 truncate font-mono text-[10px] text-on-surface-variant/45 sm:block">
+                            {savedProfile?.base_url ?? t("settings.llm.saved_models_default_endpoint")}
+                          </span>
+                          {isActiveModel && (
+                            <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                              {t("settings.llm.saved_models_current")}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSavedModel(savedModel)}
+                          title={t("settings.llm.saved_models_remove")}
+                          aria-label={t("settings.llm.saved_models_remove")}
+                          className="shrink-0 rounded p-1.5 text-on-surface-variant/40 transition-colors hover:bg-error/10 hover:text-error"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

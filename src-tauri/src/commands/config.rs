@@ -377,6 +377,42 @@ pub fn forget_llm_model(
     })
 }
 
+/// 删除某个 Provider 下一个已保存模型的配置：地址与生成参数随之移除，
+/// 历史候选里同名模型也一并清掉，避免界面上删完还留着可点的一条。
+/// 返回被删的是否正是当前生效模型——调用方据此提示「会话仍在用，重新保存即可恢复」。
+#[tauri::command]
+pub fn delete_llm_profile(
+    provider: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let mut was_active = false;
+    state.update_config(|cfg| {
+        was_active = cfg.llm.provider == provider && cfg.llm.model == model;
+        let profiles_emptied = match cfg.llm_profiles.get_mut(&provider) {
+            Some(profiles) => {
+                profiles.remove(&model);
+                profiles.is_empty()
+            }
+            None => false,
+        };
+        if profiles_emptied {
+            cfg.llm_profiles.remove(&provider);
+        }
+        let history_emptied = match cfg.llm_model_history.get_mut(&provider) {
+            Some(list) => {
+                list.retain(|existing| existing != &model);
+                list.is_empty()
+            }
+            None => false,
+        };
+        if history_emptied {
+            cfg.llm_model_history.remove(&provider);
+        }
+    })?;
+    Ok(was_active)
+}
+
 #[tauri::command]
 pub fn save_llm_profile(
     provider: String,

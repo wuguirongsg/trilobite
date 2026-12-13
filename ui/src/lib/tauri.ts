@@ -468,6 +468,10 @@ export const api = {
   forgetLlmModel: (provider: string, model: string) =>
     invoke<void>("forget_llm_model", { provider, model }),
 
+  /** 删除某个已保存模型的配置；返回被删的是否正是当前生效模型。 */
+  deleteLlmProfile: (provider: string, model: string) =>
+    invoke<boolean>("delete_llm_profile", { provider, model }),
+
   getImageGenerationConfig: () =>
     invoke<ImageGenerationConfig>("get_image_generation_config"),
 

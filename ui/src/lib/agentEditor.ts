@@ -23,6 +23,7 @@ import {
   type ConversationLlmOverride,
   type ReasoningEffort,
 } from "./tauri";
+import { preserveReasoningEffort } from "./conversationReasoning";
 
 /** 会话索引里我们关心的那几列，避免把整个 ConvMeta 拖成 lib → components 依赖。 */
 interface ConvMetaRow {
@@ -220,11 +221,17 @@ export async function setAgentModel(
     };
   }
 
+  const previous = await readConvOverride(cid);
   const next: ConversationLlmOverride = {
     provider,
     model,
     baseUrl: profile.base_url,
-    reasoningEffort: profile.reasoning_effort,
+    // 切换模型不应把用户在当前会话里选过的档位改回模型默认。
+    reasoningEffort: preserveReasoningEffort(
+      previous?.reasoningEffort,
+      null,
+      profile.reasoning_effort,
+    ),
     maxOutputTokens: profile.max_output_tokens,
     temperature: profile.temperature,
     contextWindowTokens: profile.context_window_tokens,

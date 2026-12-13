@@ -10,8 +10,9 @@ import { useI18n } from "../i18n";
 import { useAgentStore } from "../stores/agentStore";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { getEnabledSkillIds } from "./skill/registry";
-import { getLlmCapabilities, resolveSidecarPort } from "./sidecar";
+import { getLlmCapabilities, resolveSidecarPort, type LlmCapabilities } from "./sidecar";
 import { api, type ConversationLlmOverride } from "./tauri";
+import { conversationInference } from "./conversationReasoning";
 
 /**
  * 应用级提交服务（S4）。
@@ -54,9 +55,9 @@ export interface SubmitAgentMessageOutcome {
 /**
  * 解析本轮真正要用的推理参数。
  *
- * 与 Agent 面板的手发路径保持一致：档位取全局配置且要用 capabilities 校验，
- * 绑定模型只决定 provider / 地址 / 窗口。这里刻意不「顺手修正」成优先读会话
- * 绑定的 temperature —— 那会让人工发送和动作发送的回复风格出现差异。
+ * 手动发送、待发补发和应用动作提交都从这一处读取：档位归会话，模型 profile
+ * 参数归会话绑定模型。不能在这里再次回落到全局 active 的 reasoning_effort，
+ * 否则用户改完会话档位，下一次应用级提交又会发回默认值。
  */
 async function resolveRunContext(conversationId: string): Promise<{
   inference: ChatRunInference;
@@ -67,10 +68,10 @@ async function resolveRunContext(conversationId: string): Promise<{
     getConvIndexSync().find((conversation) => conversation.id === conversationId)?.llmOverride ??
     null;
 
-  let reasoningEffort = "provider_default";
+  let capabilities: LlmCapabilities | null = null;
   const port = await resolveSidecarPort().catch(() => null);
   if (port) {
-    const capabilities = await getLlmCapabilities(
+    capabilities = await getLlmCapabilities(
       port,
       llmOverride?.provider || active?.provider || "",
       llmOverride?.model || active?.model || "",
@@ -80,19 +81,11 @@ async function resolveRunContext(conversationId: string): Promise<{
         baseUrl: llmOverride?.baseUrl ?? active?.base_url ?? null,
       },
     ).catch(() => null);
-    if (active && capabilities?.efforts.includes(active.reasoning_effort)) {
-      reasoningEffort = active.reasoning_effort;
-    }
   }
 
   return {
     llmOverride,
-    inference: {
-      reasoning_effort: reasoningEffort,
-      max_output_tokens: active?.max_output_tokens ?? null,
-      temperature: active?.temperature ?? null,
-      context_window_tokens: active?.context_window_tokens ?? null,
-    },
+    inference: conversationInference(llmOverride, active, capabilities),
   };
 }
 

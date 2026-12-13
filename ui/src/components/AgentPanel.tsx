@@ -24,6 +24,8 @@ import {
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
+import { resolveConversationReasoningEffort } from "../lib/conversationReasoning";
+import { setAgentEffort } from "../lib/agentEditor";
 import { providerRequiresApiKey } from "../lib/llmProviders";
 import { visibleBrowserControl, visibleBrowserStatus, type VisibleBrowserStatus } from "../lib/visibleBrowser";
 import {
@@ -39,7 +41,7 @@ import {
   useSurfaceActionStore,
   type A2uiSubmitRequest,
 } from "./a2ui/submit";
-import { getConvIndexSync, makeWelcomeMsg } from "./agent/convStorage";
+import { getConvIndexSync, makeWelcomeMsg, refreshConvIndex } from "./agent/convStorage";
 import { newMessageId } from "./agent/messageIdentity";
 import { startNewConversation } from "./agent/conversationActions";
 import { useAgentStore } from "../stores/agentStore";
@@ -288,6 +290,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   }
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
+  const reasoningEffortRef = useRef<ReasoningEffort>(reasoningEffort);
+  reasoningEffortRef.current = reasoningEffort;
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
   const latestContextUsage = useMemo(
     () => [...messages].reverse().find((message) => message.contextUsage)?.contextUsage,
@@ -718,9 +722,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         if (isCurrent()) {
           setLlmCapabilities(capabilities);
           setReasoningEffort(
-            capabilities?.efforts.includes(active.reasoning_effort)
-              ? active.reasoning_effort
-              : "provider_default",
+            resolveConversationReasoningEffort(convLlm, active, capabilities),
           );
         }
         const config = await api.getConfig().catch(() => null);
@@ -832,6 +834,29 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   }
 
   /**
+   * 档位选择先更新当前显示，再立即写回当前会话。
+   *
+   * 只改组件 state 的话，下一次 loadStatus / 切换会话又会从全局默认恢复；
+   * 写回的是会话 llmOverride，所以下一次发送以及应用级提交都读得到。
+   */
+  async function handleReasoningEffortChange(next: ReasoningEffort) {
+    const previous = reasoningEffortRef.current;
+    reasoningEffortRef.current = next;
+    setReasoningEffort(next);
+    const result = await setAgentEffort(next, convId);
+    if (!result.ok) {
+      reasoningEffortRef.current = previous;
+      setReasoningEffort(previous);
+      return;
+    }
+    await refreshConvIndex().catch(() => undefined);
+    const settled =
+      getConvIndexSync().find((c) => c.id === convId)?.llmOverride?.reasoningEffort ?? next;
+    reasoningEffortRef.current = settled;
+    setReasoningEffort(settled);
+  }
+
+  /**
    * 真正发起一轮 run。
    *
    * historyMessages 现读 store，而不是用渲染期的 messages：待发队列在回合
@@ -865,7 +890,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       userMessage: userMsg,
       historyMessages,
       inference: {
-        reasoning_effort: reasoningEffort,
+        // loadStatus 已按会话档位解析；发送也显式用当前最新档位兜底，
+        // 避免用户刚切换便立即发送时，闭包仍停留在上一帧。
+        reasoning_effort: reasoningEffortRef.current,
         max_output_tokens: activeLlm?.max_output_tokens ?? null,
         temperature: activeLlm?.temperature ?? null,
         context_window_tokens: activeLlm?.context_window_tokens ?? null,
@@ -1141,7 +1168,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         <ReasoningSelector
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
-                          onChange={setReasoningEffort}
+                          onChange={(next) => void handleReasoningEffortChange(next)}
                           disabled={sendDisabled}
                         />
                         <ProjectAgentPicker compact />
@@ -1353,7 +1380,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         <ReasoningSelector
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
-                          onChange={setReasoningEffort}
+                          onChange={(next) => void handleReasoningEffortChange(next)}
                           disabled={sendDisabled}
                         />
                         <ProjectAgentPicker compact />
@@ -1659,7 +1686,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ReasoningSelector
                   capabilities={llmCapabilities}
                   value={reasoningEffort}
-                  onChange={setReasoningEffort}
+                  onChange={(next) => void handleReasoningEffortChange(next)}
                   disabled={sendDisabled}
                 />
                 <ProjectAgentPicker compact />

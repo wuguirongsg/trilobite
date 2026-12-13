@@ -2,6 +2,7 @@ import { ChevronDown, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { api, type ActiveLlm, type ConversationLlmOverride, type LlmCatalogEntry } from "../../lib/tauri";
+import { preserveReasoningEffort } from "../../lib/conversationReasoning";
 import { useAgentStore } from "../../stores/agentStore";
 import { getConvIndexSync, refreshConvIndex } from "./convStorage";
 
@@ -73,7 +74,12 @@ export function ConversationLlmSelector({
       provider: entry.provider,
       model,
       baseUrl: profile?.base_url,
-      reasoningEffort: profile?.reasoning_effort,
+      // 切换模型是会话内操作：用户之前选的档位应尽可能保留，不静默回默认。
+      reasoningEffort: preserveReasoningEffort(
+        convLlm?.reasoningEffort,
+        null,
+        profile?.reasoning_effort,
+      ),
       maxOutputTokens: profile?.max_output_tokens,
       temperature: profile?.temperature,
       contextWindowTokens: profile?.context_window_tokens,
