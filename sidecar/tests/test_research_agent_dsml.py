@@ -27,7 +27,12 @@ from tlb_agent.agents.research_agent import (
 from tlb_agent.core.models import ChatMessage, ChatRequest, Mention
 
 
-def test_unbound_file_or_project_access_requires_project_selection():
+def test_unbound_project_selection_only_follows_explicit_task_fact():
+    """未绑定会话不再用关键词猜意图：只有 A 派发的任务事实强制先选项目。
+
+    历史实现扫「访问动词 + 项目/仓库/文件名」，于是「开源项目」「AI 深度分析」
+    这类日常措辞被判成「要读项目文件」，对话与日程还没开跑就被拦成选项目。
+    """
     file_request = ChatRequest(messages=[ChatMessage(
         role="user",
         content="2026-09-10-human-centered-intent-reasoning.md 看下这个需求文档并分析",
@@ -40,10 +45,22 @@ def test_unbound_file_or_project_access_requires_project_selection():
         role="user",
         content="解释一下什么是依赖注入",
     )])
+    # 公众号运营日程的真实措辞：同时含「分析」与「开源项目」，也不该被拦。
+    schedule_like = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="每周日写开源项目推荐，另做一篇 AI 深度分析",
+    )])
 
-    assert _needs_unbound_project_selection(file_request, file_request.messages[0].content)
-    assert _needs_unbound_project_selection(project_request, project_request.messages[0].content)
-    assert not _needs_unbound_project_selection(plain_question, plain_question.messages[0].content)
+    for req in (file_request, project_request, plain_question, schedule_like):
+        assert not _needs_unbound_project_selection(req, req.messages[0].content)
+
+    # A 派发的任务事实仍是确定性门控（模型不得替用户猜项目作用域）。
+    a_task = ChatRequest(messages=[ChatMessage(role="user", content="帮我修改这个项目的登录页")])
+    a_task._project_access_required = True
+    assert _needs_unbound_project_selection(a_task, a_task.messages[0].content)
+    a_free = ChatRequest(messages=[ChatMessage(role="user", content="你好")])
+    a_free._project_access_required = False
+    assert not _needs_unbound_project_selection(a_free, a_free.messages[0].content)
 
     home_request = ChatRequest(session_id="companion:b:home", messages=project_request.messages)
     assert not _needs_unbound_project_selection(home_request, home_request.messages[0].content)

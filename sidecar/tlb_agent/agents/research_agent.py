@@ -46,8 +46,6 @@ from tlb_agent.core import approval as approval_policy
 from tlb_agent.core.tool_evidence import build_tool_evidence, summarize_tool_args
 from tlb_agent.core.run_tool_budget import condense_tool_outputs as _condense_tool_outputs
 from tlb_agent.core.project_intent import (
-    PROJECT_ACCESS_VERBS as _PROJECT_ACCESS_VERBS,
-    PROJECT_FILE_REFERENCE_RE as _PROJECT_FILE_REFERENCE_RE,
     TASK_PROJECT_ACTIONS as _A_TASK_PROJECT_ACTIONS,
     TASK_PROJECT_TARGETS as _A_TASK_PROJECT_TARGETS,
     task_requires_project,
@@ -444,11 +442,18 @@ def _a_task_requires_project(objective: str, success_signal: str) -> bool:
 
 
 
-def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
-    """判断是否应在模型调用前展示项目选择，而不是让模型猜工作区。
+def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:  # noqa: ARG001
+    """未绑定会话是否必须在模型调用前先绑定项目。
 
-    用户明确上传或 @ 引用的文件是其主动提供的证据，不需要绑定项目；其余带
-    常见工程文件名的访问请求，或明确项目操作请求，则必须先选项目。
+    唯一的确定性来源是 A 派发侧按任务事实给出的 ``_project_access_required``：
+    A 要改代码就必须落在某个项目里，这条不能靠模型猜。
+
+    其余场景（前台对话、B 的用户消息、日程执行）一律不再做关键词预判，交给模型
+    自己判断。历史启发式是「访问动词 + 项目/仓库/文件名」，于是「开源项目」「AI
+    深度分析」「上一轮结论里的项目余量」这类日常措辞都会被判成「要读项目文件」，
+    对话和日程还没开跑就停在「请先选择要绑定的项目」，无人值守的日程从此天天卡住。
+    未绑定时系统提示已注入 ``_UNBOUND_PROJECT_POLICY`` 与 list_projects /
+    suggest_project_binding，模型可按本轮语境自行决定要不要先问用户选项目。
     """
     if is_global_b(req.session_id):
         # The durable B home investigates registered projects through explicit
@@ -457,22 +462,9 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
     if req.browser_readonly or req.browser_operate:
         return False
     explicit = getattr(req, "_project_access_required", None)
-    if explicit is not None:
-        # 任务事实优先：A 的任务门控由派发侧按 objective/success_signal 判定，
-        # 不再回退到「委托正文里出现了项目类词汇」这种启发式。
-        return explicit
-    last_user = next((msg for msg in reversed(req.messages) if msg.role == "user"), None)
-    if last_user is None or last_user.attachments or last_user.mentions:
-        return False
-    # B passes a system-assembled message envelope as user_text. Its history and
-    # global desire may mention repository work unrelated to the current turn.
-    text = (req._project_selection_text if req._project_selection_text is not None else user_text).strip()
-    if not text:
-        return False
-    lower = text.lower()
-    has_verb = any(verb in text for verb in _PROJECT_ACCESS_VERBS)
-    has_file_reference = bool(_PROJECT_FILE_REFERENCE_RE.search(text))
-    return has_verb and (has_file_reference or "项目" in text or "仓库" in lower)
+    # 任务事实优先：A 的任务门控由派发侧按 objective/success_signal 判定，
+    # 不再回退到「正文里出现了项目类词汇」这种启发式。
+    return bool(explicit) if explicit is not None else False
 
 
 def _request_tools(req: ChatRequest, tools: list) -> list:

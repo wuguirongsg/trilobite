@@ -29,7 +29,8 @@ async def _finished_react(_req):
 @pytest.mark.parametrize("content,needs_project", [
     ("德生pl330和pl310et有什么区别?", False),
     ("你好，聊聊天吧", False),
-    ("读取 README.md 并分析", True),
+    # 未绑定会话不再用关键词预判：出现文件名/项目字样也交给她按语境自己判断。
+    ("读取 README.md 并分析", False),
 ])
 def test_b_project_gate_uses_current_message_not_background_goals(tmp_path, monkeypatch, content, needs_project):
     from tlb_agent.agents.research_agent import _needs_unbound_project_selection
@@ -47,8 +48,8 @@ def test_b_project_gate_uses_current_message_not_background_goals(tmp_path, monk
 
     async def observe(req):
         envelope = req.messages[0].content
+        # 背景目标仍在上下文里，但不参与门控判定。
         assert "查看项目的 README.md" in envelope
-        assert req._project_selection_text == content
         if _needs_unbound_project_selection(req, envelope):
             yield {"type": "project_selection_required", "reason": "请先选择项目。"}
         else:
@@ -327,31 +328,38 @@ def test_b_project_selection_event_pauses_delegation_until_new_user_message(tmp_
     assert "绑定项目" in reply["content"]
 
 
-def test_b_requests_project_before_inspecting_current_implementation(tmp_path, monkeypatch):
+def test_b_inspects_project_question_herself_without_keyword_gate(tmp_path, monkeypatch):
+    """「看下 SNN 的现在实现情况」不再被关键词直接拦成选项目。
+
+    未绑定会话里 B 自己的 ReAct 就能用 list_projects / suggest_project_binding 决定
+    要不要请用户选项目；用「看/实现」这类词做前置拦截，会把普通问答一起卡住。
+    """
     store = CompanionMessageStore(tmp_path / "runs.db")
     trigger = store.append_user(
         conversation_id="companion:one", content="看下 SNN 的现在的实现情况",
         idempotency_key="unbound-snn", project_id=None, binding_version=None,
     )
     processor = CompanionBProcessor(store)
+    started: list[bool] = []
 
-    async def should_not_start_react(_req):
-        raise AssertionError("B must request a project before inspecting repository contents")
-        yield  # pragma: no cover
+    async def observe(_req):
+        started.append(True)
+        yield {"type": "token", "content": "SNN 目前还不是 MVP 依赖。"}
+        yield {"type": "done"}
 
-    monkeypatch.setattr(companion_b, "observe_chat", should_not_start_react)
+    async def decide(_req, _trigger):
+        return BDecision(action="reply_user", reply_user="SNN 目前还不是 MVP 依赖。")
+
+    monkeypatch.setattr(companion_b, "observe_chat", observe)
+    monkeypatch.setattr(processor, "decide", decide)
     req = companion_b.ChatRequest(
         messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
         session_id="companion:one", project_id=None,
     )
     events = asyncio.run(_collect(processor._run_turn(req, trigger)))
-    assert [event["type"] for event in events] == [
-        "project_selection_required", "companion_b_decision", "done",
-    ]
-    assert events[1]["action"] == "reply_user" and events[1]["task_id"] is None
+    assert started, "应当进入 ReAct 由她自行判断，而不是前置拦成选项目"
+    assert not any(event["type"] == "project_selection_required" for event in events)
     assert store.recent_tasks("companion:one") == []
-    reply = store.messages_after("companion:one", thread_id="companion:one:user-b")[-1]
-    assert "绑定项目" in reply["content"]
 
 
 def test_b_does_not_gate_new_absolute_path_artifact(tmp_path, monkeypatch):

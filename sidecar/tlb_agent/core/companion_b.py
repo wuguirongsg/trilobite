@@ -31,7 +31,6 @@ from tlb_agent.core.llm import (
     reset_llm_session,
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest
-from tlb_agent.core.project_intent import task_requires_project
 from tlb_agent.deep_analysis.structured_output import invoke_structured_compat
 
 logger = logging.getLogger("tlb_agent.companion_b")
@@ -133,10 +132,12 @@ _HOME_REACT_GUIDE = (
 
 
 def _needs_project_before_b_react(trigger: dict) -> bool:
-    """未绑定会话里，只有真要动既有项目内容的任务才先拦。
+    """未绑定会话里，A 报告「需要选项目」时才先给用户选择。
 
-    口径与 A 派发一致（core.project_intent）：新建绝对路径产物、日常问答、只读
-    查询不再因为出现「文件」「可读」这类词就被逼着先由用户手动绑定项目。
+    用户消息不再做关键词预判（历史口径是 task_requires_project：「读取 README」
+    「分析开源项目」这类日常措辞会被判成必须绑定项目）。B 未绑定时系统提示已注入
+    未绑定政策与 list_projects / suggest_project_binding，由她按本轮语境自己决定
+    要不要先问用户选项目。
     """
     if is_global_b(trigger["conversation_id"]):
         return False
@@ -147,9 +148,7 @@ def _needs_project_before_b_react(trigger: dict) -> bool:
         return trigger["kind"] == "blocked" and "项目" in content and any(
             term in content for term in ("选择", "绑定", "project_selection_required")
         )
-    if trigger["sender"] != "user":
-        return False
-    return task_requires_project(content)
+    return False
 
 
 def _is_goal_setup(trigger: dict) -> bool:
@@ -378,7 +377,6 @@ class CompanionBProcessor:
                 project_selection_reason = "要查看或操作项目现有内容，请先选择项目。"
                 yield {"type": "project_selection_required", "reason": project_selection_reason}
             else:
-                req._project_selection_text = trigger["content"] if trigger["sender"] == "user" else ""
                 req.messages = [ChatMessage(role="user", content=json.dumps(
                     self._context_envelope(req.session_id, trigger), ensure_ascii=False
                 ))]
