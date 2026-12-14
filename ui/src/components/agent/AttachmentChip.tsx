@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { File, X } from "lucide-react";
+import { File, Film, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
 import { useT } from "../../i18n";
@@ -8,6 +8,18 @@ import type { Attachment } from "./types";
 
 export function isImageAttachment(attachment: Attachment): boolean {
   return attachment.mimeType.startsWith("image/");
+}
+
+// 视频扩展名兜底：mime 未知时前端会拿到 octet-stream，
+// 这时仍要按视频图标展示，而不是显示成普通文件。
+const VIDEO_EXTS = new Set([
+  "mp4", "m4v", "mov", "webm", "mkv", "avi", "flv", "wmv", "mpg", "mpeg", "3gp",
+]);
+
+export function isVideoAttachment(attachment: Attachment): boolean {
+  if (attachment.mimeType.startsWith("video/")) return true;
+  const ext = attachment.path.split(".").pop()?.toLowerCase() ?? "";
+  return VIDEO_EXTS.has(ext);
 }
 
 // 数据根项目路径：新前缀 `.trilobite/`，兼容旧笔记里的 `.inknote/`。
@@ -115,7 +127,7 @@ export function AttachmentChip({
 
   return (
     <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs border border-outline-variant/20">
-      <File size={11} />
+      {isVideoAttachment(attachment) ? <Film size={11} /> : <File size={11} />}
       <span className="truncate" style={{ maxWidth: maxNameWidth }}>
         {attachment.name}
       </span>

@@ -258,10 +258,18 @@ class LocalVoiceEngine:
 
     # --- 业务接口 ---------------------------------------------------------
 
-    async def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> str:
-        response, _ = await self.request(
-            {"op": "asr", "sample_rate": sample_rate}, pcm
-        )
+    async def transcribe(
+        self, pcm: bytes, sample_rate: int = 16000, *, language: str | None = None
+    ) -> str:
+        """识别一段 PCM。
+
+        ``language`` 不传时不下发，worker 用默认 ``zh``（语音机器人既有行为）；
+        视频转写传 ``auto`` 让模型自己判语言。
+        """
+        header: dict = {"op": "asr", "sample_rate": sample_rate}
+        if language:
+            header["language"] = language
+        response, _ = await self.request(header, pcm)
         self._loaded["asr"] = True
         return str(response.get("text", ""))
 

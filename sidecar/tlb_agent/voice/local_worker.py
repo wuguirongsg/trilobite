@@ -101,7 +101,7 @@ class LocalEngine:
     def __init__(self, models_root: Path, num_threads: int = 2) -> None:
         self.models_root = models_root
         self.num_threads = num_threads
-        self._asr = None
+        self._asr: dict[str, object] = {}
         self._tts = None
         self.asr_dir = models_root / "sensevoice"
         self.tts_dir = models_root / "kokoro"
@@ -113,27 +113,36 @@ class LocalEngine:
         if missing:
             raise LookupError(f"{directory} 缺少文件: {', '.join(missing)}")
 
-    def asr(self):
-        if self._asr is not None:
-            return self._asr
+    def asr(self, language: str = "zh"):
+        """按语言取识别器。
+
+        语音机器人固定 ``zh``（对话都是中文/英混说，固定语言更稳）；视频转写传
+        ``auto`` 让 SenseVoice 自己判语言，否则外语视频会被硬认成中文乱码。
+        按 language 缓存：一次视频转写只用一种语言，不该反复重建 240MB 模型。
+        """
+        key = (language or "zh").strip() or "zh"
+        cached = self._asr.get(key)
+        if cached is not None:
+            return cached
         import sherpa_onnx
 
         self._require(self.asr_dir, ["model.int8.onnx", "tokens.txt"])
         started = time.time()
-        self._asr = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+        recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=str(self.asr_dir / "model.int8.onnx"),
             tokens=str(self.asr_dir / "tokens.txt"),
             num_threads=self.num_threads,
             use_itn=True,
-            language="zh",
+            language=key,
             debug=False,
         )
+        self._asr[key] = recognizer
         print(
-            f"[worker] asr loaded in {time.time() - started:.2f}s",
+            f"[worker] asr({key}) loaded in {time.time() - started:.2f}s",
             file=sys.stderr,
             flush=True,
         )
-        return self._asr
+        return recognizer
 
     def tts(self):
         if self._tts is not None:
@@ -182,7 +191,7 @@ class LocalEngine:
 
     # --- 推理 -------------------------------------------------------------
 
-    def transcribe(self, pcm: bytes, sample_rate: int) -> str:
+    def transcribe(self, pcm: bytes, sample_rate: int, language: str = "zh") -> str:
         import numpy as np
 
         if not pcm:
@@ -190,7 +199,7 @@ class LocalEngine:
         if sample_rate != 16000:
             raise ValueError(f"仅支持 16000 Hz，收到 {sample_rate}")
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-        recognizer = self.asr()
+        recognizer = self.asr(language)
         stream = recognizer.create_stream()
         stream.accept_waveform(sample_rate, samples)
         recognizer.decode_stream(stream)
@@ -246,7 +255,11 @@ def main(argv: list[str]) -> int:
 
         try:
             if op == "asr":
-                text = engine.transcribe(payload, int(header.get("sample_rate", 16000)))
+                text = engine.transcribe(
+                    payload,
+                    int(header.get("sample_rate", 16000)),
+                    str(header.get("language") or "zh"),
+                )
                 loaded["asr"] = True
                 write_frame(stdout, {"id": req_id, "ok": True, "text": text})
             elif op == "tts":

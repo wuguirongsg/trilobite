@@ -56,6 +56,7 @@ from tlb_agent.tools.database import DATABASE_TOOLS  # re-export for research_ag
 from tlb_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
 from tlb_agent.tools.logs import read_logs
 from tlb_agent.tools.vision import read_image
+from tlb_agent.tools.video import read_video
 from tlb_agent.tools.tool_search import search_tools
 from tlb_agent.tools.device_capture import (
     capture_camera,
@@ -85,6 +86,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     fetch_article_previews,
     read_document,
     read_image,
+    # 视频理解（REQ-330）：抽帧 + 视觉模型；主对话的视频附件也走这条通道
+    read_video,
     # 网络搜索
     # 专项检索（arXiv / GitHub / Wikipedia）已迁入按需包 academic（REQ-297）：
     # 三者实测占常驻 schema 的 5.6%，而日常提问主要落在 web_search 上。

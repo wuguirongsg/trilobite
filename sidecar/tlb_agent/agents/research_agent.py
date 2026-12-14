@@ -1667,6 +1667,17 @@ def _is_image_attachment(mime_type: str) -> bool:
     return mime_type.lower().startswith(_IMAGE_MIME_PREFIX)
 
 
+def _is_video_attachment(mime_type: str, path: str = "") -> bool:
+    """视频附件判定（REQ-330）。
+
+    不只看 mime：前端 mime 表没覆盖的扩展名会退化成 application/octet-stream，
+    只认 video/* 会把视频当文档，让模型去 read_document。
+    """
+    from tlb_agent.tools.video import is_video_file
+
+    return is_video_file(mime_type, path)
+
+
 def _image_data_url(path: str, mime_type: str) -> str | None:
     try:
         file_path = Path(path)
@@ -1786,24 +1797,81 @@ async def _describe_images_with_vision(
     return "\n\n".join(descriptions) if descriptions else None
 
 
+async def _describe_videos_with_vision(
+    msg: ChatMessage,
+    settings: AgentSettings,
+) -> str | None:
+    """抽帧理解视频附件，返回可直接注入主模型的文本（REQ-330）。
+
+    与图片不同：视频解码或视觉调用失败时也返回文本，而不是 None。
+    失败原因（缺 ffmpeg / 没有视频流 / 视觉模型不可用）本身就是模型需要的证据，
+    静默跳过会让它对着一个看不见的视频编内容。
+    """
+    video_attachments = [
+        attach for attach in msg.attachments
+        if _is_video_attachment(attach.mime_type, attach.path)
+    ]
+    if not video_attachments:
+        return None
+
+    from tlb_agent.tools.video import describe_video
+
+    blocks: list[str] = []
+    for index, attach in enumerate(video_attachments, start=1):
+        text = await describe_video(attach.path, msg.content or "", settings=settings)
+        if len(video_attachments) > 1:
+            blocks.append(f"#### 视频 {index}：{attach.name}\n{text}")
+        else:
+            blocks.append(text)
+    return "\n\n".join(blocks) if blocks else None
+
+
 async def _build_user_message_for_chat(
     msg: ChatMessage,
     settings: AgentSettings,
 ) -> HumanMessage:
     user_text = _user_text_with_mentions(msg)
-    image_attachments = [a for a in msg.attachments if _is_image_attachment(a.mime_type)]
-    if not image_attachments:
+    has_images = any(_is_image_attachment(a.mime_type) for a in msg.attachments)
+    has_videos = any(
+        _is_video_attachment(a.mime_type, a.path) for a in msg.attachments
+    )
+
+    video_description = (
+        await _describe_videos_with_vision(msg, settings) if has_videos else None
+    )
+    image_description = (
+        await _describe_images_with_vision(msg, settings) if has_images else None
+    )
+
+    if not video_description and not image_description:
+        if has_images:
+            # 没有独立 Vision 模型时保持旧行为：图片直接进多模态消息。
+            return await asyncio.to_thread(_build_user_message, msg)
         return HumanMessage(content=user_text)
 
-    vision_description = await _describe_images_with_vision(msg, settings)
-    if vision_description:
-        parts: list[str] = []
-        if user_text.strip():
-            parts.append(user_text.strip())
-        parts.append("【图片识别结果】\n" + vision_description)
+    parts: list[str] = []
+    if user_text.strip():
+        parts.append(user_text.strip())
+    if image_description:
+        parts.append("【图片识别结果】\n" + image_description)
+    if video_description:
+        parts.append("【视频识别结果】\n" + video_description)
+
+    inline_images: list[dict] = []
+    if has_images and not image_description:
+        inline = await asyncio.to_thread(_build_user_message, msg)
+        if isinstance(inline.content, list):
+            inline_images = [
+                part for part in inline.content
+                if isinstance(part, dict) and part.get("type") == "image_url"
+            ]
+
+    if not inline_images:
         return HumanMessage(content="\n\n".join(parts))
 
-    return await asyncio.to_thread(_build_user_message, msg)
+    return HumanMessage(
+        content=[{"type": "text", "text": "\n\n".join(parts)}, *inline_images]
+    )
 
 
 def _load_at_mention_note(path: str) -> tuple[str, str]:
@@ -1891,10 +1959,15 @@ def _build_context_message(
         doc_attachments = [
             attach for attach in last_user.attachments
             if not _is_image_attachment(attach.mime_type)
+            and not _is_video_attachment(attach.mime_type, attach.path)
         ]
         image_attachments = [
             attach for attach in last_user.attachments
             if _is_image_attachment(attach.mime_type)
+        ]
+        video_attachments = [
+            attach for attach in last_user.attachments
+            if _is_video_attachment(attach.mime_type, attach.path)
         ]
 
         if image_attachments:
@@ -1912,6 +1985,26 @@ def _build_context_message(
                     f"用户在当前消息中附带了 {len(image_attachments)} 张图片（{image_names}），"
                     "图片内容已直接包含在用户消息中，请仔细观察图片来回答用户的问题。"
                 )
+
+        if video_attachments:
+            video_names = ", ".join(attach.name for attach in video_attachments)
+            sections.append(
+                f"用户在当前消息中附带了 {len(video_attachments)} 个视频"
+                f"（{video_names}），已写入【视频识别结果】，含四部分："
+                "元数据、采样策略与原因、画面时间轴（帧采样 + 视觉模型）、"
+                "语音转写（本地 SenseVoice，带时间戳）；结果头部还写明各阶段耗时。\n"
+                "- 若结果里写了「解码失败」「画面理解（失败）」或「语音转写 / 未转写」，"
+                "把原因如实告诉用户，不要凭空描述视频内容。\n"
+                "- 采样策略由程序按镜头切换情况与语音覆盖自动选择（均匀 / 场景 / 混合），"
+                "「采样边界」小节列出的就是这次的盲区，回答时必须遵守，不要假装看全了。\n"
+                "- 语音可能还在后台转写：结果里若出现「语音转写（后台进行中）」并给了"
+                "文字稿路径，说明本次结论不含语音内容；用户之后问到「他们说了什么」，"
+                "先 read_file 那个路径再回答，不要根据画面推断台词。\n"
+                "- 用户问到具体片段时用 read_video(path, start_seconds, end_seconds, "
+                "frame_count, frame_strategy) 再看一次（该区间同时决定语音转写范围）；"
+                "怀疑自动策略漏了东西时用 frame_strategy=\"uniform\" 复核一遍。\n"
+                "- 回答请把看到的画面和听到的话结合起来，不要让用户再描述一遍视频。"
+            )
 
         if doc_attachments:
             attach_parts: list[str] = []

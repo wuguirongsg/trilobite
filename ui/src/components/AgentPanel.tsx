@@ -388,6 +388,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       json: "application/json", js: "application/javascript", html: "text/html",
       png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
       gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+      // 视频（REQ-330）：保持与 lib/fileAttachments.ts 同一张表，
+      // 否则同一个 .mov 在两条入口会得到不同 mime，后端分类就会不一致。
+      mp4: "video/mp4", m4v: "video/x-m4v", mov: "video/quicktime",
+      webm: "video/webm", mkv: "video/x-matroska", avi: "video/x-msvideo",
+      flv: "video/x-flv", wmv: "video/x-ms-wmv", mpg: "video/mpeg",
+      mpeg: "video/mpeg", "3gp": "video/3gpp",
     };
     return map[ext] ?? "application/octet-stream";
   }
