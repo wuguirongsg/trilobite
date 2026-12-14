@@ -133,6 +133,40 @@ async def prepare_run_mode(req: Any) -> str:
     return mode
 
 
+def _schedule_grant(
+    tool_name: str, args: dict, session_id: str
+) -> ApprovalDecision | None:
+    """日程已显式授权的「可撤回写入」：不必再逐项过审查器。
+
+    三个条件全部成立才会放行，缺一个就交回原路径：
+
+    1. 会话属于某条 ``autonomy=auto`` 的日程（``agent_schedule.authority``）；
+    2. 动作类型在这条日程的 ``allowed_actions`` 里，且属于固定白名单；
+    3. ``approval_rules.recoverable_intent`` 能确认目标可撤回（草稿、暂存这类），
+       拿不到目标文字或目标像发布/群发/下单/支付的，一律不算。
+
+    第 3 条是关键：日程授权说明的是「这件事用户已经交代给我」，不是「碰什么都
+    可以」。发出去收不回来的动作仍然要走原来的审批。
+    """
+    from tlb_agent.core import approval_rules
+    from tlb_agent.core.agent_schedule import authority
+
+    action = authority.action_for(tool_name, args)
+    if not action:
+        return None
+    scope = authority.scope_for_session(session_id)
+    if scope is None or not scope.allows(action):
+        return None
+    recoverable = approval_rules.recoverable_intent(tool_name, args)
+    if not recoverable:
+        return None
+    return ApprovalDecision(
+        "allow",
+        f"日程 {scope.schedule_id} 已授权 {action}，且{recoverable}",
+        "schedule_scope",
+    )
+
+
 async def decide(
     tool_name: str,
     args: dict,
@@ -153,6 +187,9 @@ async def decide(
         return ApprovalDecision(
             "allow", "完全访问档：跳过审批直接执行（不是沙箱）", "full_access"
         )
+    granted = _schedule_grant(tool_name, args, session_id)
+    if granted is not None:
+        return granted
     if mode == MODE_AUTO_REVIEW:
         from tlb_agent.core.approval_reviewer import review_request
 

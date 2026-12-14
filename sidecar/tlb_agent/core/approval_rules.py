@@ -25,10 +25,24 @@ import os
 import re
 from pathlib import Path
 
-from tlb_agent.core import shell_policy, workspace_context
+from tlb_agent.core import browser_element_memo, shell_policy, workspace_context
 
 # 浏览器：纯读取类动作不打扰。
 _BROWSER_READONLY_ACTIONS = frozenset({"read", "scroll", "observe", "list", "navigate"})
+
+# 可撤回的外部写入：存的是草稿，发出去之前还能改、还能删。
+_RECOVERABLE_TARGET = re.compile(
+    r"保存草稿|存草稿|存为草稿|存至草稿箱|加入草稿箱|\b草稿\b|暂存|"
+    r"save\s+(?:as\s+)?draft|\bdraft\b",
+    re.I,
+)
+
+# 不可逆的外部写入：发出去就收不回。命中这里的一律要审，日程授权也不能越过它。
+_IRREVERSIBLE_TARGET = re.compile(
+    r"发布|群发|发表|提交订单|下单|立即购买|付款|支付|结算|删除|清空|发送|"
+    r"\bpublish\b|\bsend\b|\bsubmit\b|\bdelete\b|\bpay\b|\bbuy\b|checkout",
+    re.I,
+)
 _PLAYWRIGHT_READONLY_ACTIONS = frozenset({"get_content", "read", "scroll"})
 
 # shell：破坏性、提权、装依赖、改写远端或历史，命中即审。
@@ -250,3 +264,31 @@ def assess(tool_name: str, args: dict | None) -> tuple[bool | None, str]:
     if tool_name in {"capture_camera", "inspect_camera"}:
         return True, "调用摄像头（隐私相关，无法撤回）"
     return None, ""
+
+
+
+def recoverable_intent(tool_name: str, args: dict | None) -> str | None:
+    """这次调用是不是「可撤回的外部写入」，是就返回可读理由。
+
+    只覆盖能拿到目标文字的场景：``browser_act`` 的 click / type 按 ref 反查
+    ``observe`` 记下的元素名（``browser_element_memo``）。其余工具、或者反查不到
+    名字，一律返回 ``None``——调用方必须把 ``None`` 当成「不知道」，继续按原路径
+    审批，绝不能当成免审。
+
+    发布优先：同一段文字里既像草稿又像发布时（「保存并发布」），按不可逆处理。
+    这条函数只给信号，不改变 ``assess`` 的结论——要不要审仍由后者决定。
+    """
+    if tool_name != "browser_act":
+        return None
+    args = dict(args or {})
+    action = str(args.get("action") or "").strip().lower()
+    if action not in {"click", "type"}:
+        return None
+    name = browser_element_memo.lookup(args.get("ref"))
+    if not name:
+        return None
+    if _IRREVERSIBLE_TARGET.search(name):
+        return None
+    if _RECOVERABLE_TARGET.search(name):
+        return f"网页动作 {action} 的目标是「{name}」，可撤回"
+    return None

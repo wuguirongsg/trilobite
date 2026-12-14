@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from langchain_core.tools import tool
 
-from tlb_agent.core import host_client, workspace_context
+from tlb_agent.core import browser_element_memo, host_client, workspace_context
 
 # 单次读取返回给模型的字符上限（宿主侧另有更小默认值）。
 MAX_TEXT_CHARS = 20_000
@@ -121,6 +121,21 @@ def _call(op: dict[str, Any]) -> str:
     return _dump({"ok": result.get("ok"), "data": result.get("data")})
 
 
+def _remember_inventory(raw: str) -> None:
+    """把本次 observe 的元素清单交给审批侧按 ref 反查名字。
+
+    审批要区分「保存草稿」和「发布」，而 click 只带 ref；这层记忆就是那条线索。
+    解析失败不报错——记不住等于不知道，审批仍会照常要人看一眼。
+    """
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return
+    if not isinstance(payload, dict) or not payload.get("ok"):
+        return
+    browser_element_memo.remember(payload.get("data"))
+
+
 @tool
 def browser_observe() -> str:
     """读取人机协作浏览器当前页面里页面的元素清单与状态（标题、网址、可操作元素及其 ref）。
@@ -130,7 +145,9 @@ def browser_observe() -> str:
     blocked = _ensure_ready()
     if blocked:
         return _refusal(blocked)
-    return _call({"kind": "observe"})
+    raw = _call({"kind": "observe"})
+    _remember_inventory(raw)
+    return raw
 
 
 
@@ -265,6 +282,8 @@ def browser_tabs(
         target = url.strip()
         if not target.startswith(("http://", "https://")):
             return _refusal("只允许 http/https 地址。")
+        # 换页之后旧的 ref 指向别的元素，元素名记忆必须作废。
+        browser_element_memo.reset()
         return _call({"kind": "tabs", "action": {"type": "open", "url": target}})
 
     if action in ("activate", "close"):
@@ -272,6 +291,8 @@ def browser_tabs(
             return _refusal(f"{action} 需要 tab_id（先用 list 看有哪些标签）。")
         if tab_id <= 0:
             return _refusal("tab_id 必须是正整数。")
+        # 切标签等于换页，元素名记忆一并作废。
+        browser_element_memo.reset()
         return _call({"kind": "tabs", "action": {"type": action, "id": tab_id}})
 
     return _refusal("action 只能是 list / open / activate / close。")
