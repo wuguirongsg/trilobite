@@ -32,6 +32,7 @@ def _venv_python(venv_dir: Path) -> Path:
 class VoiceService:
     def __init__(self, settings: AgentSettings | None = None):
         self.settings = settings or AgentSettings()
+        self._monitoring = None
         try:
             self.config = VoiceConfig.model_validate_json(self.settings.tlb_voice_config)
         except ValueError:
@@ -261,6 +262,14 @@ class VoiceService:
             self._engine_install_task.cancel()
         if self._local_engine is not None:
             await self._local_engine.stop()
+
+    @property
+    def monitoring(self):
+        if self._monitoring is None:
+            from .monitoring import Monitoring
+            from tlb_agent.core.paths import data_root
+            self._monitoring = Monitoring(data_root())
+        return self._monitoring
 
     async def close_session(self, session_id: str, window_id: str):
         manager = self.tool_tasks

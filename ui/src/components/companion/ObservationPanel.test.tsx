@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import type { Frame } from "../../lib/observation/source";
 import type { Change } from "../../lib/observation/changes";
 import { ObservationPanel } from "./ObservationPanel";
+import { CONTROL_EVENT, visualStatus } from "../../lib/observation/control";
 
 const fake = vi.hoisted(() => ({
   send: vi.fn(), close: vi.fn(), active: vi.fn(), hidden: vi.fn(),
@@ -68,6 +69,24 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("voice start requests prepare the selected source without silently capturing or uploading", async () => {
+  await click("停止观察");
+  act(() => window.dispatchEvent(new CustomEvent(CONTROL_EVENT, { detail: {
+    id: "remote-1", action: "start", source: "camera", minutes: 5, condition: "有人进入",
+  } })));
+  expect(button("默认摄像头").getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector("select")?.value).toBe("5");
+  expect(visualStatus.state).toBe("stopped");
+  expect(fake.send).not.toHaveBeenCalled();
+  await click("开始观察");
+  expect(visualStatus.state).toBe("starting");
+  act(() => fake.frame(frame(1)));
+  expect(visualStatus.state).toBe("observing");
+  act(() => window.dispatchEvent(new CustomEvent(CONTROL_EVENT, { detail: { id: "remote-2", action: "stop" } })));
+  expect(visualStatus.state).toBe("stopped");
+  expect(container.querySelector("img")).toBeNull();
 });
 
 it("limits local history and starts from the displayed frame only after consent", async () => {

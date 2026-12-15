@@ -72,7 +72,7 @@ pub(crate) async fn observation_source(
     // Compare identity against the live windows on the AppKit thread. Never
     // dereference this address or take a handle from the renderer.
     #[cfg(target_os = "macos")]
-    let owner = if op == "display" {
+    let owner = if op == "display" || op == "window" {
         window.ns_window().map_err(|_| "window")? as usize
     } else {
         0

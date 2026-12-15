@@ -29,6 +29,7 @@ from .user_response import WaitForUserArgs
 from .results import ListResults, PresentMarkdown, ReadResult, ResultReference, ResultStore
 from .app_tools import APP_ACTIONS, APP_READS, action_identity, action_status, read_app, run_action
 from tlb_agent.tools.schedule import ManageScheduleArgs
+from .monitoring import WatchTask, StartObservation, MonitorReference
 
 
 class Arguments(BaseModel):
@@ -302,6 +303,7 @@ VOICE_CORE_TOOLS = frozenset({
     "load_tool_pack", "load_presentation", "speak_text",
     "present_markdown", "search_conversation_history", "web_search", "inspect_screen",
     "current_time", "calculator", "query_status", "cancel_query",
+    "watch_task", "start_observation", "query_observation", "list_observations", "stop_observation",
 })
 VOICE_TOOL_PACKS = {
     "browser": ("人机协作浏览器：观察/操作当前页面、管理标签页；窗口没打开会自动打开，"
@@ -336,7 +338,10 @@ VOICE_TOOL_PACKS = {
 }
 
 
-ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserArgs,
+ARGUMENTS = {"watch_task": WatchTask, "start_observation": StartObservation,
+             "query_observation": MonitorReference, "list_observations": MonitorReference,
+             "stop_observation": MonitorReference,
+             "speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserArgs,
              "load_tool_pack": LoadVoiceToolPack, "read_voice_tool_context": ReadVoiceToolContext,
              "b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
              "present_markdown": PresentMarkdown, "list_voice_results": ListResults,
@@ -363,6 +368,11 @@ ARGUMENTS = {"speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserA
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "watch_task": "用户要求盯本应用任务直到完成时优先用。空参数列出运行候选，结合get_app_state核对会话后传run_id订阅。绑定具体运行，完成/失败/取消分别通知；独立于麦克风。不能把停止生成或运行完成等同开发验收通过。没有匹配任务就说明，禁止自建定时任务替代持续关注。",
+    "start_observation": "用户明确要求持续看外部窗口/显示器/摄像头时请求打开伙伴观察页。source=window/display/camera，minutes=5/30/120，condition为关注条件。回执needs_user表示用户仍需选择来源并确认模型发送，不能说已经在观察。保持工作台可见，收起会停止。仅一次截图用inspect_screen。",
+    "query_observation": "查询独立观察的实际采集状态、最新变化判断和任务订阅。observed_at过旧会返回unavailable，不能把历史当现在。不返回原始图片。",
+    "list_observations": "列出任务关注与视觉观察及待处理请求，关麦不取消任务关注。",
+    "stop_observation": "monitor_id指定内部任务关注时取消该订阅；留空请求停止视觉观察。pending需后续query_observation确认已停止。",
     "load_tool_pack": "按本次任务加载更多语音工具，下一轮可用，可合并请求多个包。"
                       + "；".join(f"{pack}：{detail}" for pack, (detail, _) in VOICE_TOOL_PACKS.items()),
     "read_voice_tool_context": "分页回读当前语音会话已保留的工具参数或结果。用record_id，按next_offset续读。"
@@ -388,6 +398,7 @@ DESCRIPTIONS = {
     "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
     "b_followup": "用户明确补充/修订某个已选委托时，将必要的新要求作为用户消息交给原B会话，让B核对任务及版本；也可回答B追问。不直接伪造B→A指令，不保证已修订，需查询B回执。暂停任务要先由用户明确恢复。",
     "manage_schedule": "管理定时任务与提醒：create新建、list查看、update改期或改授权、pause/resume暂停恢复、delete删除、run_now立即执行一次、history看运行记录、preview只解析不落库。"
+                       "循环仅支持daily/weekly/monthly/yearly，不支持分钟或小时。count=2表示跨两个周期，不能表示同一天两个时刻。多个明确时刻须分别创建一次性日程并逐条核对返回的next_fire_local。不要把连续盯任务降级成随机时刻检查，优先watch_task或start_observation。"
                        "用户说「每天/每周/某天做某事」「到时提醒我」时用它落库，不能只在口头答应。"
                        "时间说不清（下周、过几天、月底）先action=preview，用返回的human_readable复述确认后再create；时间明确可直接create并复述human_readable。"
                        "「明天九点」「下周三」这类相对说法要你自己换算成带时区偏移的ISO8601（如2027-03-03T09:00:00+08:00），工具不解析自然语言时间；换算没把握就先问一句。"
@@ -863,6 +874,17 @@ class VoiceReadTools:
                         "message": "浏览器返回了无法解析的结果。"}
         if name == "switch_project":
             return await self.switch_project(args["project_id"])
+        if name in {"watch_task", "start_observation", "query_observation", "list_observations", "stop_observation"}:
+            from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+            monitor = self.service.monitoring
+            if name == "watch_task":
+                return monitor.watch(args, get_chat_supervisor())
+            if name == "start_observation":
+                return monitor.enqueue("start", args)
+            if name == "stop_observation":
+                return monitor.stop(args["monitor_id"])
+            monitor.notices(get_chat_supervisor())
+            return monitor.list()
         if name in {"load_presentation", "presentation"}:
             from tlb_agent.presentations.tools import operate, presentation_failure
             if name == "load_presentation":

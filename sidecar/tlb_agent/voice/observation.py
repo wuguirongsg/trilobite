@@ -41,6 +41,19 @@ class Finding(BaseModel):
     summary: str = Field(min_length=1, max_length=400)
 
 
+class MonitorFinding(Finding):
+    captured_at_ms: float
+
+
+class MonitorReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: Literal["stopped", "starting", "observing", "error"]
+    source: Literal["window", "display", "camera"] | None = None
+    changes: list[MonitorFinding] = Field(default_factory=list, max_length=8)
+    command_id: str = Field(default="", max_length=128)
+    ack: list[str] = Field(default_factory=list, max_length=8)
+
+
 def target(settings: AgentSettings) -> dict[str, str]:
     if not settings.tlb_voice_allowed or current_llm_override():
         raise HTTPException(403, "observation_unavailable")

@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Bot, MessageCircle, Minimize2, ScanEye, Target, X } from "lucide-react";
 import { ObservationPanel } from "./components/companion/ObservationPanel";
+import { useObservationControl } from "./lib/observation/control";
+import { createPortal } from "react-dom";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import CompanionBubble from "./components/companion/CompanionBubble";
 import {
@@ -281,6 +283,12 @@ export default function CompanionWindow() {
     await applyWindowMode("expanded");
   }, [bubble, closeBubble]);
 
+  const openObservation = useCallback(async () => {
+    await exitCompact();
+    setPage("observe");
+  }, [exitCompact]);
+  const monitoring = useObservationControl(openObservation);
+
   // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
   useEffect(() => {
     if (readStoredMode() === "compact") void applyWindowMode("compact");
@@ -343,6 +351,14 @@ export default function CompanionWindow() {
     };
   }, [mode]);
 
+  const monitorNotice = monitoring.notice && createPortal(
+    <div role="alert" className="fixed bottom-6 right-6 z-50 max-w-sm rounded-xl border border-outline-variant bg-surface p-4 text-sm text-on-surface shadow-lg">
+      <strong>{t("companion.observation.alert")}</strong>
+      <p className="my-2">{monitoring.notice.text}</p>
+      <button type="button" className="text-primary" onClick={() => void monitoring.dismiss().catch(() => {})}>
+        {t("companion.observation.dismiss")}
+      </button>
+    </div>, document.body);
   if (mode === "compact") {
     return (
       <main
@@ -434,6 +450,7 @@ export default function CompanionWindow() {
 
   return (
     <main className="companion-frame">
+      {monitorNotice}
       {/* 壳外那圈留白也是窗口的可见落点：拖它同样能移动窗口。 */}
       <div className="companion-frame__drag" data-tauri-drag-region aria-hidden="true" />
       <div className="companion-frame__shell">
@@ -508,7 +525,7 @@ export default function CompanionWindow() {
             voiceOpen={page === "voice"} onVoiceOpenChange={(open) => setPage(open ? "voice" : "chat")}
             onGoalBadge={setGoalBadge} />
         </div>
-        <ObservationPanel visible={page === "observe"} onActive={setObserving} />
+        <ObservationPanel visible={page === "observe"} onActive={setObserving} command={monitoring.command} />
       </div>
 
       {/* 转录与授权落在标题栏下方的浮层里（REQ-ROBOT-HEADER）：直接复用挂件那份气泡组件，

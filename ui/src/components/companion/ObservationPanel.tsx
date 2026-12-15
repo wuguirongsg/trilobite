@@ -6,11 +6,13 @@ import { startSource, type LocalKind, type Frame } from "../../lib/observation/s
 import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
 import { ObservationAnalysis, type Analysis } from "./ObservationAnalysis";
 import type { Outcome, Review } from "../../lib/observation/analysis";
+import { CONTROL_EVENT, CONTROL_READY, visualStatus, type ObservationCommand } from "../../lib/observation/control";
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
 
-export function ObservationPanel({ visible, onActive }: {
+export function ObservationPanel({ visible, onActive, command }: {
   visible: boolean; onActive: (active: boolean) => void;
+  command?: ObservationCommand;
 }) {
   const t = useT();
   const [kind, setKind] = useState<LocalKind>("window");
@@ -28,6 +30,9 @@ export function ObservationPanel({ visible, onActive }: {
     setAnalyzing(enabled);
   }, []);
   const review: Review = (event, result) => {
+    if (typeof result !== "string") visualStatus.changes = [
+      { ...result, captured_at_ms: event.after.capturedAt }, ...visualStatus.changes,
+    ].slice(0, HISTORY_LIMIT);
     setChanges(history => history.map(item => item.after === event.after ? { ...item, result } : item));
     if (typeof result === "string" || result.state === "unknown") return;
     if (result.state === "match" && !matched.current) {
@@ -53,7 +58,29 @@ export function ObservationPanel({ visible, onActive }: {
     setChanges([]);
     setExpiresAt(0);
     onActive(false);
+    visualStatus.state = "stopped";
+    visualStatus.changes = [];
+    visualStatus.source = null;
   }, [onActive]);
+
+  useEffect(() => {
+    const apply = (event: Event) => {
+      const requested = (event as CustomEvent<ObservationCommand>).detail;
+      stop();
+      if (requested.action === "start") {
+        setKind(requested.source ?? "window");
+        setMinutes(requested.minutes ?? 30);
+      }
+      window.dispatchEvent(new CustomEvent("observation-applied", { detail: requested.id }));
+    };
+    window.addEventListener(CONTROL_EVENT, apply);
+    if (command?.action === "start") {
+      setKind(command.source ?? "window");
+      setMinutes(command.minutes ?? 30);
+    }
+    window.dispatchEvent(new Event(CONTROL_READY));
+    return () => window.removeEventListener(CONTROL_EVENT, apply);
+  }, [stop, command]);
 
   useEffect(() => {
     if (!running) return;
@@ -78,6 +105,8 @@ export function ObservationPanel({ visible, onActive }: {
     setError(undefined);
     const deadline = Date.now() + minutes * 60_000;
     setExpiresAt(deadline);
+    visualStatus.state = "starting";
+    visualStatus.source = kind;
     onActive(true);
     const makeDetector = () => observeChanges(change => {
       if (Date.now() >= deadline || document.hidden) { stop(); return; }
@@ -96,6 +125,7 @@ export function ObservationPanel({ visible, onActive }: {
     const stopSource = startSource({ kind }, sample => {
       if (Date.now() >= deadline || document.hidden) { stop(); return; }
       latest = sample;
+      visualStatus.state = "observing";
       setFrame(sample);
       detector.push(sample);
     }, reason => {
@@ -149,7 +179,9 @@ export function ObservationPanel({ visible, onActive }: {
           </button>
         </div>
         {kind === "display" && <p className="text-xs text-on-surface-variant">{t("companion.observation.screenNote")}</p>}
-        {frame && <ObservationAnalysis analysis={analysis} onReview={review} onEnabled={changeAnalysis} />}
+        {command?.condition && !frame && <p className="text-sm">{command.condition}</p>}
+        {frame && <ObservationAnalysis analysis={analysis} onReview={review} onEnabled={changeAnalysis}
+          initialCondition={command?.condition} />}
         <div className="flex min-h-56 flex-1 gap-4">
         <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
           {frame && visible ? (

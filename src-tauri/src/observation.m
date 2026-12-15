@@ -99,8 +99,8 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
     SCContentSharingPickerConfiguration *config = [SCContentSharingPickerConfiguration new];
     config.allowedPickerModes = _display ? SCContentSharingPickerModeSingleDisplay : SCContentSharingPickerModeSingleWindow;
     config.allowsChangingSelectedContent = NO;
-    if (!_display && NSBundle.mainBundle.bundleIdentifier)
-        config.excludedBundleIDs = @[NSBundle.mainBundle.bundleIdentifier];
+    if (!_display && self.workbench)
+        config.excludedWindowIDs = @[@(self.workbench.windowNumber)];
     picker.defaultConfiguration = config;
     [picker addObserver:self];
     picker.active = YES;

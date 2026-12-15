@@ -4,14 +4,15 @@ import { analyzeChanges, targetModel, type Review, type Target } from "../../lib
 
 export type Analysis = ReturnType<typeof analyzeChanges>;
 
-export function ObservationAnalysis({ analysis, onReview, onEnabled }: {
+export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCondition = "" }: {
   analysis: MutableRefObject<Analysis | undefined>;
   onReview: Review;
   onEnabled: (value: boolean) => void;
+  initialCondition?: string;
 }) {
   const t = useT();
   const [target, setTarget] = useState<Target>();
-  const [condition, setCondition] = useState("");
+  const [condition, setCondition] = useState(initialCondition);
   const [count, setCount] = useState(0);
   const [limit, setLimit] = useState(20);
   const [enabled, setEnabled] = useState(false);

@@ -150,6 +150,44 @@ async def observation_model():
     return observation.target(get_voice_service().settings)
 
 
+@router.get("/observation/control", dependencies=[Depends(require_token)])
+async def observation_control():
+    service = get_voice_service()
+    if not service.settings.tlb_voice_allowed:
+        raise HTTPException(403, "observation_unavailable")
+    notices = service.monitoring.notices(service_supervisor())
+    command = service.monitoring.command
+    if command and command["expires"] < time.time():
+        service.monitoring.command = command = None
+    return {"command": command, "notices": notices}
+
+
+def service_supervisor():
+    from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+    return get_chat_supervisor()
+
+
+@router.post("/observation/control", dependencies=[Depends(require_token)])
+async def observation_report(request: Request):
+    service = get_voice_service()
+    if not service.settings.tlb_voice_allowed:
+        raise HTTPException(403, "observation_unavailable")
+    raw = await request.body()
+    if len(raw) > 12_000:
+        raise HTTPException(413, "report_too_large")
+    try:
+        report = observation.MonitorReport.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "invalid_report") from None
+    monitor = service.monitoring
+    if report.command_id and monitor.command and report.command_id == monitor.command["id"]:
+        monitor.command = None
+    for identity in report.ack:
+        monitor.ack(identity)
+    monitor.visual = {**report.model_dump(exclude={"command_id", "ack"}), "observed_at": time.time()}
+    return {"ok": True}
+
+
 @router.post("/observation/compare", dependencies=[Depends(require_token)])
 async def observation_compare(request: Request):
     # Do not let validation errors echo user images in a 422 response.
@@ -441,7 +479,8 @@ async def b_notifications(req: SessionRequest):
         service.tool_tasks.session(req.session_id, req.window_id)
         with service.b_bridge.connect() as db:
             revision = db.execute("SELECT COALESCE(MAX(created_at),0) FROM delegations").fetchone()[0]
-        return {"notifications": service.b_bridge.events(req.session_id), "directory_revision": revision}
+        return {"notifications": (service.monitoring.notices(service_supervisor()) +
+                                 service.b_bridge.events(req.session_id))[:1], "directory_revision": revision}
     except VoiceError as error:
         raise http_error(error) from error
 
@@ -451,7 +490,10 @@ async def b_notification_ack(req: BNotificationAck):
     service = get_voice_service()
     try:
         service.tool_tasks.session(req.session_id, req.window_id)
-        service.b_bridge.ack(req.session_id, req.notification_id)
+        if req.notification_id.startswith("watch-"):
+            service.monitoring.ack(req.notification_id)
+        else:
+            service.b_bridge.ack(req.session_id, req.notification_id)
         return {"acked": True}
     except VoiceError as error:
         raise http_error(error) from error
@@ -515,7 +557,14 @@ async def dialogue(req: DialogueRequest):
             if not req.session_id:
                 raise VoiceError("session_required", "任务通知需要有效语音会话", 409)
             service.tool_tasks.session(req.session_id, req.window_id)
-            notification_text = service.b_bridge.notification(req.session_id, req.notification_id)
+            if req.notification_id.startswith("watch-"):
+                notices = service.monitoring.notices(service_supervisor())
+                notice = next((n for n in notices if n["notification_id"] == req.notification_id), None)
+                if notice is None:
+                    raise VoiceError("notice_stale", "这条任务通知已失效", 409)
+                notification_text = notice["text"]
+            else:
+                notification_text = service.b_bridge.notification(req.session_id, req.notification_id)
         if req.messages[-1].role != "user":
             raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
         if req.session_id:
