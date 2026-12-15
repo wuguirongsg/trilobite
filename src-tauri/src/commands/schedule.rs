@@ -73,6 +73,17 @@ pub async fn schedule_command(payload: Value, state: State<'_, AppState>) -> Res
         "enabled" => {
             send(&state, "/enabled", reqwest::Method::POST, Some(body.unwrap_or_else(|| json!({})))).await
         }
+        "calendar" => {
+            let start = payload.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let end = payload.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            send(
+                &state,
+                &format!("/calendar?start={start}&end={end}"),
+                reqwest::Method::GET,
+                None,
+            )
+            .await
+        }
         "runs" if !id.is_empty() => {
             send(&state, &format!("/{id}/runs"), reqwest::Method::GET, None).await
         }

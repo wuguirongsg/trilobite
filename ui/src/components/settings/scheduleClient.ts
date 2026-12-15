@@ -97,6 +97,38 @@ export function scheduleOverview(): Promise<ScheduleOverview> {
   return invoke<ScheduleOverview>("schedule_overview");
 }
 
+/** 计划触发点：日历格子里「接下来会什么时候跑」。 */
+export interface ScheduleCalendarPlan {
+  schedule_id: string;
+  title: string;
+  /** 计划触发时刻（秒）。 */
+  at: number;
+  action_kind: string;
+  instant: boolean;
+  autonomy: string;
+  freq?: string | null;
+  retryable?: boolean;
+}
+
+export interface ScheduleCalendarPayload {
+  ok: boolean;
+  start: number;
+  end: number;
+  /** 服务端允许查看的最远时刻；超过它的日期不展开也不该让用户点进去。 */
+  future_limit: number;
+  /** 请求的终点被夹到 future_limit 时为 true。 */
+  clamped: boolean;
+  planned: ScheduleCalendarPlan[];
+  runs: ScheduleRunLog[];
+}
+
+/** 日历取数：同一区间里的计划触发点与运行记录。 */
+export function scheduleCalendar(start: number, end: number): Promise<ScheduleCalendarPayload> {
+  return invoke<ScheduleCalendarPayload>("schedule_command", {
+    payload: { action: "calendar", schedule_id: null, body: null, start, end },
+  });
+}
+
 export interface ScheduleCommandResult {
   ok: boolean;
   [key: string]: unknown;

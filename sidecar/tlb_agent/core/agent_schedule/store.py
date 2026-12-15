@@ -21,7 +21,15 @@ from tlb_agent.core.paths import data_root
 
 STATUSES = frozenset({"active", "paused", "done", "missed"})
 RUN_STATUSES = frozenset(
-    {"queued", "running", "success", "blocked", "failed", "late", "missed", "skipped_busy"}
+    {
+        "queued", "running", "success", "blocked", "failed", "late", "missed",
+        "skipped_busy",
+        # 核查器判「做了一部分」：不算成功也不算失败，不自动重跑，只提醒。
+        "partial",
+        # 正常结束但核查没做成（模型不可用/超时/证据对不上）：明确标未核查，
+        # 不能混进 success，否则等于把「不知道」记成「做成了」。
+        "success_unverified",
+    }
 )
 # 执行体语义：
 #   prompt = 把提示词交给智能体现场判断执行；
@@ -527,9 +535,14 @@ class AgentScheduleStore:
         return str(int(planned_at // 60 * 60))
 
     def claim(self, schedule: dict[str, Any], planned_at: float,
-              *, attempt: int = 1) -> dict[str, Any] | None:
-        """认领一次执行；已被认领过则返回 None。"""
-        key = self.occurrence_key(schedule, planned_at)
+              *, attempt: int = 1,
+              occurrence_key: str | None = None) -> dict[str, Any] | None:
+        """认领一次执行；已被认领过则返回 None。
+
+        ``occurrence_key`` 显式给定时用它（补跑用「父 key/retryN」），否则按计划
+        时刻算——补跑与父运行往往落在同一分钟，不区分就会撞唯一索引而静默丢一次。
+        """
+        key = occurrence_key or self.occurrence_key(schedule, planned_at)
         run_id = f"run_{uuid.uuid4().hex}"
         with self._connect() as conn:
             cur = conn.execute(
@@ -835,6 +848,33 @@ class AgentScheduleStore:
                 "UPDATE agent_schedules SET conversation_id=? WHERE id=? AND conversation_id IS NULL",
                 (conversation_id, schedule_id),
             )
+
+    def runs_between(self, start: float, end: float, *,
+                     limit: int = 500) -> list[dict[str, Any]]:
+        """区间内的运行记录，按计划时刻升序——日历按天摆放就用这个顺序。
+
+        与 list_all_runs 的区别只在「按时间窗取」：日历翻到哪个月只能看那个月，
+        拉全量再筛会让翻历史越翻越慢。
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*, s.title AS schedule_title
+                FROM agent_schedule_runs r
+                LEFT JOIN agent_schedules s ON s.id = r.schedule_id
+                WHERE r.planned_at >= ? AND r.planned_at <= ?
+                ORDER BY r.planned_at ASC LIMIT ?
+                """,
+                (start, end, max(1, min(limit, 1000))),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            data = dict(row)
+            title = data.pop("schedule_title", None)
+            run = self._row_to_run(row)
+            run["schedule_title"] = title or ""
+            out.append(run)
+        return out
 
     # ---------- 全局开关 ----------
 

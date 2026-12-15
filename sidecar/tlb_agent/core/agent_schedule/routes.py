@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tlb_agent.core.agent_schedule.format import (
     default_tz, parse_ts, serialize_schedule,
 )
-from tlb_agent.core.agent_schedule.recurrence import RecurrenceError
+from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, next_after
 from tlb_agent.core.agent_schedule.runtime import get_schedule_runtime
 from tlb_agent.core.agent_schedule.store import (
     ScheduleValidationError, get_schedule_store,
@@ -208,6 +208,104 @@ def schedule_overview(x_tlb_host_token: str | None = Header(None)) -> dict:
         "stats": {"today": today, "blocked": blocked, "missed": missed, "total": len(payload)},
     }
 
+
+# 日历最多往未来看一个月：再远的循环规则多半还会改，展开出来只是假精确。
+CALENDAR_FUTURE_DAYS = 31
+CALENDAR_MAX_ITEMS = 500
+
+
+def _occurrences_between(schedule: dict, start: float, end: float,
+                         limit: int = 200) -> list[float]:
+    """把一条日程在 [start, end] 内的触发点展开出来。
+
+    起点用 ``next_fire_at``：已经发生过的那几次由运行记录体现，这里只回答
+    「接下来会在什么时候发生」。一次性日程最多一个点。
+    """
+    cursor = schedule.get("next_fire_at")
+    if cursor is None or schedule.get("status") != "active":
+        return []
+    rule = schedule.get("recurrence")
+    not_after = schedule.get("not_after")
+    tz = schedule.get("tz") or default_tz()
+    out: list[float] = []
+    while cursor is not None and cursor <= end and len(out) < limit:
+        if not_after and cursor > not_after:
+            break
+        if cursor >= start:
+            out.append(cursor)
+        if not rule:
+            break
+        try:
+            nxt = next_after(rule, cursor, tz)
+        except RecurrenceError:
+            break
+        # 规则本身可能算出不前进的时刻；不拦就是死循环。
+        if nxt is None or nxt <= cursor:
+            break
+        cursor = nxt
+    return out
+
+
+@router.get("/calendar")
+def schedule_calendar(start: float | None = None, end: float | None = None,
+                      x_tlb_host_token: str | None = Header(None)) -> dict:
+    """日历取数：区间内的计划触发点 + 同一区间的运行记录。
+
+    过去与未来语义相同（前端翻到哪一段就传哪一段）。未来侧由服务端夹到一个月
+    内，更远的地方展开出来只是假精确；``clamped`` 告诉前端「你要的终点被截了」。
+    """
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    now = time.time()
+    requested_end = float(end) if end is not None else now + 86400.0
+    requested_start = float(start) if start is not None else requested_end - 30 * 86400.0
+    if requested_start > requested_end:
+        requested_start, requested_end = requested_end, requested_start
+    future_limit = now + CALENDAR_FUTURE_DAYS * 86400.0
+    end_ts = min(requested_end, future_limit)
+    clamped = requested_end > future_limit
+    empty = {
+        "ok": True, "start": requested_start, "end": end_ts,
+        "future_limit": future_limit, "clamped": clamped,
+        "planned": [], "runs": [],
+    }
+    if end_ts < requested_start:
+        return empty
+
+    planned: list[dict] = []
+    for schedule in store.list(limit=200):
+        for at in _occurrences_between(schedule, requested_start, end_ts):
+            planned.append({
+                "schedule_id": schedule["id"],
+                "title": schedule["title"],
+                "at": at,
+                "action_kind": schedule.get("action_kind"),
+                "instant": bool(schedule.get("instant")),
+                "autonomy": schedule.get("autonomy"),
+                "freq": (schedule.get("recurrence") or {}).get("freq"),
+                "retryable": bool(schedule.get("retryable")),
+            })
+            if len(planned) >= CALENDAR_MAX_ITEMS:
+                break
+        if len(planned) >= CALENDAR_MAX_ITEMS:
+            break
+
+    runs = [
+        {
+            "run_id": run["run_id"],
+            "schedule_id": run["schedule_id"],
+            "schedule_title": run.get("schedule_title") or "",
+            "planned_at": run.get("planned_at"),
+            "finished_at": run.get("finished_at"),
+            "status": run.get("status"),
+            "outcome": run.get("outcome"),
+            "attempt": int(run.get("attempt") or 1),
+            "summary": run.get("summary") or "",
+            "chat_run_id": run.get("chat_run_id") or None,
+        }
+        for run in store.runs_between(requested_start, end_ts, limit=CALENDAR_MAX_ITEMS)
+    ]
+    return {**empty, "planned": planned, "runs": runs}
 
 @router.post("/enabled")
 def schedule_enabled(body: EnabledBody, x_tlb_host_token: str | None = Header(None)) -> dict:

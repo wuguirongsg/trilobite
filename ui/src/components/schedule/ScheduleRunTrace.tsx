@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 
 import { useT } from "../../i18n";
 import { ProcessFold, summarizeProcess } from "../agent/ProcessFold";
@@ -40,6 +40,21 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
   const [events, setEvents] = useState<CompanionRunEvent[]>([]);
   const [status, setStatus] = useState("running");
   const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+
+  // 右侧面板滑入：挂载后下一帧再切到 translate-x-0，否则首帧就已经到位、没有过渡。
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   useEffect(() => {
     let alive = true;
@@ -86,16 +101,24 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
   );
 
   return (
-    <div className="schedule-trace fixed inset-0 z-40 flex flex-col bg-background/95 backdrop-blur-sm">
+    <div className="schedule-trace fixed inset-0 z-[60]" role="presentation">
+      <button
+        type="button"
+        aria-label={t("common.close")}
+        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${
+          shown ? "opacity-100" : "opacity-0"
+        }`}
+        onClick={onClose}
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("schedule.trace_title")}
+        className={`absolute right-0 top-0 flex h-full w-[min(820px,100vw)] flex-col border-l border-outline-variant/40 bg-background shadow-2xl transition-transform duration-200 ease-out ${
+          shown ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
       <header className="flex flex-wrap items-center gap-3 border-b border-outline-variant/25 px-6 py-3">
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-on-surface-variant transition-colors hover:bg-surface-container-high"
-        >
-          <ArrowLeft size={13} />
-          {t("schedule.trace_back")}
-        </button>
         <span className="text-sm font-medium text-on-surface">
           {t("schedule.trace_title")}
         </span>
@@ -111,6 +134,14 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
         <span className="ml-auto font-mono text-[10px] text-on-surface-variant/40">
           {runId}
         </span>
+        <button
+          type="button"
+          aria-label={t("common.close")}
+          className="rounded-md p-1 text-on-surface-variant/60 transition-colors hover:bg-surface-container-high hover:text-on-surface"
+          onClick={onClose}
+        >
+          <X size={14} />
+        </button>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -163,6 +194,7 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
           </ProcessFold>
         </div>
       </div>
+      </aside>
     </div>
   );
 });

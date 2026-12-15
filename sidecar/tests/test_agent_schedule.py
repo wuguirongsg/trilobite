@@ -23,6 +23,17 @@ from tlb_agent.core.agent_schedule.store import (
 TZ = "Asia/Shanghai"
 
 
+def judge_done():
+    """核查器替身：只验「门控不拦」的用例不需要真去问一次模型。"""
+
+    async def _judge(schedule, *, summary, tool_calls):
+        from tlb_agent.core.agent_schedule.judge import Verdict
+
+        return Verdict("done", "测试替身：接受为完成", ("（替身）",))
+
+    return _judge
+
+
 def at(y, m, d, hh=9, mm=0) -> float:
     return datetime(y, m, d, hh, mm, tzinfo=ZoneInfo(TZ)).timestamp()
 
@@ -389,14 +400,15 @@ def test_project_gate_uses_schedule_intent_not_history(store, monkeypatch):
         yield {"type": "done"}
 
     monkeypatch.setattr(chat_observer, "observe_chat", fake_observe)
+    monkeypatch.setattr(schedule_runtime, "judge_run", judge_done())
     real_build = schedule_runtime.build_prompt
     monkeypatch.setattr(
         schedule_runtime, "build_prompt",
-        lambda s, h: real_build(s, [{
+        lambda s, h, attempt=1: real_build(s, [{
             "status": "blocked",
             "summary": "白名单内可以自动清理的项目仍有余量，读取完成后汇报",
             "planned_at": time.time(),
-        }]),
+        }], attempt=attempt),
     )
 
     now = time.time()
@@ -427,10 +439,12 @@ def test_schedule_keeps_running_when_project_selection_requested(store, monkeypa
     看到同一条卡点。现在只把提示记进 trace，本轮照常跑完。
     """
     import tlb_agent.core.chat_observer as chat_observer
+    from tlb_agent.core.agent_schedule import runtime as schedule_runtime
     from tlb_agent.core.inbox import store as inbox_store_mod
 
     box = inbox_store_mod.InboxStore(str(store.db_path) + ".inbox")
     monkeypatch.setattr(inbox_store_mod, "get_inbox_store", lambda: box)
+    monkeypatch.setattr(schedule_runtime, "judge_run", judge_done())
 
     async def fake_observe(req):
         yield {

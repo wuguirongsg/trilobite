@@ -12,11 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from typing import Any
 
 from tlb_agent.core.agent_schedule.announce import announce
+from tlb_agent.core.agent_schedule.judge import judge_run
 from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, next_after
 from tlb_agent.core.agent_schedule.store import (
     AgentScheduleStore, get_schedule_store,
@@ -35,6 +37,17 @@ RUN_TIMEOUT_SECONDS = 30 * 60
 # 单次运行最多留多少条工具调用明细；超出只计数，避免运行记录膨胀。
 MAX_TOOL_CALLS = 50
 _BRIEF_CHARS = 300
+# 失败后隔多久再排补跑。截图那次是上游卡满 120 秒流超时，立刻重来大概率
+# 再卡一次；留出退避让对方缓过来。
+RETRY_BACKOFF_SECONDS = 180.0
+# 补跑前先看轨迹：出现这些动作说明「可能已经生效」，补跑等于再来一遍。
+# 只查工具名与入参，不查输出——输出里「没有做任何删除」这种话会造成误判。
+_IRREVERSIBLE_HINTS = re.compile(
+    r"发布|群发|推送|发表|下单|支付|付款|转账|提交订单|删除|清空|卸载|"
+    r"\bpublish\b|\bdeploy\b|\bdelete\b|\bdrop\s+table\b|\bsubmit\b|"
+    r"\bcheckout\b|\bpayment\b|\btransfer\b|\brm\s+-",
+    re.I,
+)
 
 
 def _brief(value: Any, limit: int = _BRIEF_CHARS) -> str:
@@ -69,7 +82,22 @@ _SCHEDULE_SYSTEM = (
 )
 
 
-def build_prompt(schedule: dict[str, Any], history: list[dict[str, Any]]) -> str:
+def _irreversible_hit(tool_calls: list[dict[str, Any]] | None) -> str:
+    """轨迹里有没有不可逆动作的迹象，有就返回命中描述。
+
+    宁可误判成「可能已生效」：多问用户一次，代价远小于在公众号上发两遍。
+    """
+    for call in tool_calls or []:
+        name = str(call.get("name") or "")
+        blob = f"{name} {call.get('input') or ''}"
+        match = _IRREVERSIBLE_HINTS.search(blob)
+        if match:
+            return f"{name}（{match.group(0)}）" if name else match.group(0)
+    return ""
+
+
+def build_prompt(schedule: dict[str, Any], history: list[dict[str, Any]],
+                 attempt: int = 1) -> str:
     """固定四段：触发说明 / 上次结果 / 本次窗口 / 授权边界。"""
     lines: list[str] = []
     lines.append("【定时触发】")
@@ -91,6 +119,15 @@ def build_prompt(schedule: dict[str, Any], history: list[dict[str, Any]]) -> str
             summary = (item.get("summary") or "").strip() or "（没有留下结论）"
             when = time.strftime("%m-%d %H:%M", time.localtime(item.get("planned_at") or 0))
             lines.append(f"- {when} [{status}] {summary[:300]}")
+            # 失败在哪一步比「失败了」更有用：不写出来，补跑会重复踩同一个坑。
+            detail = item.get("detail") or {}
+            failed_tools = [
+                str(call.get("name") or "")
+                for call in (detail.get("tool_calls") or [])
+                if call.get("ok") is False and call.get("name")
+            ]
+            if failed_tools:
+                lines.append(f"  失败点：{'、'.join(failed_tools[:5])}")
 
     lines.append("")
     lines.append("【本次要求】")
@@ -98,6 +135,11 @@ def build_prompt(schedule: dict[str, Any], history: list[dict[str, Any]]) -> str
         lines.append("- 这是直接播报型日程：把要提醒的事说清楚，不需要执行外部动作。")
     else:
         lines.append("- 完成这件事；无法完成时说明原因，不要假装完成。")
+    if attempt > 1:
+        lines.append(
+            f"- 这是上一轮未完成后的第 {attempt} 次补跑：先看【上次结果】里的结论与失败点，"
+            "换一条路径或先补齐缺的前提，不要原样重走一遍。"
+        )
 
     lines.append("")
     lines.append("【授权边界】")
@@ -132,6 +174,8 @@ class AgentScheduleRuntime:
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
         self._inflight: dict[str, asyncio.Task[None]] = {}
+        # 退避中、还没开始跑的补跑任务。与 _inflight 分开：它们不占并发槽。
+        self._retries: set[asyncio.Task[None]] = set()
         self._last_tick_at: float | None = None
         self._last_tick_error: str | None = None
         self._tick_count = 0
@@ -161,6 +205,8 @@ class AgentScheduleRuntime:
                 pass
         for running in list(self._inflight.values()):
             running.cancel()
+        for pending in list(self._retries):
+            pending.cancel()
 
     def wake(self) -> None:
         """新建或改期后立刻重算唤醒时间，不用等满 60 秒。"""
@@ -214,26 +260,126 @@ class AgentScheduleRuntime:
                 if schedule is None:
                     continue
                 self._advance(schedule, run["planned_at"])
-                if not schedule.get("retryable"):
-                    continue
-                limit = int(schedule.get("retry_max") or 0)
-                attempt = int(run.get("attempt") or 1)
-                if limit <= 0 or attempt >= limit:
-                    continue
-                planned = time.time()
-                retry_run = self.store.claim(schedule, planned, attempt=attempt + 1)
-                if retry_run is None:
-                    continue
-                retries.append((schedule, retry_run, planned))
-                logger.info(
-                    "schedule retry queued id=%s attempt=%d/%d",
-                    schedule["id"], attempt + 1, limit,
+                # 与核查失败共用同一套补跑闸门：进程被打断也只是失败的一种，
+                # 不该有第二套计数器。退避为 0——进程刚启动，立刻重来是对的。
+                plan = self._plan_retry(
+                    schedule,
+                    attempt=int(run.get("attempt") or 1),
+                    tool_calls=(run.get("detail") or {}).get("tool_calls"),
+                    delay=0.0,
+                    parent_key=str(run.get("occurrence_key") or ""),
                 )
+                if plan is None:
+                    continue
+                retries.append((schedule, plan[0], plan[1]))
             except Exception:
                 logger.warning("schedule stale run recovery failed", exc_info=True)
         if stale:
             logger.info("schedule recovered %d stale runs", len(stale))
         return retries
+
+    def _plan_retry(self, schedule: dict[str, Any], *, attempt: int,
+                    tool_calls: list[dict[str, Any]] | None,
+                    delay: float, parent_key: str = "") -> tuple[dict[str, Any], float] | None:
+        """按「日程级声明 + 运行级事实」决定要不要补跑；要就认领一次执行。
+
+        ``retryable`` 是日程级声明（建的时候判断这件事可重试），轨迹里有没有
+        不可逆动作是运行级事实。两个都成立才补跑——只信声明，会在「你以为可以
+        重试、其实已经发出去了」的场合发两遍。返回 ``(run, planned_at)``。
+        """
+        if not schedule.get("retryable"):
+            return None
+        limit = int(schedule.get("retry_max") or 0)
+        if limit <= 0 or attempt >= limit:
+            return None
+        if _irreversible_hit(tool_calls):
+            return None
+        wait = max(0.0, delay)
+        planned = time.time() + wait
+        # 补跑要能被唯一识别：与父运行同一分钟内认领会撞唯一索引，静默丢一次。
+        key = f"{parent_key}/retry{attempt + 1}" if parent_key else None
+        retry_run = self.store.claim(
+            schedule, planned, attempt=attempt + 1, occurrence_key=key,
+        )
+        if retry_run is None:
+            return None
+        logger.info(
+            "schedule retry queued id=%s attempt=%d/%d delay=%.0fs",
+            schedule["id"], attempt + 1, limit, wait,
+        )
+        return retry_run, planned
+
+    async def _maybe_retry(self, schedule: dict[str, Any], run_id: str, reason: str,
+                           *, tool_calls: list[dict[str, Any]] | None = None,
+                           delay: float = RETRY_BACKOFF_SECONDS) -> None:
+        """核查判 failed 之后的补跑决策。失败不等于重跑，先过 _plan_retry 两道闸。"""
+        try:
+            run = self.store.get_run(run_id) or {}
+        except Exception:  # noqa: BLE001 - 查不到就不补跑，不因此让整轮崩掉
+            logger.warning("schedule retry lookup failed", exc_info=True)
+            return
+        plan = self._plan_retry(
+            schedule, attempt=int(run.get("attempt") or 1),
+            tool_calls=tool_calls, delay=delay,
+            parent_key=str(run.get("occurrence_key") or ""),
+        )
+        if plan is None:
+            # 声明可重试、却因为轨迹里有不可逆动作而不敢补跑：这是最需要人看的
+            # 一种失败——光看状态色看不出来「可能已经发出去了」。
+            hit = _irreversible_hit(tool_calls)
+            if hit and schedule.get("retryable"):
+                self._raise_retry_item(schedule, run_id, reason, hit)
+            return
+        retry_run, planned = plan
+        task = asyncio.create_task(
+            self._dispatch_after(schedule, retry_run, planned, delay),
+            name=f"agent-schedule-retry-{retry_run['run_id']}",
+        )
+        # 退避中的补跑不计入 max_concurrent：它还没开始跑，占着并发槽会让
+        # 别的日程被无谓地跳过。
+        self._retries.add(task)
+        task.add_done_callback(self._retries.discard)
+
+    async def _dispatch_after(self, schedule: dict[str, Any], run: dict[str, Any],
+                              planned: float, delay: float) -> None:
+        """退避后再投递。被中断就作废这一轮，queued 行留给下次启动的 stale 扫描。"""
+        if delay > 0:
+            await asyncio.sleep(delay)
+        await self._dispatch(schedule, run, planned, advance=False)
+
+    def _raise_retry_item(self, schedule: dict[str, Any], run_id: str,
+                          reason: str, hit: str) -> None:
+        """失败但不敢自动补跑时，把判断交给用户。
+
+        「可能已生效」是这里最要紧的一句：一次补跑可能等于把公众号发两遍。
+        """
+        try:
+            from tlb_agent.core.inbox.store import ACTION, get_inbox_store
+
+            get_inbox_store().add(
+                kind=ACTION,
+                source="schedule",
+                ref_id=str(schedule.get("id") or ""),
+                title=str(schedule.get("title") or "日程")[:200],
+                summary=(
+                    f"执行失败，但轨迹里有不可逆动作（{hit}），没有自动补跑："
+                    "可能已经生效，请先确认是否真的没做成。"
+                )[:300],
+                detail={
+                    "schedule_id": schedule.get("id"),
+                    "schedule_title": schedule.get("title"),
+                    "intent_text": str(schedule.get("intent_text") or "")[:2000],
+                    "run_id": run_id,
+                    "reason": reason[:1000],
+                    "irreversible_hit": hit,
+                    "next_step": (
+                        "确认外部平台上的实际结果；确实没做成的话，在日程里点「立即执行」手动再跑一次。"
+                    ),
+                },
+                project_id=schedule.get("project_id"),
+            )
+        except Exception:  # noqa: BLE001 - 待办登记失败不影响运行记录
+            logger.exception("登记补跑待办失败 schedule=%s", schedule.get("id"))
 
     # ---------- 循环 ----------
 
@@ -476,7 +622,8 @@ class AgentScheduleRuntime:
 
         history = [r for r in self.store.list_runs(schedule["id"], limit=4)
                    if r["run_id"] != run_id]
-        prompt = build_prompt(schedule, history)
+        attempt = int((self.store.get_run(run_id) or {}).get("attempt") or 1)
+        prompt = build_prompt(schedule, history, attempt=attempt)
         req = ChatRequest(
             messages=[ChatMessage(role="user", content=prompt)],
             session_id=conversation_id,
@@ -596,11 +743,54 @@ class AgentScheduleRuntime:
         if not completed:
             tracer.close("failed", error="日程执行未正常结束")
             raise RuntimeError("日程执行未正常结束")
+
+        # 走到这里只说明「流式结束了」，不等于「做成了」：模型完全可以在正文里
+        # 写「卡住了」「没权限」再正常收尾。成败交给独立核查器判——它读轨迹，
+        # 不读语气，也不需要主对话的历史。
+        verdict = await judge_run(
+            schedule, summary=summary, tool_calls=tool_calls,
+        )
+        trace["judge"] = {
+            "verdict": verdict.verdict,
+            "reason": verdict.reason,
+            "evidence": list(verdict.evidence),
+            "degraded": verdict.degraded,
+            "ms": verdict.judge_ms,
+        }
+        detail = {**trace, "chars": len(summary)}
+        if verdict.degraded:
+            # 核查没做成 ≠ 做成了。留一个独立终态，日历上能看见「未核查」，
+            # 而不是混进 success。
+            self.store.finish_run(
+                run_id, status="success_unverified", outcome="unverified",
+                summary=(summary or "已执行完成（未留下文字结论）")[:500],
+                detail=detail, chat_run_id=trace_chat_run_id,
+            )
+            tracer.close("completed", error="核查未完成：结果未经确认")
+            return
+        if verdict.verdict != "done":
+            # failed 与 partial 分开记：partial 是「做了但没做完」，重跑会重做
+            # 已完成的部分，所以只提醒不补跑（补跑只由 failed 触发）。
+            failed = verdict.verdict == "failed"
+            self.store.finish_run(
+                run_id,
+                status="failed" if failed else "partial",
+                outcome="failed" if failed else "partial",
+                summary=verdict.reason[:500],
+                detail={**detail, "draft": summary[:2000]},
+                chat_run_id=trace_chat_run_id,
+            )
+            tracer.close("failed" if failed else "completed", error=verdict.reason[:300])
+            if failed:
+                await self._maybe_retry(
+                    schedule, run_id, "核查判定未完成：" + verdict.reason,
+                    tool_calls=tool_calls,
+                )
+            return
         self.store.finish_run(
             run_id, status="late" if late else "success", outcome="done",
             summary=summary or "已完成（未留下文字结论）",
-            detail={**trace, "chars": len(summary)},
-            chat_run_id=trace_chat_run_id,
+            detail=detail, chat_run_id=trace_chat_run_id,
         )
         tracer.close("success")
 

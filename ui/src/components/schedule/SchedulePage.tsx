@@ -4,15 +4,15 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronRight,
-  Pause,
-  Play,
   RefreshCw,
-  Trash2,
 } from "lucide-react";
 
-import { useLocale, useT, type I18nKey, type TFunction } from "../../i18n";
+import { useLocale, useT, type I18nKey } from "../../i18n";
 import { SettingsTabShell } from "../settings/SettingsTabLayout";
+import { ScheduleCalendar } from "./ScheduleCalendar";
+import { ScheduleDetail, ScheduleDetailModal, executionLabel, formatTs } from "./ScheduleDetail";
 import { ScheduleRunTrace } from "./ScheduleRunTrace";
+import { runBadgeClass, runStatusLabel } from "./runStatus";
 import {
   scheduleCommand,
   scheduleOverview,
@@ -60,43 +60,10 @@ const STATUS_KEY: Record<string, I18nKey> = {
   missed: "schedule.status_missed",
 };
 
-const AUTONOMY_KEY: Record<string, I18nKey> = {
-  notify_only: "schedule.autonomy_notify_only",
-  ask: "schedule.autonomy_ask",
-  auto: "schedule.autonomy_auto",
-};
-
-/** 执行体：脚本 / 直接播报 / 智能体。历史值 remind 归入直接播报。 */
-function executionLabel(item: ScheduleItem, t: TFunction): string {
-  if (item.action_kind === "script") return t("schedule.executor_script");
-  if (item.instant || item.action_kind === "remind") return t("schedule.executor_announce");
-  return t("schedule.executor_agent");
-}
+/* 详情渲染与 executionLabel/formatTs 移到 ScheduleDetail.tsx：列表展开区与
+   日历弹层共用同一份，避免两处各写一遍后长歪。 */
 
 /** 运行记录状态。「被打断」与「执行报错」都是 failed，靠 outcome 区分。 */
-const RUN_STATUS_KEY: Record<string, I18nKey> = {
-  success: "schedule.run_status_success",
-  late: "schedule.run_status_late",
-  failed: "schedule.run_status_failed",
-  blocked: "schedule.run_status_blocked",
-  skipped_busy: "schedule.run_status_skipped_busy",
-  missed: "schedule.run_status_missed",
-};
-
-function runStatusLabel(run: ScheduleRunLog, t: TFunction): string {
-  if (run.status === "failed" && run.outcome === "interrupted") {
-    return t("schedule.run_status_interrupted");
-  }
-  const key = RUN_STATUS_KEY[run.status];
-  return key ? t(key) : run.status;
-}
-
-function runBadgeClass(run: ScheduleRunLog): string {
-  if (run.status === "failed" || run.status === "blocked") return "text-error";
-  if (run.status === "success") return "text-primary/80";
-  return "text-on-surface-variant/55";
-}
-
 export function SchedulePage() {
   const t = useT();
   const [data, setData] = useState<ScheduleOverview | null>(null);
@@ -104,7 +71,12 @@ export function SchedulePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<"active" | "history">("active");
+  // 默认给日历：用户要的是「什么时候跑过、什么时候还要跑」，列表是管理入口。
+  const [mode, setMode] = useState<"calendar" | "list">("calendar");
   const [traceRunId, setTraceRunId] = useState<string | null>(null);
+  // 日历里点日程标题弹详情：按 id 回查 overview 里的同一份 ScheduleItem，
+  // 不额外请求，也不在日历 payload 里重复一份详情字段。
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -121,6 +93,12 @@ export function SchedulePage() {
     const timer = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  const detailItem = useMemo(() => {
+    if (!detailId) return null;
+    const pool: ScheduleItem[] = [...(data?.schedules ?? []), ...(data?.history ?? [])];
+    return pool.find((item) => item.id === detailId) ?? null;
+  }, [data, detailId]);
 
   const act = useCallback(
     async (action: "pause" | "resume" | "run" | "delete" | "enabled", id: string | null, body?: Record<string, unknown>) => {
@@ -167,6 +145,22 @@ export function SchedulePage() {
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-on-surface-variant/60">
                 {t("schedule.description")}
               </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-container-high/60 p-0.5">
+              {(["calendar", "list"] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMode(key)}
+                  className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                    mode === key
+                      ? "bg-surface text-on-surface shadow-sm"
+                      : "text-on-surface-variant/60 hover:text-on-surface"
+                  }`}
+                >
+                  {t(key === "calendar" ? "schedule.view_calendar" : "schedule.view_list")}
+                </button>
+              ))}
             </div>
             <button
               type="button"
@@ -228,6 +222,10 @@ export function SchedulePage() {
         </div>
       </section>
 
+      {mode === "calendar" ? (
+        <ScheduleCalendar onOpenTrace={setTraceRunId} onOpenDetail={setDetailId} />
+      ) : (
+        <>
       {view === "active" && attention.length > 0 ? (
         <section className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-error">
@@ -289,11 +287,24 @@ export function SchedulePage() {
           </section>
         );
       })}
+        </>
+      )}
         </SettingsTabShell>
       </div>
 
       {traceRunId ? (
         <ScheduleRunTrace runId={traceRunId} onClose={() => setTraceRunId(null)} />
+      ) : null}
+
+      {detailItem ? (
+        <ScheduleDetailModal
+          item={detailItem}
+          busy={busy === detailItem.id}
+          onAct={act}
+          onOpenTrace={setTraceRunId}
+          onClose={() => setDetailId(null)}
+          escapeEnabled={traceRunId === null}
+        />
       ) : null}
     </div>
   );
@@ -443,14 +454,12 @@ function ScheduleCard({
   onOpenTrace: (chatRunId: string) => void;
 }) {
   const t = useT();
-  const locale = useLocale();
   const statusKey = STATUS_KEY[item.status] ?? STATUS_KEY.active;
   const statusClass = STATUS_STYLE[item.status] ?? STATUS_STYLE.active;
   const last = item.recent_runs?.[0];
   // 卡片收起时也要能直接点开执行过程：只放在展开区里，用户会以为没有入口。
   const traceTarget =
     item.recent_runs?.find((run) => run.chat_run_id)?.chat_run_id ?? null;
-  const listSep = locale.startsWith("zh") ? "、" : ", ";
   return (
     <div className="rounded-xl border border-outline-variant/25 transition-colors hover:border-outline-variant/40">
       <div className="flex items-start gap-2 px-4 py-3">
@@ -489,201 +498,12 @@ function ScheduleCard({
       </div>
 
       {expanded ? (
-        <div className="space-y-3 border-t border-outline-variant/20 px-4 py-3">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] sm:grid-cols-3">
-            <Meta label={t("schedule.meta_executor")} value={executionLabel(item, t)} />
-            <Meta
-              label={t("schedule.meta_autonomy")}
-              value={AUTONOMY_KEY[item.autonomy] ? t(AUTONOMY_KEY[item.autonomy]) : item.autonomy}
-            />
-            <Meta
-              label={t("schedule.meta_mode")}
-              value={t(
-                item.trigger_policy === "on_deadline"
-                  ? "schedule.mode_deadline"
-                  : "schedule.mode_ontime",
-              )}
-            />
-            <Meta label={t("schedule.meta_timezone")} value={item.tz_local ?? item.tz} />
-            <Meta
-              label={t("schedule.meta_runs")}
-              value={t("schedule.runs_count", { n: item.run_count })}
-            />
-            <Meta
-              label={t("schedule.meta_window")}
-              value={`${formatTs(item.not_before, locale)}${item.not_after ? ` → ${formatTs(item.not_after, locale)}` : ""}`}
-            />
-            {item.allowed_actions?.length ? (
-              <Meta
-                label={t("schedule.meta_allowlist")}
-                value={item.allowed_actions.join(listSep)}
-              />
-            ) : null}
-            <Meta
-              label={t("schedule.meta_retry")}
-              value={
-                item.retryable
-                  ? t("schedule.retry_on", { n: item.retry_max })
-                  : t("schedule.retry_off")
-              }
-            />
-          </dl>
-
-          {item.interpretation ? (
-            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface">
-              {t("schedule.interpretation", { text: item.interpretation })}
-            </p>
-          ) : null}
-
-          {item.execution_reason ? (
-            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
-              {t("schedule.execution_reason", { text: item.execution_reason })}
-            </p>
-          ) : null}
-
-          {item.retryable && item.retry_reason ? (
-            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
-              {t("schedule.retry_reason", { text: item.retry_reason })}
-            </p>
-          ) : null}
-
-          {item.instant && item.announce_text ? (
-            <p className="rounded-lg bg-primary/5 px-3 py-2 text-[11px] leading-relaxed text-on-surface">
-              {t("schedule.announce_text", { text: item.announce_text })}
-            </p>
-          ) : null}
-
-          {item.action_kind === "script" && item.script_body ? (
-            <pre className="max-h-48 overflow-auto rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
-              {item.script_body}
-            </pre>
-          ) : null}
-
-          {item.intent_text ? (
-            <p className="rounded-lg bg-surface-container px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
-              {t("schedule.intent_text", { text: item.intent_text })}
-            </p>
-          ) : null}
-
-          {item.recent_runs?.length ? (
-            <ul className="space-y-1 text-[11px] text-on-surface-variant/70">
-              {item.recent_runs.map((run, index) => (
-                <li key={`${item.id}-run-${index}`} className="space-y-1">
-                  <div className="flex gap-2">
-                    <span className="w-32 shrink-0 tabular-nums">{formatTs(run.planned_at, locale)}</span>
-                    <span className="w-16 shrink-0">{run.status}</span>
-                    <span className="min-w-0 flex-1 truncate">{run.summary || run.outcome || "-"}</span>
-                    {run.chat_run_id ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenTrace(run.chat_run_id as string)}
-                        className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-primary/80 transition-colors hover:bg-primary/10"
-                      >
-                        {t("schedule.trace_open")}
-                      </button>
-                    ) : null}
-                  </div>
-                  {/* 工具摘要只是没轨迹时的降级视图（历史记录没有 chat_run_id），
-                      有轨迹就走「执行过程」看完整 ReAct 循环。 */}
-                  {!run.chat_run_id && run.tool_calls?.length ? (
-                    <ul className="ml-32 space-y-0.5 text-[10px] text-on-surface-variant/60">
-                      {run.tool_calls.map((call, callIndex) => (
-                        <li key={`${run.planned_at}-call-${callIndex}`} className="flex gap-1.5">
-                          <span className={call.ok === false ? "text-error" : "text-primary/70"}>
-                            {call.ok === false ? "×" : "·"}
-                          </span>
-                          <span className="shrink-0 font-medium">{call.name}</span>
-                          <span className="min-w-0 truncate">{call.input || call.output || ""}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <ActionButton
-              icon={<Play size={12} />}
-              label={t("schedule.action_run")}
-              disabled={busy}
-              onClick={() => void onAct("run", item.id)}
-            />
-            {item.status === "paused" ? (
-              <ActionButton
-                icon={<Play size={12} />}
-                label={t("schedule.action_resume")}
-                disabled={busy}
-                onClick={() => void onAct("resume", item.id)}
-              />
-            ) : (
-              <ActionButton
-                icon={<Pause size={12} />}
-                label={t("schedule.action_pause")}
-                disabled={busy || item.status === "done"}
-                onClick={() => void onAct("pause", item.id)}
-              />
-            )}
-            <ActionButton
-              icon={<Trash2 size={12} />}
-              label={t("schedule.action_delete")}
-              disabled={busy}
-              danger
-              onClick={() => void onAct("delete", item.id)}
-            />
-          </div>
+        <div className="border-t border-outline-variant/20 px-4 py-3">
+          <ScheduleDetail item={item} busy={busy} onAct={onAct} onOpenTrace={onOpenTrace} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function Meta({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-on-surface-variant/50">{label}</dt>
-      <dd className="truncate text-on-surface">{value}</dd>
-    </div>
-  );
-}
-
-function ActionButton({
-  icon,
-  label,
-  disabled,
-  danger,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  disabled?: boolean;
-  danger?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors disabled:opacity-40 ${
-        danger
-          ? "border-error/30 text-error hover:bg-error/10"
-          : "border-outline-variant/30 text-on-surface-variant hover:bg-surface-container-high"
-      }`}
-    >
-      {icon}
-      {label}
-    </button>
-  );
-}
-
-function formatTs(seconds: number | null | undefined, locale: string): string {
-  if (!seconds) return "-";
-  return new Date(seconds * 1000).toLocaleString(locale, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+/* Meta / ActionButton / formatTs 已随详情渲染一并搬到 ScheduleDetail.tsx。 */
