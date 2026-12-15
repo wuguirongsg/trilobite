@@ -2932,6 +2932,10 @@
       "open_system": "在系統瀏覽器開啟"
     },
     "observation": {
+      "recent": "最近變化",
+      "empty": "畫面變化時在這裡對比，停止後清空。",
+      "before": "變化前",
+      "after": "變化後",
       "title": "觀察",
       "window": "視窗",
       "display": "整個顯示器",

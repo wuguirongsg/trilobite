@@ -2932,6 +2932,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Recent changes",
+      "empty": "Changes appear here and clear when you stop.",
+      "before": "Before",
+      "after": "After",
       "title": "Observe",
       "window": "Window",
       "display": "Entire display",

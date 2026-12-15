@@ -2930,6 +2930,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Alterações",
+      "empty": "As alterações são apagadas ao parar.",
+      "before": "Antes",
+      "after": "Depois",
       "title": "Observar",
       "window": "Janela",
       "display": "Tela inteira",

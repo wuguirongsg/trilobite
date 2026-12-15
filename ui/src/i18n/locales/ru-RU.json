@@ -2930,6 +2930,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Изменения",
+      "empty": "Изменения очищаются при остановке.",
+      "before": "До",
+      "after": "После",
       "title": "Обзор",
       "window": "Окно",
       "display": "Весь экран",

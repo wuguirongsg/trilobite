@@ -2930,6 +2930,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Cambios recientes",
+      "empty": "Los cambios se borran al detener la captura.",
+      "before": "Antes",
+      "after": "Después",
       "title": "Observar",
       "window": "Ventana",
       "display": "Pantalla completa",

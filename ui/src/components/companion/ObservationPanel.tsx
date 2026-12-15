@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Camera, Monitor, ScanEye, Square, AppWindow } from "lucide-react";
 import { useT } from "../../i18n";
 import { startSource, type LocalKind, type Frame } from "../../lib/observation/source";
+import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
 const LIFETIME = 30 * 60_000;
@@ -13,6 +14,7 @@ export function ObservationPanel({ visible, onActive }: {
   const t = useT();
   const [kind, setKind] = useState<LocalKind>("window");
   const [frame, setFrame] = useState<Frame>();
+  const [changes, setChanges] = useState<Change[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<"ended" | "unsupported">();
   const release = useRef<() => void>();
@@ -20,6 +22,7 @@ export function ObservationPanel({ visible, onActive }: {
     release.current?.();
     release.current = undefined;
     setFrame(undefined);
+    setChanges([]);
     setRunning(false);
     onActive(false);
   }, [onActive]);
@@ -47,15 +50,22 @@ export function ObservationPanel({ visible, onActive }: {
     setError(undefined);
     setRunning(true);
     onActive(true);
-    release.current = startSource({ kind }, setFrame, reason => {
+    const detector = observeChanges(change => {
+      setChanges(history => [change, ...history].slice(0, HISTORY_LIMIT));
+    }, () => { setError("ended"); stop(); });
+    const stopSource = startSource({ kind }, sample => {
+      setFrame(sample);
+      detector.push(sample);
+    }, reason => {
       setError(reason);
       stop();
     });
+    release.current = () => { detector.stop(); stopSource(); };
   };
 
   return (
     <section hidden={!visible} aria-label={t("companion.observation.title")}
-      className="h-full overflow-y-auto bg-surface text-on-surface">
+      className="min-h-0 flex-1 overflow-y-auto bg-surface text-on-surface">
       <div className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-xl bg-surface-container p-1"
@@ -75,6 +85,7 @@ export function ObservationPanel({ visible, onActive }: {
             {t(running ? "companion.observation.stop" : "companion.observation.start")}
           </button>
         </div>
+        <div className="flex min-h-56 flex-1 gap-4">
         <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
           {frame && visible ? (
             <img className="absolute inset-0 h-full w-full object-contain" alt={t("companion.observation.preview")}
@@ -85,6 +96,26 @@ export function ObservationPanel({ visible, onActive }: {
               {error ? t(`companion.observation.${error}`) : t(running ? "companion.observation.starting" : "companion.observation.preview")}
             </div>
           )}
+        </div>
+        <aside className="flex w-72 flex-col gap-3">
+          <h2 className="text-sm font-medium">{t("companion.observation.recent")} · {changes.length}/{HISTORY_LIMIT}</h2>
+          {changes.length === 0 && <p className="text-xs text-on-surface-variant">{t("companion.observation.empty")}</p>}
+          <ol className="min-h-0 overflow-y-auto">
+            {visible && changes.map(({ before, after }) => (
+              <li key={after.sequence} className="mb-3 border-b border-outline-variant/30 pb-3">
+                <time className="text-xs tabular-nums text-on-surface-variant">{new Date(after.capturedAt).toLocaleTimeString()}</time>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  {[before, after].map((item, i) => (
+                    <div key={i} className="text-xs text-on-surface-variant">
+                      <img className="mb-1 aspect-video w-full rounded-md bg-surface-container object-contain" alt="" draggable={false} src={item.jpeg} />
+                      {t(i ? "companion.observation.after" : "companion.observation.before")}
+                    </div>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </aside>
         </div>
         <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-on-surface-variant">
           <span>{t("companion.observation.local")}</span>

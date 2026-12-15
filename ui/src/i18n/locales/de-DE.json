@@ -2931,6 +2931,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Änderungen",
+      "empty": "Änderungen erscheinen hier und werden beim Stopp gelöscht.",
+      "before": "Vorher",
+      "after": "Nachher",
       "title": "Beobachten",
       "window": "Fenster",
       "display": "Ganzer Bildschirm",

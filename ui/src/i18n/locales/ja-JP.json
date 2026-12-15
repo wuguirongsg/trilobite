@@ -2931,6 +2931,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "最近の変化",
+      "empty": "変化をここに表示し、停止時に消去します。",
+      "before": "変更前",
+      "after": "変更後",
       "title": "観察",
       "window": "ウィンドウ",
       "display": "画面全体",

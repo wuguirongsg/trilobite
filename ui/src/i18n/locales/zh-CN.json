@@ -2932,6 +2932,10 @@
       "open_system": "在系统浏览器打开"
     },
     "observation": {
+      "recent": "最近变化",
+      "empty": "画面变化时在这里对比前后帧，停止后清空。",
+      "before": "变化前",
+      "after": "变化后",
       "title": "观察",
       "window": "窗口",
       "display": "整个显示器",

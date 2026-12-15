@@ -2930,6 +2930,10 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "recent": "Changements",
+      "empty": "Les changements sont effacés à l’arrêt.",
+      "before": "Avant",
+      "after": "Après",
       "title": "Observer",
       "window": "Fenêtre",
       "display": "Écran entier",
