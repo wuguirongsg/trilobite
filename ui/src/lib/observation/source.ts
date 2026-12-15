@@ -28,12 +28,16 @@ async function browserReader(kind: LocalKind, signal: AbortSignal): Promise<Read
     : await media.getDisplayMedia({ video: true, audio: false });
   const track = stream.getVideoTracks()[0];
   const video = document.createElement("video");
+  let closed = false;
   const close = async () => {
+    if (closed) return;
+    closed = true;
+    signal.removeEventListener("abort", close);
     stream.getTracks().forEach(t => t.stop());
     video.srcObject = null;
   };
   // Never silently substitute a whole monitor for a window.
-  if (signal.aborted || !track || (kind !== "camera" &&
+  if (signal.aborted || !track || stream.getAudioTracks().length || (kind !== "camera" &&
       track.getSettings().displaySurface !== (kind === "display" ? "monitor" : "window"))) {
     await close();
     throw new Error("ended");
@@ -88,10 +92,14 @@ export function startSource(source: ObservationSource, onFrame: (frame: Frame) =
   let reader: Reader | undefined;
   let timer: number | undefined;
   let sequence = 0;
+  let readDeadline: number | undefined;
+  const firstFrame = window.setTimeout(() => fail(new Error("ended")), 120_000);
   function stop() {
     if (signal.aborted) return;
     controller.abort();
     window.clearTimeout(timer);
+    window.clearTimeout(firstFrame);
+    window.clearTimeout(readDeadline);
     void reader?.close().catch(() => {});
   }
   function fail(error: unknown) {
@@ -102,9 +110,16 @@ export function startSource(source: ObservationSource, onFrame: (frame: Frame) =
   async function poll() {
     if (signal.aborted || !reader) return;
     try {
+      // A successful poll can return no image on a stationary desktop. A hung
+      // reader is a different failure and must not keep stale frames alive.
+      readDeadline = window.setTimeout(() => fail(new Error("ended")), 10_000);
       const sample = await reader.next();
+      window.clearTimeout(readDeadline);
       if (signal.aborted) return;
-      if (sample) onFrame({ ...sample, session, sequence: ++sequence });
+      if (sample) {
+        window.clearTimeout(firstFrame);
+        onFrame({ ...sample, session, sequence: ++sequence });
+      }
       if (!signal.aborted) timer = window.setTimeout(poll, 250);
     } catch (error) { fail(error); }
   }

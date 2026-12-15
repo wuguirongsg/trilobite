@@ -2932,6 +2932,8 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "until": "Stops at",
+      "screenNote": "The display may include other apps and notifications. Native macOS capture masks the companion workspace area.",
       "alert": "Observation alert",
       "dismiss": "Dismiss alert",
       "exhausted": "Limit reached. New analyses paused.",
@@ -2964,7 +2966,7 @@
       "unsupported": "This source is unavailable on this system.",
       "preview": "Live preview",
       "source": "Video source",
-      "timeout": "Stops after 30 minutes"
+      "timeout": "Stops after {{minutes}} minutes"
     },
     "window": {
       "title": "Trilobite Companion Workspace",

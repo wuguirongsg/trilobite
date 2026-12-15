@@ -2931,6 +2931,8 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "until": "Ende um",
+      "screenNote": "Der Bildschirm kann andere Apps und Mitteilungen enthalten. Die native macOS-Aufnahme verdeckt den Begleiterbereich.",
       "alert": "Beobachtungshinweis",
       "dismiss": "Hinweis schließen",
       "exhausted": "Limit erreicht. Weitere Analysen pausiert.",
@@ -2963,7 +2965,7 @@
       "unsupported": "Quelle auf diesem System nicht verfügbar.",
       "preview": "Live-Vorschau",
       "source": "Bildquelle",
-      "timeout": "Stopp nach 30 Minuten"
+      "timeout": "Stopp nach {{minutes}} Minuten"
     },
     "window": {
       "title": "Trilobite Companion Workspace",

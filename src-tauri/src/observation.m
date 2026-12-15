@@ -8,6 +8,9 @@ API_AVAILABLE(macos(14.0))
 @interface TLBObservation : NSObject <SCContentSharingPickerObserver, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate>
 @property(copy) NSString *session;
 @property BOOL display;
+@property(weak) NSWindow *workbench;
+@property CGRect displayBounds;
+@property(atomic) CGRect mask;
 @property BOOL picking;
 @property(atomic) BOOL stopped;
 @property(strong) SCStream *stream;
@@ -49,6 +52,19 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
 
 - (void)interrupted:(NSNotification *)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ [self close]; });
+}
+
+// The live preview, clock and change list must not trigger a new change on
+// every update. Map AppKit points (bottom left) to the selected display, then
+// scale to the actual CIImage dimensions. No second screen permission needed.
+- (void)updateMask:(NSNotification *)notification {
+    CGRect screen = self.displayBounds;
+    if (!self.workbench || CGRectIsEmpty(screen)) { [self close]; return; }
+    CGFloat bottom = NSMaxY(NSScreen.screens.firstObject.frame) - CGRectGetMaxY(screen);
+    NSRect frame = NSInsetRect(self.workbench.frame, -2, -2);
+    self.mask = CGRectMake((NSMinX(frame) - CGRectGetMinX(screen)) / screen.size.width,
+                           (NSMinY(frame) - bottom) / screen.size.height,
+                           frame.size.width / screen.size.width, frame.size.height / screen.size.height);
 }
 
 - (void)begin:(NSString *)kind {
@@ -122,7 +138,21 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
             [self close];
             return;
         }
-        self.picking = NO;
+        if (self.display) {
+            self.displayBounds = filter.contentRect;
+            if (@available(macOS 15.2, *)) {
+                SCDisplay *selected = filter.includedDisplays.firstObject;
+                if (selected) self.displayBounds = selected.frame;
+            }
+            [self updateMask:nil];
+            if (self.stopped) return;
+            for (NSString *name in @[NSWindowDidMoveNotification, NSWindowDidResizeNotification]) {
+                [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateMask:)
+                    name:name object:self.workbench];
+            }
+            [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(interrupted:)
+                name:NSApplicationDidChangeScreenParametersNotification object:nil];
+        }
         CGSize size = filter.contentRect.size;
         CGFloat longest = MAX(size.width, size.height);
         if (longest < 1) { [self close]; return; }
@@ -136,6 +166,7 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
         cfg.capturesAudio = NO;
         SCStream *capture = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:self];
         self.stream = capture;
+        self.picking = NO;
         if (![capture addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.frames error:NULL]) {
             [self close];
             return;
@@ -175,6 +206,16 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
         CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
         if (!pixels) return;
         CIImage *image = [CIImage imageWithCVPixelBuffer:pixels];
+        if (self.display) {
+            CGRect bounds = image.extent;
+            CGRect cover = CGRectApplyAffineTransform(self.mask,
+                CGAffineTransformMakeScale(bounds.size.width, bounds.size.height));
+            cover = CGRectIntersection(CGRectIntegral(cover), bounds);
+            if (!CGRectIsEmpty(cover)) {
+                CIImage *mask = [[CIImage imageWithColor:CIColor.blackColor] imageByCroppingToRect:cover];
+                image = [mask imageByCompositingOverImage:image];
+            }
+        }
         CGFloat longest = MAX(image.extent.size.width, image.extent.size.height);
         if (longest > 1440)
             image = [image imageByApplyingTransform:CGAffineTransformMakeScale(1440 / longest, 1440 / longest)];
@@ -189,7 +230,7 @@ static TLBObservation *activeObservation API_AVAILABLE(macos(14.0));
 }
 @end
 
-char *tlb_observation(const char *session, const char *action) {
+char *tlb_observation(const char *session, const char *action, uintptr_t owner) {
     if (@available(macOS 14.0, *)) {
         __block char *result = NULL;
         void (^work)(void) = ^{
@@ -213,6 +254,12 @@ char *tlb_observation(const char *session, const char *action) {
                 } else {
                     TLBObservation *next = [TLBObservation new];
                     next.session = key;
+                    if (owner) {
+                        for (NSWindow *window in NSApp.windows) {
+                            if ((uintptr_t)(__bridge void *)window == owner) next.workbench = window;
+                        }
+                        if (!next.workbench) return;
+                    }
                     activeObservation = next;
                     [next begin:op];
                     result = strdup("pending");

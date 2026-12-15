@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>观察验收 · 模拟构建</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 6vw; background: #101622; color: #dae5fa; font: 16px/1.6 system-ui, sans-serif }
+  main { max-width: 760px; margin: auto }
+  article { background: #172234; padding: 32px; border-radius: 16px; margin: 24px 0 }
+  h1 { font-size: clamp(32px, 7vw, 60px); margin: 14px 0; color: #68e2bd }
+  h1.bad { color: #ff918c }
+  time, output { font: 15px/1.6 monospace }
+  p { color: #afc0d9 }
+  button { background: #293951; color: inherit; border: 1px solid #476180; border-radius: 8px; padding: 10px 16px; font: inherit; cursor: pointer; margin: 0 8px 8px 0 }
+  button:hover, button:focus-visible { background: #375786 }
+</style>
+<main>
+  <strong>Trilobite · 观察验收 / 模拟构建</strong>
+  <article>
+    <output id="sample"></output>
+    <h1 id="status"></h1>
+    <p id="detail"></p>
+    <time id="at"></time>
+  </article>
+  <button id="toggle">切换结果</button>
+  <button id="again">仅更新日志</button>
+  <button id="start">自动回放 20 轮</button>
+  <button id="reset">停止并复位</button>
+  <p>本页仅模拟状态，不联网、不开启采集。自动回放每 8 秒切换一次，共 40 次，预计用时 5 分 20 秒。可随时复位。</p>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  let timer, failed = false, step = 0;
+  function show(next) {
+    failed = next;
+    const now = new Date();
+    el("sample").textContent = "DEMO  /  " + String(step).padStart(2, "0");
+    el("status").className = failed ? "bad" : "";
+    el("status").textContent = failed ? "构建失败" : "构建成功";
+    el("detail").textContent = failed ? "测试未通过 · exit code 1" : "测试全部通过 · exit code 0";
+    el("at").dateTime = now.toISOString();
+    el("at").textContent = now.toLocaleTimeString() + "." + String(now.getMilliseconds()).padStart(3, "0");
+  }
+  function reset() {
+    clearInterval(timer);
+    step = 0;
+    show(false);
+  }
+  el("toggle").onclick = () => { clearInterval(timer); step++; show(!failed); };
+  el("again").onclick = () => { clearInterval(timer); step++; show(failed); };
+  el("reset").onclick = reset;
+  el("start").onclick = () => {
+    clearInterval(timer);
+    if (step || failed) reset();
+    timer = setInterval(() => {
+      step++;
+      show(step % 2 === 1);
+      if (step === 40) clearInterval(timer);
+    }, 8000);
+  };
+  reset();
+</script>
+</html>

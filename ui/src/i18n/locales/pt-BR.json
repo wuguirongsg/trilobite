@@ -2930,6 +2930,8 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "until": "Encerra às",
+      "screenNote": "A tela pode incluir outros apps e notificações. A captura nativa do macOS cobre a área do assistente.",
       "alert": "Alerta de observação",
       "dismiss": "Fechar alerta",
       "exhausted": "Limite atingido. Novas análises pausadas.",
@@ -2962,7 +2964,7 @@
       "unsupported": "Fonte indisponível neste sistema.",
       "preview": "Prévia ao vivo",
       "source": "Fonte de vídeo",
-      "timeout": "Para após 30 minutos"
+      "timeout": "Para após {{minutes}} minutos"
     },
     "window": {
       "title": "Trilobite Companion Workspace",

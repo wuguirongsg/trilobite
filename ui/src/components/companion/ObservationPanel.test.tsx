@@ -119,3 +119,35 @@ it("alerts across tabs exactly once per episode and rearms only on explicit reco
   await click("停止观察");
   expect(alert()).toBeNull();
 });
+
+it("expires at the selected deadline and drops the in-flight response and waiting pair", async () => {
+  await click("停止观察");
+  vi.useFakeTimers();
+  try {
+    const duration = container.querySelector("select")!;
+    act(() => {
+      duration.value = "120";
+      duration.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click("开始观察");
+    act(() => fake.frame(frame(1)));
+    await enable();
+    act(() => vi.advanceTimersByTime(120 * 60_000 - 1000));
+    expect(fake.close).toHaveBeenCalledTimes(1);
+    let finish!: (r: unknown) => void;
+    fake.send.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    await change(2);
+    await change(3);
+    const signal = fake.send.mock.calls[1][3];
+    expect(signal.aborted).toBe(false);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(fake.close).toHaveBeenCalledTimes(2);
+    expect(signal.aborted).toBe(true);
+    await act(async () => { finish(reply({ state: "match", summary: "late" })); });
+    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

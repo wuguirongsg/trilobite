@@ -2932,6 +2932,8 @@
       "open_system": "在系統瀏覽器開啟"
     },
     "observation": {
+      "until": "停止時間",
+      "screenNote": "整個螢幕可能包含其他應用程式與通知。macOS 原生擷取會遮蓋夥伴工作台區域。",
       "alert": "觀察提醒",
       "dismiss": "關閉提醒",
       "exhausted": "已達次數上限，暫停新分析",
@@ -2964,7 +2966,7 @@
       "unsupported": "此系統不支援該來源。",
       "preview": "即時預覽",
       "source": "畫面來源",
-      "timeout": "30 分鐘後自動停止"
+      "timeout": "{{minutes}} 分鐘後自動停止"
     },
     "window": {
       "title": "Trilobite 協作工作台",

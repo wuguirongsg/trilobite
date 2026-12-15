@@ -8,7 +8,6 @@ import { ObservationAnalysis, type Analysis } from "./ObservationAnalysis";
 import type { Outcome, Review } from "../../lib/observation/analysis";
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
-const LIFETIME = 30 * 60_000;
 
 export function ObservationPanel({ visible, onActive }: {
   visible: boolean; onActive: (active: boolean) => void;
@@ -37,7 +36,9 @@ export function ObservationPanel({ visible, onActive }: {
     // Dismissing an alert and gaps in coverage don't prove the condition cleared.
     matched.current = result.state === "match";
   };
-  const [running, setRunning] = useState(false);
+  const [minutes, setMinutes] = useState(30);
+  const [expiresAt, setExpiresAt] = useState(0);
+  const running = expiresAt > 0;
   const [error, setError] = useState<"ended" | "unsupported">();
   const release = useRef<() => void>();
   const stop = useCallback(() => {
@@ -50,7 +51,7 @@ export function ObservationPanel({ visible, onActive }: {
     resetBaseline.current = undefined;
     setFrame(undefined);
     setChanges([]);
-    setRunning(false);
+    setExpiresAt(0);
     onActive(false);
   }, [onActive]);
 
@@ -62,7 +63,7 @@ export function ObservationPanel({ visible, onActive }: {
     }).catch(() => undefined);
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", stop);
-    const expiry = window.setTimeout(stop, LIFETIME);
+    const expiry = window.setTimeout(stop, Math.max(0, expiresAt - Date.now()));
     return () => {
       void off.then(remove => remove?.());
       document.removeEventListener("visibilitychange", hidden);
@@ -70,14 +71,16 @@ export function ObservationPanel({ visible, onActive }: {
       window.clearTimeout(expiry);
       stop();
     };
-  }, [running, stop]);
+  }, [running, expiresAt, stop]);
 
   const start = () => {
     if (release.current || document.hidden) return;
     setError(undefined);
-    setRunning(true);
+    const deadline = Date.now() + minutes * 60_000;
+    setExpiresAt(deadline);
     onActive(true);
     const makeDetector = () => observeChanges(change => {
+      if (Date.now() >= deadline || document.hidden) { stop(); return; }
       setChanges(history => [change, ...history].slice(0, HISTORY_LIMIT));
       analysis.current?.push(change);
     }, () => { setError("ended"); stop(); });
@@ -91,6 +94,7 @@ export function ObservationPanel({ visible, onActive }: {
       if (latest) detector.push(latest);
     };
     const stopSource = startSource({ kind }, sample => {
+      if (Date.now() >= deadline || document.hidden) { stop(); return; }
       latest = sample;
       setFrame(sample);
       detector.push(sample);
@@ -128,12 +132,23 @@ export function ObservationPanel({ visible, onActive }: {
               </button>
             ))}
           </div>
+          {running ? (
+            <span className="text-xs tabular-nums text-on-surface-variant">
+              {t("companion.observation.until")} {new Date(expiresAt).toLocaleTimeString()}
+            </span>
+          ) : (
+            <select value={minutes} onChange={e => setMinutes(Number(e.target.value))}
+              className="rounded-lg bg-surface-container p-2 text-sm" aria-label={t("companion.observation.until")}>
+              {[5, 30, 120].map(n => <option value={n} key={n}>{t("companion.observation.timeout", { minutes: n })}</option>)}
+            </select>
+          )}
           <button type="button" onClick={running ? stop : start}
             className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-on-primary">
             {running ? <Square size={14} fill="currentColor" /> : <ScanEye size={16} />}
             {t(running ? "companion.observation.stop" : "companion.observation.start")}
           </button>
         </div>
+        {kind === "display" && <p className="text-xs text-on-surface-variant">{t("companion.observation.screenNote")}</p>}
         {frame && <ObservationAnalysis analysis={analysis} onReview={review} onEnabled={changeAnalysis} />}
         <div className="flex min-h-56 flex-1 gap-4">
         <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
@@ -173,7 +188,6 @@ export function ObservationPanel({ visible, onActive }: {
         </div>
         <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-on-surface-variant">
           <span>{!analyzing && t("companion.observation.local")}</span>
-          <span>{t("companion.observation.timeout")}</span>
         </div>
       </div>
     </section>

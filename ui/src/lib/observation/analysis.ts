@@ -6,26 +6,33 @@ export type Finding = { state: "match" | "clear" | "unknown"; summary: string };
 export type Outcome = Finding | "failed" | "skipped" | "pending" | "cancelled";
 export type Review = (event: Change, outcome: Outcome) => void;
 
-async function connection() {
-  const context = await voiceConnection();
-  if (!context.allowed || !context.window_visible || context.window_id !== "companion-control") {
-    throw new Error("unavailable");
+async function request<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal.addEventListener("abort", cancel, { once: true });
+  const timer = window.setTimeout(cancel, 25_000);
+  try {
+    const context = await voiceConnection();
+    if (signal.aborted || controller.signal.aborted || document.hidden ||
+        !context.allowed || !context.window_visible || context.window_id !== "companion-control") {
+      throw new Error("unavailable");
+    }
+    const response = await voiceFetch(context, path, body, controller.signal);
+    return await response.json();
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
   }
-  return context;
 }
 
 export async function targetModel(signal: AbortSignal): Promise<Target> {
-  const response = await voiceFetch(await connection(), "/observation/model", undefined, signal);
-  return response.json();
+  return request("/observation/model", undefined, signal);
 }
 
 async function compare(event: Change, target: Target, condition: string, signal: AbortSignal): Promise<Finding> {
-  const context = await connection();
-  if (signal.aborted || document.hidden) throw new Error("stopped");
-  const response = await voiceFetch(context, "/observation/compare", {
+  return request("/observation/compare", {
     before: event.before.jpeg, after: event.after.jpeg, target: target.id, condition,
   }, signal);
-  return response.json();
 }
 
 // One inference plus one replaceable pending pair per authorized source. Count

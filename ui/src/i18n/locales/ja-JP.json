@@ -2931,6 +2931,8 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "until": "停止時刻",
+      "screenNote": "画面全体には他のアプリや通知が含まれる場合があります。macOS のネイティブキャプチャでは作業パネル領域を隠します。",
       "alert": "観察の通知",
       "dismiss": "通知を閉じる",
       "exhausted": "上限に達したため、新規分析を一時停止しました",
@@ -2963,7 +2965,7 @@
       "unsupported": "このシステムでは利用できません。",
       "preview": "ライブプレビュー",
       "source": "映像ソース",
-      "timeout": "30 分後に自動停止"
+      "timeout": "{{minutes}} 分後に自動停止"
     },
     "window": {
       "title": "Trilobite Companion Workspace",

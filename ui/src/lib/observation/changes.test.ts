@@ -54,3 +54,26 @@ it("caps continuous motion, drops old samples and clears timers on stop or sourc
   vi.advanceTimersByTime(3000);
   expect(emit).toHaveBeenCalledTimes(1);
 });
+
+it("keeps idle time quiet, then separates 20 synthetic edits from 20 cursor pulses", () => {
+  const emit = vi.fn();
+  const d = changeDetector(emit);
+  d.push(sample(0));
+  vi.advanceTimersByTime(30 * 60_000);
+  expect(emit).not.toHaveBeenCalled();
+  for (let i = 0; i < 20; i++) {
+    const base = i * 4;
+    d.push(sample(base + 1, 4, i * 8));
+    vi.advanceTimersByTime(1000);
+    d.push(sample(base + 2));
+    vi.advanceTimersByTime(1000);
+    d.push(sample(base + 3, 24, i * 8));
+    vi.advanceTimersByTime(1000);
+    d.push(sample(base + 4));
+    vi.advanceTimersByTime(1000);
+  }
+  expect(emit.mock.calls.map(([c]) => c.after.sequence)).toEqual(
+    Array.from({ length: 20 }, (_, i) => [4 * i + 3, 4 * i + 4]).flat(),
+  );
+  d.stop();
+});
