@@ -1,5 +1,6 @@
 mod companion_policy;
 mod companion_watchdog;
+mod observation;
 mod voice_results;
 mod companion_source_variants;
 pub mod app_control;
@@ -793,6 +794,7 @@ fn show_companion_control(app: &tauri::AppHandle) {
                     window.on_window_event(move |event| match event {
                         WindowEvent::CloseRequested { api, .. } => {
                             api.prevent_close();
+                            observation::stop_all();
                             let _ = close_handle.emit("voice-window-hidden", "companion-control");
                             if let Some(window) = close_handle.get_webview_window("companion-control") {
                                 let _ = window.hide();
@@ -878,6 +880,7 @@ async fn hide_quick_capture_window(app: tauri::AppHandle) {
 
 #[tauri::command]
 async fn hide_companion_control_window(app: tauri::AppHandle) {
+    observation::stop_all();
     let _ = app.emit("voice-window-hidden", "companion-control");
     let restore = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -1549,6 +1552,7 @@ pub fn run() {
             }
         })
         .invoke_handler(guard_browser_ipc(tauri::generate_handler![
+            observation::observation_source,
             voice_results::voice_result_request,
             voice_results::export_voice_result,
             voice_results::voice_result_selection,

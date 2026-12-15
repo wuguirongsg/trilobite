@@ -2929,6 +2929,21 @@
       "link_note": "The page may have changed. This result preserves its link, not a historical copy.",
       "open_system": "Open in system browser"
     },
+    "observation": {
+      "title": "Обзор",
+      "window": "Окно",
+      "display": "Весь экран",
+      "camera": "Камера по умолчанию",
+      "start": "Начать",
+      "stop": "Остановить",
+      "starting": "Ожидание видео…",
+      "local": "Локальный просмотр без звука и записи. Скрытие или сворачивание останавливает захват.",
+      "ended": "Источник закрыт или нет прав. Проверьте доступ и повторите выбор.",
+      "unsupported": "Источник недоступен в этой системе.",
+      "preview": "Предпросмотр",
+      "source": "Источник видео",
+      "timeout": "Остановка через 30 минут"
+    },
     "window": {
       "title": "Trilobite Companion Workspace",
       "mode": "B ↔ A collaboration",

@@ -5,6 +5,46 @@
   "_updated": "2026-11-20",
   "features": [
     {
+      "id": "feat-observe-capture",
+      "priority": "P1",
+      "description": "1A 独立单路持续画面预览，可扩展窗口、显示器、摄像头与视频流来源",
+      "acceptance": "用户明确选源，实机验证固定来源、连续本地预览、停止/目标关闭清理；不外发、不落盘、不开麦，语音独立。",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-observe-changes",
+      "priority": "P1",
+      "description": "1B 本地变化检测和有界事件时间线",
+      "acceptance": "标注素材包含静止、光标闪烁、滚动和小字变化，能回看近期变化前后，静止无自动模型调用。",
+      "depends_on": ["feat-observe-capture"],
+      "passes": false
+    },
+    {
+      "id": "feat-observe-analysis",
+      "priority": "P1",
+      "description": "1C 经授权用普通视觉模型分析有序关键帧",
+      "acceptance": "真实模型能区分成功、失败与未知并关联证据；无授权或预算、撤权或换源不继续提交。",
+      "depends_on": ["feat-observe-changes"],
+      "passes": false
+    },
+    {
+      "id": "feat-observe-alert",
+      "priority": "P1",
+      "description": "1D 根据自然语言关注条件去重提醒",
+      "acceptance": "不开麦，真实构建失败只提醒一次，恢复再失败可再次提醒；无自动执行工具。",
+      "depends_on": ["feat-observe-analysis"],
+      "passes": false
+    },
+    {
+      "id": "feat-observe-stability",
+      "priority": "P1",
+      "description": "1E 持续观察稳定性与故障恢复",
+      "acceptance": "按 docs/design/2026-12-14-observation-and-voice-plan.md 核验标注回放、20次启停、两小时真实单路运行、资源、延迟、预算及断流。",
+      "depends_on": ["feat-observe-alert"],
+      "passes": false
+    },
+    {
       "id": "feat-companion-emotion-expression",
       "priority": "P1",
       "description": "伙伴机器人表情由内在情绪状态驱动，取代 60 秒相位轮播：对话与任务执行过程的表情可追溯到真实事件",

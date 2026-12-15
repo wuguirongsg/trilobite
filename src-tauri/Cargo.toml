@@ -1,6 +1,6 @@
 [package]
 name    = "tlb-tauri"
-version = "0.4.153"
+version = "0.4.154"
 edition = "2021"
 default-run = "tlb-tauri"
 
@@ -67,3 +67,6 @@ windows-sys = { version = "0.59", features = [
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

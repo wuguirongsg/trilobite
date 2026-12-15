@@ -2931,6 +2931,21 @@
       "link_note": "網頁內容可能已更新；此處儲存的是鏈接，不是頁面的歷史副本。",
       "open_system": "在系統瀏覽器開啟"
     },
+    "observation": {
+      "title": "觀察",
+      "window": "視窗",
+      "display": "整個顯示器",
+      "camera": "預設相機",
+      "start": "開始觀察",
+      "stop": "停止觀察",
+      "starting": "等待畫面…",
+      "local": "僅在本機預覽，不錄音、不儲存。隱藏或收起工作台會停止觀察。",
+      "ended": "來源已關閉或未授權，請檢查權限後重新選擇。",
+      "unsupported": "此系統不支援該來源。",
+      "preview": "即時預覽",
+      "source": "畫面來源",
+      "timeout": "30 分鐘後自動停止"
+    },
     "window": {
       "title": "Trilobite 協作工作台",
       "mode": "B ↔ A 協作",

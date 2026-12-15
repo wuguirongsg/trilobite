@@ -1,4 +1,17 @@
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/observation.m");
+        cc::Build::new()
+            .file("src/observation.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("tlb_observation");
+        for framework in ["CoreImage", "CoreMedia", "CoreVideo", "AVFoundation", "AppKit"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+    }
     println!("cargo:rerun-if-env-changed=TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64");
     println!("cargo:rerun-if-env-changed=TLB_RUNTIME_MANIFEST_URL");
     let dev_key_file = std::path::Path::new(".runtime-manifest-dev.env");

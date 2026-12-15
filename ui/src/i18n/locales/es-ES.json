@@ -2929,6 +2929,21 @@
       "link_note": "The page may have changed. This result preserves its link, not a historical copy.",
       "open_system": "Open in system browser"
     },
+    "observation": {
+      "title": "Observar",
+      "window": "Ventana",
+      "display": "Pantalla completa",
+      "camera": "Cámara predeterminada",
+      "start": "Observar",
+      "stop": "Detener",
+      "starting": "Esperando vídeo…",
+      "local": "Solo vista local, sin sonido ni grabación. Ocultar o contraer el espacio detiene la captura.",
+      "ended": "Fuente cerrada o sin permiso. Comprueba el acceso y vuelve a elegir.",
+      "unsupported": "Fuente no disponible en este sistema.",
+      "preview": "Vista en directo",
+      "source": "Fuente de vídeo",
+      "timeout": "Se detiene en 30 minutos"
+    },
     "window": {
       "title": "Trilobite Companion Workspace",
       "mode": "B ↔ A collaboration",

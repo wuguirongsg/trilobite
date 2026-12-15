@@ -2930,6 +2930,21 @@
       "link_note": "The page may have changed. This result preserves its link, not a historical copy.",
       "open_system": "Open in system browser"
     },
+    "observation": {
+      "title": "観察",
+      "window": "ウィンドウ",
+      "display": "画面全体",
+      "camera": "既定のカメラ",
+      "start": "観察開始",
+      "stop": "観察停止",
+      "starting": "映像を待機中…",
+      "local": "ローカルプレビューのみ。音声・録画なし。ワークスペースを隠すか縮小すると停止します。",
+      "ended": "映像ソースが閉じたか、許可がありません。権限を確認して再選択してください。",
+      "unsupported": "このシステムでは利用できません。",
+      "preview": "ライブプレビュー",
+      "source": "映像ソース",
+      "timeout": "30 分後に自動停止"
+    },
     "window": {
       "title": "Trilobite Companion Workspace",
       "mode": "B ↔ A collaboration",
