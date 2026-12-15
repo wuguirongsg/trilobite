@@ -379,7 +379,7 @@
     "approval_name_auto": "幫我批准",
     "approval_name_full": "完全訪問",
     "approval_user_desc": "需要授權時由你決定",
-    "approval_auto_desc": "由獨立智能體逐項審查，無法確認就拒絕",
+    "approval_auto_desc": "預設放行可復原的操作，不可逆或系統級改動才攔你確認",
     "approval_full_desc": "跳過審批直接執行（不是沙箱）",
     "approval_scope_default": "審批方式 · 新會話預設",
     "approval_note_default": "這個對話還沒儲存；此處改的是新會話預設，之後的對話與夥伴自驅都會繼承。",

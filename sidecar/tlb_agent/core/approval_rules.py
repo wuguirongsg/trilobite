@@ -292,3 +292,94 @@ def recoverable_intent(tool_name: str, args: dict | None) -> str | None:
     if _RECOVERABLE_TARGET.search(name):
         return f"网页动作 {action} 的目标是「{name}」，可撤回"
     return None
+
+
+# --- 审查器不可用时的本地回落分类 -------------------------------------------
+#
+# 「帮我批准」档的审查器判不了时（超时、模型异常、输出不可解析），不再一律拒绝：
+# 非高危按默认放行，真正不可逆或系统级的才转人工。这张表比 `_SHELL_CRITICAL`
+# 窄——安装依赖（含全局 npm、npx 缓存）、下载落在工作区、可撤回的页面写入不再
+# 算高危；提权、删除、改写远端/历史、写项目外、网络传出、系统级包管理才算。
+_SHELL_SEVERE: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|[;&|(]\s*)\s*(?:sudo|su|doas)\b"), "提权执行"),
+    (
+        re.compile(r"(?:^|[;&|(]\s*)\s*(?:rm|rmdir|shred|truncate)\b"),
+        "删除或清空文件",
+    ),
+    (
+        re.compile(r"(?:^|[;&|(]\s*)\s*(?:chmod|chown|chgrp)\b"),
+        "修改文件权限或属主",
+    ),
+    (
+        re.compile(
+            r"(?:^|[;&|(]\s*)\s*(?:kill|pkill|killall|launchctl|systemctl|shutdown|reboot|diskutil|mkfs)\b"
+        ),
+        "操作进程、服务或系统",
+    ),
+    (re.compile(r"(?:^|[;&|(]\s*)\s*dd\s"), "裸设备写入"),
+    (
+        re.compile(
+            r"(?:^|[;&|(]\s*)\s*(?:brew|apt|apt-get|port)\s+(?:install|uninstall|remove|upgrade)\b"
+        ),
+        "系统级包管理",
+    ),
+    (
+        re.compile(
+            r"\bgit\s+(?:push|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--|branch\s+-D|tag\s+-d)\b"
+        ),
+        "改写远端或丢弃历史",
+    ),
+    (
+        re.compile(r"(?:^|[;&|(]\s*)\s*(?:curl|wget|nc|scp|rsync|ssh|ftp|sftp)\b"),
+        "网络传输",
+    ),
+)
+
+_SEVERE_PRIVACY_TOOLS = frozenset(
+    {"capture_screen", "inspect_screen", "capture_camera", "inspect_camera"}
+)
+
+
+def severe_action(tool_name: str, args: dict | None = None) -> tuple[bool, str]:
+    """本地回落的「高危」判定：这次调用是否重大到必须问人。
+
+    返回 ``(是否高危, 理由)``；``False`` 交给调用方按默认放行处理。
+    只用于审查器不可用时的兜底，不改变 ``assess`` 的「要不要送审」结论。
+    """
+    args = dict(args or {})
+    if tool_name in {"shell_exec", "shell_exec_global"}:
+        command = str(args.get("command") or "")
+        if not command.strip() or shell_policy.is_readonly_command(command):
+            return False, ""
+        for pattern, reason in _SHELL_SEVERE:
+            if pattern.search(command):
+                return True, reason
+        if _SHELL_WRITE_OUTSIDE.search(command):
+            return True, "写入项目之外的路径"
+        return False, ""
+    if tool_name in {"python_repl", "start_python_job"}:
+        code = str(args.get("code") or "")
+        for pattern, reason in _PYTHON_CRITICAL:
+            if pattern.search(code):
+                return True, reason
+        return False, ""
+    if tool_name == "curl_fetch":
+        return True, "对外发送数据或把下载落到本地"
+    if tool_name == "wget_download":
+        return False, ""
+    if tool_name in _SEVERE_PRIVACY_TOOLS:
+        return True, "截取屏幕或摄像头画面（隐私，无法撤回）"
+    if tool_name == "browser_act":
+        action = str(args.get("action") or "").strip().lower()
+        if action in _BROWSER_READONLY_ACTIONS:
+            return False, ""
+        if action == "upload":
+            needs, reason = _assess_upload(args)
+            return (True, reason) if needs else (False, "")
+        if recoverable_intent(tool_name, args):
+            return False, ""
+        return True, f"网页动作 {action}（可能提交不可撤回的内容）"
+    if tool_name == "playwright_interact":
+        needs, reason = _assess_playwright(args)
+        return (True, reason) if needs else (False, "")
+    return False, ""

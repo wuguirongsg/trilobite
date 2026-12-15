@@ -346,7 +346,7 @@
     "approval_name_auto": "Aprovação automática",
     "approval_name_full": "Acesso total",
     "approval_user_desc": "Você decide quando é preciso autorizar",
-    "approval_auto_desc": "Um agente independente revisa item por item e recusa se não conseguir confirmar",
+    "approval_auto_desc": "Deixa passar o que é reversível; só ações irreversíveis ou de sistema pedem sua confirmação",
     "approval_full_desc": "Executa sem aprovação (não é sandbox)",
     "approval_scope_default": "Modo de aprovação · padrão para novas conversas",
     "approval_note_default": "Esta conversa ainda não foi salva; aqui você altera o padrão das novas, e as próximas conversas e o agente autônomo vão herdar.",

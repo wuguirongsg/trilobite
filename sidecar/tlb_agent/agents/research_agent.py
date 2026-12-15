@@ -3103,6 +3103,11 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     # 也保证同一轮里不会出现"前半段帮批、后半段直接执行"的混档。
     approval_mode = await approval_policy.prepare_run_mode(req)
     approval_token = approval_policy.bind_mode(approval_mode)
+    # 审批审查看到的「用户意图」= 这轮任务最近几条用户消息，不是最后一句：
+    # 用户回一句「继续」时，后续步骤不该都被判成超出范围。嵌套工具调用同样能拿到。
+    approval_intent_token = approval_policy.bind_intent(
+        approval_policy.build_intent_text(getattr(req, "messages", None))
+    )
     from tlb_agent.tools.vision import bind_image_run_cache, reset_image_run_cache
     image_cache_token = bind_image_run_cache()
     try:
@@ -3111,6 +3116,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                 yield chunk
     finally:
         reset_image_run_cache(image_cache_token)
+        approval_policy.reset_intent(approval_intent_token)
         approval_policy.reset_mode(approval_token)
         reset_llm_override(override_token)
         reset_llm_session(session_token)
@@ -4236,7 +4242,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             approved = True
                     else:
                         decision = await approval_policy.decide(
-                            tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
+                            tc["name"],
+                            tc["args"],
+                            session_id=req.session_id,
+                            user_intent=approval_policy.current_intent() or user_text,
                         )
                         if decision.kind == "ask_user":
                             request_id = str(uuid.uuid4())

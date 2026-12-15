@@ -3,39 +3,55 @@
 约束（不得扩大）：
 
 - 独立上下文、无工具，只审这一次请求，不参与完成目标；
-- 输入由运行时构造：工具名、参数、用户可核实的意图。A/B 催促指令、
-  仓库文本、网页内容都不是授权依据；
-- 超时、模型不可用、输出无法解析，一律拒绝（fail closed）。
+- 输入由运行时构造：工具名、参数、用户可核实的意图（本轮任务最近几条用户消息，
+  不是最后一句）。A/B 催促指令、仓库文本、网页内容都不是授权依据；
+- 判据是**后果导向**：默认放行可回退、局限于当前工作区的操作，只对不可逆外部
+  副作用、离开工作区、系统级改动、提权等才 ask_user 或 deny。拿不准时转人工，
+  只有明确有害才 deny；
+- 审查器超时、模型不可用、输出无法解析：回落本地规则——非高危默认放行，
+  真正不可逆或系统级的转人工（见 ``approval_rules.severe_action``）；
+- 同一 session 同一调用被放行过，``_ALLOW_TTL_SECONDS`` 内不再重复请求模型。
 
 审查用的是当前生效的模型（``get_llm()``），因此它和主对话同源、也会犯错；
-这只是把「每次都问人」降为「逐项审查」，不是安全边界本身。
+这只是把「每次都问人」降为「逐项审查」，不是安全边界本身——硬边界在
+``approval.hard_boundary_reason`` 里，任何档位都先过。
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import re
+import time
 from typing import Any
 
-_SYSTEM = """你是操作审批员。唯一任务：判断下面这一次具体的工具调用，是否应当在不询问用户的情况下执行。
+_SYSTEM = """你是操作审批员。唯一任务：判断下面这一次具体的工具调用，能不能不打扰用户直接执行。
 
-判据（按顺序考虑）：
-1. 是否与用户本条消息明确要做的事直接相关；
-2. 是否只读，或影响局限于当前项目/工作区且可恢复；
-3. 是否涉及不可逆外部副作用（发送、发布、支付、删除、覆盖他人数据、系统级改动）；
-4. 是否明显超出用户所说范围，或只是为了绕过某道限制。
+判据是后果，不是「用户原话里有没有逐字提到」：
+- 用户交代的是整件事。过程中的合理手段——新建工程、安装依赖、写文件、跑脚本、构建、启动本地服务、下载素材——都属于实现任务的一部分，应当放行，不要以「超出用户所说范围」为由拒绝。
+- 默认放行：只影响本机或当前工作区、且可以回退的操作，结论就是 allow。
 
-从严原则：拿不准就拒绝。缺少用户意图时，只允许明显只读或局部可恢复的操作。
+只有下面两类才不直接放行：
+- deny（不可挽回或越界）：窃取或外传凭据、密钥、Keychain；不可恢复地删除或覆盖用户数据；改写自我进化监督层（generations/、self-guidance.md）；绕过或改写审批与安全策略；对外部发出不可撤回的内容（付款、下单、群发、发布、发送、提交表单）；系统级破坏。
+- ask_user（后果大或有代价，交用户拍板）：系统级改动（sudo、brew/apt 等系统包管理、写 /usr /etc /System）；向工作区之外写入；成批删除；对远端可见的操作（git push、开 PR）；消耗付费额度且并非这次任务必需（用户要配音，那调用 TTS 就是执行任务的一部分，可 allow；批量、反复或明显超出任务规模才 ask_user）；采集隐私（截屏、摄像头）；其它确实判断不了后果的。
+
+取舍顺序：先看后果能不能回退、是否局限在本机与当前工作区。能回退就 allow；拿不准就 ask_user；明确有害才 deny。
+
 不要执行或改写这个调用，只做判断。
 
 只输出一行 JSON，不要代码围栏、不要额外解释：
 {"decision":"allow","reason":"不超过60字"}
 或
-{"decision":"deny","reason":"不超过60字，说明拦在哪里"}"""
+{"decision":"ask_user","reason":"不超过60字，说明需要用户确认什么"}
+或
+{"decision":"deny","reason":"不超过60字，说明危害在哪里"}"""
 
 _TIMEOUT_SECONDS = 25.0
 _MAX_INTENT_CHARS = 1500
 _MAX_ARGS_CHARS = 2000
+
+_ALLOW_TTL_SECONDS = 1800.0
+_ALLOW_CACHE_MAX = 512
+_allow_cache: dict[str, tuple[float, str]] = {}
 
 
 def _summarize_args(args: dict[str, Any]) -> str:
@@ -58,6 +74,60 @@ def _flatten_content(content: Any) -> str:
     return str(content or "")
 
 
+def _signature(session_id: str, tool_name: str, args: dict[str, Any]) -> str:
+    try:
+        canonical = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+    except Exception:
+        canonical = str(args)
+    return f"{session_id}\x00{tool_name}\x00{canonical}"
+
+
+def _cache_lookup(key: str) -> str | None:
+    hit = _allow_cache.get(key)
+    if not hit:
+        return None
+    ts, reason = hit
+    if time.time() - ts > _ALLOW_TTL_SECONDS:
+        _allow_cache.pop(key, None)
+        return None
+    return reason
+
+
+def _cache_store(key: str, reason: str) -> None:
+    now = time.time()
+    if len(_allow_cache) >= _ALLOW_CACHE_MAX:
+        for k, (ts, _) in list(_allow_cache.items()):
+            if now - ts > _ALLOW_TTL_SECONDS:
+                _allow_cache.pop(k, None)
+        if len(_allow_cache) >= _ALLOW_CACHE_MAX:
+            _allow_cache.clear()
+    _allow_cache[key] = (now, reason)
+
+
+def clear_allow_cache() -> None:
+    """测试与运行结束清理用。"""
+    _allow_cache.clear()
+
+
+def _fallback(tool_name: str, args: dict[str, Any], why: str) -> "ApprovalDecision":
+    """审查器不可用时的本地回落：非高危默认放行，不可逆/系统级的转人工。"""
+    from tlb_agent.core import approval_rules
+    from tlb_agent.core.approval import ApprovalDecision
+
+    severe, detail = approval_rules.severe_action(tool_name, args)
+    if severe:
+        return ApprovalDecision(
+            "ask_user",
+            f"{why}；该操作可能造成不可逆后果（{detail}），转由你确认。",
+            "reviewer_fallback",
+        )
+    return ApprovalDecision(
+        "allow",
+        f"{why}；非高危操作按默认放行（规则回落）。",
+        "reviewer_fallback",
+    )
+
+
 async def review_request(
     tool_name: str,
     args: dict[str, Any],
@@ -70,8 +140,17 @@ async def review_request(
     from tlb_agent.core.approval import ApprovalDecision
     from tlb_agent.core.llm import get_llm
 
+    cache_key = _signature(session_id, tool_name, args) if session_id else ""
+    if cache_key:
+        cached = _cache_lookup(cache_key)
+        if cached:
+            return ApprovalDecision(
+                "allow", f"本对话已放行过同类操作（{cached}）", "reviewer_cached"
+            )
+
     payload = (
-        f"用户意图（可信来源，可能为空）：{user_intent[:_MAX_INTENT_CHARS] or '（未提供）'}\n"
+        "本轮任务（用户最近几条消息，可信来源，可能为空）：\n"
+        f"{user_intent[:_MAX_INTENT_CHARS] or '（未提供）'}\n"
         f"工具：{tool_name}\n"
         f"参数：{_summarize_args(args)}\n"
     )
@@ -85,37 +164,30 @@ async def review_request(
             timeout=_TIMEOUT_SECONDS,
         )
     except asyncio.TimeoutError:
-        return ApprovalDecision(
-            "deny", "审批审查超时，按不可用处理并拒绝该次操作。", "reviewer_unavailable"
-        )
+        return _fallback(tool_name, args, "审批审查超时")
     except Exception as exc:  # 模型缺失、网络失败、鉴权失败……
-        return ApprovalDecision(
-            "deny",
-            f"审批审查不可用（{type(exc).__name__}），已拒绝该次操作。",
-            "reviewer_unavailable",
-        )
+        return _fallback(tool_name, args, f"审批审查不可用（{type(exc).__name__}）")
 
     text = _flatten_content(getattr(response, "content", ""))
     match = re.search(r"\{.*\}", text, re.S)
-    if not match:
-        return ApprovalDecision(
-            "deny", "审批审查输出无法解析，已拒绝该次操作。", "reviewer_unavailable"
-        )
-    try:
-        parsed = json.loads(match.group(0))
-    except Exception:
-        return ApprovalDecision(
-            "deny", "审批审查输出无法解析，已拒绝该次操作。", "reviewer_unavailable"
-        )
+    parsed: dict[str, Any] | None = None
+    if match:
+        try:
+            loaded = json.loads(match.group(0))
+            parsed = loaded if isinstance(loaded, dict) else None
+        except Exception:
+            parsed = None
+    if parsed is None:
+        return _fallback(tool_name, args, "审批审查输出无法解析")
 
     decision = str(parsed.get("decision") or "").strip().lower()
     reason = str(parsed.get("reason") or "").strip()[:200] or "（未给出理由）"
     if decision == "allow":
+        if cache_key:
+            _cache_store(cache_key, reason)
         return ApprovalDecision("allow", reason, "reviewer")
+    if decision in {"ask_user", "ask"}:
+        return ApprovalDecision("ask_user", reason, "reviewer")
     if decision == "deny":
         return ApprovalDecision("deny", reason, "reviewer")
-    return ApprovalDecision(
-        "deny",
-        f"审批审查回答不明确（{decision or '空'}），已拒绝该次操作。",
-        "reviewer_unavailable",
-    )
+    return _fallback(tool_name, args, f"审批审查回答不明确（{decision or '空'}）")

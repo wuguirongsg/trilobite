@@ -46,6 +46,50 @@ def current_mode() -> str:
     return normalize_mode(_mode_var.get())
 
 
+#: 本轮任务的「用户意图」范围：最近几条用户消息，而不是最后一句。
+#: 主循环在 run 开始时绑定一次；嵌套工具调用没有 req 可用，靠它拿到同一份范围，
+#: 避免用户只说一句「继续」时，后续每一步都被判成超出范围。
+_intent_var: ContextVar[str] = ContextVar("tlb_approval_intent", default="")
+
+
+def build_intent_text(
+    messages: Any,
+    *,
+    max_turns: int = 6,
+    turn_chars: int = 400,
+    max_chars: int = 1500,
+) -> str:
+    """把对话里最近几条用户消息拼成审批审查能看到的任务范围。"""
+    turns: list[str] = []
+    for msg in messages or []:
+        role = getattr(msg, "role", None)
+        content = getattr(msg, "content", None)
+        if role is None and isinstance(msg, dict):
+            role = msg.get("role")
+            content = msg.get("content")
+        if role != "user":
+            continue
+        text = str(content or "").strip()
+        if not text:
+            continue
+        turns.append(text if len(text) <= turn_chars else text[:turn_chars] + "…")
+    if not turns:
+        return ""
+    return "\n".join(turns[-max_turns:])[-max_chars:]
+
+
+def bind_intent(text: str) -> Token:
+    return _intent_var.set(str(text or ""))
+
+
+def reset_intent(token: Token) -> None:
+    _intent_var.reset(token)
+
+
+def current_intent() -> str:
+    return _intent_var.get() or ""
+
+
 # --- 不可越过的硬边界 -------------------------------------------------------
 #
 # 这是**确定性文本检查**，不是沙箱：它挡住明显的凭据读取与监督层改写，
@@ -194,6 +238,9 @@ async def decide(
         from tlb_agent.core.approval_reviewer import review_request
 
         return await review_request(
-            tool_name, args, session_id=session_id, user_intent=user_intent
+            tool_name,
+            args,
+            session_id=session_id,
+            user_intent=user_intent or current_intent(),
         )
     return ApprovalDecision("ask_user", "需要你在授权窗中决定", "user_pending")

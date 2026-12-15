@@ -346,7 +346,7 @@
     "approval_name_auto": "Approbation automatique",
     "approval_name_full": "Accès total",
     "approval_user_desc": "C'est vous qui décidez lorsqu'une autorisation est requise",
-    "approval_auto_desc": "Un agent indépendant examine chaque point et refuse s'il ne peut pas confirmer",
+    "approval_auto_desc": "Laisse passer ce qui est réversible ; seules les actions irréversibles ou système demandent votre accord",
     "approval_full_desc": "Exécution sans approbation (pas un bac à sable)",
     "approval_scope_default": "Mode d'approbation · valeur par défaut des nouvelles conversations",
     "approval_note_default": "Cette conversation n'est pas encore enregistrée ; vous modifiez ici la valeur par défaut des nouvelles, que les conversations suivantes et l'agent autonome hériteront.",
