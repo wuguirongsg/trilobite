@@ -4,6 +4,8 @@ import { Camera, Monitor, ScanEye, Square, AppWindow } from "lucide-react";
 import { useT } from "../../i18n";
 import { startSource, type LocalKind, type Frame } from "../../lib/observation/source";
 import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
+import { ObservationAnalysis, type Analysis } from "./ObservationAnalysis";
+import type { Outcome, Review } from "../../lib/observation/analysis";
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
 const LIFETIME = 30 * 60_000;
@@ -14,13 +16,27 @@ export function ObservationPanel({ visible, onActive }: {
   const t = useT();
   const [kind, setKind] = useState<LocalKind>("window");
   const [frame, setFrame] = useState<Frame>();
-  const [changes, setChanges] = useState<Change[]>([]);
+  const [changes, setChanges] = useState<(Change & { result?: Outcome })[]>([]);
+  const analysis = useRef<Analysis>();
+  const [analyzing, setAnalyzing] = useState(false);
+  const resetBaseline = useRef<() => void>();
+  const changeAnalysis = useCallback((enabled: boolean) => {
+    if (enabled) resetBaseline.current?.();
+    setAnalyzing(enabled);
+  }, []);
+  const review: Review = (event, result) => {
+    setChanges(history => history.map(item => item.after === event.after ? { ...item, result } : item));
+  };
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<"ended" | "unsupported">();
   const release = useRef<() => void>();
   const stop = useCallback(() => {
+    analysis.current?.stop();
+    analysis.current = undefined;
+    setAnalyzing(false);
     release.current?.();
     release.current = undefined;
+    resetBaseline.current = undefined;
     setFrame(undefined);
     setChanges([]);
     setRunning(false);
@@ -50,10 +66,21 @@ export function ObservationPanel({ visible, onActive }: {
     setError(undefined);
     setRunning(true);
     onActive(true);
-    const detector = observeChanges(change => {
+    const makeDetector = () => observeChanges(change => {
       setChanges(history => [change, ...history].slice(0, HISTORY_LIMIT));
+      analysis.current?.push(change);
     }, () => { setError("ended"); stop(); });
+    let detector = makeDetector();
+    let latest: Frame | undefined;
+    resetBaseline.current = () => {
+      // Consent covers the current preview and future changes only. Drop any
+      // unsettled change and its older anchor, including in-flight decodes.
+      detector.stop();
+      detector = makeDetector();
+      if (latest) detector.push(latest);
+    };
     const stopSource = startSource({ kind }, sample => {
+      latest = sample;
       setFrame(sample);
       detector.push(sample);
     }, reason => {
@@ -85,6 +112,7 @@ export function ObservationPanel({ visible, onActive }: {
             {t(running ? "companion.observation.stop" : "companion.observation.start")}
           </button>
         </div>
+        {frame && <ObservationAnalysis analysis={analysis} onReview={review} onEnabled={changeAnalysis} />}
         <div className="flex min-h-56 flex-1 gap-4">
         <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
           {frame && visible ? (
@@ -101,7 +129,7 @@ export function ObservationPanel({ visible, onActive }: {
           <h2 className="text-sm font-medium">{t("companion.observation.recent")} · {changes.length}/{HISTORY_LIMIT}</h2>
           {changes.length === 0 && <p className="text-xs text-on-surface-variant">{t("companion.observation.empty")}</p>}
           <ol className="min-h-0 overflow-y-auto">
-            {visible && changes.map(({ before, after }) => (
+            {visible && changes.map(({ before, after, result }) => (
               <li key={after.sequence} className="mb-3 border-b border-outline-variant/30 pb-3">
                 <time className="text-xs tabular-nums text-on-surface-variant">{new Date(after.capturedAt).toLocaleTimeString()}</time>
                 <div className="mt-1 grid grid-cols-2 gap-2">
@@ -112,13 +140,17 @@ export function ObservationPanel({ visible, onActive }: {
                     </div>
                   ))}
                 </div>
+                {result && <p className="mt-2 break-words text-xs">
+                  {typeof result === "string" ? t(`companion.observation.${result}`)
+                    : <><strong>{t(`companion.observation.${result.state}`)}</strong> · {result.summary}</>}
+                </p>}
               </li>
             ))}
           </ol>
         </aside>
         </div>
         <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-on-surface-variant">
-          <span>{t("companion.observation.local")}</span>
+          <span>{!analyzing && t("companion.observation.local")}</span>
           <span>{t("companion.observation.timeout")}</span>
         </div>
       </div>

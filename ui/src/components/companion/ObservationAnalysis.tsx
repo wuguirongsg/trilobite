@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useT } from "../../i18n";
+import { analyzeChanges, targetModel, type Review, type Target } from "../../lib/observation/analysis";
+
+export type Analysis = ReturnType<typeof analyzeChanges>;
+
+export function ObservationAnalysis({ analysis, onReview, onEnabled }: {
+  analysis: MutableRefObject<Analysis | undefined>;
+  onReview: Review;
+  onEnabled: (value: boolean) => void;
+}) {
+  const t = useT();
+  const [target, setTarget] = useState<Target>();
+  const [condition, setCondition] = useState("");
+  const [count, setCount] = useState(0);
+  const [limit, setLimit] = useState(20);
+  const [enabled, setEnabled] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const lookup = useRef<AbortController>();
+
+  useEffect(() => () => {
+    lookup.current?.abort();
+    analysis.current?.stop();
+    analysis.current = undefined;
+    onEnabled(false);
+  }, [analysis, onEnabled]);
+
+  async function configure() {
+    lookup.current?.abort();
+    const controller = new AbortController();
+    lookup.current = controller;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const model = await targetModel(controller.signal);
+      if (!controller.signal.aborted) setTarget(model);
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
+  function toggle() {
+    if (enabled) {
+      analysis.current?.stop();
+      analysis.current = undefined;
+      setTarget(undefined);
+      setEnabled(false);
+      onEnabled(false);
+      setCount(0);
+      setFailed(false);
+    } else if (target && condition.trim()) {
+      analysis.current = analyzeChanges(target, condition.trim(), limit, (event, result) => {
+        if (result === "failed") setFailed(true);
+        onReview(event, result);
+      }, setCount);
+      setEnabled(true);
+      onEnabled(true);
+    }
+  }
+
+  if (!target) return (
+    <div className="flex items-center gap-3 text-xs">
+      <button type="button" disabled={loading} onClick={() => void configure()}
+        className="rounded-lg border border-outline-variant px-3 py-2 text-primary">{t("companion.observation.configure")}</button>
+      {failed && <span role="alert">{t("companion.observation.failed")}</span>}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-surface-container p-3">
+      <div className="flex items-center gap-2 text-sm">
+        <input aria-label={t("companion.observation.condition")} placeholder={t("companion.observation.condition")}
+          maxLength={300} disabled={enabled} value={condition} onChange={e => setCondition(e.target.value)}
+          className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+        <select value={limit} disabled={enabled} onChange={e => setLimit(Number(e.target.value))}
+          className="rounded-lg bg-surface p-2" aria-label={t("companion.observation.budget")}>
+          {[1, 5, 20, 50].map(n => <option value={n} key={n}>{t("companion.observation.budget")} {n}</option>)}
+        </select>
+        <button type="button" disabled={!enabled && !condition.trim()} onClick={toggle}
+          className="rounded-lg bg-primary px-3 py-2 text-on-primary disabled:opacity-40">
+          {t(enabled ? "companion.observation.disable" : "companion.observation.enable")}
+        </button>
+      </div>
+      <p className="break-words text-xs text-on-surface-variant">
+        {target.name} · {t("companion.observation.disclose")} {count}/{limit}
+        {failed && <span role="alert"> · {t("companion.observation.failed")}</span>}
+      </p>
+    </div>
+  );
+}

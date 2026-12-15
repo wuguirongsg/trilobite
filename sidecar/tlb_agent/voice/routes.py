@@ -25,6 +25,7 @@ from .speakers import DEFAULT_SPEAKER, speaker_catalog
 from .dialogue import encoded_reply
 from .results import ResultDisplayAck, ResultDisplayRequest, ResultReference, ResultStore
 from .user_response import UserResponseInput
+from . import observation
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,28 @@ def http_error(error: VoiceError):
     if error.speech_text:
         detail["speech_text"] = error.speech_text
     return HTTPException(status_code=error.status, detail=detail)
+
+
+@router.get("/observation/model", dependencies=[Depends(require_token)])
+async def observation_model():
+    return observation.target(get_voice_service().settings)
+
+
+@router.post("/observation/compare", dependencies=[Depends(require_token)])
+async def observation_compare(request: Request):
+    # Do not let validation errors echo user images in a 422 response.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 6_010_000:
+            raise HTTPException(413, "observation_too_large")
+        body.extend(chunk)
+    try:
+        pair = observation.Comparison.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "invalid_observation") from None
+    if await request.is_disconnected():
+        raise HTTPException(499, "observation_closed")
+    return await observation.compare(get_voice_service().settings, pair)
 
 
 @router.get("/status", dependencies=[Depends(require_token)])

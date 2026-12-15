@@ -1,0 +1,79 @@
+import { voiceConnection, voiceFetch } from "../voice/client";
+import type { Change } from "./changes";
+
+export type Target = { id: string; name: string };
+export type Finding = { state: "match" | "clear" | "unknown"; summary: string };
+export type Outcome = Finding | "failed" | "skipped" | "pending" | "cancelled";
+export type Review = (event: Change, outcome: Outcome) => void;
+
+async function connection() {
+  const context = await voiceConnection();
+  if (!context.allowed || !context.window_visible || context.window_id !== "companion-control") {
+    throw new Error("unavailable");
+  }
+  return context;
+}
+
+export async function targetModel(signal: AbortSignal): Promise<Target> {
+  const response = await voiceFetch(await connection(), "/observation/model", undefined, signal);
+  return response.json();
+}
+
+async function compare(event: Change, target: Target, condition: string, signal: AbortSignal): Promise<Finding> {
+  const context = await connection();
+  if (signal.aborted || document.hidden) throw new Error("stopped");
+  const response = await voiceFetch(context, "/observation/compare", {
+    before: event.before.jpeg, after: event.after.jpeg, target: target.id, condition,
+  }, signal);
+  return response.json();
+}
+
+// One inference plus one replaceable pending pair per authorized source. Count
+// attempts (including errors), never retry implicitly or send frames after stop.
+export function analyzeChanges(target: Target, condition: string, limit: number, review: Review,
+  onCount: (count: number) => void, run = compare) {
+  const controller = new AbortController();
+  let current: Change | undefined;
+  let pending: Change | undefined;
+  let count = 0;
+  let paused = false;
+  async function dispatch(event: Change) {
+    current = event;
+    onCount(++count);
+    try {
+      const result = await run(event, target, condition, controller.signal);
+      if (!controller.signal.aborted) review(event, result);
+    } catch {
+      if (!controller.signal.aborted) {
+        paused = true;
+        review(event, "failed");
+        if (pending) review(pending, "skipped");
+        pending = undefined;
+      }
+    } finally {
+      current = undefined;
+      const next = pending;
+      pending = undefined;
+      if (next && !controller.signal.aborted && !paused) void dispatch(next);
+    }
+  }
+  return {
+    push(event: Change) {
+      if (controller.signal.aborted) return;
+      if (paused || count >= limit) { review(event, "skipped"); return; }
+      review(event, "pending");
+      if (!current) void dispatch(event);
+      else {
+        if (pending) review(pending, "skipped");
+        pending = event;
+      }
+    },
+    stop() {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      if (current) review(current, "cancelled");
+      if (pending) review(pending, "cancelled");
+      pending = undefined;
+    },
+  };
+}
