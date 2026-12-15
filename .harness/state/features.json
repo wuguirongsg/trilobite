@@ -5,6 +5,22 @@
   "_updated": "2026-11-20",
   "features": [
     {
+      "id": "feat-voice-observation-control",
+      "priority": "P1",
+      "description": "语音请求启动、查询、列举和停止独立视觉观察",
+      "acceptance": "实机从挂件语音请求观察打开来源确认；核对采集、上传确认、最新变化、换源和停采回执，主窗口可被单独选择。",
+      "depends_on": ["feat-observe-capture"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-run-watch",
+      "priority": "P1",
+      "description": "语音关注具体内部任务运行并去重通知结束状态",
+      "acceptance": "真实语音绑定指定运行；切会话、关麦及重启后保持目标；完成、失败、取消、到期分别汇报，无定时截图，通知可确认和取消。",
+      "depends_on": [],
+      "passes": false
+    },
+    {
       "id": "feat-observe-capture",
       "priority": "P1",
       "description": "1A 独立单路持续画面预览，可扩展窗口、显示器、摄像头与视频流来源",
