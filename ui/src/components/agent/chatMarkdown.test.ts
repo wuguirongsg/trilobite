@@ -62,6 +62,45 @@ describe("splitChatMarkdown", () => {
     ]);
   });
 
+  it("extracts a :::video fence with its JSON payload", () => {
+    const segments = splitChatMarkdown(
+      [
+        "## 📹 演示",
+        ":::video",
+        '{"src":"video/demo/video.mp4","width":1024,"height":768,"caption":"程序化视频"}',
+        ":::",
+        "渲染完成后即可播放。",
+      ].join("\n"),
+    );
+
+    expect(segments).toEqual([
+      { kind: "md", text: "## 📹 演示" },
+      {
+        kind: "video",
+        src: "video/demo/video.mp4",
+        width: 1024,
+        height: 768,
+        caption: "程序化视频",
+        pending: false,
+      },
+      { kind: "md", text: "渲染完成后即可播放。" },
+    ]);
+  });
+
+  it("turns a standalone markdown link to a video file into a video segment", () => {
+    const segments = splitChatMarkdown("看这个\n![演示](video/demo.mp4)\n结束");
+    expect(segments).toEqual([
+      { kind: "md", text: "看这个" },
+      { kind: "video", src: "video/demo.mp4", caption: "演示", pending: false },
+      { kind: "md", text: "结束" },
+    ]);
+  });
+
+  it("keeps an unclosed :::video fence as markdown while streaming", () => {
+    const segments = splitChatMarkdown(':::video\n{"src":"video/demo/video.mp4"}');
+    expect(segments.every((segment) => segment.kind === "md")).toBe(true);
+  });
+
   it("leaves ordinary code fences as markdown", () => {
     expect(splitChatMarkdown("```ts\nconst a = 1;\n```")).toEqual([
       { kind: "md", text: "```ts\nconst a = 1;\n```" },

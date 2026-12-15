@@ -18,7 +18,9 @@ import { ChatMermaid } from "../agent/ChatMermaid";
 import { MarkdownMathCode } from "../agent/MarkdownMath";
 import { remarkChatMath } from "../agent/remarkChatMath";
 import { isExternalHttpLink } from "../../lib/fileLinkRouting";
-import { resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
+import { splitVideoBlocks } from "../../lib/videoBlocks";
+import { VideoEmbed } from "../common/VideoEmbed";
+import { isVideoFile, resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
 import { markdownSanitizeSchema } from "../../lib/markdownSanitize";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
@@ -71,6 +73,72 @@ function WorkspaceMarkdownImage({
     return alt ? <span className="workspace-markdown-image-missing">{alt}</span> : null;
   }
   return <img {...props} src={resolvedSrc} alt={alt ?? ""} loading="lazy" />;
+}
+
+interface WorkspaceMarkdownVideoProps {
+  markdownPath: string;
+  src: string;
+  caption?: string;
+  width?: number;
+  height?: number;
+}
+
+/** :::video 围栏或指向视频的图片语法，走同一个内联播放器（REQ-341/342）。 */
+function WorkspaceMarkdownVideo({
+  markdownPath,
+  src,
+  caption,
+  width,
+  height,
+}: WorkspaceMarkdownVideoProps) {
+  const projectId = useFileStore((s) => s.projectId);
+  const [state, setState] = useState<{ status: "loading" | "ready" | "missing"; url: string }>({
+    status: "loading",
+    url: "",
+  });
+
+  useEffect(() => {
+    if (/^https?:/i.test(src)) {
+      setState({ status: "ready", url: src });
+      return;
+    }
+    const workspacePath = resolveWorkspaceMarkdownPath(markdownPath, src);
+    if (!workspacePath) {
+      setState({ status: "missing", url: "" });
+      return;
+    }
+    let active = true;
+    setState({ status: "loading", url: "" });
+    void api
+      .resolveWorkspacePath(workspacePath, projectId)
+      .then((absolutePath) => {
+        if (active) setState({ status: "ready", url: convertFileSrc(absolutePath) });
+      })
+      .catch(() => {
+        if (active) setState({ status: "missing", url: "" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [markdownPath, projectId, src]);
+
+  if (state.status === "loading") return null;
+  if (state.status === "missing") {
+    return caption ? <span className="workspace-markdown-image-missing">{caption}</span> : null;
+  }
+  return (
+    <VideoEmbed src={state.url} caption={caption} width={width} height={height} />
+  );
+}
+
+/** 图片语法指向视频文件时（如 ![演示](video/demo.mp4)）改走播放器。 */
+function WorkspaceMarkdownMedia(props: MarkdownImageProps) {
+  const { src, alt, markdownPath } = props;
+  const cleanSrc = (src ?? "").split("#", 1)[0].split("?", 1)[0];
+  if (src && isVideoFile(cleanSrc)) {
+    return <WorkspaceMarkdownVideo markdownPath={markdownPath} src={src} caption={alt ?? undefined} />;
+  }
+  return <WorkspaceMarkdownImage {...props} />;
 }
 
 type MarkdownLinkProps = ComponentPropsWithoutRef<"a"> & ExtraProps & {
@@ -141,22 +209,38 @@ export function MarkdownPreview({ content, relativePath }: MarkdownPreviewProps)
       a: (props) => (
         <WorkspaceMarkdownLink {...props} markdownPath={relativePath} openFile={openFile} />
       ),
-      img: (props) => <WorkspaceMarkdownImage {...props} markdownPath={relativePath} />,
+      img: (props) => <WorkspaceMarkdownMedia {...props} markdownPath={relativePath} />,
       code: MarkdownMathCode,
       pre: WorkspaceMarkdownPre,
     }),
     [openFile, relativePath],
   );
 
+  const blocks = useMemo(() => splitVideoBlocks(content), [content]);
+
   return (
     <div className="workspace-markdown history-rendered h-full overflow-auto px-8 py-6">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkChatMath]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]]}
-        components={components}
-      >
-        {content}
-      </ReactMarkdown>
+      {blocks.map((block, index) =>
+        block.kind === "video" ? (
+          <WorkspaceMarkdownVideo
+            key={`video-${index}`}
+            markdownPath={relativePath}
+            src={block.src}
+            caption={block.caption}
+            width={block.width}
+            height={block.height}
+          />
+        ) : (
+          <ReactMarkdown
+            key={`md-${index}`}
+            remarkPlugins={[remarkGfm, remarkChatMath]}
+            rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]]}
+            components={components}
+          >
+            {block.text}
+          </ReactMarkdown>
+        ),
+      )}
     </div>
   );
 }

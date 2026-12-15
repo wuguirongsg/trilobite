@@ -3810,5 +3810,11 @@
       "unfinished": "This turn ended without a completion receipt for this item.",
       "validation_card": "Verify execution conditions"
     }
+  },
+  "video": {
+    "unsupported": "Ce format vidéo ne peut pas être lu dans l'application — ouvrez-le avec une application externe",
+    "rendering": "Rendu en cours — la vidéo s'affichera dès qu'elle sera prête",
+    "missing": "Fichier vidéo introuvable : {{name}}",
+    "retry": "Vérifier à nouveau"
   }
 }

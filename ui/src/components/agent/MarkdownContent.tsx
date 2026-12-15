@@ -7,6 +7,7 @@ import { ImageLightbox } from "../common/ImageLightbox";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { ChatD2 } from "./ChatD2";
 import { ChatMermaid } from "./ChatMermaid";
+import { ChatVideo } from "./ChatVideo";
 import { splitChatMarkdown } from "./chatMarkdown";
 import { useSmoothText } from "./useSmoothText";
 import { parseChatMarkdown } from "./highlightChatCode";
@@ -116,7 +117,9 @@ export function MarkdownContent({ content, streaming, inheritTypography = false 
   // 含图表围栏时不逐字揭示：图块是独立组件，按帧重渲染会反复触发图表解析与重排，
   // 成本远大于收益（而且图本来要等围栏闭合才渲染）。
   const hasDiagram = content.includes("```mermaid") || content.includes("```d2");
-  const smoothStreaming = Boolean(streaming) && !hasDiagram;
+  // 视频块同理：逐字揭示会让 <video> 元素反复重建（每次挂载都重新拉取元数据）。
+  const hasVideo = content.includes(":::video");
+  const smoothStreaming = Boolean(streaming) && !hasDiagram && !hasVideo;
   const visible = useSmoothText(content, smoothStreaming);
   const segments = useMemo(() => splitChatMarkdown(visible), [visible]);
 
@@ -132,6 +135,17 @@ export function MarkdownContent({ content, streaming, inheritTypography = false 
               <ChatD2 key={`d2-${index}`} code={segment.text} pending={pending} />
             ) : (
               <ChatMermaid key={`mermaid-${index}`} code={segment.text} pending={pending} />
+            );
+          }
+          if (segment.kind === "video") {
+            return (
+              <ChatVideo
+                key={`video-${index}`}
+                src={segment.src}
+                caption={segment.caption}
+                width={segment.width}
+                height={segment.height}
+              />
             );
           }
           return <MarkdownHtml key={`md-${index}`} markdown={segment.text} inheritTypography={inheritTypography} />;

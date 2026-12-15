@@ -8,6 +8,8 @@ describe("materialFileIcon", () => {
     expect(materialFileIcon("package.json")).toBe("npm");
     expect(materialFileIcon("notes.md")).toBe("markdown");
     expect(materialFileIcon("weird.unknownext")).toBe("file");
+    expect(materialFileIcon("游戏的人.mp4")).toBe("video");
+    expect(materialFileIcon("clip.MOV")).toBe("video");
   });
 });
 

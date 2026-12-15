@@ -7,6 +7,7 @@ import { FileEditor } from "./FileEditor";
 import { ImagePreview } from "./ImagePreview";
 import { DocumentPreview } from "./DocumentPreview";
 import { ExternalFileCard } from "./ExternalFileCard";
+import { VideoPreview } from "./VideoPreview";
 import { HtmlPreview } from "./HtmlPreview";
 import { MarkdownPreview } from "./MarkdownPreview";
 
@@ -100,6 +101,7 @@ export function FileWorkspace() {
         </div>
       )}
       {current?.kind === "image" && <ImagePreview />}
+      {current?.kind === "video" && <VideoPreview />}
       {current?.kind === "document" && <DocumentPreview />}
       {current?.kind === "external" && <ExternalFileCard />}
     </div>

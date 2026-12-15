@@ -3812,5 +3812,11 @@
       "unfinished": "本輪已結束，此項未收到完成回執。",
       "validation_card": "核對執行條件"
     }
+  },
+  "video": {
+    "unsupported": "此影片格式無法在應用內播放，可改用外部應用程式開啟",
+    "rendering": "影片仍在渲染，完成後會自動顯示",
+    "missing": "找不到影片檔案：{{name}}",
+    "retry": "重新偵測"
   }
 }

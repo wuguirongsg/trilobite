@@ -1,4 +1,4 @@
-export type WorkspaceFileKind = "text" | "image" | "document" | "external";
+export type WorkspaceFileKind = "text" | "image" | "document" | "video" | "external";
 
 const TEXT_EXT = new Set([
   "md", "markdown", "txt", "json", "jsonc", "yaml", "yml", "toml", "xml",
@@ -13,6 +13,11 @@ const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
 // 内嵌文档预览（REQ-83）：OOXML 与 PDF。二进制 .doc/.xls/.ppt 保持 external
 // （.ppt 渲染引擎带水印、需商业授权，统一交给外部应用打开）。
 const DOCUMENT_EXT = new Set(["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm"]);
+// 视频内嵌预览（REQ-340）：运行时只支持网页引擎能解码的容器（MP4/MOV/WebM 多数可播），
+// 其余（MKV/AVI/FLV/WMV…）也归到 video，由 VideoPreview 在解码失败时回退到外部打开。
+const VIDEO_EXT = new Set([
+  "mp4", "m4v", "mov", "webm", "mkv", "avi", "flv", "wmv", "mpg", "mpeg", "3gp",
+]);
 const MARKDOWN_EXT = new Set(["md", "markdown"]);
 // 可内嵌渲染的 HTML（REQ-209）：仍属 text 类型参与源码编辑，额外提供 iframe 预览。
 const HTML_EXT = new Set(["html", "htm"]);
@@ -39,10 +44,16 @@ export function extname(relativePath: string): string {
   return base.slice(dot + 1).toLowerCase();
 }
 
+/** 视频文件（按扩展名，大小写不敏感）。 */
+export function isVideoFile(relativePath: string): boolean {
+  return VIDEO_EXT.has(extname(relativePath));
+}
+
 export function classifyWorkspaceFile(relativePath: string): WorkspaceFileKind {
   const ext = extname(relativePath);
   if (IMAGE_EXT.has(ext)) return "image";
   if (DOCUMENT_EXT.has(ext)) return "document";
+  if (VIDEO_EXT.has(ext)) return "video";
   if (TEXT_EXT.has(ext)) return "text";
   return "external";
 }

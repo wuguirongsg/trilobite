@@ -1144,6 +1144,8 @@ def generate_video_script(
         包含 script_path、preview_path、video_path、markdown_snippet 的 JSON。
         视频脚本和预览 HTML 会立即生成；MP4 在后台线程中渲染，不会阻塞对话。
         稍后刷新脚本目录可查看 video.mp4（如 ffmpeg 可用）或 render.log（排查失败原因）。
+        markdown_snippet 里的 :::video 围栏在对话回复和笔记 Markdown 预览中都会渲染成
+        内联播放器；MP4 还没渲染完时显示占位，落地后自动可播（REQ-341/342）。
     """
     try:
         if not frames:
@@ -1189,7 +1191,7 @@ def generate_video_script(
             f":::\n\n"
             f"> 💡 提示：视频脚本已保存，预览 HTML 可立即查看。"
             f"MP4 正在后台渲染（通常需要 {len(frames) * 0.5:.0f}~{len(frames) * 2:.0f} 秒），"
-            f"完成后刷新即可播放。若渲染失败请查看脚本目录中的 `render.log`。\n\n"
+            f"渲染完成后视频会自动出现在这里。若渲染失败请查看脚本目录中的 `render.log`。\n\n"
             f"---\n"
         )
 

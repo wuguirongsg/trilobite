@@ -3,6 +3,7 @@ import {
   classifyWorkspaceFile,
   isHtmlFile,
   isMarkdownFile,
+  isVideoFile,
   monacoLanguage,
   resolveWorkspaceMarkdownPath,
   workspaceErrorKind,
@@ -22,6 +23,15 @@ describe("classifyWorkspaceFile", () => {
     // 旧版二进制格式仍走外部打开（.ppt 渲染引擎带水印，需商业授权）。
     expect(classifyWorkspaceFile("legacy.ppt")).toBe("external");
     expect(classifyWorkspaceFile("archive.zip")).toBe("external");
+  });
+
+  it("classifies video files as video (REQ-340)", () => {
+    expect(classifyWorkspaceFile("游戏的人.mp4")).toBe("video");
+    expect(classifyWorkspaceFile("clips/demo.MOV")).toBe("video");
+    expect(classifyWorkspaceFile("web/teaser.webm")).toBe("video");
+    expect(classifyWorkspaceFile("old/tape.mkv")).toBe("video");
+    expect(isVideoFile("a.mp4")).toBe(true);
+    expect(isVideoFile("a.md")).toBe(false);
   });
 });
 
