@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Camera, Monitor, ScanEye, Square, AppWindow } from "lucide-react";
+import { Bell, Camera, Monitor, ScanEye, Square, AppWindow, X } from "lucide-react";
 import { useT } from "../../i18n";
 import { startSource, type LocalKind, type Frame } from "../../lib/observation/source";
 import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
@@ -19,13 +19,23 @@ export function ObservationPanel({ visible, onActive }: {
   const [changes, setChanges] = useState<(Change & { result?: Outcome })[]>([]);
   const analysis = useRef<Analysis>();
   const [analyzing, setAnalyzing] = useState(false);
+  const [alert, setAlert] = useState<{ time: number; summary: string }>();
+  const matched = useRef(false);
   const resetBaseline = useRef<() => void>();
   const changeAnalysis = useCallback((enabled: boolean) => {
+    matched.current = false;
+    setAlert(undefined);
     if (enabled) resetBaseline.current?.();
     setAnalyzing(enabled);
   }, []);
   const review: Review = (event, result) => {
     setChanges(history => history.map(item => item.after === event.after ? { ...item, result } : item));
+    if (typeof result === "string" || result.state === "unknown") return;
+    if (result.state === "match" && !matched.current) {
+      setAlert({ time: event.after.capturedAt, summary: result.summary });
+    }
+    // Dismissing an alert and gaps in coverage don't prove the condition cleared.
+    matched.current = result.state === "match";
   };
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<"ended" | "unsupported">();
@@ -34,6 +44,7 @@ export function ObservationPanel({ visible, onActive }: {
     analysis.current?.stop();
     analysis.current = undefined;
     setAnalyzing(false);
+    setAlert(undefined);
     release.current?.();
     release.current = undefined;
     resetBaseline.current = undefined;
@@ -91,6 +102,17 @@ export function ObservationPanel({ visible, onActive }: {
   };
 
   return (
+    <>
+    {alert && <div role="alert" key={alert.time}
+      className="fixed bottom-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-outline-variant bg-surface p-4 text-sm text-on-surface shadow-lg">
+      <Bell size={18} className="shrink-0 text-primary" />
+      <div className="min-w-0">
+        <strong>{t("companion.observation.alert")} · {new Date(alert.time).toLocaleTimeString()}</strong>
+        <p className="mt-1 max-h-32 overflow-y-auto break-words">{alert.summary}</p>
+      </div>
+      <button type="button" className="shrink-0" onClick={() => setAlert(undefined)}
+        aria-label={t("companion.observation.dismiss")}><X size={16} /></button>
+    </div>}
     <section hidden={!visible} aria-label={t("companion.observation.title")}
       className="min-h-0 flex-1 overflow-y-auto bg-surface text-on-surface">
       <div className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-6">
@@ -155,5 +177,6 @@ export function ObservationPanel({ visible, onActive }: {
         </div>
       </div>
     </section>
+    </>
   );
 }

@@ -93,3 +93,29 @@ it("limits local history and starts from the displayed frame only after consent"
   expect(container.querySelector("li")).toBeNull();
   expect(fake.active).toHaveBeenLastCalledWith(false);
 });
+
+it("alerts across tabs exactly once per episode and rearms only on explicit recovery", async () => {
+  await enable();
+  act(() => root.render(<ObservationPanel visible={false} onActive={fake.active} />));
+  const send = async (sequence: number, state: string) => {
+    fake.send.mockResolvedValueOnce(reply({ state, summary: "event-" + sequence }));
+    await change(sequence);
+  };
+  const alert = () => container.querySelector('[role="alert"]');
+  await send(2, "clear");
+  expect(alert()).toBeNull();
+  await send(3, "match");
+  expect(alert()?.textContent).toContain("event-3");
+  expect(alert()?.closest("[hidden]")).toBeNull();
+  act(() => alert()!.querySelector("button")!.click());
+  await send(4, "match");
+  await send(5, "unknown");
+  await send(6, "match");
+  expect(alert()).toBeNull();
+  await send(7, "clear");
+  expect(alert()).toBeNull();
+  await send(8, "match");
+  expect(alert()?.textContent).toContain("event-8");
+  await click("停止观察");
+  expect(alert()).toBeNull();
+});

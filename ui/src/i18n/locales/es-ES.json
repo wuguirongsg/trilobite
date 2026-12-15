@@ -2930,6 +2930,9 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "alert": "Aviso de observación",
+      "dismiss": "Cerrar aviso",
+      "exhausted": "Límite alcanzado. Nuevos análisis en pausa.",
       "configure": "Configurar aviso",
       "condition": "Condición, p. ej. error de compilación",
       "budget": "Límite de análisis",

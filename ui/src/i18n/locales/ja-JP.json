@@ -2931,6 +2931,9 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "alert": "観察の通知",
+      "dismiss": "通知を閉じる",
+      "exhausted": "上限に達したため、新規分析を一時停止しました",
       "configure": "変化の通知を設定",
       "condition": "条件（例：ビルド失敗）",
       "budget": "分析回数上限",

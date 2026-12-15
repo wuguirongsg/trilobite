@@ -2932,6 +2932,9 @@
       "open_system": "在系统浏览器打开"
     },
     "observation": {
+      "alert": "观察提醒",
+      "dismiss": "关闭提醒",
+      "exhausted": "已达次数上限，暂停新分析",
       "configure": "设置变化提醒",
       "condition": "提醒条件，例如构建失败",
       "budget": "最多分析次数",

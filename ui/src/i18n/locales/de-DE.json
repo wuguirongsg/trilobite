@@ -2931,6 +2931,9 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "alert": "Beobachtungshinweis",
+      "dismiss": "Hinweis schließen",
+      "exhausted": "Limit erreicht. Weitere Analysen pausiert.",
       "configure": "Änderungsmeldung einrichten",
       "condition": "Bedingung, z. B. Build fehlgeschlagen",
       "budget": "Analyselimit",

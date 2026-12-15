@@ -2932,6 +2932,9 @@
       "open_system": "在系統瀏覽器開啟"
     },
     "observation": {
+      "alert": "觀察提醒",
+      "dismiss": "關閉提醒",
+      "exhausted": "已達次數上限，暫停新分析",
       "configure": "設定變化提醒",
       "condition": "提醒條件，例如建置失敗",
       "budget": "分析次數上限",
