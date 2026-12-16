@@ -1,4 +1,6 @@
-**当前增量（2026-12-15 BUILD / VERIFY · experimental）**：0.4.155 接入语音观察请求及内部运行关注，区别采集状态、人工选源及独立模型外发确认。任务订阅持久化，终态通知复用语音通知并提供关麦时的界面提醒。持续视觉观察仍依赖可见工作台，实机待验收。此前 1A–1E 长稳待验收，实时模型暂不实施。见 [第一阶段记录](../registry/sessions/2026-12-15-1118.md)。
+**当前增量（2026-12-16 BUILD / VERIFY · experimental）**：0.4.157 将视觉命中融入当前语音对话，语音请求自动打开旁边的独立小预览并开始条件判断。默认观察时长仍为30分钟，三秒限速和按时长计算的次数上限保留。关闭预览停止采集，收起工作台不影响观察。真实系统窗口与播报体验待验。见 [本次记录](../registry/sessions/2026-12-16-1024.md)。
+
+**此前增量（2026-12-15 BUILD / VERIFY · experimental）**：0.4.155 接入语音观察请求及内部运行关注，区别采集状态、人工选源及独立模型外发确认。任务订阅持久化，终态通知复用语音通知并提供关麦时的界面提醒。持续视觉观察仍依赖可见工作台，实机待验收。此前 1A–1E 长稳待验收，实时模型暂不实施。见 [第一阶段记录](../registry/sessions/2026-12-15-1118.md)。
 
 **Tbrowser 打包链路端到端通过（2026-12-08 BUILD/VERIFY·windows，0.4.148→0.4.149）**：补齐构建环境后（Ninja 1.12.1 + CMake 3.31.6，均装在数据根 `tools/` 下，未改系统环境变量，删目录即可回滚），整个 Tbrowser crate 在 Windows 完成构建。过程中定位并修复两处真缺陷：(1) `bundle.rs::profile_dir` 不识别 `CARGO_TARGET_DIR`，会去 manifest 下的 `target` 找产物；(2) `win_bundle::locate_runtime` 只搜 `target/<profile>/build`，而 `build.build-dir` 会把 build script 输出放到同级 `cargo-build`，于是运行时明明解压成功却报找不到。证据：`cargo test --bins` 13 passed；`cef-c0-bundle.exe` 实际打包 236 个文件；产物含两个 exe、`libcef.dll` 等 7 个 dll、`resources.pak` 与 `chrome_*.pak`、`icudtl.dat`、`v8_context_snapshot.bin`、`locales` 220 项，且不含 `include`/`lib`/`.lib`；**启动产物后 CEF initialized、content browser created、tab bound**，运行时确实可用。GPU 进程在 RX 5500 XT 上因直接合成失败回退软件渲染，属既有显卡环境问题，不影响启动。`feat-win-tbrowser-files` 仍为 `false`：打包已端到端，但「网页选择文件 → 原生对话框 → 回传路径」需人工点一次。
 
