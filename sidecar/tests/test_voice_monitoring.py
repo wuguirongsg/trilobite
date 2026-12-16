@@ -59,7 +59,7 @@ def test_visual_mailbox_is_bounded_and_reports_actual_status(tmp_path):
     store = Monitoring(tmp_path)
     args = StartObservation(condition="build failed").model_dump()
     first = store.enqueue("start", args)
-    assert first["state"] == "needs_user"
+    assert first["state"] == "pending"
     assert store.list()["visual"]["state"] == "unavailable"
     assert not store.enqueue("start", args)["ok"]
     store.visual = {"state": "observing", "observed_at": time.time()}

@@ -1,5 +1,5 @@
 //! Only the companion can request a single, explicitly chosen, video-only source.
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,7 +52,7 @@ pub(crate) async fn observation_source(
     action: Command,
 ) -> Result<String, String> {
     crate::commands::voice::require_voice_window(&window, &state)?;
-    if window.label() != "companion-control"
+    if !matches!(window.label(), "companion-control" | "observation-preview")
         || state.runtime.is_candidate()
         || uuid::Uuid::parse_str(&session).is_err()
     {
@@ -80,4 +80,94 @@ pub(crate) async fn observation_source(
     #[cfg(not(target_os = "macos"))]
     let owner = 0;
     request(&session, op, owner)
+}
+
+#[tauri::command]
+pub(crate) async fn open_observation_preview(
+    window: WebviewWindow,
+    state: tauri::State<'_, crate::state::AppState>,
+) -> Result<(), String> {
+    crate::commands::voice::require_voice_window(&window, &state)?;
+    if state.runtime.is_candidate() || window.label() != "companion-control" {
+        return Err("observation unavailable".into());
+    }
+    let app = window.app_handle();
+    let mut url = app
+        .get_webview_window("main")
+        .ok_or("main unavailable")?
+        .url()
+        .map_err(|e| e.to_string())?
+        .join("companion.html")
+        .map_err(|e| e.to_string())?;
+    url.set_query(Some("surface=observation-preview"));
+    if let Some(existing) = app.get_webview_window("observation-preview") {
+        if existing.url().map_err(|e| e.to_string())? != url {
+            return Err("untrusted observation preview".into());
+        }
+        return existing.show().map_err(|e| e.to_string());
+    }
+    let target = match url.scheme() {
+        "tauri" => tauri::WebviewUrl::App("companion.html?surface=observation-preview".into()),
+        "http" | "https" => tauri::WebviewUrl::External(url.clone()),
+        _ => tauri::WebviewUrl::CustomProtocol(url.clone()),
+    };
+    let permitted = url;
+    let preview = tauri::WebviewWindowBuilder::new(app, "observation-preview", target)
+        .title("观察 · Trilobite")
+        .inner_size(360.0, 300.0)
+        .min_inner_size(280.0, 240.0)
+        .always_on_top(true)
+        .focused(false)
+        .skip_taskbar(true)
+        .on_navigation(move |candidate| *candidate == permitted)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .build()
+        .map_err(|e| e.to_string())?;
+    if let (Ok(origin), Ok(size), Ok(Some(monitor))) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.current_monitor(),
+    ) {
+        let scale = monitor.scale_factor();
+        let width = (360.0 * scale) as i32;
+        let height = (340.0 * scale) as i32;
+        let left = monitor.position().x;
+        let top = monitor.position().y;
+        let right = left + monitor.size().width as i32;
+        let bottom = top + monitor.size().height as i32;
+        let x = if origin.x + size.width as i32 + width + 12 < right {
+            origin.x + size.width as i32 + 12
+        } else {
+            origin.x - width - 12
+        };
+        let _ = preview.set_position(tauri::PhysicalPosition::new(
+            x.clamp(left, (right - width).max(left)),
+            origin.y.clamp(top, (bottom - height).max(top)),
+        ));
+    }
+    let handle = app.clone();
+    preview.on_window_event(move |event| {
+        if matches!(
+            event,
+            tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+        ) {
+            stop_all();
+            let host = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = host.state::<crate::state::AppState>();
+                let port = state.runtime.sidecar_port();
+                let token = state.voice_token.read().ok().map(|t| t.clone());
+                if let (Some(port), Some(token)) = (port, token) {
+                    let _ = reqwest::Client::new()
+                        .post(format!("http://127.0.0.1:{port}/voice/observation/control"))
+                        .bearer_auth(token)
+                        .timeout(std::time::Duration::from_secs(2))
+                        .json(&serde_json::json!({"state": "stopped", "surface": "preview"}))
+                        .send()
+                        .await;
+                }
+            });
+        }
+    });
+    Ok(())
 }

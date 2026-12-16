@@ -11,9 +11,11 @@ import { CONTROL_EVENT, CONTROL_READY, visualStatus, type ObservationCommand } f
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
 
-export function ObservationPanel({ visible, onActive, command }: {
+export function ObservationPanel({ visible, onActive, command, automatic = false, compact = false }: {
   visible: boolean; onActive: (active: boolean) => void;
   command?: ObservationCommand;
+  automatic?: boolean;
+  compact?: boolean;
 }) {
   const t = useT();
   const [kind, setKind] = useState<LocalKind>("window");
@@ -29,6 +31,7 @@ export function ObservationPanel({ visible, onActive, command }: {
     setAlert(undefined);
     if (enabled) resetBaseline.current?.();
     setAnalyzing(enabled);
+    visualStatus.analyzing = enabled;
   }, []);
   const review: Review = (event, result) => {
     if (typeof result !== "string") visualStatus.changes = [
@@ -49,6 +52,8 @@ export function ObservationPanel({ visible, onActive, command }: {
   const running = expiresAt > 0;
   const [error, setError] = useState<"ended" | "unsupported">();
   const release = useRef<() => void>();
+  const [autoRequest, setAutoRequest] = useState("");
+  const startedRequest = useRef("");
   const stop = useCallback(() => {
     analysis.current?.stop();
     analysis.current = undefined;
@@ -64,6 +69,8 @@ export function ObservationPanel({ visible, onActive, command }: {
     visualStatus.state = "stopped";
     visualStatus.changes = [];
     visualStatus.source = null;
+    visualStatus.condition = "";
+    visualStatus.analyzing = false;
   }, [onActive]);
 
   useEffect(() => {
@@ -73,6 +80,7 @@ export function ObservationPanel({ visible, onActive, command }: {
       if (requested.action === "start") {
         setKind(requested.source ?? "window");
         setMinutes(requested.minutes ?? 30);
+        if (automatic) setAutoRequest(requested.id);
       }
       window.dispatchEvent(new CustomEvent("observation-applied", { detail: requested.id }));
     };
@@ -80,16 +88,17 @@ export function ObservationPanel({ visible, onActive, command }: {
     if (command?.action === "start") {
       setKind(command.source ?? "window");
       setMinutes(command.minutes ?? 30);
+      if (automatic) setAutoRequest(command.id);
     }
     window.dispatchEvent(new Event(CONTROL_READY));
     return () => window.removeEventListener(CONTROL_EVENT, apply);
-  }, [stop, command]);
+  }, [stop, command, automatic]);
 
   useEffect(() => {
     if (!running) return;
     const hidden = () => { if (document.hidden) stop(); };
     const off = listen<string>("voice-window-hidden", e => {
-      if (e.payload === "companion-control") stop();
+      if (e.payload === "companion-control" && !compact) stop();
     }).catch(() => undefined);
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", stop);
@@ -101,7 +110,7 @@ export function ObservationPanel({ visible, onActive, command }: {
       window.clearTimeout(expiry);
       stop();
     };
-  }, [running, expiresAt, stop]);
+  }, [running, expiresAt, stop, compact]);
 
   const start = () => {
     if (release.current || document.hidden) return;
@@ -110,6 +119,7 @@ export function ObservationPanel({ visible, onActive, command }: {
     setExpiresAt(deadline);
     visualStatus.state = "starting";
     visualStatus.source = kind;
+    visualStatus.condition = command?.condition ?? "";
     onActive(true);
     const makeDetector = () => observeChanges(change => {
       if (Date.now() >= deadline || document.hidden) { stop(); return; }
@@ -143,9 +153,15 @@ export function ObservationPanel({ visible, onActive, command }: {
     release.current = () => { detector.stop(); stopSource(); };
   };
 
+  useEffect(() => {
+    if (!automatic || !autoRequest || startedRequest.current === autoRequest) return;
+    startedRequest.current = autoRequest;
+    start();
+  });
+
   return (
     <>
-    {alert && <div role="alert" key={alert.time}
+    {alert && !compact && <div role="alert" key={alert.time}
       className="fixed bottom-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-outline-variant bg-surface p-4 text-sm text-on-surface shadow-lg">
       <Bell size={18} className="shrink-0 text-primary" />
       <div className="min-w-0">
@@ -157,9 +173,10 @@ export function ObservationPanel({ visible, onActive, command }: {
     </div>}
     <section hidden={!visible} aria-label={t("companion.observation.title")}
       className="min-h-0 flex-1 overflow-y-auto bg-surface text-on-surface">
-      <div className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-6">
+      <div className={compact ? "flex h-full flex-col gap-2 p-3" : "mx-auto flex h-full max-w-6xl flex-col gap-4 p-6"}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-xl bg-surface-container p-1"
+          {compact && alert && <span role="status" className="text-xs text-primary">{t("companion.observation.match")}</span>}
+          <div style={compact ? { display: "none" } : undefined} className="flex items-center gap-1 rounded-xl bg-surface-container p-1"
             role="group" aria-label={t("companion.observation.source")}>
             {SOURCES.map(([source, Icon]) => (
               <button key={source} type="button" disabled={running} aria-pressed={source === kind}
@@ -174,7 +191,7 @@ export function ObservationPanel({ visible, onActive, command }: {
             <span className="text-xs tabular-nums text-on-surface-variant">
               {t("companion.observation.until")} {new Date(expiresAt).toLocaleTimeString()}
             </span>
-          ) : (
+          ) : !compact && (
             <select value={minutes} onChange={e => setMinutes(Number(e.target.value))}
               className="rounded-lg bg-surface-container p-2 text-sm" aria-label={t("companion.observation.until")}>
               {[5, 30, 120].map(n => <option value={n} key={n}>{t("companion.observation.timeout", { minutes: n })}</option>)}
@@ -189,9 +206,11 @@ export function ObservationPanel({ visible, onActive, command }: {
         {kind === "display" && <p className="text-xs text-on-surface-variant">{t("companion.observation.screenNote")}</p>}
         {command?.condition && !frame && <p className="text-sm">{command.condition}</p>}
         {frame && <ObservationAnalysis analysis={analysis} onReview={review} onEnabled={changeAnalysis}
-          initialCondition={command?.condition} />}
-        <div className="flex min-h-56 flex-1 gap-4">
-        <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
+          initialCondition={command?.condition} automatic={automatic} compact={compact}
+          maxAnalyses={automatic ? minutes * 20 + 1 : 20} />}
+        <div className={compact ? "flex min-h-24 flex-1" : "flex min-h-56 flex-1 gap-4"}>
+        <div style={compact ? { minHeight: 90 } : undefined}
+          className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
           {frame && visible ? (
             <ObservationPreview frame={frame} label={t("companion.observation.preview")} />
           ) : (
@@ -201,7 +220,7 @@ export function ObservationPanel({ visible, onActive, command }: {
             </div>
           )}
         </div>
-        <aside className="flex w-72 flex-col gap-3">
+        {!compact && <aside className="flex w-72 flex-col gap-3">
           <h2 className="text-sm font-medium">{t("companion.observation.recent")} · {changes.length}/{HISTORY_LIMIT}</h2>
           {changes.length === 0 && <p className="text-xs text-on-surface-variant">{t("companion.observation.empty")}</p>}
           <ol className="min-h-0 overflow-y-auto">
@@ -223,11 +242,11 @@ export function ObservationPanel({ visible, onActive, command }: {
               </li>
             ))}
           </ol>
-        </aside>
+        </aside>}
         </div>
-        <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-on-surface-variant">
+        {!compact && <div className="flex flex-wrap justify-between gap-2 pb-3 text-xs text-on-surface-variant">
           <span>{!analyzing && t("companion.observation.local")}</span>
-        </div>
+        </div>}
       </div>
     </section>
     </>

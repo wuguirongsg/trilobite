@@ -14,7 +14,7 @@ async function request<T>(path: string, body: unknown, signal: AbortSignal): Pro
   try {
     const context = await voiceConnection();
     if (signal.aborted || controller.signal.aborted || document.hidden ||
-        !context.allowed || !context.window_visible || context.window_id !== "companion-control") {
+        !context.allowed || !context.window_visible || !["companion-control", "observation-preview"].includes(context.window_id)) {
       throw new Error("unavailable");
     }
     const response = await voiceFetch(context, path, body, controller.signal);

@@ -11,11 +11,17 @@ export const CONTROL_READY = "observation-ready";
 export const visualStatus: {
   state: "stopped" | "starting" | "observing" | "error"; source: LocalKind | null;
   changes: (Finding & { captured_at_ms: number })[];
-} = { state: "stopped", source: null, changes: [] };
+  condition: string;
+  analyzing: boolean;
+} = { state: "stopped", source: null, changes: [], condition: "", analyzing: false };
 
-export function useObservationControl(open: () => Promise<void>) {
+export function useObservationControl(open: () => Promise<void>,
+  mode: "legacy" | "companion" | "preview" = "legacy", onNotice?: () => Promise<void>) {
   const openRef = useRef(open);
   openRef.current = open;
+  const noticeRef = useRef(onNotice);
+  noticeRef.current = onNotice;
+  const [observing, setObserving] = useState(false);
   const [notice, setNotice] = useState<{ notification_id: string; text: string }>();
   const [command, setCommand] = useState<ObservationCommand>();
   useEffect(() => {
@@ -24,6 +30,7 @@ export function useObservationControl(open: () => Promise<void>) {
     let displayed = "";
     const send = () => {
       if (!pending) return;
+      if (mode === "companion") return;
       if (pending.action === "stop" && visualStatus.state === "stopped") {
         accepted = pending.id; pending = undefined;
         return;
@@ -49,21 +56,25 @@ export function useObservationControl(open: () => Promise<void>) {
         const response = await voiceFetch(connection, "/observation/control", undefined, request.signal);
         const data = await response.json();
         if (stopped) return;
-        setNotice(data.notices?.[0]);
-        if (data.notices?.[0] && data.notices[0].notification_id !== displayed) {
-          displayed = data.notices[0].notification_id;
-          await openRef.current();
+        setObserving(data.visual?.state === "observing" || data.visual?.state === "starting");
+        const nextNotice = mode === "legacy" ? data.notices?.[0]
+          : mode === "companion" ? data.notices?.find((n: { state: string }) => n.state !== "matched") : undefined;
+        setNotice(nextNotice);
+        if (nextNotice && nextNotice.notification_id !== displayed) {
+          displayed = nextNotice.notification_id;
+          if (mode === "legacy") await openRef.current();
+          else await noticeRef.current?.();
         }
         if (data.command && data.command.id !== accepted && data.command.id !== pending?.id) {
           pending = data.command;
-          if (pending?.action === "start") {
+          if (pending?.action === "start" || mode === "companion") {
             setCommand(pending);
             await openRef.current();
           }
           send();
         }
         await voiceFetch(connection, "/observation/control", {
-          ...visualStatus, command_id: accepted,
+          ...(mode === "companion" ? { surface: "companion" } : visualStatus), command_id: accepted,
         }, request.signal);
       } catch { /* The next poll refreshes state. Never repeat a completed command. */ }
       finally { window.clearTimeout(timeout); busy = false; }
@@ -81,12 +92,13 @@ export function useObservationControl(open: () => Promise<void>) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 5000);
     try {
-      await voiceFetch(connection, "/observation/control", { ...visualStatus, ack: [notice.notification_id] },
+      await voiceFetch(connection, "/observation/control", {
+        ...(mode === "companion" ? { surface: "companion" } : visualStatus), ack: [notice.notification_id] },
         controller.signal);
     } finally {
       window.clearTimeout(timer);
     }
     setNotice(undefined);
   };
-  return { notice, dismiss, command };
+  return { notice, dismiss, command, observing };
 }

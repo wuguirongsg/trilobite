@@ -26,6 +26,13 @@ def test_control_requires_token_and_acks_commands_with_verified_state(tmp_path, 
     assert response.status_code == 200
     assert monitor.command is None
     assert monitor.list()["visual"]["state"] == "stopped"
+    client.post(path, headers=headers, json={"state": "observing", "source": "camera", "surface": "preview"})
+    client.post(path, headers=headers, json={"surface": "companion"})
+    assert monitor.list()["visual"]["state"] == "observing"
+    monitor.match("frame:1", "test")
+    assert monitor.alerts
+    client.post(path, headers=headers, json={"state": "stopped", "surface": "preview"})
+    assert not monitor.alerts
     assert client.post(path, headers=headers, json={"state": "observing", "image": "data:..."}).status_code == 422
     service.settings.tlb_voice_allowed = False
     assert client.get(path, headers=headers).status_code == 403

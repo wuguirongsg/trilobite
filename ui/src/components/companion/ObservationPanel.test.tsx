@@ -75,6 +75,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("a spoken camera request starts and analyzes automatically in a compact preview", async () => {
+  await click("停止观察");
+  fake.send.mockResolvedValue(reply({ state: "unknown", summary: "尚未发现目标" }));
+  fake.send.mockResolvedValueOnce(reply({ id: "1", name: "TypeSafe/jev", engine: "jev" }));
+  const command = { id: "voice-camera", action: "start" as const, source: "camera" as const,
+    minutes: 5, condition: "拿起钥匙时提醒我" };
+  await act(async () => root.render(<ObservationPanel visible onActive={fake.active} command={command} automatic compact />));
+  expect(visualStatus.state).toBe("starting");
+  act(() => fake.frame(frame(1)));
+  await act(async () => {});
+  expect(fake.send).toHaveBeenCalledWith(expect.anything(), "/observation/compare",
+    expect.objectContaining({ after: "1", condition: "拿起钥匙时提醒我" }), expect.any(AbortSignal));
+  expect(visualStatus.state).toBe("observing");
+  expect(container.querySelector("aside")).toBeNull();
+  act(() => fake.hidden({ payload: "companion-control" }));
+  expect(visualStatus.state).toBe("observing");
+  await click("停止观察");
+  expect(visualStatus.state).toBe("stopped");
+});
+
 it("voice start requests prepare the selected source without silently capturing or uploading", async () => {
   await click("停止观察");
   act(() => window.dispatchEvent(new CustomEvent(CONTROL_EVENT, { detail: {

@@ -47,3 +47,34 @@ it("opens pending requests once, reports applied state, and dismisses task notif
     container.remove(); vi.useRealTimers(); vi.unstubAllGlobals();
   }
 });
+
+it("companion opens the preview without claiming its command or overwriting its camera state", async () => {
+  mock.send.mockClear();
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div"), root = createRoot(container);
+  const open = vi.fn(async () => {});
+  mock.send.mockImplementation(async (_context, _path, body) => ({ json: async () => body ? { ok: true } : {
+    command: { id: "remote-1", action: "start", source: "camera" },
+    notices: [{ notification_id: "vision-1", state: "matched", text: "raw probability 93%" }],
+    visual: { state: "observing" },
+  } }));
+  let state: ReturnType<typeof useObservationControl>;
+  function View() {
+    state = useObservationControl(open, "companion");
+    return <span>{state.notice?.text}</span>;
+  }
+  try {
+    act(() => root.render(<View />));
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toBe("");
+    expect(state!.observing).toBe(true);
+    const reports = mock.send.mock.calls.filter(call => call[2]);
+    expect(reports.length).toBeGreaterThan(0);
+    for (const report of reports) {
+      expect(report[2]).toEqual({ surface: "companion", command_id: "" });
+    }
+    act(() => root.unmount());
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+});

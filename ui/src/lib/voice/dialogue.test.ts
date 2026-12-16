@@ -546,6 +546,27 @@ describe("streaming dialogue", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("includes the conversation when a visual event arrives and retains the natural reply for follow-up", async () => {
+    const previous = [
+      { role: "user" as const, content: "我拿起钥匙时提醒我，我们继续聊旅行。" },
+      { role: "assistant" as const, content: "好，我帮你看着。" },
+    ];
+    fetchVoice.mockImplementation(async (_context, path, body) => path === "/dialogue"
+      ? finishReply(body.request_id, "你拿起钥匙了，我提醒你一下。") : new Response("{}"));
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, callbacks(), { threadId: "thread", history: previous });
+    await dialogue.reply("", "vision-1");
+    const first = fetchVoice.mock.calls.find(c => c[1] === "/dialogue")![2];
+    expect(first.messages.slice(0, 2)).toEqual(previous);
+    expect(first.notification_id).toBe("vision-1");
+    expect(first.messages.at(-1).content).not.toBe("播报B的公开进展");
+    fetchVoice.mockClear();
+    await dialogue.reply("你刚才为什么提醒我？");
+    const next = fetchVoice.mock.calls.find(c => c[1] === "/dialogue")![2];
+    expect(next.messages.some((m: { content: string }) => m.content.includes("你拿起钥匙了"))).toBe(true);
+    expect(next.messages.filter((m: { content: string }) => m.content.includes("后台事件到达"))).toHaveLength(0);
+    dialogue.stop();
+  });
+
   it("barge-in cancels B notification audio without acknowledging or controlling B", async () => {
     const scoped = { ...connection, session_id: "session" };
     let stream: ReadableStreamDefaultController<Uint8Array>;

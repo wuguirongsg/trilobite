@@ -372,7 +372,7 @@ ARGUMENTS = {"watch_task": WatchTask, "start_observation": StartObservation,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
     "watch_task": "用户要求盯本应用任务直到完成时优先用。空参数列出运行候选，结合get_app_state核对会话后传run_id订阅。绑定具体运行，完成/失败/取消分别通知；独立于麦克风。不能把停止生成或运行完成等同开发验收通过。没有匹配任务就说明，禁止自建定时任务替代持续关注。",
-    "start_observation": "用户明确要求持续看外部窗口/显示器/摄像头时请求打开伙伴观察页。source=window/display/camera，minutes=5/30/120，condition为关注条件。回执needs_user表示用户仍需选择来源并确认模型发送，不能说已经在观察。保持工作台可见，收起会停止。仅一次截图用inspect_screen。",
+    "start_observation": "用户明确要求持续观察或画面条件提醒时启动旁边的小预览，无需打开工作台或另点同意。source=window/display/camera（观察用户本人用camera），minutes=5/30/120，condition为用户要求的提醒条件。这次指令包含按条件发送关键帧判断的授权。pending只代表请求，query_observation确认observing后才能说开始。系统首次设备权限或选择具体窗口仍需用户完成。关闭小预览或stop_observation停止；关麦和收起工作台不影响观察。",
     "query_observation": "查询独立观察的实际采集状态、最新变化判断和任务订阅。observed_at过旧会返回unavailable，不能把历史当现在。不返回原始图片。",
     "list_observations": "列出任务关注与视觉观察及待处理请求，关麦不取消任务关注。",
     "stop_observation": "monitor_id指定内部任务关注时取消该订阅；留空请求停止视觉观察。pending需后续query_observation确认已停止。",

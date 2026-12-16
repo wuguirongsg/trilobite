@@ -159,7 +159,7 @@ async def observation_control():
     command = service.monitoring.command
     if command and command["expires"] < time.time():
         service.monitoring.command = command = None
-    return {"command": command, "notices": notices}
+    return {"command": command, "notices": notices, "visual": service.monitoring.list()["visual"]}
 
 
 def service_supervisor():
@@ -184,7 +184,10 @@ async def observation_report(request: Request):
         monitor.command = None
     for identity in report.ack:
         monitor.ack(identity)
-    monitor.visual = {**report.model_dump(exclude={"command_id", "ack"}), "observed_at": time.time()}
+    if report.surface == "preview" and report.state is not None:
+        monitor.visual = {**report.model_dump(exclude={"command_id", "ack", "surface"}), "observed_at": time.time()}
+        if report.state == "stopped":
+            monitor.alerts.clear()
     return {"ok": True}
 
 
@@ -593,7 +596,7 @@ async def dialogue(req: DialogueRequest):
     if proactive and thread_id:
         updates["thread_id"] = thread_id
     req = req.model_copy(update=updates)
-    if not proactive:
+    if not proactive and not req.notification_id:
         # 主动开口不落用户轮（REQ-292）：否则下次进历史会显示成一条用户没说过的话。
         record_dialogue_turn(req, "user", req.messages[-1].content, thread_id, lang=language)
 

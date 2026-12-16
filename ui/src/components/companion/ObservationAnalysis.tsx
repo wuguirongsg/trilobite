@@ -1,24 +1,29 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useT } from "../../i18n";
 import { analyzeChanges, targetModel, type Review, type Target } from "../../lib/observation/analysis";
+import { visualStatus } from "../../lib/observation/control";
 
 export type Analysis = ReturnType<typeof analyzeChanges>;
 
-export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCondition = "" }: {
+export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCondition = "", automatic = false, compact = false, maxAnalyses = 20 }: {
   analysis: MutableRefObject<Analysis | undefined>;
   onReview: Review;
   onEnabled: (value: boolean) => void;
   initialCondition?: string;
+  automatic?: boolean;
+  compact?: boolean;
+  maxAnalyses?: number;
 }) {
   const t = useT();
   const [target, setTarget] = useState<Target>();
   const [condition, setCondition] = useState(initialCondition);
   const [count, setCount] = useState(0);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(automatic ? maxAnalyses : 20);
   const [enabled, setEnabled] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const lookup = useRef<AbortController>();
+  const attemptCount = useRef(0);
 
   useEffect(() => () => {
     lookup.current?.abort();
@@ -45,10 +50,13 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
 
   function enable() {
     if (!target || !condition.trim() || analysis.current) return;
+    visualStatus.condition = condition.trim();
+    attemptCount.current = 0;
     analysis.current = analyzeChanges(target, condition.trim(), limit, (event, result) => {
-      if (result === "failed") setFailed(true);
+      if (result === "failed") { setFailed(true); visualStatus.analyzing = false; }
+      if (typeof result !== "string" && attemptCount.current >= limit) visualStatus.analyzing = false;
       onReview(event, result);
-    }, setCount);
+    }, attempts => { setCount(attempts); attemptCount.current = attempts; });
     setEnabled(true);
     onEnabled(true);
   }
@@ -67,6 +75,10 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
     }
   }
 
+  useEffect(() => {
+    if (automatic && target && !enabled && initialCondition.trim()) enable();
+  });
+
   // 语音下发的观察目标：先把模型目标预取回来并预填条件，
   // 是否同意发送画面仍由用户点「同意发送并分析」决定。
   useEffect(() => {
@@ -84,7 +96,8 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
   );
   return (
     <div className="flex flex-col gap-2 rounded-xl bg-surface-container p-3">
-      <div className="flex items-center gap-2 text-sm">
+      {compact && <p className="text-xs">{condition}</p>}
+      <div style={compact ? { display: "none" } : undefined} className="flex items-center gap-2 text-sm">
         <input aria-label={t("companion.observation.condition")} placeholder={t("companion.observation.condition")}
           maxLength={300} disabled={enabled} value={condition} onChange={e => setCondition(e.target.value)}
           className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface px-3 py-2" />
@@ -98,7 +111,8 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
         </button>
       </div>
       <p className="break-words text-xs text-on-surface-variant">
-        {target.name} · {t(target.engine === "jev" ? "companion.observation.disclose_jev" : "companion.observation.disclose")} {count}/{limit}
+        {target.name}{!compact && <> · {count}/{limit}</>}
+        {!compact && t(target.engine === "jev" ? "companion.observation.disclose_jev" : "companion.observation.disclose")}
         {!failed && count >= limit && <span role="status"> · {t("companion.observation.exhausted")}</span>}
         {failed && <span role="alert"> · {t("companion.observation.failed")}</span>}
       </p>

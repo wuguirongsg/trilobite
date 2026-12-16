@@ -57,9 +57,12 @@ class MonitorFinding(Finding):
 
 class MonitorReport(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    state: Literal["stopped", "starting", "observing", "error"]
+    state: Literal["stopped", "starting", "observing", "error"] | None = None
+    surface: Literal["preview", "companion"] = "preview"
     source: Literal["window", "display", "camera"] | None = None
     changes: list[MonitorFinding] = Field(default_factory=list, max_length=8)
+    condition: str = Field(default="", max_length=300)
+    analyzing: bool = False
     command_id: str = Field(default="", max_length=128)
     ack: list[str] = Field(default_factory=list, max_length=8)
 

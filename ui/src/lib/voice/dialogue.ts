@@ -503,7 +503,7 @@ export class VoiceDialogue {
         // 只决定「说什么语言」，不改变界面自身的渲染语言。
         locale: useI18n.getState().locale,
         messages: notificationId
-          ? [{ role: "user", content: "播报B的公开进展" }]
+          ? this.turnsWithAttachments([], { role: "user", content: "（后台事件到达，请结合当前对话回应）" })
           : this.turnsWithAttachments(attachments, proactive ? { role: "user", content: text.slice(0, 2000) } : undefined),
         ...(proactive ? { proactive: true, proactive_attempt: proactiveAttempt } : {}),
         ...(notificationId ? { notification_id: notificationId } : {}),

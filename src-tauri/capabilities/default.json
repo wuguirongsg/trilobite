@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Default capabilities for Trilobite",
-  "webviews": ["main", "quick-capture", "companion-control", "browser-workspace"],
+  "webviews": ["main", "quick-capture", "companion-control", "browser-workspace", "observation-preview"],
   "permissions": [
     "dialog:default",
     "shell:allow-open",

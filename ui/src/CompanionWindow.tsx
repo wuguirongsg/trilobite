@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Bot, MessageCircle, Minimize2, ScanEye, Target, X } from "lucide-react";
-import { ObservationPanel } from "./components/companion/ObservationPanel";
 import { useObservationControl } from "./lib/observation/control";
 import { createPortal } from "react-dom";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
@@ -120,8 +119,7 @@ export default function CompanionWindow() {
    * 页签上移到窗口标题栏：状态放在窗口层，工作台按受控方式消费，
    * 「待你决定 / 待确认」徽标由工作台读账本后回抛（避免窗口层重复取数）。
    */
-  const [page, setPage] = useState<"chat" | "goals" | "voice" | "observe">("chat");
-  const [observing, setObserving] = useState(false);
+  const [page, setPage] = useState<"chat" | "goals" | "voice">("chat");
   const [goalBadge, setGoalBadge] = useState({ pending: 0, proposed: false });
   const [mode, setMode] = useState<WindowMode>(readStoredMode);
   // 语音会话（REQ-VOICE-FD-1）：轻点机器人开始听，说完一句自动交给 B。
@@ -284,10 +282,10 @@ export default function CompanionWindow() {
   }, [bubble, closeBubble]);
 
   const openObservation = useCallback(async () => {
-    await exitCompact();
-    setPage("observe");
-  }, [exitCompact]);
-  const monitoring = useObservationControl(openObservation);
+    await invoke("open_observation_preview");
+  }, []);
+  const monitoring = useObservationControl(openObservation, "companion", exitCompact);
+  const observing = monitoring.observing;
 
   // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
   useEffect(() => {
@@ -497,7 +495,7 @@ export default function CompanionWindow() {
             <button type="button" aria-current={page === "voice" ? "page" : undefined} onClick={() => setPage("voice")}>
               <Bot size={14} />{t("companion.window.tab_voice")}
             </button>
-            <button type="button" aria-current={page === "observe" ? "page" : undefined} onClick={() => setPage("observe")}>
+            <button type="button" onClick={() => void openObservation()}>
               <ScanEye size={14} />{t("companion.observation.title")}
               {observing && <span className="h-2 w-2 rounded-full bg-primary" aria-label={t("companion.observation.stop")} />}
             </button>
@@ -520,12 +518,11 @@ export default function CompanionWindow() {
             <X size={16} />
           </button>
         </header>
-        <div className="min-h-0 flex-1" hidden={page === "observe"}>
+        <div className="min-h-0 flex-1">
           <CompanionWorkspace goalsOpen={page === "goals"} onGoalsOpenChange={(open) => setPage(open ? "goals" : "chat")}
             voiceOpen={page === "voice"} onVoiceOpenChange={(open) => setPage(open ? "voice" : "chat")}
             onGoalBadge={setGoalBadge} />
         </div>
-        <ObservationPanel visible={page === "observe"} onActive={setObserving} command={monitoring.command} />
       </div>
 
       {/* 转录与授权落在标题栏下方的浮层里（REQ-ROBOT-HEADER）：直接复用挂件那份气泡组件，

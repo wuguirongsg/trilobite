@@ -86,7 +86,7 @@ class Monitoring:
                        for row in db.execute("SELECT id,text,state,run_id FROM watches WHERE acknowledged=0 AND state NOT IN ('watching','stopped') LIMIT 8")]
         # 画面命中是实时事件，排在任务通知前面；取走（ack）后即消失。
         now = time.time()
-        self.alerts = [item for item in self.alerts if now - item["created"] < 1800]
+        self.alerts = [item for item in self.alerts if now - item["created"] < 60]
         visual = [{"notification_id": item["id"], "text": item["text"], "state": "matched", "run_id": ""}
                   for item in self.alerts]
         return (visual + watched)[:8]
@@ -122,9 +122,9 @@ class Monitoring:
         if action != "stop" and self.command and self.command["expires"] > time.time():
             return {"ok": False, "error": "observation_request_pending", "request_id": self.command["id"]}
         self.command = {"id": str(uuid.uuid4()), "action": action, **args, "expires": time.time() + 30}
-        return {"ok": True, "state": "needs_user" if action == "start" else "pending",
+        return {"ok": True, "state": "pending",
                 "request_id": self.command["id"],
-                "message": "请求已发送到伙伴观察页。观察条件会带入变化提醒；开始采集和同意发送画面仍要在页面上点一下确认。" if action == "start"
+                "message": "已请求在机器人旁打开小预览并按本次指令开始观察和条件判断。须查询实际状态后才能宣称已开始；系统首次设备授权或窗口来源选择仍可能需要用户完成。" if action == "start"
                            else "已请求停止，需查询实际状态确认。"}
 
     def stop(self, identity):
