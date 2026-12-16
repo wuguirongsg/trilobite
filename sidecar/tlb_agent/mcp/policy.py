@@ -120,6 +120,12 @@ def _decide_current(server: McpServer, tool: str, session_id: str, *, consume: b
     return "need_approval", tier
 
 
+def grant_once(server_id: str, tool: str, session_id: str) -> None:
+    """写入一次性授权。帮我批准档的审查器放行后补票，供执行处消费。"""
+    with _LOCK:
+        _once_grants.add((session_id, server_id, tool))
+
+
 def request_approval(server: McpServer, tool: str, tier: Tier, session_id: str) -> str:
     approval_id = uuid.uuid4().hex[:12]
     with _LOCK:
