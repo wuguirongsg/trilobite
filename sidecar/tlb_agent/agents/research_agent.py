@@ -943,6 +943,7 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
             denial = await authorize_call(
                 tool_name, sorted(prepared.keys()),
                 session_id=session_id, auth_event_sink=auth_event_sink,
+                args=prepared,
             )
             if denial is not None:
                 return denial
@@ -4226,7 +4227,19 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             tc["name"],
                             sorted((tc.get("args") or {}).keys()),
                             session_id=req.session_id,
+                            args=tc.get("args") or {},
                         )
+                        if plan["kind"] == "review":
+                            # 帮我批准档不弹窗：审查器就地判定放行或拒绝。
+                            plan = await mcp_gate.resolve_review(plan)
+                            yield _sse({
+                                "type": "approval_decision",
+                                "name": tc["name"],
+                                "decision": plan["kind"],
+                                "reason": plan.get("reason") or plan.get("message") or "",
+                                "source": "reviewer",
+                                "mode": approval_policy.current_mode(),
+                            })
                         if plan["kind"] == "approval":
                             waiter = begin_auth(plan["approval_id"])
                             yield _sse({"type": "auth_required", **plan["event"]})

@@ -233,14 +233,44 @@ class VoiceMcpTools:
             return _failure("mcp_unavailable", "当前 MCP 服务不可用。")
         approved = False
         if tier != "read" or action != "allow":
-            policy.audit(server.id, selected.name, tier, "need_approval", "pending", list(arguments))
-            approved = self.emit is not None and await self.tools.service.auth_bridge.request(
-                session_id=turn.session_id, emit=self.emit,
-                payload={"tool": f"MCP · {server.name[:80]}", "summary": selected.name[:200],
-                         "reason": f"MCP 工具权限档：{tier}，授权仅用于这次调用。"})
-            if not approved:
-                policy.audit(server.id, selected.name, tier, "user_denied", "blocked", list(arguments))
-                return _failure("auth_denied", "MCP 调用未获批准。")
+            from tlb_agent.core import approval
+
+            mode = await approval.prepare_run_mode(self.tools.req)
+            if mode == approval.MODE_FULL:
+                # 完全访问档跳过审批直接执行（不是沙箱）。
+                policy.grant_once(server.id, selected.name, session_id)
+                policy.audit(server.id, selected.name, tier, "full_access", "approved", list(arguments))
+                approved = True
+            elif mode == approval.MODE_AUTO_REVIEW:
+                # 帮我批准档不弹窗：审查器就地判定，放行则补一次性授权供执行处消费。
+                from tlb_agent.mcp import gate
+
+                intent = ""
+                if turn.tool_context is not None and turn.turn_id:
+                    intent = str(turn.tool_context.turn_intents.get(turn.turn_id) or "")
+                verdict = await gate.resolve_review({
+                    "server_id": server.id,
+                    "server_name": server.name,
+                    "tool": selected.name,
+                    "tool_name": f"mcp:{server.name}:{selected.name}",
+                    "tier": tier,
+                    "arg_names": sorted(arguments.keys()),
+                    "args": arguments,
+                    "session_id": session_id,
+                    "user_intent": intent,
+                })
+                if verdict.get("kind") != "allow":
+                    return _failure("auth_denied", str(verdict.get("message") or "MCP 调用未获批准。"))
+                approved = True
+            else:
+                policy.audit(server.id, selected.name, tier, "need_approval", "pending", list(arguments))
+                approved = self.emit is not None and await self.tools.service.auth_bridge.request(
+                    session_id=turn.session_id, emit=self.emit,
+                    payload={"tool": f"MCP · {server.name[:80]}", "summary": selected.name[:200],
+                             "reason": f"MCP 工具权限档：{tier}，授权仅用于这次调用。"})
+                if not approved:
+                    policy.audit(server.id, selected.name, tier, "user_denied", "blocked", list(arguments))
+                    return _failure("auth_denied", "MCP 调用未获批准。")
         if scope is not None:
             await self._project_id()
             if self.tools.current().scope != scope:

@@ -48,6 +48,41 @@ def test_gate_without_sink_denies_when_approval_needed():
     assert denial is not None and "无法请求用户授权" in denial
 
 
+def test_gate_auto_review_never_asks_user(monkeypatch):
+    """帮我批准档：MCP 调用不弹窗，由审查器就地放行或拒绝。"""
+    from tlb_agent.core import approval, approval_reviewer
+    from tlb_agent.core.approval import ApprovalDecision
+
+    s = _connected("gate-ar")
+    name = adapter._tool_name(s, "echo")
+    verdicts = []
+
+    async def fake_review(tool_name, args, *, session_id="", user_intent=""):
+        return ApprovalDecision(verdicts[0], "审查结论", "reviewer")
+
+    monkeypatch.setattr(approval_reviewer, "review_request", fake_review)
+    token = approval.bind_mode(approval.MODE_AUTO_REVIEW)
+    try:
+        verdicts.append("allow")
+        plan = gate.precheck(name, ["text"], session_id="ar1", args={"text": "hi"})
+        assert plan["kind"] == "review"
+        resolved = asyncio.run(gate.resolve_review(plan))
+        assert resolved["kind"] == "allow"
+        # 放行时补的一次性授权，执行处的 policy.decide 能消费掉
+        decision, _tier = policy.decide(store.get_server(s.id), "echo", "ar1")
+        assert decision == "allow"
+
+        verdicts[:] = ["deny"]
+        plan = gate.precheck(name, ["text"], session_id="ar2", args={"text": "hi"})
+        resolved = asyncio.run(gate.resolve_review(plan))
+        assert resolved["kind"] == "deny"
+        assert "拒绝" in resolved["message"]
+        decision, _tier = policy.decide(store.get_server(s.id), "echo", "ar2", consume=False)
+        assert decision == "need_approval"
+    finally:
+        approval.reset_mode(token)
+
+
 def test_gate_session_approval_emits_choices_and_then_allows(monkeypatch):
     s = _connected("gate-session")
     name = adapter._tool_name(s, "echo")

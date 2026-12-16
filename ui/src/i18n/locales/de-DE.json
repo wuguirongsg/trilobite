@@ -347,7 +347,7 @@
     "approval_name_auto": "Automatische Freigabe",
     "approval_name_full": "Voller Zugriff",
     "approval_user_desc": "Du entscheidest, wenn eine Freigabe nötig ist",
-    "approval_auto_desc": "Lässt umkehrbare Aktionen durch; nur unumkehrbare oder systemweite fragen nach",
+    "approval_auto_desc": "Lässt umkehrbare Aktionen durch; nur unumkehrbare oder systemweite werden abgelehnt (ohne Rückfrage)",
     "approval_full_desc": "Ausführung ohne Freigabe (keine Sandbox)",
     "approval_scope_default": "Freigabemodus · Vorgabe für neue Gespräche",
     "approval_note_default": "Dieses Gespräch ist noch nicht gespeichert; hier änderst du die Vorgabe für neue Gespräche, die künftigen und der autonome Agent übernehmen sie.",

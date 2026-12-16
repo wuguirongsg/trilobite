@@ -347,7 +347,7 @@
     "approval_name_auto": "自動承認",
     "approval_name_full": "完全アクセス",
     "approval_user_desc": "承認が必要なときはあなたが判断します",
-    "approval_auto_desc": "元に戻せる操作は通し、不可逆またはシステムレベルの操作だけ確認を求めます",
+    "approval_auto_desc": "元に戻せる操作は通し、不可逆またはシステムレベルの操作だけを拒否します（確認なし）",
     "approval_full_desc": "承認を飛ばして直接実行（サンドボックスではありません）",
     "approval_scope_default": "承認方式 · 新しい会話の既定",
     "approval_note_default": "この会話はまだ保存されていません。ここで変わるのは新しい会話の既定で、以後の会話と自律エージェントが継承します。",

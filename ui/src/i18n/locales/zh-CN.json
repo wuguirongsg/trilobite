@@ -379,7 +379,7 @@
     "approval_name_auto": "帮我批准",
     "approval_name_full": "完全访问",
     "approval_user_desc": "需要授权时由你决定",
-    "approval_auto_desc": "默认放行可回退的操作，不可逆或系统级改动才拦你确认",
+    "approval_auto_desc": "默认放行可回退的操作，只有不可逆或系统级改动才会被拒绝（不弹窗）",
     "approval_full_desc": "跳过审批直接执行（不是沙箱）",
     "approval_scope_default": "审批方式 · 新会话默认",
     "approval_note_default": "这个对话还没保存；此处改的是新会话默认，之后的对话与伙伴自驱都会继承。",

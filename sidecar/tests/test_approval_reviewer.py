@@ -71,19 +71,28 @@ def test_allow_is_parsed_and_cached_per_session(monkeypatch) -> None:
     assert len(fake.calls) == 2
 
 
-def test_three_state_decisions_are_parsed(monkeypatch) -> None:
+def test_ask_user_never_surfaces_as_popup(monkeypatch) -> None:
+    """帮我批准档只给放行或拒绝：模型说「问用户」时按本地高危表就地收敛。"""
     approval_reviewer.clear_allow_cache()
     _install_llm(
         monkeypatch,
         _FakeLLM('{"decision":"ask_user","reason":"消耗付费配额"}'),
     )
-    ask = _run(
+    high = _run(
         approval_reviewer.review_request(
             "shell_exec", {"command": "brew install ffmpeg"}, session_id="s3"
         )
     )
-    assert ask.kind == "ask_user"
-    assert ask.source == "reviewer"
+    assert high.kind == "deny"
+    assert high.source == "reviewer_no_user"
+
+    low = _run(
+        approval_reviewer.review_request(
+            "shell_exec", {"command": "npm i"}, session_id="s3"
+        )
+    )
+    assert low.kind == "allow"
+    assert low.source == "reviewer_no_user"
 
     _install_llm(
         monkeypatch,
@@ -95,6 +104,26 @@ def test_three_state_decisions_are_parsed(monkeypatch) -> None:
         )
     )
     assert denied.kind == "deny"
+
+
+def test_auto_review_decide_never_returns_ask_user(monkeypatch) -> None:
+    """兜底闸：decide 在帮我批准档把任何 ask_user 收敛成 allow / deny。"""
+    from tlb_agent.core import approval_reviewer as reviewer_module
+
+    async def fake_review(tool_name, args, *, session_id="", user_intent=""):
+        return approval.ApprovalDecision("ask_user", "想问你", "reviewer")
+
+    monkeypatch.setattr(reviewer_module, "review_request", fake_review)
+    token = approval.bind_mode(approval.MODE_AUTO_REVIEW)
+    try:
+        low = _run(approval.decide("shell_exec", {"command": "npm i"}, session_id="s8"))
+        high = _run(
+            approval.decide("shell_exec", {"command": "sudo rm -rf /opt"}, session_id="s8")
+        )
+    finally:
+        approval.reset_mode(token)
+    assert low.kind == "allow"
+    assert high.kind == "deny"
 
 
 def test_unparseable_output_falls_back_to_local_rule(monkeypatch) -> None:
@@ -110,13 +139,13 @@ def test_unparseable_output_falls_back_to_local_rule(monkeypatch) -> None:
     assert low.kind == "allow"
     assert low.source == "reviewer_fallback"
 
-    # 高危：转人工
+    # 高危：不弹窗，直接拒绝
     high = _run(
         approval_reviewer.review_request(
             "shell_exec", {"command": "sudo rm -rf /opt"}, session_id="s5"
         )
     )
-    assert high.kind == "ask_user"
+    assert high.kind == "deny"
     assert high.source == "reviewer_fallback"
 
 
@@ -136,7 +165,7 @@ def test_model_error_falls_back_to_local_rule(monkeypatch) -> None:
             "shell_exec", {"command": "brew install ffmpeg"}, session_id="s6"
         )
     )
-    assert high.kind == "ask_user"
+    assert high.kind == "deny"
 
 
 def test_severe_action_table() -> None:

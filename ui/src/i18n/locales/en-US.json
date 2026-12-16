@@ -379,7 +379,7 @@
     "approval_name_auto": "Review for me",
     "approval_name_full": "Full access",
     "approval_user_desc": "You decide whenever an action needs authorization",
-    "approval_auto_desc": "Lets reversible actions pass; only irreversible or system-level ones ask you",
+    "approval_auto_desc": "Lets reversible actions pass; only irreversible or system-level ones are refused (no prompts)",
     "approval_full_desc": "Runs without asking (not a sandbox)",
     "approval_scope_default": "Approval · default for new conversations",
     "approval_note_default": "This conversation is not saved yet; changes here update the default that new conversations and the companion loop inherit.",

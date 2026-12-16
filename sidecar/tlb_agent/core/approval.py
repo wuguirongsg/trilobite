@@ -235,12 +235,17 @@ async def decide(
     if granted is not None:
         return granted
     if mode == MODE_AUTO_REVIEW:
-        from tlb_agent.core.approval_reviewer import review_request
+        from tlb_agent.core.approval_reviewer import (
+            resolve_without_user,
+            review_request,
+        )
 
-        return await review_request(
+        reviewed = await review_request(
             tool_name,
             args,
             session_id=session_id,
             user_intent=user_intent or current_intent(),
         )
+        # 帮我批准档绝不弹窗：任何来源返回的 ask_user 都在这里收敛成放行或拒绝。
+        return resolve_without_user(reviewed, tool_name, args)
     return ApprovalDecision("ask_user", "需要你在授权窗中决定", "user_pending")

@@ -141,6 +141,48 @@ def test_voice_mcp_scope_arguments_and_service_change_after_approval(setup_voice
     asyncio.run(exercise())
 
 
+def test_voice_mcp_auto_review_never_emits_auth_card(setup_voice, monkeypatch):
+    """帮我批准档：语音 MCP 调用不弹授权卡片，审查器直接给放行或拒绝。"""
+    from tlb_agent.core import approval, approval_reviewer
+    from tlb_agent.core.approval import ApprovalDecision
+
+    service, req = setup_voice
+    server = create_service(tier="write")
+    sent = []
+    monkeypatch.setattr(client, "call_tool", lambda *a, **kw: sent.append(a))
+
+    async def fake_mode(_req):
+        return approval.MODE_AUTO_REVIEW
+
+    verdict = ["allow"]
+
+    async def fake_review(tool_name, args, *, session_id="", user_intent=""):
+        return ApprovalDecision(verdict[0], "审查结论", "reviewer")
+
+    monkeypatch.setattr(approval, "prepare_run_mode", fake_mode)
+    monkeypatch.setattr(approval_reviewer, "review_request", fake_review)
+    prompts = []
+
+    async def emit(event):
+        prompts.append(event)
+
+    async def exercise():
+        mcp = VoiceMcpTools(VoiceReadTools(req, service), emit)
+        query = {"query": "", "server_id": server.id, "tool": "echo", "offset": 0}
+        ref = (await mcp.list_tools(**query))["tool_ref"]
+        ok = await mcp.call(tool_ref=ref, arguments={"text": "auto-review"})
+        assert ok["ok"] is True and len(sent) == 1
+
+        verdict[:] = ["deny"]
+        refused = await mcp.call(tool_ref=ref, arguments={"text": "auto-review-deny"})
+        assert refused["error"] == "auth_denied"
+        assert len(sent) == 1
+        assert not prompts, "帮我批准档不应发出 auth_required 授权卡片"
+        await service.shutdown()
+
+    asyncio.run(exercise())
+
+
 def test_unknown_mcp_receipt_does_not_repeat_across_voice_turns(setup_voice, monkeypatch):
     service, req = setup_voice
     server = create_service()

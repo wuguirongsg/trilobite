@@ -346,7 +346,7 @@
     "approval_name_auto": "Aprobación automática",
     "approval_name_full": "Acceso total",
     "approval_user_desc": "Tú decides cuando se requiere autorización",
-    "approval_auto_desc": "Deja pasar lo reversible; solo lo irreversible o de sistema te consulta",
+    "approval_auto_desc": "Deja pasar lo reversible; solo lo irreversible o de sistema se rechaza (sin preguntar)",
     "approval_full_desc": "Se ejecuta sin aprobación (no es un entorno aislado)",
     "approval_scope_default": "Modo de aprobación · predeterminado para conversaciones nuevas",
     "approval_note_default": "Esta conversación aún no se ha guardado; aquí cambias el valor predeterminado de las nuevas, y las conversaciones siguientes y el agente autónomo lo heredarán.",

@@ -22,12 +22,17 @@ def is_mcp_tool(tool_name: str) -> bool:
 
 
 def precheck(
-    tool_name: str, arg_names: list[str], *, session_id: str
+    tool_name: str,
+    arg_names: list[str],
+    *,
+    session_id: str,
+    args: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """审批前置判定：不阻塞、不发事件。
 
     返回 ``{"kind": "allow"}`` / ``{"kind": "deny", "message": ...}`` /
-    ``{"kind": "approval", "approval_id": ..., "event": {...}}``。
+    ``{"kind": "approval", "approval_id": ..., "event": {...}}`` /
+    ``{"kind": "review", ...}``（帮我批准档：交 ``resolve_review`` 判定，不弹窗）。
     调用方负责把 ``event`` 作为 ``auth_required`` 发出，再用 ``finalize`` 收尾。
     """
     entry = adapter.lookup_tool(tool_name)
@@ -43,6 +48,27 @@ def precheck(
         return {
             "kind": "deny",
             "message": f"服务「{server.name}」当前不可用（状态：{server.status}），未执行。",
+        }
+    from tlb_agent.core import approval
+
+    mode = approval.current_mode()
+    if mode == approval.MODE_FULL:
+        # 完全访问档跳过审批直接执行（不是沙箱）：补一次性授权供执行处消费。
+        policy.grant_once(server_id, original, session_id)
+        policy.audit(server_id, original, tier, "full_access", "approved", arg_names)
+        return {"kind": "allow"}
+    if mode == approval.MODE_AUTO_REVIEW:
+        # 帮我批准档不弹窗：交独立审查器就地给出 allow / deny。
+        return {
+            "kind": "review",
+            "server_id": server_id,
+            "server_name": server.name,
+            "tool": original,
+            "tool_name": tool_name,
+            "tier": tier,
+            "arg_names": list(arg_names),
+            "args": dict(args or {}),
+            "session_id": session_id,
         }
     approval_id = policy.request_approval(server, original, tier, session_id)
     policy.audit(server_id, original, tier, "need_approval", "pending", arg_names)
@@ -72,15 +98,67 @@ def finalize(approval_id: str, approved: bool) -> str | None:
     return None if approved else "用户拒绝了执行授权，该操作已取消。"
 
 
+async def resolve_review(plan: dict[str, Any]) -> dict[str, Any]:
+    """帮我批准档：审查器就地判定，不弹窗。
+
+    返回 ``{"kind": "allow"}`` / ``{"kind": "deny", "message": ...}``。
+    放行时写入一次性授权，供执行处的 ``policy.decide`` 消费。
+    """
+    from tlb_agent.core import approval, approval_reviewer
+    from tlb_agent.core.approval import ApprovalDecision
+
+    server_id = str(plan.get("server_id") or "")
+    original = str(plan.get("tool") or "")
+    tier = str(plan.get("tier") or "")
+    session_id = str(plan.get("session_id") or "")
+    arg_names = list(plan.get("arg_names") or [])
+    tool_name = str(plan.get("tool_name") or "")
+    reviewed_args = {
+        "server": plan.get("server_name"),
+        "tool": original,
+        "tier": tier,
+        "arguments": plan.get("args") or {"arg_names": arg_names},
+    }
+    decision = await approval_reviewer.review_request(
+        tool_name,
+        reviewed_args,
+        session_id=session_id,
+        user_intent=str(plan.get("user_intent") or "") or approval.current_intent(),
+    )
+    if decision.kind == "ask_user" and tier == "external":
+        # external 档本就是「每次都要用户点头」；帮我批准档不弹窗，无法确认就拒绝。
+        decision = ApprovalDecision(
+            "deny",
+            f"无法确认这次外部调用的后果，按不通过处理：{decision.reason}",
+            "reviewer_no_user",
+        )
+    else:
+        decision = approval_reviewer.resolve_without_user(
+            decision, tool_name, reviewed_args
+        )
+    if decision.kind == "allow":
+        policy.grant_once(server_id, original, session_id)
+        policy.audit(server_id, original, tier, "auto_review_allow", "approved", arg_names)
+        return {"kind": "allow", "reason": decision.reason}
+    policy.audit(server_id, original, tier, "auto_review_deny", "blocked", arg_names)
+    return {
+        "kind": "deny",
+        "message": f"审批智能体拒绝了这次 MCP 调用，未执行（{decision.reason}）。",
+    }
+
+
 async def authorize_call(
     tool_name: str,
     arg_names: list[str],
     *,
     session_id: str,
     auth_event_sink: Callable[[str, dict[str, Any]], Any] | None,
+    args: dict[str, Any] | None = None,
 ) -> str | None:
     """返回 None 表示放行；返回字符串表示拒绝，字符串即工具结果。"""
-    plan = precheck(tool_name, arg_names, session_id=session_id)
+    plan = precheck(tool_name, arg_names, session_id=session_id, args=args)
+    if plan["kind"] == "review":
+        plan = await resolve_review(plan)
     if plan["kind"] == "allow":
         return None
     if plan["kind"] == "deny":

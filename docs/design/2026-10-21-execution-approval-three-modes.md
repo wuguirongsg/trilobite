@@ -104,3 +104,26 @@
 - **硬边界不变**：`approval.hard_boundary_reason()` 仍先于档位判断（凭据、SSH、
   监督层写入照旧拒绝）。
 - UI「帮我批准」描述文案同步改为「默认放行可回退的操作，不可逆或系统级改动才拦你确认」。
+
+
+## 帮我批准档不弹窗（2026-12 二次调整，已实现）
+
+用户反馈：帮我批准档偶尔还会弹授权提示框。「审批已交给智能体」就不该再问人——
+**结论只能是放行或不通过**，主智能体、语音智能体、A/B 伙伴同一套。
+
+- **审查器只输出两态**：`allow` / `deny`。模型仍吐 `ask_user` 时由
+  `approval_reviewer.resolve_without_user()` 就地收敛：命中 `severe_action` → `deny`，
+  其余按默认放行（`source=reviewer_no_user`）。
+- **统一收敛点在 `approval.decide()`**：`MODE_AUTO_REVIEW` 下把审查结果再过一遍
+  `resolve_without_user`，所以主循环、嵌套工具调用、语音 ReAct、A/B 伙伴、语音 MCP
+  这些调用方都不可能拿到 `ask_user`。弹窗路径只剩 `MODE_USER`。
+- **审查器故障回落也改二选一**：`_fallback` 高危从 `ask_user` 改为 `deny`（不通过），
+  非高危仍 `allow`。
+- **MCP 闸门补分支**：`mcp/gate.precheck()` 在 `auto_review` 档返回 `kind=review`，
+  由 `resolve_review()` 调审查器就地判定；放行时 `policy.grant_once()` 供执行处消费，
+  拒绝时不发授权卡片。`authorize_call()` 与非主循环的嵌套路径都走这条。`full` 档直接
+  放行；只有 `user` 档才 `request_approval()` 弹卡片。
+- **语音 MCP 工具**：`voice/mcp_tools.py` 按档位分流（原先绕开档位一律弹卡片）：
+  `auto_review` → `gate.resolve_review()`；`full` → 放行；`user` 档维持原弹卡片。
+- 硬边界不变；`request_confirmation`（模型主动请求确认）不属于审批弹窗，行为未改。
+- 文案同步：9 语种 `approval_auto_desc` 改为「…会被拒绝（不再询问）」。
