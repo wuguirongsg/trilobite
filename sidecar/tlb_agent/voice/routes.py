@@ -205,6 +205,15 @@ async def observation_compare(request: Request):
     return await observation.compare(get_voice_service().settings, pair)
 
 
+@router.post("/observation/alert", dependencies=[Depends(require_token)])
+async def observation_alert(req: observation.VisionAlert):
+    """画面命中：写入语音通知队列，由 /b/notifications 取走后朗读。"""
+    service = get_voice_service()
+    if not service.settings.tlb_voice_allowed:
+        raise HTTPException(403, "observation_unavailable")
+    return service.monitoring.match(req.token, req.text)
+
+
 @router.get("/status", dependencies=[Depends(require_token)])
 async def status():
     return get_voice_service().status()
@@ -490,7 +499,7 @@ async def b_notification_ack(req: BNotificationAck):
     service = get_voice_service()
     try:
         service.tool_tasks.session(req.session_id, req.window_id)
-        if req.notification_id.startswith("watch-"):
+        if req.notification_id.startswith(("watch-", "vision-")):
             service.monitoring.ack(req.notification_id)
         else:
             service.b_bridge.ack(req.session_id, req.notification_id)
@@ -557,7 +566,7 @@ async def dialogue(req: DialogueRequest):
             if not req.session_id:
                 raise VoiceError("session_required", "任务通知需要有效语音会话", 409)
             service.tool_tasks.session(req.session_id, req.window_id)
-            if req.notification_id.startswith("watch-"):
+            if req.notification_id.startswith(("watch-", "vision-")):
                 notices = service.monitoring.notices(service_supervisor())
                 notice = next((n for n in notices if n["notification_id"] == req.notification_id), None)
                 if notice is None:

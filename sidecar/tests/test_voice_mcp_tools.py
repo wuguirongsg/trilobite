@@ -399,6 +399,26 @@ def test_repeat_detection_uses_real_tool_identity_and_empty_catalog_progress(set
     asyncio.run(exercise())
 
 
+def test_repeated_browser_probes_are_stalled_even_when_scripts_are_rewritten():
+    """页面没变时换脚本重问会拿到同一段内容：那是停滞，不是进展。"""
+    from tlb_agent.voice.react import _repeat_signature
+
+    def act(args, text="5 "):
+        data = {"chars": len(text), "text": text, "note": f"eval 返回 {len(text)} 字：{text}", "truncated": False}
+        return _repeat_signature({"name": "browser_act", "args": args},
+                                 {"status": "succeeded", "tool_name": "browser_act",
+                                  "result": json.dumps({"ok": True, "data": data}, ensure_ascii=False)}, 1)
+
+    first = act({"action": "eval", "script": "var a=document.title; a"})
+    rewritten = act({"action": "eval", "script": "return document.title.length"})
+    assert first is not None and first == rewritten
+    # 页面真的变了（返回不同内容）就算进展
+    assert act({"action": "eval", "script": "var a=document.title; a"}, text="草稿箱 => /cgi-bin/appmsg") != first
+    # 改变页面状态的动作仍按参数区分：点不同的元素不是同一件事
+    clicks = [act({"action": "click", "ref": ref}, text="已点击") for ref in (3, 36)]
+    assert all(clicks) and clicks[0] != clicks[1]
+
+
 def test_late_mcp_receipt_is_retained_after_barge_in_without_replaying_action(setup_voice, monkeypatch):
     import threading
     from mcp.types import CallToolResult, TextContent

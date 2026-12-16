@@ -33,6 +33,13 @@ _TEMPORARY_TOOLS = frozenset({"wait_for_user_response"})
 _MAX_LOADED_TOOLS = 40
 _REPEAT_LIMIT = 3
 
+# 浏览器类工具「成功」也代表一次页面观测：页面没变时 eval / observe / tabs 会一直
+# 返回同一段内容，反复探测就是零进展。此前只看失败，于是 40 轮里 30 次相同的
+# eval 全部 succeeded、一次都没被拦下（12/15 公众号草稿那次）。
+_BROWSER_TOOLS = frozenset({"browser_act", "browser_observe", "browser_tabs"})
+# 只读观测动作：换一份探测脚本/选择器不算进展，判据只看页面回了什么。
+_BROWSER_PROBES = frozenset({"eval", "read", "list"})
+
 # These are hints for clear requests. The model can discover all other packs.
 _PACK_HINTS = {
     "browser": re.compile(
@@ -263,7 +270,9 @@ def _update_task_trace(trace: list[dict], result: dict) -> None:
 
 def _repeat_signature(call: dict, result: dict, scope_revision: int) -> str | None:
     status, _ = _tool_state(result)
-    if status == "running" or (call["name"] not in FILE_TOOLS | {"load_tool_pack", "list_mcp_tools"} and status != "failed"):
+    name = call["name"]
+    success_scoped = FILE_TOOLS | {"load_tool_pack", "list_mcp_tools"} | _BROWSER_TOOLS
+    if status == "running" or (name not in success_scoped and status != "failed"):
         return None
     payload = result.get("result", result)
     if isinstance(payload, str):
@@ -281,9 +290,12 @@ def _repeat_signature(call: dict, result: dict, scope_revision: int) -> str | No
         return value
 
     args = {k: v for k, v in call["args"].items() if k != "reason"}
-    if call["name"] == "list_mcp_tools" and result.get("tools") == []:
+    if name == "list_mcp_tools" and result.get("tools") == []:
         args.pop("query", None)  # Changing search words is not progress if every catalog is empty.
-    body = json.dumps([call["name"], args, scope_revision, _tool_state(result), stable(payload)],
+    if name in _BROWSER_TOOLS and args.get("action") in _BROWSER_PROBES:
+        # 重写探测脚本不是进展：同一动作拿到同一份页面内容就该被认出是停滞。
+        args = {"action": args["action"]}
+    body = json.dumps([name, args, scope_revision, _tool_state(result), stable(payload)],
                       sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode()).hexdigest()
 

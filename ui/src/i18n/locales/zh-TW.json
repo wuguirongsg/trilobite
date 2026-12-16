@@ -916,6 +916,7 @@
         "read_pptx": "讀取演示文稿",
         "read_text": "讀取文本檔案",
         "read_image": "識別圖片內容",
+        "judge_image": "判斷圖片內容（是否、選項、打分、定位）",
         "capture_screen": "截取屏幕畫面",
         "inspect_screen": "截屏並識別內容",
         "capture_camera": "拍攝攝像頭畫面",
@@ -1055,7 +1056,15 @@
         "goal_review_read": "讀取複審與交接依據",
         "search_memory": "搜尋長期記憶",
         "read_memory_day": "讀取某日記憶",
-        "write_memory": "寫入常駐記憶"
+        "write_memory": "寫入常駐記憶",
+        "read_video": "分析影片內容",
+        "manage_schedule": "管理排程",
+        "manage_inbox": "管理待辦",
+        "request_confirmation": "請求人工確認",
+        "agent_submit": "向 Agent 提交訊息",
+        "settings_control": "讀寫設定",
+        "manage_local_models": "管理本地模型",
+        "open_target": "切換介面位置"
       },
       "descriptions": {
         "goal_work_ledger": "記錄和檢索目標的發現、已讀位置、進度與下一步，儲存跨輪檢查點。僅 B 目標會話可用。",
@@ -1073,7 +1082,15 @@
         "suggest_project_binding": "提出具體專案的綁定建議，由用戶確認後完成綁定；工具本身不改變綁定。",
         "search_conversation_history": "檢索用戶可見的歷史對話片段，再按需回讀相關原文。",
         "read_conversation_history": "按會話和訊息位置回讀附近的用戶可見原文，不讀取內部思考或工具參數。",
-        "render_ui": "把結構化內容展示為卡片、圖表或交互表單；按鈕是否可提交取決於當前會話的交互能力。"
+        "render_ui": "把結構化內容展示為卡片、圖表或交互表單；按鈕是否可提交取決於當前會話的交互能力。",
+        "read_video": "讀取本地影片，用視覺模型理解畫面內容，並把音軌轉寫成帶時間戳的文字。",
+        "manage_schedule": "建立、查看、改期、暫停、恢復、刪除或立即執行 Agent 自己的定時排程。",
+        "manage_inbox": "查看並關閉應用內待辦：需要你處理的掛起事項與知會型結果。",
+        "request_confirmation": "動手做「影響大、不好撤銷」的事之前，先把打算做的事交給使用者確認。",
+        "agent_submit": "向 Agent 頁的指定會話提交一句話；回執只表示已受理，不代表已有回覆。",
+        "settings_control": "讀取設定、暫存草稿、提交儲存或丟棄草稿；全域啟用與重啟留給使用者在設定頁完成。",
+        "manage_local_models": "列出、下載、刪除本機本地 AI 模型（GGUF）。",
+        "open_target": "把主介面切到指定檢視：可再指定專案、專案標籤或 Gallery 分區。"
       }
     },
     "project_scope": "專案上下文",
@@ -1435,6 +1452,14 @@
         "conditional_discovery": {
           "name": "專案發現與歷史對話",
           "description": "主 Agent 與夥伴 B 共用的專案識別和歷史檢索能力，按當前會話範圍載入。"
+        },
+        "conditional_voice": {
+          "name": "語音助手核心工具",
+          "description": "語音會話開麥即掛載：講解與展示、語音派單、持續觀察、查詢與結果回看。主 Agent 對話不載入這些語音專屬入口。"
+        },
+        "conditional_voice_pack": {
+          "name": "語音助手按需工具包",
+          "description": "語音會話呼叫 load_tool_pack 後掛載：檔案、應用、執行（shell_exec / python_repl）、視覺、瀏覽器等；presentation 由 load_presentation 載入。"
         }
       }
     },

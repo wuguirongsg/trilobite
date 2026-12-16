@@ -41,7 +41,7 @@ def test_capture_failure_is_not_reported_as_success(monkeypatch):
 def test_inspect_screen_returns_vision_text(monkeypatch):
     from tlb_agent.tools import device_capture
 
-    async def fake(prompt="", target="desktop"):
+    async def fake(prompt="", target="desktop", questions=None):
         return "### 图片识别结果: screen.png\n\n终端里有一行报错"
 
     monkeypatch.setattr(device_capture, "_async_inspect_screen", fake)
@@ -52,10 +52,28 @@ def test_inspect_screen_returns_vision_text(monkeypatch):
     assert "报错" in result["result"]
 
 
+def test_inspect_screen_passes_questions_through(monkeypatch):
+    from tlb_agent.tools import device_capture
+
+    seen = {}
+
+    async def fake(prompt="", target="desktop", questions=None):
+        seen["questions"] = questions
+        return "判定: has_error = 是 0.92"
+
+    monkeypatch.setattr(device_capture, "_async_inspect_screen", fake)
+    qs = [{"key": "has_error", "type": "noul", "question": "有报错吗"}]
+    result = asyncio.run(
+        _tools().capture("inspect_screen", {"target": "app", "questions": qs})
+    )
+    assert result["ok"] is True
+    assert seen["questions"] == qs
+
+
 def test_inspect_camera_without_vision_credentials_is_an_error(monkeypatch):
     from tlb_agent.tools import device_capture
 
-    async def fake(prompt="", device_index=0):
+    async def fake(prompt="", device_index=0, questions=None):
         return "错误: 未配置视觉模型"
 
     monkeypatch.setattr(device_capture, "_async_inspect_camera", fake)

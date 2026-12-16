@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import { startSource, type LocalKind, type Frame } from "../../lib/observation/source";
 import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
 import { ObservationAnalysis, type Analysis } from "./ObservationAnalysis";
-import type { Outcome, Review } from "../../lib/observation/analysis";
+import { reportAlert, type Outcome, type Review } from "../../lib/observation/analysis";
 import { CONTROL_EVENT, CONTROL_READY, visualStatus, type ObservationCommand } from "../../lib/observation/control";
 
 const SOURCES = [["window", AppWindow], ["display", Monitor], ["camera", Camera]] as const;
@@ -37,6 +37,8 @@ export function ObservationPanel({ visible, onActive, command }: {
     if (typeof result === "string" || result.state === "unknown") return;
     if (result.state === "match" && !matched.current) {
       setAlert({ time: event.after.capturedAt, summary: result.summary });
+      // 一次命中只播一次；杯子一直在手里不重复响，先 clear 过才会再提醒。
+      void reportAlert(`vision:${event.after.session}:${event.after.capturedAt}`, result.summary);
     }
     // Dismissing an alert and gaps in coverage don't prove the condition cleared.
     matched.current = result.state === "match";

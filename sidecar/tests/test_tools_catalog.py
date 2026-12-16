@@ -121,3 +121,52 @@ def test_companion_catalog_lists_contextual_tools_without_opening_user_state(mon
     assert 'read_file' in entries['read_project_file']['description']
     shared = next(g for g in data['groups'] if g['id'] == 'conditional:discovery')
     assert {'list_projects', 'suggest_project_binding', 'search_conversation_history', 'read_conversation_history'} == {t['name'] for t in shared['tools']}
+
+
+def test_voice_assistant_tools_are_listed_in_catalog():
+    from tlb_agent.voice import read_tools as voice_tools
+
+    data = build_tools_catalog()
+    voice_groups = [g for g in data['groups'] if g['id'].startswith('conditional:voice')]
+    assert [g['id'] for g in voice_groups] == ['conditional:voice', 'conditional:voice_pack']
+    core, packs = voice_groups
+    core_names = {t['name'] for t in core['tools']}
+    pack_names = {t['name'] for t in packs['tools']}
+    listed = core_names | pack_names
+
+    # 语音会话能调用的工具必须全量列出（含 shell_exec、python_repl 这类与主 Agent 同名、
+    # 通过语音按需包挂载的工具），不能只列「语音专属」那部分。
+    assert listed == set(voice_tools.ARGUMENTS), '语音可调用工具与设置目录不一致'
+    assert set(voice_tools.VOICE_CORE_TOOLS) <= core_names
+    assert not (core_names & pack_names), '核心与按需包不应重复列出同一工具'
+    assert {'shell_exec', 'python_repl', 'shell_exec_global'} <= pack_names
+    assert {'start_observation', 'query_observation', 'speak_text'} <= core_names
+    assert all(
+        t['display_name'] and t['display_name'] != t['name'] and t['description']
+        for g in voice_groups
+        for t in g['tools']
+    )
+    assert all(t['badges'] == ['conditional'] for t in core['tools'])
+    assert all(t['badges'] == ['conditional', 'on_demand'] for t in packs['tools'])
+
+
+def test_catalog_tools_all_have_display_name_and_description():
+    import re
+    from pathlib import Path
+
+    meta = Path(__file__).resolve().parents[2] / 'ui' / 'src' / 'components' / 'agent' / 'toolMeta.ts'
+    keyed = set(re.findall(r'^\s+([a-z0-9_]+):\s*"agent\.tools\.actions\.', meta.read_text(encoding='utf-8'), re.M))
+    # 第三方 MCP 工具是运行期注册进来的（名称与描述由服务方声明），不参与静态可读名检查。
+    entries = [
+        t
+        for g in build_tools_catalog()['groups']
+        if g.get('source') != 'mcp'
+        for t in g['tools']
+    ]
+    unnamed = [
+        t['name'] for t in entries
+        if t['name'] not in keyed and not (t.get('display_name') and t['display_name'] != t['name'])
+    ]
+    assert unnamed == [], f'工具缺少可读显示名: {unnamed}'
+    undescribed = [t['name'] for t in entries if not (t.get('description') or '').strip()]
+    assert undescribed == [], f'工具缺少描述: {undescribed}'

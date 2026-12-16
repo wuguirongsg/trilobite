@@ -61,6 +61,8 @@ const GROUP_NAME_KEYS: Record<string, I18nKey> = {
   "conditional:project": "settings.tools.groups.conditional_project.name",
   "conditional:companion": "settings.tools.groups.conditional_companion.name",
   "conditional:discovery": "settings.tools.groups.conditional_discovery.name",
+  "conditional:voice": "settings.tools.groups.conditional_voice.name",
+  "conditional:voice_pack": "settings.tools.groups.conditional_voice_pack.name",
 };
 
 const GROUP_DESC_KEYS: Record<string, I18nKey> = {
@@ -76,6 +78,8 @@ const GROUP_DESC_KEYS: Record<string, I18nKey> = {
   "conditional:project": "settings.tools.groups.conditional_project.description",
   "conditional:companion": "settings.tools.groups.conditional_companion.description",
   "conditional:discovery": "settings.tools.groups.conditional_discovery.description",
+  "conditional:voice": "settings.tools.groups.conditional_voice.description",
+  "conditional:voice_pack": "settings.tools.groups.conditional_voice_pack.description",
 };
 
 export function toolGroupNameKey(groupId: string): I18nKey | undefined {

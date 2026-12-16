@@ -883,6 +883,7 @@
         "read_pptx": "Reading a presentation",
         "read_text": "Reading a text file",
         "read_image": "Inspecting an image",
+        "judge_image": "Judging an image (yes/no, choice, score, locate)",
         "capture_screen": "Capturing screen",
         "inspect_screen": "Capturing and inspecting screen",
         "capture_camera": "Capturing camera photo",
@@ -1022,7 +1023,15 @@
         "goal_review_read": "Reading review and handoff evidence",
         "search_memory": "Searching long-term memory",
         "read_memory_day": "Reading one day of memory",
-        "write_memory": "Writing resident memory"
+        "write_memory": "Writing resident memory",
+        "read_video": "Analyzing a video",
+        "manage_schedule": "Managing schedules",
+        "manage_inbox": "Managing app inbox",
+        "request_confirmation": "Requesting confirmation",
+        "agent_submit": "Submitting to the Agent",
+        "settings_control": "Reading & changing settings",
+        "manage_local_models": "Managing local models",
+        "open_target": "Switching app location"
       },
       "descriptions": {
         "goal_work_ledger": "Record and search findings, reading positions, progress and next steps; save checkpoints for later rounds. Only available in B goal conversations.",
@@ -1040,7 +1049,15 @@
         "suggest_project_binding": "Suggest a specific project for the user to confirm; the tool does not change the binding itself.",
         "search_conversation_history": "Find relevant snippets from user-visible conversation history before reading the surrounding context.",
         "read_conversation_history": "Read user-visible messages around a conversation anchor without exposing internal reasoning or tool arguments.",
-        "render_ui": "Display structured content as cards, charts or interactive forms. Action submission depends on the conversation capabilities."
+        "render_ui": "Display structured content as cards, charts or interactive forms. Action submission depends on the conversation capabilities.",
+        "read_video": "Read a local video, understand the frames with a vision model, and transcribe the audio with timestamps.",
+        "manage_schedule": "Create, list, reschedule, pause, resume, delete or run the Agent's own scheduled tasks.",
+        "manage_inbox": "View and close in-app to-dos: pending actions that need you, plus informational results.",
+        "request_confirmation": "Before a costly or hard-to-undo action, describe what you plan to do and ask the user to confirm.",
+        "agent_submit": "Submit a message to a conversation on the Agent page; a receipt means accepted, not answered.",
+        "settings_control": "Read settings, stage drafts, commit or discard them; global activation and restart stay in the Settings page.",
+        "manage_local_models": "List, download and delete local AI models (GGUF) on this machine.",
+        "open_target": "Move the main window to a given view, optionally a project, project tab or Gallery section."
       }
     },
     "project_scope": "Project context",
@@ -1433,6 +1450,14 @@
         "conditional_discovery": {
           "name": "Project discovery and conversation history",
           "description": "Shared project discovery and history retrieval for the main agent and B, loaded within the current conversation scope."
+        },
+        "conditional_voice": {
+          "name": "Voice assistant core tools",
+          "description": "Mounted as soon as a voice session starts: narration and presentation, voice delegation, continuous observation, query and result review. Not loaded in main Agent chats."
+        },
+        "conditional_voice_pack": {
+          "name": "Voice assistant on-demand packs",
+          "description": "Mounted in voice sessions after load_tool_pack: files, apps, execution (shell_exec / python_repl), vision, browser and more; presentation is loaded by load_presentation."
         }
       }
     },

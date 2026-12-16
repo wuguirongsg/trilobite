@@ -17,6 +17,7 @@ from langchain_core.tools import tool
 from tlb_agent.core import host_client
 from tlb_agent.core.paths import data_root
 from tlb_agent.tools.vision import read_image
+from tlb_agent.tools.judge_image import judge_image_file
 from tlb_agent.tools.shell_runtime import _decode_output
 
 
@@ -410,11 +411,15 @@ capture_screen = StructuredTool.from_function(
 async def _async_inspect_screen(
     prompt: str = "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。",
     target: str = "desktop",
+    questions: list[dict] | None = None,
 ) -> str:
     try:
         out_path = await _do_screen_capture(target=target)
     except Exception as e:
         return f"屏幕截图失败: {e}"
+
+    if questions:
+        return await judge_image_file(str(out_path), questions)
 
     clean_prompt = prompt.strip() if prompt and prompt.strip() else "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。"
     return await read_image.ainvoke({
@@ -426,15 +431,18 @@ async def _async_inspect_screen(
 def _sync_inspect_screen(
     prompt: str = "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。",
     target: str = "desktop",
+    questions: list[dict] | None = None,
 ) -> str:
-    return _run_coroutine_sync(_async_inspect_screen(prompt=prompt, target=target))
+    return _run_coroutine_sync(
+        _async_inspect_screen(prompt=prompt, target=target, questions=questions)
+    )
 
 
 inspect_screen = StructuredTool.from_function(
     func=_sync_inspect_screen,
     coroutine=_async_inspect_screen,
     name="inspect_screen",
-    description="截取设备屏幕画面，并自动使用 Vision 视觉模型进行多模态内容识别与分析。\n\nprompt: 指定希望视觉模型重点观察或提取的内容（例如“提取终端里的报错日志”、“检查右侧网页布局”）。\ntarget:\n  - \"desktop\": （默认）用于查看外部桌面、IDE、终端、浏览器或其他应用。自动将智能体窗口短暂隐藏避让后再截屏。\n  - \"app\": 用于查看智能体自身软件界面，不隐藏当前窗口。",
+    description="截取设备屏幕画面并判定内容。\n\nquestions（判断类问题优先）：是/否、选一个、打分、找位置都传这个，直接走判断模型（Jev），不调用 Vision，快且便宜：每项形如 {\"key\": \"has_error\", \"type\": \"noul|choice|score|box\", \"question\": \"屏幕里是否有红色报错？\"}（choice 带 options，score 带 criteria）。传了 questions 就忽略 prompt。\nprompt：只有需要自由描述细节（代码内容、报错全文、页面布局）时才用，走 Vision 视觉模型，慢也贵。判断类问题不要先用 prompt 跑一遍再调 judge_image，同一张图只跑一次。\ntarget:\n  - \"desktop\": （默认）用于查看外部桌面、IDE、终端、浏览器或其他应用。自动将智能体窗口短暂隐藏避让后再截屏。\n  - \"app\"：用于查看智能体自身软件界面，不隐藏当前窗口。",
 )
 
 
@@ -473,11 +481,15 @@ capture_camera = StructuredTool.from_function(
 async def _async_inspect_camera(
     prompt: str = "请详细描述当前摄像头拍摄到的画面内容，包括人物动作、手持物体、环境与关键细节。",
     device_index: int = 0,
+    questions: list[dict] | None = None,
 ) -> str:
     try:
         out_path = await _do_camera_capture(device_index=device_index)
     except Exception as e:
         return f"摄像头拍摄失败: {e}"
+
+    if questions:
+        return await judge_image_file(str(out_path), questions)
 
     clean_prompt = (
         prompt.strip()
@@ -493,9 +505,10 @@ async def _async_inspect_camera(
 def _sync_inspect_camera(
     prompt: str = "请详细描述当前摄像头拍摄到的画面内容，包括人物动作、手持物体、环境与关键细节。",
     device_index: int = 0,
+    questions: list[dict] | None = None,
 ) -> str:
     return _run_coroutine_sync(
-        _async_inspect_camera(prompt=prompt, device_index=device_index)
+        _async_inspect_camera(prompt=prompt, device_index=device_index, questions=questions)
     )
 
 
@@ -504,8 +517,11 @@ inspect_camera = StructuredTool.from_function(
     coroutine=_async_inspect_camera,
     name="inspect_camera",
     description=(
-        "调用当前设备的物理摄像头拍摄画面，并自动使用 Vision 视觉模型进行多模态内容识别与分析。\n\n"
-        "prompt: 可选。指定希望视觉模型重点观察或提取的内容（例如“分析画面中手持的书本内容”、“检查白板上的手写文字”）。\n"
+        "调用当前设备的物理摄像头拍摄画面并判定内容。\n\n"
+        "questions（判断类问题优先）：是/否、选一个、打分、找位置都传这个，直接走判断模型（Jev），不调用 Vision，快且便宜："
+        "每项形如 {\"key\": \"person_crying\", \"type\": \"noul|choice|score|box\", \"question\": \"画面里的人是否在哭？\"}。传了 questions 就忽略 prompt。\n"
+        "prompt：只有需要自由描述细节（画面里有什么、白板上写了什么）时才用，走 Vision 视觉模型，慢也贵。"
+        "判断类问题不要先用 prompt 跑一遍再调 judge_image，同一张图只跑一次。\n"
         "device_index: 可选。摄像头设备序号，默认 0（主摄）。"
     ),
 )

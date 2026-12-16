@@ -281,6 +281,7 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   list_dir: "agent.tools.actions.list_dir",
   search_files: "agent.tools.actions.search_files",
   read_image: "agent.tools.actions.read_image",
+  judge_image: "agent.tools.actions.judge_image",
   capture_screen: "agent.tools.actions.capture_screen",
   capture_camera: "agent.tools.actions.capture_camera",
   inspect_screen: "agent.tools.actions.inspect_screen",
@@ -346,6 +347,15 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   search_memory: "agent.tools.actions.search_memory",
   read_memory_day: "agent.tools.actions.read_memory_day",
   write_memory: "agent.tools.actions.write_memory",
+  // 日程 / 待办 / 确认 / 视频 / 应用操作
+  manage_schedule: "agent.tools.actions.manage_schedule",
+  manage_inbox: "agent.tools.actions.manage_inbox",
+  request_confirmation: "agent.tools.actions.request_confirmation",
+  read_video: "agent.tools.actions.read_video",
+  agent_submit: "agent.tools.actions.agent_submit",
+  settings_control: "agent.tools.actions.settings_control",
+  manage_local_models: "agent.tools.actions.manage_local_models",
+  open_target: "agent.tools.actions.open_target",
 };
 
 /** Human-readable purposes shared by execution cards and the settings inventory. */
@@ -366,4 +376,12 @@ export const TOOL_DESCRIPTION_KEYS: Record<string, I18nKey> = {
   search_conversation_history: "agent.tools.descriptions.search_conversation_history",
   read_conversation_history: "agent.tools.descriptions.read_conversation_history",
   render_ui: "agent.tools.descriptions.render_ui",
+  manage_schedule: "agent.tools.descriptions.manage_schedule",
+  manage_inbox: "agent.tools.descriptions.manage_inbox",
+  request_confirmation: "agent.tools.descriptions.request_confirmation",
+  read_video: "agent.tools.descriptions.read_video",
+  agent_submit: "agent.tools.descriptions.agent_submit",
+  settings_control: "agent.tools.descriptions.settings_control",
+  manage_local_models: "agent.tools.descriptions.manage_local_models",
+  open_target: "agent.tools.descriptions.open_target",
 };

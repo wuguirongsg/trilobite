@@ -56,6 +56,7 @@ from tlb_agent.tools.database import DATABASE_TOOLS  # re-export for research_ag
 from tlb_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
 from tlb_agent.tools.logs import read_logs
 from tlb_agent.tools.vision import read_image
+from tlb_agent.tools.judge_image import judge_image
 from tlb_agent.tools.video import read_video
 from tlb_agent.tools.tool_search import search_tools
 from tlb_agent.tools.device_capture import (
@@ -86,6 +87,9 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     fetch_article_previews,
     read_document,
     read_image,
+    # 图片判定（Jev）：是/否概率、选项分布、打分、Box 定位；与 read_image 互补，
+    # 不依赖 Vision 模型配置，适合「是不是 / 哪个 / 打几分 / 在哪」这类判断。
+    judge_image,
     # 视频理解（REQ-330）：抽帧 + 视觉模型；主对话的视频附件也走这条通道
     read_video,
     # 网络搜索

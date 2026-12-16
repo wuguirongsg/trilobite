@@ -190,5 +190,5 @@ read_image = StructuredTool.from_function(
     func=_sync_read_image,
     coroutine=_async_read_image,
     name="read_image",
-    description="读取本地图片文件并使用 Vision 视觉模型进行识别与理解。\n\npath: 图片路径（支持工作区相对路径，如 docs/arch.png，或用户指定的外部绝对路径）。\nprompt: 可选。指定你希望视觉模型重点观察或提取的内容（例如“提取图中的报错堆栈信息”、“分析架构图中的调用流程”）。",
+    description="读取本地图片文件并使用 Vision 视觉模型进行识别与理解。\n\npath: 图片路径（支持工作区相对路径，如 docs/arch.png，或用户指定的外部绝对路径）。\nprompt: 可选。指定你希望视觉模型重点观察或提取的内容（例如“提取图中的报错堆栈信息”、“分析架构图中的调用流程”）。\n只是判断（是/否、选一个、打分、找位置）时改用 judge_image：更快更省，结果带概率。",
 )

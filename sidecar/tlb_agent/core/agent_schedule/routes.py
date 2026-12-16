@@ -20,7 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from tlb_agent.core.agent_schedule.format import (
     default_tz, parse_ts, serialize_schedule,
 )
-from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, next_after
+from tlb_agent.core.agent_schedule.recurrence import (
+    RecurrenceError, next_after, remaining_occurrences,
+)
 from tlb_agent.core.agent_schedule.runtime import get_schedule_runtime
 from tlb_agent.core.agent_schedule.store import (
     ScheduleValidationError, get_schedule_store,
@@ -227,6 +229,11 @@ def _occurrences_between(schedule: dict, start: float, end: float,
     rule = schedule.get("recurrence")
     not_after = schedule.get("not_after")
     tz = schedule.get("tz") or default_tz()
+    # count 是总次数上限，next_after 只认 until：剩余额度按 run_count 扣，
+    # 否则用尽次数的循环任务会被月历一路画到未来。
+    budget = remaining_occurrences(rule, schedule.get("run_count"))
+    if budget is not None and budget <= 0:
+        return []
     out: list[float] = []
     while cursor is not None and cursor <= end and len(out) < limit:
         if not_after and cursor > not_after:
@@ -235,6 +242,10 @@ def _occurrences_between(schedule: dict, start: float, end: float,
             out.append(cursor)
         if not rule:
             break
+        if budget is not None:
+            budget -= 1
+            if budget <= 0:
+                break
         try:
             nxt = next_after(rule, cursor, tz)
         except RecurrenceError:

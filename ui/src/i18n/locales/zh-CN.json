@@ -916,6 +916,7 @@
         "read_pptx": "读取演示文稿",
         "read_text": "读取文本文件",
         "read_image": "识别图片内容",
+        "judge_image": "判断图片内容（是否、选项、打分、定位）",
         "capture_screen": "截取屏幕画面",
         "inspect_screen": "截屏并识别内容",
         "capture_camera": "拍摄摄像头画面",
@@ -1055,7 +1056,15 @@
         "goal_review_read": "读取复审与交接依据",
         "search_memory": "搜索长期记忆",
         "read_memory_day": "读取某天记忆",
-        "write_memory": "写入常驻记忆"
+        "write_memory": "写入常驻记忆",
+        "read_video": "分析视频内容",
+        "manage_schedule": "管理日程",
+        "manage_inbox": "管理待办",
+        "request_confirmation": "请求人工确认",
+        "agent_submit": "向 Agent 提交消息",
+        "settings_control": "读写设置",
+        "manage_local_models": "管理本地模型",
+        "open_target": "切换界面位置"
       },
       "descriptions": {
         "goal_work_ledger": "记录和检索目标的发现、已读位置、进度与下一步，保存跨轮检查点。仅 B 目标会话可用。",
@@ -1073,7 +1082,15 @@
         "suggest_project_binding": "提出具体项目的绑定建议，由用户确认后完成绑定；工具本身不改变绑定。",
         "search_conversation_history": "检索用户可见的历史对话片段，再按需回读相关原文。",
         "read_conversation_history": "按会话和消息位置回读附近的用户可见原文，不读取内部思考或工具参数。",
-        "render_ui": "把结构化内容展示为卡片、图表或交互表单；按钮是否可提交取决于当前会话的交互能力。"
+        "render_ui": "把结构化内容展示为卡片、图表或交互表单；按钮是否可提交取决于当前会话的交互能力。",
+        "read_video": "读取本地视频，用视觉模型理解画面内容，并把音轨转写成带时间戳的文字。",
+        "manage_schedule": "创建、查看、改期、暂停、恢复、删除或立即执行 Agent 自己的定时日程。",
+        "manage_inbox": "查看并关闭应用内待办：需要你处理的挂起事项与知会型结果。",
+        "request_confirmation": "动手做「影响大、不好撤销」的事之前，先把打算做的事交给用户确认。",
+        "agent_submit": "向 Agent 页的指定会话提交一句话；回执只表示已受理，不代表已有回复。",
+        "settings_control": "读取设置、暂存草稿、提交保存或丢弃草稿；全局激活与重启留给用户在设置页完成。",
+        "manage_local_models": "列出、下载、删除本机本地 AI 模型（GGUF）。",
+        "open_target": "把主界面切到指定视图：可再指定项目、项目标签或 Gallery 分区。"
       }
     },
     "project_scope": "项目上下文",
@@ -1435,6 +1452,14 @@
         "conditional_discovery": {
           "name": "项目发现与历史对话",
           "description": "主 Agent 与伙伴 B 共用的项目识别和历史检索能力，按当前会话范围加载。"
+        },
+        "conditional_voice": {
+          "name": "语音助手核心工具",
+          "description": "语音会话开麦即挂载：讲解与展示、语音派单、持续观察、查询与结果回看。主 Agent 对话不加载这些语音专属入口。"
+        },
+        "conditional_voice_pack": {
+          "name": "语音助手按需工具包",
+          "description": "语音会话调用 load_tool_pack 后挂载：文件、应用、执行（shell_exec / python_repl）、视觉、浏览器等；presentation 由 load_presentation 加载。"
         }
       }
     },

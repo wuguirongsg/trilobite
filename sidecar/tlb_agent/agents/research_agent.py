@@ -172,7 +172,7 @@ _REFERENCE_CONTEXT_POLICY = """\
 - 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_line 判断是否完整；未读完不得声称已读全文。
 - read_file 默认按行分页：offset 为 1 基起始行号（0 或 1 均表示文件头），limit 为行数，meta 里的 lines="起-止/总行数"、next_line 为续读行；`truncated_by_chars=true` 表示单次内容触达字符预算、已在该处截断（继续读该行仍会得到余下内容）。需要字符偏移时显式传 unit="char"。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
-- 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；查看或分析当前屏幕使用 inspect_screen。需要结构时可用 outline_only=true。
+- 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；只需要判断（是不是 / 哪个 / 打几分 / 在哪）时用 judge_image；查看或分析当前屏幕使用 inspect_screen（要判断时传 questions）。需要结构时可用 outline_only=true。
 - 需要画图时按语义选语言，不要用 ASCII 框图：
   - 流程图、时序图、状态机、甘特图 → mermaid 代码围栏（```mermaid）。节点文字过长时用 <br/> 换行。
   - 系统架构、网络拓扑、容器层级、模块依赖 → d2 代码围栏（```d2）。d2 用法：`a -> b: 说明` 画连线，`backend: { ... }` 建分组，首行 `direction: right` 定方向；id 用英文短名，中文放标签里（`api: "订单服务"`）。
@@ -681,17 +681,32 @@ def _build_capability_guidance(tools: list) -> str:
             "使用 read_image 进行视觉识别，不要尝试用 read_file 读取二进制图片。"
         )
 
+    if "judge_image" in names:
+        lines.append(
+            "- **图片判定（Jev）**：只需要判断结果时优先用 judge_image —— 是/否用 noul，"
+            "有限选项选一个用 choice，打分用 score，找位置用 box；结果带概率，"
+            "落在 0.3~0.7 的「不确定」项要用 read_image 复核。判断存在性一律用 noul，"
+            "不要用 choice 问「整体是什么」（会被画面里占多数的内容带偏）。"
+            "inspect_screen / inspect_camera 传 questions 就直接走判断模型，不花 Vision 调用。"
+            "「有没有 / 是不是」这类问题：截屏与摄像头直接传 questions，"
+            "不要先传 prompt 跑一遍 Vision 再回头调 judge_image（同一张图别跑两遍）。"
+            "该能力是官方实验档，不要用于授权/审批类判断。"
+        )
+
     if {"inspect_screen", "capture_screen"} & names:
         lines.append(
             "- **屏幕感知与截图**：需要查看外部桌面、IDE 代码、终端报错、浏览器或其他软件时，"
             "使用 inspect_screen(target='desktop')，会自动将本窗口避让后再截取；"
             "仅当明确要求检查智能体自身 UI、当前渲染效果或聊天界面时，才传 target='app'。"
+            "判断类问题（有没有弹窗/报错、某窗口是否在前台）传 questions；"
+            "只有要代码内容、报错全文或页面布局描述时才用 prompt。"
         )
 
     if {"inspect_camera", "capture_camera"} & names:
         lines.append(
             "- **摄像头画面感知**：需要观察物理现实环境、手持物品、人像姿态、纸质文档或现实场景时，"
-            "优先使用 inspect_camera 进行实时拍照与多模态分析；若仅需保存拍照图片文件，使用 capture_camera。"
+            "用 inspect_camera；「手里是不是拿着一支笔」这类判断类问题直接传 questions，"
+            "只有需要自由描述细节时才传 prompt；若仅需保存拍照图片文件，使用 capture_camera。"
         )
 
     if "speak_text" in names:

@@ -115,3 +115,29 @@ def test_calendar_returns_runs_in_same_window(store, monkeypatch):
     assert [r["status"] for r in payload["runs"]] == ["partial"]
     assert payload["runs"][0]["schedule_title"] == "检查订单"
     assert payload["clamped"] is False
+
+def test_count_caps_planned_occurrences(store):
+    """count 是总次数上限：已跑过的次数要从月历里扣掉，不能一直画到未来。"""
+    base = time.time() + 600
+    schedule = _create(store, not_before=base, recurrence={"freq": "daily", "count": 2})
+    assert len(_occurrences_between(schedule, base - 1, base + 30 * DAY)) == 2
+
+    # claim 一次并推进（run_count=1）→ 只剩 1 次，排出来的该是第二个点。
+    store.claim(schedule, base)
+    store.set_next_fire(schedule["id"], base + DAY, status="active")
+    after_one = store.get(schedule["id"])
+    points = _occurrences_between(after_one, base - 1, base + 30 * DAY)
+    assert points == [base + DAY]
+
+    # 次数用尽后不再有未来计划点。
+    after_one["run_count"] = 2
+    assert _occurrences_between(after_one, base - 1, base + 30 * DAY) == []
+
+
+def test_count_budget_does_not_skip_window_start(store):
+    """窗口起点之后的额度要按总量算，不是从窗口内重新数一遍。"""
+    base = time.time() - 3 * DAY
+    schedule = _create(store, not_before=base, recurrence={"freq": "daily", "count": 3})
+    # 起点落在第 2 个点之后：只剩 1 个点（第 3 个）还能排出来。
+    points = _occurrences_between(schedule, base + DAY + 3600, base + 30 * DAY)
+    assert len(points) == 1

@@ -43,6 +43,16 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
     }
   }
 
+  function enable() {
+    if (!target || !condition.trim() || analysis.current) return;
+    analysis.current = analyzeChanges(target, condition.trim(), limit, (event, result) => {
+      if (result === "failed") setFailed(true);
+      onReview(event, result);
+    }, setCount);
+    setEnabled(true);
+    onEnabled(true);
+  }
+
   function toggle() {
     if (enabled) {
       analysis.current?.stop();
@@ -52,15 +62,18 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
       onEnabled(false);
       setCount(0);
       setFailed(false);
-    } else if (target && condition.trim()) {
-      analysis.current = analyzeChanges(target, condition.trim(), limit, (event, result) => {
-        if (result === "failed") setFailed(true);
-        onReview(event, result);
-      }, setCount);
-      setEnabled(true);
-      onEnabled(true);
+    } else {
+      enable();
     }
   }
+
+  // 语音下发的观察目标：先把模型目标预取回来并预填条件，
+  // 是否同意发送画面仍由用户点「同意发送并分析」决定。
+  useEffect(() => {
+    if (!initialCondition.trim() || target || loading) return;
+    void configure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCondition]);
 
   if (!target) return (
     <div className="flex items-center gap-3 text-xs">

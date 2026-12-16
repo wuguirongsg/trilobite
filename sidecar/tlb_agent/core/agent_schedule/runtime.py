@@ -19,7 +19,9 @@ from typing import Any
 
 from tlb_agent.core.agent_schedule.announce import announce
 from tlb_agent.core.agent_schedule.judge import judge_run
-from tlb_agent.core.agent_schedule.recurrence import RecurrenceError, next_after
+from tlb_agent.core.agent_schedule.recurrence import (
+    RecurrenceError, next_after, remaining_occurrences,
+)
 from tlb_agent.core.agent_schedule.store import (
     AgentScheduleStore, get_schedule_store,
 )
@@ -515,8 +517,8 @@ class AgentScheduleRuntime:
         tz = schedule.get("tz") or "UTC"
         # count 上限由 run_count 判定（next_after 只看 until），漏掉这里
         # 规则带 count 时会一直往后推，永远判不出「已用尽」。
-        count = rule.get("count")
-        if count is not None and (schedule.get("run_count") or 0) >= count:
+        remaining = remaining_occurrences(rule, schedule.get("run_count"))
+        if remaining is not None and remaining <= 0:
             return None, 1
         missed = 1
         cursor = planned
@@ -854,8 +856,8 @@ class AgentScheduleRuntime:
         if not rule:
             self.store.set_next_fire(schedule_id, None, status="done")
             return
-        count = rule.get("count")
-        if count is not None and (schedule.get("run_count") or 0) >= count:
+        remaining = remaining_occurrences(rule, schedule.get("run_count"))
+        if remaining is not None and remaining <= 0:
             self.store.set_next_fire(schedule_id, None, status="done")
             return
         try:

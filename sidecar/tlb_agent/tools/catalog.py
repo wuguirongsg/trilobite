@@ -102,6 +102,156 @@ COMPANION_TOOL_CATALOG = (
     ("read_project_file", "读取项目文件（兼容）", "早期全局 B 的项目只读入口；当前目标执行应先用 switch_project，再用 read_file 统一核对文件范围。"),
 )
 
+# 语音助手工具面（tlb_agent.voice.read_tools）与主 Agent 工具面分开维护：
+# 语音会话自带一份工具注册表（核心 + 按需包），多数名字与主 Agent 相同，但描述与
+# 挂载规则是语音自己的。目录直接读语音注册表，语音增删工具时设置页自动跟随；
+# 这里只补语音专属工具的可读中文名（同名工具沿用主 Agent 分组里的显示名）。
+VOICE_TOOL_TITLES = {
+    "watch_task": "关注任务到完成",
+    "start_observation": "开始视觉观察",
+    "query_observation": "查询观察状态",
+    "list_observations": "列出观察任务",
+    "stop_observation": "停止视觉观察",
+    "speak_text": "语音讲解与朗读",
+    "present_markdown": "展示文档面板",
+    "load_presentation": "加载展示工具",
+    "wait_for_user_response": "逐步等待回应",
+    "query_status": "查看查询结果",
+    "cancel_query": "取消后台查询",
+    "b_delegate": "委托 B 执行任务",
+    "b_task_status": "查看 B 委托进度",
+    "b_task_control": "控制 B 委托任务",
+    "b_followup": "补充 B 委托要求",
+    "list_voice_results": "查找展示过的文档",
+    "read_voice_result": "读取已展示文档",
+    "show_voice_result": "重新展示文档",
+    "read_voice_tool_context": "回读工具记录",
+    "list_mcp_tools": "查找 MCP 工具",
+    "call_mcp_tool": "调用 MCP 工具",
+    "get_app_state": "读取应用状态",
+    "get_app_config": "读取应用配置",
+    "list_desktop_apps": "查看桌面应用",
+    "current_time": "获取当前时间",
+    "read_pdf": "读取 PDF 文档",
+    "read_word": "读取 Word 文档",
+    "read_excel": "读取 Excel 文档",
+    "read_pptx": "读取 PPT 文档",
+    # 与主 Agent 同名的语音工具：前端 i18n 里有显示名，后端目录也补一份，
+    # 让 /tools/catalog 单独被读取时同样有可读中文名。
+    "calculator": "进行计算",
+    "inspect_screen": "截屏并识别内容",
+    "load_tool_pack": "加载工具包",
+    "search_conversation_history": "搜索历史对话",
+    "web_search": "搜索网络",
+    "browser_act": "操作浏览器页面",
+    "browser_observe": "读取浏览器页面元素",
+    "browser_tabs": "管理浏览器标签页",
+    "fetch_json": "查询只读 JSON 接口",
+    "fetch_webpage": "读取网页内容",
+    "playwright_browse": "打开动态网页",
+    "list_dir": "浏览目录",
+    "list_projects": "列出项目",
+    "read_file": "读取文件",
+    "search_files": "搜索文件内容",
+    "search_workspace_semantic": "语义检索工作区文档",
+    "agent_control": "控制 Agent 会话与模型",
+    "agent_submit": "向 Agent 提交消息",
+    "document_control": "控制文档翻页与放映",
+    "open_settings_tab": "打开设置栏目",
+    "open_target": "切换界面位置",
+    "open_view": "打开应用页面",
+    "open_workspace_file": "打开工作区文件",
+    "settings_control": "读写设置",
+    "manage_schedule": "管理日程",
+    "read_conversation_history": "读取历史对话",
+    "capture_camera": "拍摄摄像头画面",
+    "capture_screen": "截取屏幕画面",
+    "inspect_camera": "拍摄并识别摄像头画面",
+    "read_image": "识别图片内容",
+    "judge_image": "判断图片内容（是/否、选项、打分、定位）",
+    "read_local_kb_article": "读取本地知识库条目",
+    "search_local_kb": "搜索本地知识库",
+    "python_repl": "运行数据分析",
+    "shell_exec": "执行 shell 命令",
+    "shell_exec_global": "执行系统命令",
+    "presentation": "生成并展示交互结果",
+}
+# 语音会话里另有两个运行时工具不属于任何按需包；presentation 由 load_presentation 加载。
+VOICE_SESSION_TOOLS = ("wait_for_user_response", "read_voice_tool_context")
+VOICE_PRESENTATION_TOOLS = ("presentation",)
+
+
+def _voice_tool_description(voice: Any, name: str) -> str:
+    """语音侧描述是写给模型看的整段用法；设置页只保留首个完整句。"""
+    text = " ".join((voice.DESCRIPTIONS.get(name) or "").split())
+    if not text:
+        return ""
+    head = text.split("。", 1)[0]
+    if head != text:
+        head += "。"
+    return head if len(head) <= 160 else head[:158].rstrip() + "…"
+
+
+def _voice_tool_group_entries(voice: Any, names: list[str], known: dict[str, dict[str, Any]],
+                              badges: list[Badge]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for name in names:
+        base = known.get(name) or {}
+        entries.append({
+            "name": name,
+            "display_name": VOICE_TOOL_TITLES.get(name) or base.get("display_name") or name,
+            "description": _voice_tool_description(voice, name) or base.get("description", ""),
+            "badges": list(badges),
+        })
+    return entries
+
+
+def _voice_tool_groups(known: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """语音助手工具面：核心（开麦即挂载）+ 按需工具包（load_tool_pack / load_presentation）。
+
+    不按「主 Agent 是否已有同名」过滤：语音会话确实能调用这些工具（如 shell_exec、
+    python_repl 在 execution 包内），设置页必须如实列出，而不是只列语音独有的。
+    """
+    from tlb_agent.voice import read_tools as voice
+
+    core_names = sorted(set(voice.VOICE_CORE_TOOLS) | set(VOICE_SESSION_TOOLS))
+    pack_names: list[str] = []
+    for _detail, names in voice.VOICE_TOOL_PACKS.values():
+        for name in sorted(names):
+            if name not in pack_names:
+                pack_names.append(name)
+    pack_names += [n for n in VOICE_PRESENTATION_TOOLS if n not in pack_names]
+    # 未登记进核心或任何包的语音工具也要列出来，避免目录漏项。
+    stray = [n for n in sorted(voice.ARGUMENTS) if n not in set(core_names) | set(pack_names)]
+    if stray:
+        pack_names.extend(stray)
+
+    packs = "、".join(voice.VOICE_TOOL_PACKS)
+    return [
+        {
+            "id": "conditional:voice",
+            "name": "语音助手核心工具",
+            "kind": "conditional",
+            "description": (
+                f"语音会话开麦即挂载（{len(core_names)} 个）：讲解与展示、语音派单、持续观察、"
+                "查询与结果回看。主 Agent 对话不加载这些语音专属入口。"
+            ),
+            "tools": _voice_tool_group_entries(voice, core_names, known, ["conditional"]),
+        },
+        {
+            "id": "conditional:voice_pack",
+            "name": "语音助手按需工具包",
+            "kind": "conditional",
+            "description": (
+                f"语音会话调用 load_tool_pack 后挂载的 {len(voice.VOICE_TOOL_PACKS)} 个包"
+                f"（{packs}）；presentation 由 load_presentation 加载。"
+                "含文件、应用、执行（shell_exec / python_repl）、视觉、浏览器等；"
+                "与主 Agent 同名的工具在语音侧有独立的短描述与挂载规则。"
+            ),
+            "tools": _voice_tool_group_entries(voice, pack_names, known, ["conditional", "on_demand"]),
+        },
+    ]
+
 
 def build_tools_catalog() -> dict[str, Any]:
     """构建 full 档视角的只读工具目录（分组）。"""
@@ -243,5 +393,15 @@ def build_tools_catalog() -> dict[str, Any]:
         "description": "检索按天归档的长期记忆（决策、经验、坑、客观事实、用户偏好）。",
         "tools": [_tool_entry(t, ["conditional"]) for t in build_long_term_memory_tools("__catalog__")],
     })
+
+    # 语音助手工具面：语音会话的可调用工具全量（核心 + 按需包），
+    # 由 tlb_agent.voice.read_tools 的注册表派生，不按主 Agent 重名去重。
+    known = {
+        t["name"]: t
+        for group in groups
+        for t in group["tools"]
+        if isinstance(t, dict)
+    }
+    groups.extend(_voice_tool_groups(known))
 
     return {"groups": groups}

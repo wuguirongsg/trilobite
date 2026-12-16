@@ -91,6 +91,20 @@ class Score:
         }
 
 
+@dataclass(frozen=True)
+class Box:
+    """在图片里定位目标，返回归一化到 0~1 的四条边（相对左上角）。
+
+    官方标注 Dreamer-ready，且需要 Jev 1.14 及以上（jev-1.13 会拒绝）。
+    响应形如 {"type":"box","box":{"top":0.05,"bottom":0.3,"left":0.35,"right":0.65},"confidence":0.7}。
+    """
+
+    instructions: str
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"type": "box", "instructions": self.instructions}
+
+
 def get_jev_client(model: str | None = None, base_url: str | None = None) -> JevClient | None:
     """按 TLB_* 凭据约定构造客户端；未配置 key 时返回 None（调用方降级）。
 
@@ -167,7 +181,8 @@ class JevClient:
     async def judge(
         self,
         state: str | dict[str, Any] | list[str],
-        questions: dict[str, Noul | Choice | Score],
+        questions: dict[str, Noul | Choice | Score | Box],
+        assets: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """评估一组问题，返回 {question_key: 判定结果}。
 
@@ -177,18 +192,32 @@ class JevClient:
                    "probabilities": {key: p, ...}}  —— 完整分布
         - score:  {"type": "score", "score": 2.06, "confidence": 0.8,
                    "legend": {...}, "probabilities": {...}}  —— 概率加权分
+        - box:    {"type": "box", "box": {"top","bottom","left","right"},
+                   "confidence": 0.7}  —— 归一化到 0~1 的框（需 Jev 1.14+）
         注：noul 响应不带 confidence；choice/score 带。choice 的 confidence
         语义是"第一名与次名的分离度"，0.6~0.7 已属可用。
         另有顶层 model 字段回报实际版本号（如 "jev-1.13.0"，审计用）。
+
+        assets: 图片资产表 {引用串: {"type":"image","format":"jpeg","data_base64":...}}。
+        带图请求必须显式开启官方的 Danger-Zone 开关，这里统一补上请求头，
+        避免调用方漏带被 400 拒绝。
         """
         if not questions:
             raise JevError("questions 不能为空")
 
-        payload = {
+        payload: dict[str, Any] = {
             "model": self._model,
             "state": state,
             "questions": {k: q.to_payload() for k, q in questions.items()},
         }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        if assets:
+            payload["assets"] = assets
+            # 官方要求：任何含图（或 Box）请求都带这个头，缺失会被直接拒绝
+            headers["TypeSafe-Danger-Zone-Images"] = "true"
 
         import time as _time
 
@@ -197,10 +226,7 @@ class JevClient:
             async with httpx.AsyncClient(timeout=_TIMEOUT_S) as client:
                 resp = await client.post(
                     f"{self._base_url}/systemone",
-                    headers={
-                        "Authorization": f"Bearer {self._api_key}",
-                        "Content-Type": "application/json",
-                    },
+                    headers=headers,
                     json=payload,
                 )
         except httpx.HTTPError as e:

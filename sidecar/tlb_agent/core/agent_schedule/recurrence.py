@@ -153,6 +153,21 @@ def next_after(rule: dict, previous_ts: float, tz_name: str) -> float | None:
     return result
 
 
+def remaining_occurrences(rule: dict | None, run_count: int | None) -> int | None:
+    """规则带 count 时返回「还剩几次」，否则 None。
+
+    ``next_after`` 只看 until：count 是总次数上限，必须结合已经认领过的 run_count
+    才能判断有没有用尽。执行推进、错过补齐与日历展开都该走这里，否则显示出来
+    的计划会比真实执行多（例如 count=2 已跑 1 次的日程仍被展开到每一天）。
+    """
+    if not rule:
+        return None
+    count = rule.get("count")
+    if count is None:
+        return None
+    return max(0, int(count) - int(run_count or 0))
+
+
 def describe(rule: dict) -> str:
     """人话描述，供工具直接复述给用户，避免模型自己算时间。"""
     cleaned = validate_rule(rule)

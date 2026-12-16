@@ -72,3 +72,30 @@ def test_monitor_tools_reachable_from_initial_voice_schema():
     for name in ["watch_task", "start_observation", "query_observation", "list_observations", "stop_observation"]:
         assert name in ARGUMENTS
         assert name in VOICE_CORE_TOOLS
+
+
+def test_vision_match_is_idempotent_and_ackable(tmp_path):
+    store = Monitoring(tmp_path)
+    sup, _ = supervisor()
+    first = store.match("vision:s:1", "你拿起了茶杯")
+    assert first["ok"] and not first["duplicate"]
+    assert first["notification_id"].startswith("vision-")
+    # 同一帧重复上报：幂等，不再产生第二条通知
+    again = store.match("vision:s:1", "你拿起了茶杯")
+    assert again["duplicate"] and "notification_id" not in again
+    notices = store.notices(sup)
+    assert [n["notification_id"] for n in notices] == [first["notification_id"]]
+    assert notices[0]["text"] == "你拿起了茶杯"
+    store.ack(first["notification_id"])
+    assert not store.notices(sup)
+
+
+def test_vision_match_queues_ahead_of_task_notices(tmp_path):
+    store = Monitoring(tmp_path)
+    sup, run = supervisor()
+    store.watch(WatchTask(run_id="r").model_dump(), sup)
+    run.status = "completed"
+    store.match("vision:s:2", "画面里出现茶杯")
+    notices = store.notices(sup)
+    assert notices[0]["notification_id"].startswith("vision-")
+    assert notices[1]["run_id"] == "r"

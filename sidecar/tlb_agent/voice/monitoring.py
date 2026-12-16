@@ -37,6 +37,9 @@ class Monitoring:
                  expires REAL, state TEXT, text TEXT DEFAULT '', acknowledged INTEGER DEFAULT 0)""")
         self.visual = {"state": "stopped", "source": None, "changes": [], "observed_at": 0}
         self.command = None
+        # 画面条件命中的待播报通知：同一 token 只响一次，取走即消失。
+        self.alerts: list[dict] = []
+        self.alert_tokens: dict[str, float] = {}
 
     def db(self):
         return sqlite3.connect(self.path)
@@ -79,10 +82,32 @@ class Monitoring:
                 else:
                     continue
                 db.execute("UPDATE watches SET state=?,text=? WHERE id=? AND state='watching'", (state, text, identity))
-            return [{"notification_id": row[0], "text": row[1], "state": row[2], "run_id": row[3]}
-                    for row in db.execute("SELECT id,text,state,run_id FROM watches WHERE acknowledged=0 AND state NOT IN ('watching','stopped') LIMIT 8")]
+            watched = [{"notification_id": row[0], "text": row[1], "state": row[2], "run_id": row[3]}
+                       for row in db.execute("SELECT id,text,state,run_id FROM watches WHERE acknowledged=0 AND state NOT IN ('watching','stopped') LIMIT 8")]
+        # 画面命中是实时事件，排在任务通知前面；取走（ack）后即消失。
+        now = time.time()
+        self.alerts = [item for item in self.alerts if now - item["created"] < 1800]
+        visual = [{"notification_id": item["id"], "text": item["text"], "state": "matched", "run_id": ""}
+                  for item in self.alerts]
+        return (visual + watched)[:8]
+
+    def match(self, token, text):
+        """画面条件命中：写入待播报通知。同一个 token 只响一次。"""
+        if token in self.alert_tokens:
+            return {"ok": True, "duplicate": True}
+        now = time.time()
+        self.alert_tokens[token] = now
+        if len(self.alert_tokens) > 256:
+            self.alert_tokens.pop(min(self.alert_tokens, key=self.alert_tokens.get))
+        self.alerts = [item for item in self.alerts if now - item["created"] < 1800][-7:]
+        identity = "vision-" + uuid.uuid4().hex
+        self.alerts.append({"id": identity, "text": text, "created": now})
+        return {"ok": True, "duplicate": False, "notification_id": identity}
 
     def ack(self, identity):
+        if identity.startswith("vision-"):
+            self.alerts = [item for item in self.alerts if item["id"] != identity]
+            return
         with self.db() as db:
             db.execute("UPDATE watches SET acknowledged=1 WHERE id=?", (identity,))
 
@@ -99,7 +124,7 @@ class Monitoring:
         self.command = {"id": str(uuid.uuid4()), "action": action, **args, "expires": time.time() + 30}
         return {"ok": True, "state": "needs_user" if action == "start" else "pending",
                 "request_id": self.command["id"],
-                "message": "请求已发送到伙伴观察页。开始仍需选择来源并确认分析范围，尚未开始采集。" if action == "start"
+                "message": "请求已发送到伙伴观察页。观察条件会带入变化提醒；开始采集和同意发送画面仍要在页面上点一下确认。" if action == "start"
                            else "已请求停止，需查询实际状态确认。"}
 
     def stop(self, identity):

@@ -155,7 +155,9 @@ BROWSER_PACK_PROMPT = (
 )
 
 CAPTURE_PACK_PROMPT = (
-    "inspect_* 会调用视觉模型分析画面，capture_* 只保存文件。"
+    "判断类问题（有没有/是不是/选哪个/打分/定位）直接给 inspect_screen / inspect_camera 传 questions，"
+    "走判断模型（Jev），不要先传 prompt 让视觉模型描述一遍再回头调 judge_image。"
+    "只有确实需要自由描述细节时才用 prompt。capture_* 只保存文件不分析。"
     "看外部桌面/IDE/浏览器用 inspect_screen(target='desktop')；观察现实场景用 inspect_camera。"
     "两者都是高权限工具，调用前会请求授权。"
 )

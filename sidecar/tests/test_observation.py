@@ -87,3 +87,16 @@ def test_main_model_fallback_uses_background_purpose(client, monkeypatch):
     monkeypatch.setattr(observation, "get_llm", get_llm)
     model.ainvoke.return_value = SimpleNamespace(content='{"state":"unknown","summary":"遮挡"}')
     assert http.post(URL, json=pair).json()["state"] == "unknown"
+
+
+
+def test_alert_route_queues_once_and_requires_voice(client, tmp_path):
+    from tlb_agent.voice.monitoring import Monitoring
+    http, pair, settings, model = client
+    routes.get_voice_service().monitoring = Monitoring(tmp_path)
+    first = http.post("/voice/observation/alert", json={"token": "vision:s:9", "text": "你拿起了茶杯"})
+    assert first.status_code == 200 and first.json()["notification_id"].startswith("vision-")
+    again = http.post("/voice/observation/alert", json={"token": "vision:s:9", "text": "你拿起了茶杯"})
+    assert again.json()["duplicate"] is True
+    settings.tlb_voice_allowed = False
+    assert http.post("/voice/observation/alert", json={"token": "vision:s:10", "text": "x"}).status_code == 403

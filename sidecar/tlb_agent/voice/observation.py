@@ -54,6 +54,13 @@ class MonitorReport(BaseModel):
     ack: list[str] = Field(default_factory=list, max_length=8)
 
 
+class VisionAlert(BaseModel):
+    """一次画面命中：token 由前端按命中的那一帧生成，重复上报只响一次。"""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    token: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=400)
+
+
 def target(settings: AgentSettings) -> dict[str, str]:
     if not settings.tlb_voice_allowed or current_llm_override():
         raise HTTPException(403, "observation_unavailable")

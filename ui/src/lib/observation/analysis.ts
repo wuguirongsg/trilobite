@@ -84,3 +84,20 @@ export function analyzeChanges(target: Target, condition: string, limit: number,
     },
   };
 }
+
+
+// 画面命中只上报一次（token 由命中的那一帧生成）：sidecar 写进语音通知队列，
+// 由语音循环 /b/notifications 取走朗读。失败不打断观察。
+export async function reportAlert(token: string, text: string): Promise<void> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 8_000);
+  try {
+    const context = await voiceConnection();
+    if (!context.allowed || controller.signal.aborted) return;
+    await voiceFetch(context, "/observation/alert", { token, text }, controller.signal);
+  } catch {
+    // 播报是增强链路，失败下一条变化仍会继续判断。
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
