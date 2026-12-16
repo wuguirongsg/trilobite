@@ -10,6 +10,9 @@ PROGRESS_INTERVAL_SECONDS = 20
 
 # Labels describe a real execution stage; no arguments, source text or percentages.
 STAGES = {
+    "select_voice_task_route": ("判断任务分工", "Choosing task routing"),
+    "b_delegate": ("向B提交任务", "Handing the task to B"),
+    "b_task_status": ("查询B任务进度", "Checking B task status"),
     "list_desktop_apps": ("核对桌面应用", "Checking desktop applications"),
     "context_compression": ("整理会话上下文", "Compressing conversation context"),
     "inspect_screen": ("识别屏幕", "Reading screen"),

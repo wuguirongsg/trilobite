@@ -465,3 +465,56 @@ def test_closing_heartbeat_stream_cancels_its_worker_and_queue_waiter(voice, mon
         assert closed.is_set() and not service.dialogue_jobs and req.request_id not in service.jobs
         await service.shutdown()
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("interrupt_after_review_point", [False, True])
+def test_interactive_route_preserves_long_playback_gates_and_late_barge_in(voice, monkeypatch, interrupt_after_review_point):
+    from tlb_agent.voice.task_routing import QUICK_WORK_STEPS
+
+    class InteractiveDemo(DemoModel):
+        page = -1
+        async def astream(self, messages):
+            if self.page == -1:
+                self.page = 0
+                yield AIMessageChunk(content="", tool_calls=[{
+                    "name": "select_voice_task_route", "args": {"mode": "interactive", "reason": "用户要连续看界面并听我讲解，可随时纠正"}, "id": "route"}])
+            elif self.page < QUICK_WORK_STEPS + 3:
+                page = self.page
+                self.page += 1
+                yield AIMessageChunk(content="", tool_calls=[
+                    {"name": "open_view", "args": {"view": ["workspace", "gallery", "projects"][page % 3]}, "id": f"open-{page}"},
+                    {"name": "speak_text", "args": {"text": f"这是第{page + 1}步的讲解。", "segment_id": f"page-{page}"}, "id": f"speak-{page}"}])
+            else:
+                yield AIMessageChunk(content="讲解完成。")
+
+    async def exercise():
+        service, req = voice
+        model = InteractiveDemo()
+        opened, events, endings, collector = await start_demo(voice, monkeypatch, model=model)
+        try:
+            for page in range(QUICK_WORK_STEPS + 3):
+                event = await asyncio.wait_for(endings.get(), 2)
+                await asyncio.sleep(.01)
+                # Reopening the same three views is idempotent. The model must
+                # still wait for this segment's real playback before planning
+                # the next step, including well beyond the routing checkpoint.
+                assert len(opened) == min(page + 1, 3)
+                assert model.page == page + 1
+                assert not collector.done()
+                if interrupt_after_review_point and page == QUICK_WORK_STEPS:
+                    await routes.interrupt(TurnRequest(request_id=req.request_id, window_id=req.window_id,
+                                                       session_id=req.session_id, turn_revision=2))
+                    await asyncio.wait_for(collector, 2)
+                    await asyncio.sleep(.02)
+                    assert len(opened) == 3 and model.page == QUICK_WORK_STEPS + 1
+                    assert not service.speech_replies and not service.dialogue_jobs
+                    return
+                await routes.playback_ack(ack(req, event["playback_id"]))
+            await asyncio.wait_for(collector, 2)
+            assert len(opened) == 3 and model.page == QUICK_WORK_STEPS + 3 and events[-1]["type"] == "done"
+            assert not any(e.get("tool") == "b_delegate" for e in events)
+        finally:
+            collector.cancel()
+            await asyncio.gather(collector, return_exceptions=True)
+            await service.shutdown()
+    asyncio.run(exercise())

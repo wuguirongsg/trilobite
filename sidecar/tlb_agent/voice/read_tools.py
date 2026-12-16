@@ -226,6 +226,11 @@ class Calculation(Arguments):
     expression: str = Field(min_length=1, max_length=120)
 
 
+class VoiceTaskRoute(Arguments):
+    mode: Literal["interactive", "delegate"]
+    reason: str = Field(min_length=1, max_length=300)
+
+
 class BDelegate(Arguments):
     objective: str = Field(min_length=1, max_length=4000)
     project_id: str = Field(default="", max_length=128)
@@ -303,6 +308,7 @@ class ReadVoiceToolContext(Arguments):
 
 
 VOICE_CORE_TOOLS = frozenset({
+    "b_delegate", "b_task_status", "list_projects", "select_voice_task_route",
     "load_tool_pack", "load_presentation", "speak_text",
     "present_markdown", "search_conversation_history", "web_search", "inspect_screen",
     "current_time", "calculator", "query_status", "cancel_query",
@@ -322,7 +328,7 @@ VOICE_TOOL_PACKS = {
             "向会话提交消息；改主界面工作区项目用 open_target（switch_project 只切本会话文件根）；"
             "unknown只查询，accepted只表示入队，提交后不等回复",
             APP_READS | APP_ACTIONS),
-    "tasks": ("明确委托B、查询、补充或控制语音派单；unknown只查账本，相同意图复用handle",
+    "tasks": ("复杂独立交付优先B，无需用户指名B；查询、补充或控制派单，unknown只查账本，相同意图复用handle",
               B_TOOLS | {"list_projects"}),
     "schedule": ("定时任务与提醒：创建、查看、改期、暂停、恢复、删除、立即执行、运行历史；"
                  "时间模糊先用preview预览再落库",
@@ -341,7 +347,7 @@ VOICE_TOOL_PACKS = {
 }
 
 
-ARGUMENTS = {"watch_task": WatchTask, "start_observation": StartObservation,
+ARGUMENTS = {"select_voice_task_route": VoiceTaskRoute, "watch_task": WatchTask, "start_observation": StartObservation,
              "query_observation": MonitorReference, "list_observations": MonitorReference,
              "stop_observation": MonitorReference,
              "speak_text": SpeakTextArgs, "wait_for_user_response": WaitForUserArgs,
@@ -371,6 +377,7 @@ ARGUMENTS = {"watch_task": WatchTask, "start_observation": StartObservation,
              "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "select_voice_task_route": "同一轮模型决定分工，不执行任务、不改变授权。简单问答/短查询无需调用。逐页讲解、边操作边解释、需用户实时纠正时选择interactive并说明具体原因，保持原插话/播放确认；独立调研报告/批量任务/制作/开发测试选择delegate后用b_delegate交接，不要求用户明确指名B。普通查询扩展多步时须复核，不能用反复选择重置预算。",
     "watch_task": "用户要求盯本应用任务直到完成时优先用。空参数列出运行候选，结合get_app_state核对会话后传run_id订阅。绑定具体运行，完成/失败/取消分别通知；独立于麦克风。不能把停止生成或运行完成等同开发验收通过。没有匹配任务就说明，禁止自建定时任务替代持续关注。",
     "start_observation": "用户明确要求持续观察或画面条件提醒时启动旁边的小预览，无需打开工作台或另点同意。source=window/display/camera（观察用户本人用camera），minutes=5/30/120，condition为用户要求的提醒条件。这次指令包含按条件发送关键帧判断的授权。pending只代表请求，query_observation确认observing后才能说开始。系统首次设备权限或选择具体窗口仍需用户完成。关闭小预览或stop_observation停止；关麦和收起工作台不影响观察。",
     "query_observation": "查询独立观察的实际采集状态、最新变化判断和任务订阅。observed_at过旧会返回unavailable，不能把历史当现在。不返回原始图片。",
@@ -396,7 +403,7 @@ DESCRIPTIONS = {
                        "用户指定项目后先切换成功，再按回执中的workspace_root读取目录；失败时不能把旧项目的查询当成目标项目结果。"
                        "成功后文件、项目检索和shell_exec以该项目为根并遵守已加载规则；可按用户任务直接读写，沿用现有审批。"
                        "保持到再次切换或关闭语音会话；不切主界面，也不改B/A任务。无可用本地目录时拒绝，失败保留原选择。",
-    "b_delegate": "仅用户明确要求交给B/后台执行任务时提交一次独立委托，objective只含必要要求及验收标准，不传完整语音历史。任务要读/改/跑项目里既有的代码或文件时，必须先list_projects确认user所指project_id并在本次调用带上：不带就会被拒，多候选或用户没说清先用一句话问用户。新建绝对路径产物（如指定路径下的新文件）、日常问答、只读查询不需要项目，直接委托、不要为此询问用户。收到B回报需要绑定项目时，先list_projects并带project_id重新委托，不要让用户自己回界面绑定。返回handle和持久回执，accepted不代表任务完成，unknown禁止重派。",
+    "b_delegate": "复杂且不需用户持续互动的独立调研/报告、批量整理、制作、开发排障与测试优先交给B；用户明确执行请求即可，不要求说出B或后台。简单问答/短查询、实时讲解/边操作边解释留在前台。objective只含必要目标、用户约束、验收标准和产物位置；服务端补充本轮有限证据/已做步骤，不发送整段聊天。涉及既有项目先list_projects核对project_id并传入，多候选或语义不明简短澄清；新建绝对路径产物无需强制绑定项目。已有动作未知或在途先query_status核对，不重放。accepted只代表交接，unknown只查回执、不重派；提交后不在前台继续同一执行任务。",
     "b_task_status": "查询语音委托的持久账本、B公开回复和A任务状态/版本，空handle分页列出全部语音委托（跨项目及未绑定）。按next_task_offset/next_reply_offset分页续查同一handle的任务及公开回复原文；续读时传回reply_message_id，防止混合新旧回复。标记truncated表示不完整。不打断B/A；不包含其他既有目标的任务，不将A完成说成B验收完成。",
     "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
     "b_followup": "用户明确补充/修订某个已选委托时，将必要的新要求作为用户消息交给原B会话，让B核对任务及版本；也可回答B追问。不直接伪造B→A指令，不保证已修订，需查询B回执。暂停任务要先由用户明确恢复。",
@@ -1092,9 +1099,23 @@ class VoiceReadTools:
             if not allowed:
                 return {"ok": False, "error": "history_search_required"}
 
+        handoff = None
+        if name == "b_delegate":
+            from .task_routing import build_handoff
+            handoff = build_handoff(self.req, self.current(), APP_ACTIONS | {
+                "shell_exec", "shell_exec_global", "python_repl", "browser_act", "call_mcp_tool"})
+            if handoff["unsettled_actions"]:
+                return {"ok": False, "error": "b_handoff_needs_reconciliation", "submission_status": "not_sent",
+                        "unsettled_actions": handoff["unsettled_actions"],
+                        "message": "已有执行动作在途或结果未知，先查真实回执。未派给B，不能复制重放操作。"}
+
         async def operation():
             if name in B_TOOLS:
-                return json.dumps(await self.service.b_bridge.invoke(name, args, self.req, self.current), ensure_ascii=False)
+                if handoff is not None:
+                    value = await self.service.b_bridge.invoke(name, args, self.req, self.current, handoff=handoff)
+                else:
+                    value = await self.service.b_bridge.invoke(name, args, self.req, self.current)
+                return json.dumps(value, ensure_ascii=False)
             if name in APP_READS:
                 return await read_app(name)
             if name in APP_ACTIONS:

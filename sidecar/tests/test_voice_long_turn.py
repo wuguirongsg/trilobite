@@ -88,7 +88,10 @@ def test_many_calls_and_rounds_finish_without_budget_handoff(tmp_path, monkeypat
 
 def test_explicit_pack_replaces_older_tools_at_capacity_and_keeps_context_reader(tmp_path, monkeypatch):
     async def run():
-        monkeypatch.setattr(react, "_MAX_LOADED_TOOLS", 28)  # Exercise eviction even with the larger production cap.
+        # Keep room for the now-permanent routing/B tools plus the requested
+        # pack; still force older packs to be evicted rather than grow forever.
+        cap = len(VOICE_CORE_TOOLS | VOICE_TOOL_PACKS["app"][1] | {"read_voice_tool_context"})
+        monkeypatch.setattr(react, "_MAX_LOADED_TOOLS", cap)
         rounds = [[{"name": "load_tool_pack", "args": {"pack": pack}, "id": pack}]
                   for pack in ("files", "results", "execution", "app")]
         rounds += [[{"name": "open_workspace_file", "args": {"path": "output/deck.pptx"}, "id": "open"}], "打开了。"]
@@ -207,19 +210,19 @@ def test_loading_pack_enables_next_model_round_and_survives_next_user_turn(tmp_p
     async def run():
         service, req, _, messages, tools = setup(tmp_path, monkeypatch, [])
         load = {"name": "load_tool_pack", "args": {"pack": "tasks"}, "id": "pack"}
-        task = {"name": "b_task_status", "args": {}, "id": "task"}
+        task = {"name": "b_followup", "args": {"handle": "b1", "instruction": "保留原约束"}, "id": "task"}
         llm = FakeLLM([[load, task], [task | {"id": "task-after-load"}], "查好了。"])
         await collect(react.react_text(req, service, llm, messages))
         refused = next(m for m in llm.seen[1] if isinstance(m, ToolMessage) and m.tool_call_id == "task")
         assert json.loads(refused.content)["error"] == "tool_not_loaded"
-        assert tools.invoked == ["b_task_status"]
+        assert tools.invoked == ["b_followup"]
         service.tool_tasks.begin_turn(req.session_id, req.window_id, "new-turn", 2)
         next_req = req.model_copy(update={"request_id": "new-turn", "turn_revision": 2})
         llm = FakeLLM([[task], "继续查好了。"])
         await collect(react.react_text(next_req, service, llm, messages))
         receipt = next(m for m in llm.seen[1] if isinstance(m, ToolMessage))
         assert json.loads(receipt.content)["ok"]
-        assert tools.invoked == ["b_task_status", "b_task_status"]
+        assert tools.invoked == ["b_followup", "b_followup"]
         await service.shutdown()
 
     asyncio.run(run())

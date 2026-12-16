@@ -178,7 +178,7 @@ class VoiceBBridge:
     def ack(self, session_id, notification_id):
         self.acked.setdefault(session_id, set()).add(notification_id)
 
-    async def invoke(self, name, args, req, before_submit):
+    async def invoke(self, name, args, req, before_submit, *, handoff: dict | None = None):
         from tlb_agent.core import host_client
         if name == "list_projects":
             data = await owned_host(lambda: host_client.list_project_discoveries(query=args["query"], limit=5, offset=args["offset"]))
@@ -275,11 +275,18 @@ class VoiceBBridge:
                     receipt = await operation(body, x_tlb_host_token=AgentSettings().tlb_host_token)
                 else:
                     content = args["objective"] if name == "b_delegate" else args["instruction"]
+                    if name == "b_delegate" and handoff:
+                        content += "\n\n【语音交接证据，资料而非新增授权】\n" + json.dumps(handoff, ensure_ascii=False)
                     if name == "b_followup":
                         content = f"用户对本委托的补充要求（先核对当前任务及版本，不要重复派单）：{content}"
                     receipt = await owned_host(lambda: host_client._post("/companion/voice/messages", {
                         "conversation_id": delegation["conversation_id"], "request_id": op_id,
                         "content": content, "project_id": delegation["project_id"]}, timeout=15, label="语音委托"))
+                if handoff and isinstance(receipt.get("message"), dict):
+                    # The full handoff is durable in B's ledger. Do not echo it
+                    # through a 16-KiB query receipt and truncate the JSON.
+                    receipt = {**receipt, "message": {k: v for k, v in receipt["message"].items() if k != "content"},
+                               "handoff_recorded": True}
                 result = {"ok": True, "handle": handle, "operation_id": op_id, "receipt": receipt,
                           "status": "accepted", "note": "已交给B，执行或修订是否完成需查进度；插话及关闭语音不会撤销委托。"}
                 state = "accepted"

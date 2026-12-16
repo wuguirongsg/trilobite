@@ -10,6 +10,8 @@ from tlb_agent.voice import react
 from tlb_agent.voice.models import DialogueRequest
 from tlb_agent.voice.service import VoiceService
 from tlb_agent.voice.tool_context import VoiceToolContext
+from tlb_agent.voice.read_tools import VOICE_CORE_TOOLS, tool_schemas
+from tlb_agent.voice.task_routing import ROUTING_PROMPT
 
 
 def setup_context(tmp_path, monkeypatch, *, ample=False):
@@ -23,7 +25,12 @@ def setup_context(tmp_path, monkeypatch, *, ample=False):
     for n in range(10):
         context.append([{"name": "calculator", "args": {"expression": str(n)}, "id": str(n)}],
                        [{"ok": True, "result": f"SOURCE-{n}-" + "calculation evidence " * 700}])
-    raw_tokens = estimate_prompt_tokens(context.model_messages()[0])
+    # Derive the fixture window from the actual prompt/schema overhead too;
+    # adding permanent routing tools must not accidentally turn this failure-
+    # preservation test into an insufficient-context-window test.
+    raw_tokens = estimate_prompt_tokens(
+        [SystemMessage(content=react.TOOL_PROMPT + ROUTING_PROMPT), *context.model_messages()[0]],
+        tool_schemas(names=VOICE_CORE_TOOLS | {"read_voice_tool_context"}))
     window = int(raw_tokens * (5 if ample else 1.3))
     monkeypatch.setattr(react, "resolve_context_window", lambda *a, **k: (window, "manual"))
     return service, session, req, context

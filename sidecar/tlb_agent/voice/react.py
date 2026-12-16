@@ -19,6 +19,7 @@ from .speech_lang import language_lock_directive, speech_language_directive
 from .read_tools import ARGUMENTS, FILE_TOOLS, VOICE_CORE_TOOLS, VOICE_TOOL_PACKS, VoiceReadTools, tool_schemas
 from .app_tools import APP_ACTIONS, APP_READS
 from .mcp_tools import MCP_TOOLS, VoiceMcpTools, list_desktop_apps
+from .task_routing import VoiceTaskRouting, ROUTING_PROMPT
 from .progress import VoiceProgress
 from .tool_context import VoiceToolContext
 from tlb_agent.core.context_usage import cache_usage_metadata, usage_metadata, estimate_prompt_tokens, resolve_context_window
@@ -421,7 +422,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     messages = list(messages)
     tools = VoiceReadTools(req, service)
     progress = progress or VoiceProgress(req, emit_event)
-    system = TOOL_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
+    routing = VoiceTaskRouting()
+    system = TOOL_PROMPT + ROUTING_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
     # reply_events has already assembled trusted attachment/persona context.
     upstream = str(messages[0].content or "")
     if upstream.strip():
@@ -558,6 +560,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
 
     waited: set[str] = set()
     status_notified = False
+    opening_pending = True
     last_navigation = None
     speech_requested = False
     repeated_steps: dict[str, int] = {}
@@ -629,7 +632,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         capability_note = ("\n\n【本轮能力状态】当前已加载：" + ", ".join(loaded_order)
                            + "。其余目录能力可用load_tool_pack按需加载；未加载不代表不支持。"
                            "历史回执不等于当前页面状态，不得将旧失败当成本轮能力事实。")
-        messages[0] = SystemMessage(content=system + "\n\n" + session.project_context + capability_note + language_lock)
+        messages[0] = SystemMessage(content=system + "\n\n" + session.project_context + capability_note + routing.note() + language_lock)
         model_input, _, context_chars = context.assemble(
             messages, turn_id=req.request_id, scope_revision=session.scope.revision)
         # No age-based folding. Summarize only at the actual model-window
@@ -740,15 +743,18 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 return
             # Tool-only responses still acknowledge the user before execution.
             # Reuse the foreground playback receipt, so interruption here runs no tools.
-            if round_index == 0 and not emitted and calls[0]["name"] not in {"speak_text", "wait_for_user_response"}:
+            opening_call = next((c for c in calls if c["name"] != "select_voice_task_route"), None)
+            if opening_pending and opening_call and not emitted and opening_call["name"] not in {"speak_text", "wait_for_user_response"}:
                 speech = service.speech_replies.get(req.request_id)
-                text = progress.acknowledgement(calls[0]["name"], calls[0]["args"].get("action", ""))
+                text = progress.acknowledgement(opening_call["name"], opening_call["args"].get("action", ""))
                 if speech is not None and text and not getattr(req, "proactive", False):
                     receipt = await speech.speak(text, "runtime-acknowledgement", kind="status")
                     progress.spoken()
                     if receipt.get("playback_completed") is not True:
                         return
                     status_notified = True
+            if opening_call:
+                opening_pending = False
             evidence_batch = context.batch + 1
             speech_incomplete = False
             response_incomplete = False
@@ -786,6 +792,13 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     elif call["name"] not in bound_names:
                         result = {"ok": False, "error": "tool_not_loaded",
                                   "message": "先加载相应工具包，再在下一轮调用该工具。"}
+                    elif (routing_denied := routing.guard(call["name"])) is not None:
+                        result = routing_denied
+                    elif call["name"] == "select_voice_task_route":
+                        route = ARGUMENTS[call["name"]].model_validate(call["args"])
+                        result = routing.select(route.mode, route.reason)
+                        logger.info("Voice task route mode=%s steps=%s", routing.mode, routing.work_steps,
+                                    extra={"run_id": req.request_id, "event": "voice.routing"})
                     elif call["name"] == "load_tool_pack":
                         pack = call["args"]["pack"]
                         names = VOICE_TOOL_PACKS[pack][1]
@@ -863,6 +876,7 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 except Exception:
                     logger.exception("voice tool crashed: %s", call["name"])
                     result = {"ok": False, "error": "query_failed"}
+                routing.observe(call["name"], result)
                 if not result.get("skipped"):
                     if result.get("status") in {"running", "queued"} and result.get("tool_task_id"):
                         pending_calls[result["tool_task_id"]] = call
@@ -935,6 +949,9 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                     loaded_seen.intersection_update(available)
                 result.setdefault("scope_revision", session.scope.revision)
                 context.append([call], [result], batch=evidence_batch, turn_id=req.request_id)
+            if routing.blocked_steps >= 3:
+                yield SpeechFragment("我先停止前台重复执行，任务分工需要按最新回执核对。")
+                return
             if no_progress:
                 yield SpeechFragment("同一步骤反复返回相同结果，任务没有推进，我先停止重复执行。")
                 return
@@ -957,6 +974,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
                 trace = service.trace_dialogue(req.request_id)
                 for value in values:
                     original = pending_calls.pop(value.get("tool_task_id"), None)
+                    if original and original["name"] == "b_delegate":
+                        routing.observe(original["name"], value)
                     if original and stalled(original, value):
                         no_progress = True
                         value.update(ok=False, error="no_progress",
