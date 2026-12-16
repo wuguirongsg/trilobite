@@ -2957,6 +2957,7 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "disclose_jev": "Sends the current frame and condition to Jev, at most once every 3 seconds. Charges may apply. Uncertain results do not alert.",
       "until": "Stops at",
       "screenNote": "The display may include other apps and notifications. Native macOS capture masks the companion workspace area.",
       "alert": "Observation alert",

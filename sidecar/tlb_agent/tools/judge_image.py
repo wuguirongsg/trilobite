@@ -64,7 +64,7 @@ def _to_rgb(img: Image.Image) -> Image.Image:
     return img.convert("RGB")
 
 
-def prepare_image(path: Path) -> tuple[bytes, dict[str, Any]]:
+def prepare_image(path: Path | io.BytesIO) -> tuple[bytes, dict[str, Any]]:
     """把任意本地图片整理成 Jev 能收的样子：baseline JPEG、边长落进限制内。
 
     返回 (jpeg_bytes, meta)。meta 里记录原始尺寸与最终尺寸，便于报告改了什么。

@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import { startSource, type LocalKind, type Frame } from "../../lib/observation/source";
 import { observeChanges, HISTORY_LIMIT, type Change } from "../../lib/observation/changes";
 import { ObservationAnalysis, type Analysis } from "./ObservationAnalysis";
+import { ObservationPreview } from "./ObservationPreview";
 import { reportAlert, type Outcome, type Review } from "../../lib/observation/analysis";
 import { CONTROL_EVENT, CONTROL_READY, visualStatus, type ObservationCommand } from "../../lib/observation/control";
 
@@ -114,7 +115,7 @@ export function ObservationPanel({ visible, onActive, command }: {
       if (Date.now() >= deadline || document.hidden) { stop(); return; }
       setChanges(history => [change, ...history].slice(0, HISTORY_LIMIT));
       analysis.current?.push(change);
-    }, () => { setError("ended"); stop(); });
+    }, () => { setError("ended"); stop(); }, kind === "camera");
     let detector = makeDetector();
     let latest: Frame | undefined;
     resetBaseline.current = () => {
@@ -122,7 +123,12 @@ export function ObservationPanel({ visible, onActive, command }: {
       // unsettled change and its older anchor, including in-flight decodes.
       detector.stop();
       detector = makeDetector();
-      if (latest) detector.push(latest);
+      if (latest) {
+        detector.push(latest);
+        const initial = { before: latest, after: latest };
+        setChanges([initial]);
+        analysis.current?.push(initial);
+      }
     };
     const stopSource = startSource({ kind }, sample => {
       if (Date.now() >= deadline || document.hidden) { stop(); return; }
@@ -187,8 +193,7 @@ export function ObservationPanel({ visible, onActive, command }: {
         <div className="flex min-h-56 flex-1 gap-4">
         <div className="relative flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container">
           {frame && visible ? (
-            <img className="absolute inset-0 h-full w-full object-contain" alt={t("companion.observation.preview")}
-              src={frame.jpeg} draggable={false} />
+            <ObservationPreview frame={frame} label={t("companion.observation.preview")} />
           ) : (
             <div className="flex flex-col items-center gap-3 text-sm text-on-surface-variant" role="status">
               <ScanEye size={36} strokeWidth={1.4} />

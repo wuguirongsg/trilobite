@@ -2957,6 +2957,7 @@
       "open_system": "在系统浏览器打开"
     },
     "observation": {
+      "disclose_jev": "将当前单帧和条件发送给 Jev 判断，最多每 3 秒一次，可能产生费用。不确定时不提醒。",
       "until": "停止时间",
       "screenNote": "整屏可能包含其他应用和通知。macOS 原生采集会遮盖伙伴工作台区域。",
       "alert": "观察提醒",

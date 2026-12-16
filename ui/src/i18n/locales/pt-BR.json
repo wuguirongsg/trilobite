@@ -2955,6 +2955,7 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "disclose_jev": "Envia o quadro atual e a condição ao Jev, no máximo a cada 3 segundos. Pode haver cobrança. Resultados incertos não geram alertas.",
       "until": "Encerra às",
       "screenNote": "A tela pode incluir outros apps e notificações. A captura nativa do macOS cobre a área do assistente.",
       "alert": "Alerta de observação",

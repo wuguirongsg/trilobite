@@ -98,7 +98,7 @@ export function ObservationAnalysis({ analysis, onReview, onEnabled, initialCond
         </button>
       </div>
       <p className="break-words text-xs text-on-surface-variant">
-        {target.name} · {t("companion.observation.disclose")} {count}/{limit}
+        {target.name} · {t(target.engine === "jev" ? "companion.observation.disclose_jev" : "companion.observation.disclose")} {count}/{limit}
         {!failed && count >= limit && <span role="status"> · {t("companion.observation.exhausted")}</span>}
         {failed && <span role="alert"> · {t("companion.observation.failed")}</span>}
       </p>

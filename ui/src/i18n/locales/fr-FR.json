@@ -2955,6 +2955,7 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "disclose_jev": "Envoie l’image actuelle et la condition à Jev, au maximum toutes les 3 secondes. Frais possibles. Aucun avis en cas d’incertitude.",
       "until": "Arrêt à",
       "screenNote": "L’écran peut inclure d’autres applications et notifications. La capture native macOS masque la zone du compagnon.",
       "alert": "Alerte d’observation",

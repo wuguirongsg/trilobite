@@ -21,7 +21,24 @@ export function changed(a: Uint8ClampedArray, b: Uint8ClampedArray) {
 
 type Sample = { frame: Frame; pixels: Uint8ClampedArray };
 
-export function changeDetector(onChange: (event: Change) => void) {
+// Camera exposure and sensor noise need a different threshold from small
+// desktop text. Remove uniform brightness drift before measuring motion.
+export function cameraChanged(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+  const count = a.length / 4;
+  let brightness = 0;
+  const luminance = (pixels: Uint8ClampedArray, i: number) =>
+    (pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4;
+  for (let i = 0; i < a.length; i += 4) brightness += luminance(b, i) - luminance(a, i);
+  brightness /= count;
+  let changedPixels = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(luminance(b, i) - luminance(a, i) - brightness) >= 24) changedPixels++;
+  }
+  return changedPixels >= count * .02;
+}
+
+export function changeDetector(onChange: (event: Change) => void, camera = false) {
+  const differs = camera ? cameraChanged : changed;
   let anchor: Sample | undefined;
   let previous: Sample | undefined;
   let quiet: number | undefined, deadline: number | undefined;
@@ -32,7 +49,7 @@ export function changeDetector(onChange: (event: Change) => void) {
   }
   function settle() {
     clear();
-    if (!anchor || !previous || !changed(anchor.pixels, previous.pixels)) return;
+    if (!anchor || !previous || !differs(anchor.pixels, previous.pixels)) return;
     const before = anchor.frame;
     anchor = previous;
     onChange({ before, after: previous.frame });
@@ -45,14 +62,14 @@ export function changeDetector(onChange: (event: Change) => void) {
         return;
       }
       if (previous && sample.frame.sequence <= previous.frame.sequence) return;
-      const moving = previous && changed(previous.pixels, sample.pixels);
+      const moving = previous && differs(previous.pixels, sample.pixels);
       previous = sample;
-      if (!changed(anchor.pixels, sample.pixels)) {
+      if (!differs(anchor.pixels, sample.pixels)) {
         clear();
         return;
       }
       // ScreenCaptureKit may send no further image when the screen settles.
-      deadline ??= window.setTimeout(settle, 2200);
+      deadline ??= window.setTimeout(settle, camera ? 1000 : 2200);
       if (moving || quiet === undefined) {
         window.clearTimeout(quiet);
         quiet = window.setTimeout(settle, 600);
@@ -63,8 +80,8 @@ export function changeDetector(onChange: (event: Change) => void) {
 }
 
 // Decode in memory, keeping one pending frame if the decoder falls behind.
-export function observeChanges(onChange: (change: Change) => void, onError: () => void) {
-  const detector = changeDetector(onChange);
+export function observeChanges(onChange: (change: Change) => void, onError: () => void, camera = false) {
+  const detector = changeDetector(onChange, camera);
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;

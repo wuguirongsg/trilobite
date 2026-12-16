@@ -2956,6 +2956,7 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "disclose_jev": "Sendet das aktuelle Bild und die Bedingung an Jev, höchstens alle 3 Sekunden. Kosten möglich. Unklare Ergebnisse lösen keinen Hinweis aus.",
       "until": "Ende um",
       "screenNote": "Der Bildschirm kann andere Apps und Mitteilungen enthalten. Die native macOS-Aufnahme verdeckt den Begleiterbereich.",
       "alert": "Beobachtungshinweis",

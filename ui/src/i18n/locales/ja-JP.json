@@ -2956,6 +2956,7 @@
       "open_system": "Open in system browser"
     },
     "observation": {
+      "disclose_jev": "現在の1フレームと条件を最大3秒に1回 Jev に送信します。料金が発生する場合があります。不確かな結果では通知しません。",
       "until": "停止時刻",
       "screenNote": "画面全体には他のアプリや通知が含まれる場合があります。macOS のネイティブキャプチャでは作業パネル領域を隠します。",
       "alert": "観察の通知",

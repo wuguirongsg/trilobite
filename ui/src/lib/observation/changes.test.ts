@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { changeDetector, changed } from "./changes";
+import { changeDetector, changed, cameraChanged } from "./changes";
 
 const sample = (sequence: number, points = 0, offset = 0, session = "s") => {
   const pixels = new Uint8ClampedArray(384 * 216 * 4);
@@ -10,6 +10,20 @@ const sample = (sequence: number, points = 0, offset = 0, session = "s") => {
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+
+it("camera ignores exposure and sensor noise while preserving a phone-sized local movement", () => {
+  const a = new Uint8ClampedArray(384 * 216 * 4).fill(120);
+  const exposure = new Uint8ClampedArray(a).fill(132);
+  const noise = new Uint8ClampedArray(a);
+  for (let i = 0; i < noise.length; i++) noise[i] += i % 7 - 3;
+  const phone = new Uint8ClampedArray(a);
+  for (let y = 30; y < 90; y++) for (let x = 100; x < 150; x++)
+    for (let c = 0; c < 3; c++) phone[(y * 384 + x) * 4 + c] += 80;
+  expect(cameraChanged(a, exposure)).toBe(false);
+  expect(cameraChanged(a, noise)).toBe(false);
+  expect(cameraChanged(a, phone)).toBe(true);
+  expect(cameraChanged(phone, a)).toBe(true);
+});
 
 it("suppresses static and cursor pixels but preserves small local red text changes", () => {
   const baseline = sample(1).pixels;

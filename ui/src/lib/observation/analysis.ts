@@ -1,7 +1,7 @@
 import { voiceConnection, voiceFetch } from "../voice/client";
 import type { Change } from "./changes";
 
-export type Target = { id: string; name: string };
+export type Target = { id: string; name: string; engine?: "jev" | "vision" };
 export type Finding = { state: "match" | "clear" | "unknown"; summary: string };
 export type Outcome = Finding | "failed" | "skipped" | "pending" | "cancelled";
 export type Review = (event: Change, outcome: Outcome) => void;
@@ -31,7 +31,8 @@ export async function targetModel(signal: AbortSignal): Promise<Target> {
 
 async function compare(event: Change, target: Target, condition: string, signal: AbortSignal): Promise<Finding> {
   return request("/observation/compare", {
-    before: event.before.jpeg, after: event.after.jpeg, target: target.id, condition,
+    ...(target.engine === "jev" ? {} : { before: event.before.jpeg }),
+    after: event.after.jpeg, target: target.id, condition,
   }, signal);
 }
 
@@ -44,8 +45,23 @@ export function analyzeChanges(target: Target, condition: string, limit: number,
   let pending: Change | undefined;
   let count = 0;
   let paused = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastStarted = -Infinity;
+  function pump() {
+    if (current || timer || !pending || paused || controller.signal.aborted) return;
+    const wait = Math.max(0, lastStarted + (target.engine ? 3000 : 0) - Date.now());
+    if (wait) {
+      timer = setTimeout(() => { timer = undefined; pump(); }, wait);
+      return;
+    }
+    const next = pending;
+    pending = undefined;
+    if (count >= limit) { review(next, "skipped"); return; }
+    void dispatch(next);
+  }
   async function dispatch(event: Change) {
     current = event;
+    lastStarted = Date.now();
     onCount(++count);
     try {
       const result = await run(event, target, condition, controller.signal);
@@ -59,9 +75,7 @@ export function analyzeChanges(target: Target, condition: string, limit: number,
       }
     } finally {
       current = undefined;
-      const next = pending;
-      pending = undefined;
-      if (next && !controller.signal.aborted && !paused) void dispatch(next);
+      pump();
     }
   }
   return {
@@ -69,15 +83,15 @@ export function analyzeChanges(target: Target, condition: string, limit: number,
       if (controller.signal.aborted) return;
       if (paused || count >= limit) { review(event, "skipped"); return; }
       review(event, "pending");
-      if (!current) void dispatch(event);
-      else {
-        if (pending) review(pending, "skipped");
-        pending = event;
-      }
+      if (pending) review(pending, "skipped");
+      pending = event;
+      pump();
     },
     stop() {
       if (controller.signal.aborted) return;
       controller.abort();
+      clearTimeout(timer);
+      timer = undefined;
       if (current) review(current, "cancelled");
       if (pending) review(pending, "cancelled");
       pending = undefined;

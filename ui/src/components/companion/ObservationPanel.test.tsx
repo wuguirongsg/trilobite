@@ -16,6 +16,9 @@ const fake = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (_event: string, fn: () => void) => { fake.hidden.mockImplementation(fn); return () => {}; },
 }));
+vi.mock("./ObservationPreview", () => ({
+  ObservationPreview: () => <canvas role="img" />,
+}));
 vi.mock("../../lib/voice/client", () => ({
   voiceConnection: async () => ({ allowed: true, window_visible: true, window_id: "companion-control" }),
   voiceFetch: fake.send,
@@ -42,8 +45,9 @@ const change = (n: number) => act(async () => {
   fake.change({ before: frame(n - 1), after: frame(n) });
 });
 const reply = (data: unknown) => ({ json: async () => data });
-async function enable() {
-  fake.send.mockResolvedValueOnce(reply({ id: "1", name: "test" }));
+async function enable(engine?: "jev") {
+  fake.send.mockResolvedValue(reply({ state: "unknown", summary: "未确认" }));
+  fake.send.mockResolvedValueOnce(reply({ id: "1", name: "test", engine }));
   await click("设置变化提醒");
   expect(button("同意发送并分析").disabled).toBe(true);
   const input = container.querySelector("input")!;
@@ -94,7 +98,7 @@ it("limits local history and starts from the displayed frame only after consent"
   expect(container.querySelectorAll("li")).toHaveLength(8);
   expect(fake.send).not.toHaveBeenCalled();
   await enable();
-  expect(fake.send).toHaveBeenCalledTimes(1);
+  expect(fake.send).toHaveBeenCalledTimes(2);
   expect(fake.send.mock.calls[0][1]).toBe("/observation/model");
   expect(fake.detectors[0].stop).toHaveBeenCalledOnce();
   expect(fake.detectors[1].push).toHaveBeenCalledWith(frame(11));
@@ -105,7 +109,7 @@ it("limits local history and starts from the displayed frame only after consent"
   expect(container.textContent).toContain("无法确认");
   await click("停止分析");
   await change(13);
-  expect(fake.send).toHaveBeenCalledTimes(2);
+  expect(fake.send).toHaveBeenCalledTimes(3);
   act(() => { fake.hidden({ payload: "companion-control" }); });
   expect(fake.close).toHaveBeenCalledOnce();
   expect(container.querySelector("img")).toBeNull();
@@ -139,6 +143,27 @@ it("alerts across tabs exactly once per episode and rearms only on explicit reco
   expect(alert()).toBeNull();
 });
 
+it("checks the current frame through Jev immediately after consent and posts a reminder on match", async () => {
+  fake.send.mockImplementation(async (_context, path) => reply(path === "/observation/model"
+    ? { id: "1", name: "TypeSafe/jev", engine: "jev" }
+    : { state: "match", summary: "你拿起了手机" }));
+  await click("设置变化提醒");
+  const input = container.querySelector("input")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "用户拿起手机时提醒他");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  await click("同意发送并分析");
+  expect(fake.send).toHaveBeenCalledWith(expect.anything(), "/observation/compare", {
+    target: "1", after: "1", condition: "用户拿起手机时提醒他",
+  }, expect.any(AbortSignal));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("你拿起了手机");
+  expect(fake.send).toHaveBeenCalledWith(expect.anything(), "/observation/alert",
+    expect.objectContaining({ text: "你拿起了手机" }), expect.any(AbortSignal));
+  await click("停止观察");
+});
+
 it("expires at the selected deadline and drops the in-flight response and waiting pair", async () => {
   await click("停止观察");
   vi.useFakeTimers();
@@ -157,13 +182,13 @@ it("expires at the selected deadline and drops the in-flight response and waitin
     fake.send.mockImplementationOnce(() => new Promise(r => { finish = r; }));
     await change(2);
     await change(3);
-    const signal = fake.send.mock.calls[1][3];
+    const signal = fake.send.mock.calls[2][3];
     expect(signal.aborted).toBe(false);
     act(() => vi.advanceTimersByTime(1000));
     expect(fake.close).toHaveBeenCalledTimes(2);
     expect(signal.aborted).toBe(true);
     await act(async () => { finish(reply({ state: "match", summary: "late" })); });
-    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect(fake.send).toHaveBeenCalledTimes(3);
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
   } finally {

@@ -6,6 +6,27 @@ const frame = (sequence: number) => ({ session: "s", sequence, jpeg: String(sequ
 const change = (n: number) => ({ before: frame(n), after: frame(n + 1) });
 const found: Finding = { state: "match", summary: "failed" };
 
+it("limits repeated cloud judgments to one every three seconds and cancels the waiting timer", async () => {
+  vi.useFakeTimers();
+  try {
+    const run = vi.fn(async () => found), review = vi.fn();
+    const queue = analyzeChanges({ ...target, engine: "jev" }, "phone", 20, review, vi.fn(), run);
+    queue.push(change(1));
+    await vi.advanceTimersByTimeAsync(100);
+    queue.push(change(2));
+    queue.push(change(3));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(review).toHaveBeenCalledWith(change(2), "skipped");
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(run).toHaveBeenCalledTimes(2);
+    queue.push(change(4));
+    queue.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
 it("only sends the newest waiting pair, records gaps and respects the limit", async () => {
   const review = vi.fn(), count = vi.fn();
   const run = vi.fn(async () => found);
