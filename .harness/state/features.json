@@ -2500,6 +2500,20 @@
       "plan_task": "V05"
     },
     {
+      "id": "feat-voice-task-routing",
+      "priority": "P1",
+      "description": "语音前台实时协作与B独立交付语义分流",
+      "acceptance": "真实语音短查询直接答、复杂独立调研制作与开发测试优先B且无需指名；连续讲解在普通多步复核后仍前台推进，插话即时停播且无后续失效动作；交接含约束/项目/来源步骤，未知动作先核对，同批及后续不双边执行或重复派单；真实模型对照样本及原生延迟验收通过。",
+      "depends_on": [
+        "feat-voice-b-task-bridge",
+        "feat-voice-bounded-react"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-12-16-voice-b-routing.md",
+      "evidence": "docs/testing/2026-12-16-voice-b-routing.md"
+    },
+    {
       "id": "feat-voice-b-task-bridge",
       "priority": "P1",
       "description": "语音向B明确委托及任务查询修订控制",
