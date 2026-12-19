@@ -752,3 +752,53 @@ describe("streaming dialogue", () => {
     expect(fetchVoice.mock.calls).toHaveLength(calls);
   });
 });
+
+
+describe("dialogue message budget", () => {
+  // 后端 DialogueRequest.messages 上限 20 条；主动开口和后台事件会额外带一条占位。
+  // 历史取满 20 条时会凑成 21 条被 422 打回，整轮语音对话直接断掉。
+  const fullHistory = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ role: i % 2 === 0 ? "user" as const : "assistant" as const, content: `历史${i}` }));
+
+  it("keeps a proactive turn within the 20 message limit when history is full", async () => {
+    let messages: { role: string; content: string }[] = [];
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response('{"accepted":true}');
+      messages = body.messages as typeof messages;
+      return finishReply(String(body.request_id), "嗯？", { session_id: "s", turn_revision: body.turn_revision });
+    });
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, callbacks(), { history: fullHistory(20) });
+    await dialogue.reply("……", undefined, false, [], true);
+    expect(messages).toHaveLength(20);
+    expect(messages[messages.length - 1].content).toBe("……");
+    dialogue.stop();
+  });
+
+  it("keeps a background notification within the 20 message limit when history is full", async () => {
+    let messages: { role: string; content: string }[] = [];
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response('{"accepted":true}');
+      messages = body.messages as typeof messages;
+      return finishReply(String(body.request_id), "收到。", { session_id: "s", turn_revision: body.turn_revision });
+    });
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, callbacks(), { history: fullHistory(20) });
+    await dialogue.reply("后台事件", "notification-1");
+    expect(messages).toHaveLength(20);
+    expect(messages[messages.length - 1].content).toContain("后台事件到达");
+    dialogue.stop();
+  });
+
+  it("still sends the full 20 messages for an ordinary user turn", async () => {
+    let messages: { role: string; content: string }[] = [];
+    fetchVoice.mockImplementation(async (_c: unknown, path: string, body: Record<string, unknown>) => {
+      if (path !== "/dialogue") return new Response('{"accepted":true}');
+      messages = body.messages as typeof messages;
+      return finishReply(String(body.request_id), "好。", { session_id: "s", turn_revision: body.turn_revision });
+    });
+    const dialogue = new VoiceDialogue(connection, {} as AudioContext, callbacks(), { history: fullHistory(20) });
+    await dialogue.reply("新问题");
+    expect(messages).toHaveLength(20);
+    expect(messages[messages.length - 1].content).toBe("新问题");
+    dialogue.stop();
+  });
+});

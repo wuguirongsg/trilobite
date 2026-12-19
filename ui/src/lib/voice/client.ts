@@ -103,7 +103,18 @@ export async function voiceFetch(connection: VoiceConnection, path: string, body
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new VoiceServiceError(error?.detail?.message ?? "语音服务未就绪，请检查设置与网络", error?.detail?.speech_text);
+    const detail = error?.detail;
+    // 请求校验失败时 FastAPI 的 detail 是数组，取 detail.message 会得到 undefined，
+    // 于是所有 4xx 都被说成「服务未就绪」，真实原因被完全掩盖。
+    const message = typeof detail === "string"
+      ? detail
+      : typeof detail?.message === "string"
+        ? detail.message
+        : Array.isArray(detail) && detail.length > 0
+          ? `请求被拒绝（HTTP ${response.status}）：${
+              detail.map((item: { msg?: string }) => item?.msg).filter(Boolean).join("；") || "参数不合要求"}`
+          : `语音服务未就绪，请检查设置与网络（HTTP ${response.status}）`;
+    throw new VoiceServiceError(message, detail?.speech_text);
   }
   return response;
 }

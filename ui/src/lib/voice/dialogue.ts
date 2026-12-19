@@ -448,8 +448,11 @@ export class VoiceDialogue {
     attachments: readonly VoiceAttachment[],
     tail?: DialogueMessage,
   ): (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] {
+    // 后端 DialogueRequest.messages 上限 20 条，tail 要占一格；带 tail 时历史只能取 19 条，
+    // 否则满 20 条历史 + 1 条 tail = 21 条会被 422 打回，整轮语音对话直接断掉。
+    const historyBudget = tail ? 19 : 20;
     const turns: (DialogueMessage & { attachments?: DialogueAttachmentWire[] })[] =
-      this.history.slice(-20).map((message) => ({ role: message.role, content: message.content }));
+      this.history.slice(-historyBudget).map((message) => ({ role: message.role, content: message.content }));
     // 主动开口的占位只活在这一次请求里：后端要求消息以用户轮结尾，但它不是用户
     // 说过的话，写进 history 会让下一轮模型看到一串「用户：……」。
     if (tail) turns.push({ role: tail.role, content: tail.content });
