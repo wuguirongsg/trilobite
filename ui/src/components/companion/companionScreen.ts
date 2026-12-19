@@ -24,26 +24,28 @@ export interface ScreenPage {
  * 屏内媒体层（REQ-158）：纹理就是一块 384×276 的画布，视频帧直接 drawImage 上去即可，
  * 不需要额外窗口。绘制层（CompanionRobot）每帧最多 30fps 上传纹理，够放桌面短片。
  *
- * 这里只描述「正在放哪一段、是否在放」，播放器实例归渲染层持有——
+ * 片源是用户从自己电脑里挑的视频文件，不内置任何影片。
+ * 这里只描述「在放哪个文件、是否在放」，播放器实例归渲染层持有——
  * 纯数据才能让手势层与绘制层共用同一份状态而不各持一个 video。
  */
 export interface ScreenMedia {
-  clipId: string;
+  /** 用户挑中的本机视频（Tauri asset 协议 URL）。 */
+  src: string;
   playing: boolean;
-  /** 已播完、停在最后一帧：再点一次是「换一段重放」，而不是把上一段续上。 */
+  /** 已播完、停在最后一帧：再点一次是重新挑一部，而不是把上一段续上。 */
   ended?: boolean;
 }
 
 /**
- * 轻点「影片」页的下一步：没在放就起一段，正在放就暂停，暂停中就继续。
- * 已播完则要一段新的（调用方传 nextClipId）；拿不到新片源时退回重放当前这段。
- * 没有可放的片源（清单为空）时保持原样，屏上不会莫名其妙黑掉。
+ * 轻点「影片」页的下一步：正在放就暂停，暂停中就继续。
+ * 没有片源、或上一部已播完时，调用方先弹系统文件框挑片，把选中的 nextSrc 传进来；
+ * 用户取消选片（nextSrc 为 null）——没片源就什么都不放，播完的退回重放当前这段。
  */
-export function toggleScreenMedia(current: ScreenMedia | null, nextClipId: string | null): ScreenMedia | null {
-  if (!current) return nextClipId ? { clipId: nextClipId, playing: true, ended: false } : null;
+export function toggleScreenMedia(current: ScreenMedia | null, nextSrc: string | null): ScreenMedia | null {
+  if (!current) return nextSrc ? { src: nextSrc, playing: true, ended: false } : null;
   if (current.ended) {
-    return nextClipId
-      ? { clipId: nextClipId, playing: true, ended: false }
+    return nextSrc
+      ? { src: nextSrc, playing: true, ended: false }
       : { ...current, playing: true, ended: false };
   }
   return { ...current, playing: !current.playing, ended: false };
@@ -119,7 +121,7 @@ export function buildScreenPages(pendingDecisions: number, t: TFunction): Screen
   const pages: ScreenPage[] = [{ id: "talk", label: t("companion.screen.talk") }];
   const pending = Number.isFinite(pendingDecisions) ? Math.trunc(pendingDecisions) : 0;
   if (pending > 0) pages.push({ id: "decide", label: t("companion.screen.decide", { count: Math.min(9, pending) }) });
-  // 「影片」常驻：项目里内置片段，随机放一段是最轻量的「它在做点自己的事」。
+  // 「影片」常驻：点一下弹系统文件框，放用户自己电脑里的视频。
   pages.push({ id: "video", label: t("companion.screen.video") });
   pages.push({ id: "workspace", label: t("companion.screen.workspace") });
   return pages;

@@ -1,5 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -12,7 +14,6 @@ import {
   type ScreenMedia, type ScreenTransition, type SwipeDirection,
 } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
-import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { isVoiceInteractionActive, selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import { createIdleExpressionPlayer } from "./companionIdleExpression";
 import {
@@ -1412,6 +1413,9 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
   const [media, setMedia] = useState<ScreenMedia | null>(null);
   const mediaRef = useRef(media);
   mediaRef.current = media;
+  /** 「影片」页此刻是否还在屏上：选片对话框回来时据此判断要不要起播。 */
+  const onVideoPageRef = useRef(false);
+  onVideoPageRef.current = menuOpen && activePage?.id === "video";
   const pressedRef = useRef(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visible, setVisible] = useState(() => !document.hidden);
@@ -1476,6 +1480,43 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     setMedia((prev) => markMediaEnded(prev));
   }, []);
 
+  /**
+   * 挑一部用户自己电脑上的视频来放。屏幕不内置任何影片：
+   * 点「影片」页 → 系统文件框 → 选中的文件经 asset 协议交给 video 节点。
+   *
+   * 选片在用户手势里发起，但 play() 落在对话框关闭之后，WKWebView 未必还认这是用户操作；
+   * 被拦下就把状态留在暂停，用户再点一下（那一下是真实手势）就能播。
+   */
+  const pickLocalVideo = useCallback(async () => {
+    const picked = await openDialog({
+      multiple: false,
+      directory: false,
+      title: t("companion.screen.video_pick_title"),
+      filters: [{ name: t("companion.screen.video_pick_filter"), extensions: ["mp4", "mov", "m4v", "webm"] }],
+    });
+    if (typeof picked !== "string" || !picked) return;
+    // 文件框是模态的：等它关掉时，菜单可能已经超时收起或翻到别的页了。
+    if (!onVideoPageRef.current) return;
+    const el = videoRef.current;
+    if (!el) return;
+    const src = convertFileSrc(picked);
+    const next = toggleScreenMedia(mediaRef.current, src);
+    if (!next) return;
+    if (el.dataset.src === src) {
+      // 同一部再看一遍：从头放，不要卡在结尾那一帧。
+      el.currentTime = 0;
+    } else {
+      el.dataset.src = src;
+      el.src = src;
+    }
+    setMedia(next);
+    try {
+      await el.play();
+    } catch {
+      setMedia((prev) => (prev && prev.src === src ? { ...prev, playing: false } : prev));
+    }
+  }, [t]);
+
   /** 停片（离开影片页、退出菜单、打开工作台）：解出来的画面与声音一起收掉。 */
   useEffect(() => {
     if (!media) videoRef.current?.pause();
@@ -1500,20 +1541,17 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
       return;
     }
     const page = pages[clampPage(pageIndex, pages.length)];
-    // 「影片」就地放，不把人送走：屏幕本身就是播放器，再点一下暂停/继续。
+    // 「影片」就地放，不把人送走：屏幕本身就是播放器，放的是用户自己电脑里的视频。
     if (page?.id === "video") {
       const current = mediaRef.current;
-      const nextClipId = !current || current.ended
-        ? pickRandomClip(COMPANION_CLIPS, current?.clipId ?? undefined)?.id ?? null
-        : null;
-      const next = toggleScreenMedia(current, nextClipId);
+      // 没片源、或上一部已播完：弹系统文件框让用户挑一部自己的视频。
+      if (!current || current.ended) {
+        void pickLocalVideo();
+        return;
+      }
+      const next = toggleScreenMedia(current, null);
       if (!next) return;
       const el = videoRef.current;
-      const clip = COMPANION_CLIPS.find((item) => item.id === next.clipId);
-      if (el && clip && el.dataset.clipId !== clip.id) {
-        el.dataset.clipId = clip.id;
-        el.src = clip.src;
-      }
       if (next.playing) {
         // 必须在这一个手势里同步调用 play()：WKWebView 只对用户操作放行带声播放，
         // 挪到 effect 里异步调用会被策略拦下，屏上只剩一个暂停标记。
@@ -1531,7 +1569,7 @@ export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceS
     // 这一页再做同一件事就只是重复；其余页仍把人送去完整工作台。
     if (page?.id === "talk") onShowBubble();
     else onExpand();
-  }, [menuOpen, onVoice, onExpand, onShowBubble, pages, pageIndex]);
+  }, [menuOpen, onVoice, onExpand, onShowBubble, pages, pageIndex, pickLocalVideo]);
 
   /**
    * 菜单导航（REQ-199 起由屏幕上的鼠标滚轮触发，原先是上下滑动）：

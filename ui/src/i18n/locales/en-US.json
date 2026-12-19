@@ -3756,6 +3756,8 @@
       "talk": "Chat",
       "decide": "{{count}} do",
       "video": "Clip",
+      "video_pick_title": "Choose a video",
+      "video_pick_filter": "Video files",
       "workspace": "Desk"
     },
     "voice_session": {

@@ -24,37 +24,39 @@ useI18n.setState({ locale: "zh-CN" });
 const t = useI18n.getState().t;
 
 describe("screen media", () => {
-  it("starts a clip on the first tap", () => {
-    expect(toggleScreenMedia(null, "moonbox")).toEqual({ clipId: "moonbox", playing: true, ended: false });
+  it("starts the video the user picked on the first tap", () => {
+    expect(toggleScreenMedia(null, "/Users/me/moonbox.mp4"))
+      .toEqual({ src: "/Users/me/moonbox.mp4", playing: true, ended: false });
   });
 
-  it("pauses and resumes the same clip on later taps", () => {
-    const playing = toggleScreenMedia(null, "moonbox");
-    const paused = toggleScreenMedia(playing, "jan16");
-    expect(paused).toEqual({ clipId: "moonbox", playing: false, ended: false });
-    expect(toggleScreenMedia(paused, null)).toEqual({ clipId: "moonbox", playing: true, ended: false });
+  it("pauses and resumes the same video on later taps", () => {
+    const playing = toggleScreenMedia(null, "/Users/me/moonbox.mp4");
+    const paused = toggleScreenMedia(playing, "/Users/me/jan16.mp4");
+    expect(paused).toEqual({ src: "/Users/me/moonbox.mp4", playing: false, ended: false });
+    expect(toggleScreenMedia(paused, null)).toEqual({ src: "/Users/me/moonbox.mp4", playing: true, ended: false });
   });
 
-  it("stays idle when there is no clip to play", () => {
+  it("stays idle when the user picked nothing", () => {
     expect(toggleScreenMedia(null, null)).toBeNull();
   });
 
-  it("only records the end when a clip finishes, never starting the next one", () => {
+  it("only records the end when a video finishes, never starting the next one", () => {
     // 片子只能由用户点「影片」页发起：播完只留「已结束」，不自动续播。
-    expect(markMediaEnded({ clipId: "moonbox", playing: true }))
-      .toEqual({ clipId: "moonbox", playing: false, ended: true });
+    expect(markMediaEnded({ src: "/Users/me/moonbox.mp4", playing: true }))
+      .toEqual({ src: "/Users/me/moonbox.mp4", playing: false, ended: true });
     expect(markMediaEnded(null)).toBeNull();
   });
 
-  it("plays a fresh clip after the previous one ended", () => {
-    const ended = markMediaEnded({ clipId: "moonbox", playing: true });
-    expect(toggleScreenMedia(ended, "jan16")).toEqual({ clipId: "jan16", playing: true, ended: false });
-    // 拿不到新片源就退回重放当前这段，屏上不会永远卡在结束态。
-    expect(toggleScreenMedia(ended, null)).toEqual({ clipId: "moonbox", playing: true, ended: false });
+  it("plays a freshly picked video after the previous one ended", () => {
+    const ended = markMediaEnded({ src: "/Users/me/moonbox.mp4", playing: true });
+    expect(toggleScreenMedia(ended, "/Users/me/jan16.mp4"))
+      .toEqual({ src: "/Users/me/jan16.mp4", playing: true, ended: false });
+    // 取消选片就退回重放当前这段，屏上不会永远卡在结束态。
+    expect(toggleScreenMedia(ended, null)).toEqual({ src: "/Users/me/moonbox.mp4", playing: true, ended: false });
   });
 
   it("stops on any page other than the video page, or when the menu closes", () => {
-    const media = { clipId: "feb12", playing: true };
+    const media = { src: "/Users/me/feb12.mp4", playing: true };
     expect(clearMediaOffPage(media, true, "video")).toEqual(media);
     expect(clearMediaOffPage(media, true, "workspace")).toBeNull();
     expect(clearMediaOffPage(media, false, "video")).toBeNull();

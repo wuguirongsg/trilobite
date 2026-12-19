@@ -3756,6 +3756,8 @@
       "talk": "对话",
       "decide": "待定{{count}}",
       "video": "影片",
+      "video_pick_title": "选择视频",
+      "video_pick_filter": "视频文件",
       "workspace": "工作台"
     },
     "voice_session": {
