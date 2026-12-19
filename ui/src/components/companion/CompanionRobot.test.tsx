@@ -135,6 +135,27 @@ describe("robot animation after render-clock reset", () => {
     expect(select.mock.results.every(result => result.value !== "sleep" && result.value !== "drowsy")).toBe(true);
   });
 
+  it("shows varied idle shapes through the actual render loop without resetting the sleep clock", async () => {
+    const select = vi.spyOn(eyeExpressions, "selectEyeExpression");
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<CompanionRobot onExpand={() => {}} onVoice={() => {}} onShowBubble={() => {}} voiceState="listening" />));
+      const seen = [];
+      for (let seconds = 2; seconds < 90; seconds += 5) {
+        frame(seconds, seconds);
+        seen.push(select.mock.results[select.mock.results.length - 1].value);
+      }
+      expect(new Set(seen).size).toBe(18);
+      frame(91, 91);
+      expect(select.mock.results[select.mock.results.length - 1].value).toBe("drowsy");
+      frame(181, 181);
+      expect(select.mock.results[select.mock.results.length - 1].value).toBe("sleep");
+    } finally { act(() => root.unmount()); container.remove(); }
+  });
+
   it("rests under a stationary pointer or open microphone, wakes on actual speech, playback and input, then rests again", async () => {
     const select = vi.spyOn(eyeExpressions, "selectEyeExpression");
     const container = document.createElement("div");

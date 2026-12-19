@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { selectEyeExpression } from "./companionEyeExpression";
 import { EMOTION_BASELINE, applyEmotionEvent, neutralEmotion, type EmotionState } from "./companionEmotion";
 import type { RobotEmotion, RobotMood } from "./companionStatusText";
@@ -53,12 +53,33 @@ describe("companion rest and wake", () => {
 });
 
 describe("emotion driven expression", () => {
-  it("表情只跟情绪走，不再随时间相位自行轮换", () => {
+  it("未提供空闲动画时，仍由真实情绪决定眼神", () => {
     // 同一份情绪状态，换任何 elapsed 都得到同一个眼神（改前这里是定时轮播）。
     const calm = neutralEmotion(0);
     const samples = [0, 6.5, 12.5, 20.5, 24.8, 30.5, 36.5, 42.8, 48.5, 54.5].map((elapsed) =>
       eye(0, { elapsed, emotion: calm }));
     expect(new Set(samples)).toEqual(new Set(["idle"]));
+  });
+
+  it.each(["idle", "listening"] as const)("%s清醒空闲时采用随机眼型，静止悬停也允许变化", (voice) => {
+    const idleExpressionAt = vi.fn(() => "dizzy" as const);
+    expect(eye(10, { voice, idleExpressionAt })).toBe("dizzy");
+    expect(eye(10, { voice, hovered: true, idleExpressionAt })).toBe("dizzy");
+    expect(eye(10, { mood: { ...quiet, emotion: "happy" }, idleExpressionAt })).toBe("dizzy");
+  });
+
+  it("空闲随机不覆盖实际互动、真实情绪、告警、困倦、睡眠或减少动态偏好", () => {
+    const idleExpressionAt = vi.fn(() => "dizzy" as const);
+    expect(eye(10, { voice: "speaking", idleExpressionAt })).toBe("curious");
+    expect(eye(10, { voice: "thinking", idleExpressionAt })).toBe("focused");
+    expect(eye(10, { voice: "listening", userSpeaking: true, idleExpressionAt })).toBe("attentive");
+    expect(eye(10, { emotion: stress("tool_failed", 3), idleExpressionAt })).toBe("furious");
+    expect(eye(10, { mood: { ...quiet, attention: true, emotion: "surprised" }, idleExpressionAt })).toBe("surprised");
+    expect(eye(90, { idleExpressionAt })).toBe("drowsy");
+    expect(eye(180, { idleExpressionAt })).toBe("sleep");
+    expect(eye(10, { reducedMotion: true, idleExpressionAt })).toBe("idle");
+    expect(eye(0, { hovered: true, idleExpressionAt })).toBe("happy");
+    expect(idleExpressionAt).not.toHaveBeenCalled();
   });
 
   it("工具连续失败会把表情推到冷脸与到顶", () => {

@@ -18,12 +18,13 @@ export function isVoiceInteractionActive(voice?: EmotionVoicePhase, userSpeaking
 
 /**
  * 屏幕此刻该用哪种眼神。优先级：真实紧急状态 > 实际语音交流 > 困倦/睡眠
- * > 清醒时的悬停回应 > 内在情绪。静止悬停和开麦等待都允许休息。
+ * > 刚被关注时的悬停回应 > 内在情绪 > 空闲随机小动作。
+ * 静止悬停和开麦等待都允许表情变化与休息。
  *
- * 这里不再用 elapsed 的相位轮播「换表情」（那是改前的实现，用户看到的是无因的随机变化）：
- * 安静态的表情现在只来自 companionEmotion 的情绪状态，事件驱动、随时间衰减。
+ * 实际互动依然由真实情绪决定；按用户要求恢复空闲时随机展示已有眼型，
+ * 这只改变展示，不反向写入情绪、语气或任务状态。
  */
-export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reducedMotion, emotion, voice, speechTone, userSpeaking }: {
+export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reducedMotion, emotion, voice, speechTone, userSpeaking, idleExpressionAt }: {
   mood: RobotMood;
   elapsed: number;
   idleSeconds: number;
@@ -35,6 +36,8 @@ export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reduc
   voice?: EmotionVoicePhase;
   speechTone?: string | null;
   userSpeaking?: boolean;
+  /** 仅在清醒空闲且允许动态时推进；忙碌、休息和真实情绪均不消耗随机序列。 */
+  idleExpressionAt?: (elapsed: number) => EyeExpression;
 }): EyeExpression {
   const quiet = !mood.attention && ["idle", "sleep", "happy"].includes(mood.emotion);
   if (!quiet) {
@@ -47,9 +50,11 @@ export function selectEyeExpression({ mood, elapsed, idleSeconds, hovered, reduc
   // 睡眠与困倦只由无交互时长决定：情绪不该让盯着屏幕发呆的机器人突然睡着或突然清醒。
   if (idleSeconds >= 180) return "sleep";
   if (idleSeconds >= 90) return "drowsy";
-  if (hovered) return !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
+  if (hovered && idleSeconds < 2) return !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
 
-  const { expression } = emotionExpression(state, { voice });
+  const animateIdle = !reducedMotion && idleExpressionAt;
+  const { expression } = emotionExpression(state, animateIdle ? {} : { voice });
+  if (expression === "idle" && animateIdle) return animateIdle(elapsed);
   // desire 说「在等你」时给的 happy 是下限：情绪平静时它是唯一的表情依据。
   if (expression === "idle" && mood.emotion === "happy") return "happy";
   return expression;

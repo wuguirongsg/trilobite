@@ -63,13 +63,13 @@
     {
       "id": "feat-companion-emotion-expression",
       "priority": "P1",
-      "description": "伙伴机器人表情由内在情绪状态驱动，取代 60 秒相位轮播：对话与任务执行过程的表情可追溯到真实事件",
-      "acceptance": "安静态表情不再由 elapsed 相位轮播决定；情绪由语音阶段、工具步骤结局、desire 状态与用户交互刺激更新并按真实时钟衰减回基线；对话中聆听/思考/播报有不同眼神，工具失败叠加到冷脸与到顶、成功松一口气；需介入/被阻塞的紧急状态仍优先；prefers-reduced-motion 下不额外轮换；情绪强度影响眼睛呼吸幅度；真实桌面挂件与工作台标题栏观感确认。",
+      "description": "伙伴机器人空闲时随机展示清醒表情，实际交流与任务过程继续由真实情绪驱动",
+      "acceptance": "清醒空闲时从18种已有眼型随机打散展示，每4–7秒切换且连续不重复；仅开麦无声与静止悬停也允许变化；实际聆听发言/思考/播报、真实情绪和紧急状态优先；无互动90秒困倦、180秒睡眠，随机表情不刷新休息时钟；prefers-reduced-motion不随机轮换，隐藏恢复不补播积压动画；真实桌面挂件与标题栏观感确认。",
       "depends_on": [],
       "passes": false,
       "implementation_status": "experimental",
-      "evidence": "ui/src/components/companion/companionEmotion.test.ts",
-      "note": "代码已交付（0.4.105→0.4.106，d15d7d1c）：四维情绪模型+事件刺激+衰减+眼型映射，新增 attentive 倾听眼型；companion 目录 296 项 vitest、tsc、UI 生产构建通过。真实桌面观感（挂件与标题栏）未验收，passes=false。"
+      "evidence": "docs/testing/2026-12-19-robot-idle-expressions.md",
+      "note": "代码已交付（0.4.105→0.4.106，d15d7d1c）：四维情绪模型+事件刺激+衰减+眼型映射，新增 attentive 倾听眼型；companion 目录 296 项 vitest、tsc、UI 生产构建通过。真实桌面观感（挂件与标题栏）未验收，passes=false。 用户于2026-12-19明确要求恢复空闲随机表情，覆盖此前空闲仅由情绪驱动的要求。0.4.159接入每实例独立的18眼型随机序列，保留真实互动/休眠优先级；原生观感仍待验，passes保持false。"
     },
     {
       "id": "feat-voice-project-selection",

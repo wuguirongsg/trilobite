@@ -14,6 +14,7 @@ import {
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { isVoiceInteractionActive, selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
+import { createIdleExpressionPlayer } from "./companionIdleExpression";
 import {
   applyEmotionEvent, decayEmotion, emotionIntensity, fromServerEmotion, neutralEmotion,
   type EmotionEvent, type EmotionState,
@@ -988,6 +989,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
 }) {
   const surface = useMemo(createScreenSurface, []);
   const geometry = useMemo(createScreenGeometry, []);
+  const idleExpressionAt = useMemo(() => createIdleExpressionPlayer(), []);
   const moodRef = useRef(mood);
   const noticeRef = useRef({ key: "", since: 0 });
   const paintedAtRef = useRef(0);
@@ -1032,6 +1034,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
       voice: voiceMode,
       speechTone: base.speechTone,
       userSpeaking: base.userSpeaking,
+      idleExpressionAt,
     });
     paintScreen(surface, current, expression, emotionIntensity(emotionState), reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
