@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-23] [用户·DESIGN/proposed] 浏览器之后的第二个协作应用：本地/SSH 图形终端、保存连接、多 Tab、用户与 Agent 共用会话，追求 GPU 加速；SFTP 目录树与上传下载后排。建议 Tauri/React + xterm.js WebGL + Rust/portable-pty/russh，先验证性能与宿主接管屏障，尚未实施/排期。见 `docs/design/2026-12-23-collaborative-terminal.md`。
+
 - [2026-12-23] [VERIFY] 0.4.161加载后的微信仍缺图：原图无聊天区，获录屏授权的独立CUA主窗口白图而设置页正常，倾向微信主窗口共享/捕获限制，具体开关未确认；停滞保护生效。另有path_outside_scope后复制/换路径尝试浪费步骤，未扩大授权。见 `docs/testing/2026-12-23-voice-wechat-loop-audit.md`。
 
 - [2026-12-23] [VERIFY] 微信发消息卡在找窗口/反复识屏：MCP激活后恢复Trilobite焦点；桌面截图无微信、窗口截图全黑，未见文字输入/发送。用户授权FIX implemented（0.4.160→0.4.161）：MCP/Host不主动切回焦点、空图拒绝与明确回执、语音第三次同画面停止；689通过/2跳过，实机仅激活保持焦点通过。微信窗口截图仍不可用，真实完整发送待加载验收。见 `docs/testing/2026-12-23-voice-wechat-loop-audit.md`。
@@ -956,6 +958,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-23] 协作终端设计中，接管只能阻止之后的 Agent 写入，不能撤回已发送的字节或停止已启动的命令；SSH 重连不等于旧 shell 恢复。libghostty-vt 提供终端解析/状态，不能当作完整跨平台 GPU 控件。仅设计约束，未进行终端实测。见 `docs/design/2026-12-23-collaborative-terminal.md`。
 
 - [2026-12-20] 分布式节点发现提案中，首次跨网入网至少需要一条可用线索。查到签名记录只说明曾公布过路径，实际可达性和对端身份须通过连接验证。仅适用于该独立构想。
 

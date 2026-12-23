@@ -1,3 +1,4 @@
+[2026-12-23 20:50] DECISION / proposed 第二个协作应用为本地/SSH终端，建议Tauri/React+xterm.js WebGL与Rust会话内核；用户/Agent共享会话、宿主接管屏障，先验性能，SFTP目录树后排。仅设计，未实施/连接服务器，Sprint/features/版本不变。 → decisions/2026-12-23-collaborative-terminal.md
 [2026-12-23 10:55] VERIFY 微信重试原图确实缺聊天区，独立已授权CUA主窗口白图而设置页正常，倾向窗口共享限制，具体开关未确认；新停滞保护生效、仍有换路径读图失败。仅诊断，权限/代码/版本/features不变。 → ../../docs/testing/2026-12-23-voice-wechat-loop-audit.md
 [2026-12-23 10:41] FIX 0.4.160→0.4.161 修复MCP动作后焦点回切及Host截图显式抢焦点，拒绝空图并显式回执，语音第三次同画面停止且不被shell成功清零；689通过/2跳过、Rust/MCP/版本通过，实机微信保持前台通过，窗口截图仍不可用，完整发送待加载验收。 → ../../docs/testing/2026-12-23-voice-wechat-loop-audit.md
 [2026-12-23 10:29] VERIFY 微信发送反复识屏：日志确认MCP激活后恢复Trilobite焦点，重试9次工具未到输入/发送；识屏约21/27秒、窗口图全黑。仅诊断，未重试发送或改runtime/版本/features。 → ../../docs/testing/2026-12-23-voice-wechat-loop-audit.md
