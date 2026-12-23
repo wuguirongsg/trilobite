@@ -1,3 +1,4 @@
+[2026-12-23 21:06] DECISION / confirmed 用户确认终端方案，明确独立窗口、终端无Agent聊天，对话统一主智能体；两窗口通过固定session_id工具桥协作，主窗口隐藏不销毁终端。已修订设计，implementation planned，未改运行代码/Sprint/features/版本。 → decisions/2026-12-23-collaborative-terminal.md
 [2026-12-23 20:50] DECISION / proposed 第二个协作应用为本地/SSH终端，建议Tauri/React+xterm.js WebGL与Rust会话内核；用户/Agent共享会话、宿主接管屏障，先验性能，SFTP目录树后排。仅设计，未实施/连接服务器，Sprint/features/版本不变。 → decisions/2026-12-23-collaborative-terminal.md
 [2026-12-23 10:55] VERIFY 微信重试原图确实缺聊天区，独立已授权CUA主窗口白图而设置页正常，倾向窗口共享限制，具体开关未确认；新停滞保护生效、仍有换路径读图失败。仅诊断，权限/代码/版本/features不变。 → ../../docs/testing/2026-12-23-voice-wechat-loop-audit.md
 [2026-12-23 10:41] FIX 0.4.160→0.4.161 修复MCP动作后焦点回切及Host截图显式抢焦点，拒绝空图并显式回执，语音第三次同画面停止且不被shell成功清零；689通过/2跳过、Rust/MCP/版本通过，实机微信保持前台通过，窗口截图仍不可用，完整发送待加载验收。 → ../../docs/testing/2026-12-23-voice-wechat-loop-audit.md
