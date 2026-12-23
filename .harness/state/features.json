@@ -3376,8 +3376,9 @@
         "feat-apps-layout"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
+      "note": "2026-12-23本地PTY内核已实现；macOS真实PTY读写/resize/退出、会话隔离、接管/稳定动作回执与有界输出关闭5项通过。修复macOS背压生产者关闭时必须继续排空PTY才能回收的缺陷；UI/Windows/SSH仍独立待验。0.4.162→0.4.163。"
     },
     {
       "id": "feat-terminal-window",

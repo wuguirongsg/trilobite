@@ -4,6 +4,7 @@ members = [
     "crates/trilobite-protocol",
     "crates/trilobite-runtime",
     "crates/trilobite-capability",
+    "apps/terminal",
 ]
 resolver = "2"
 
