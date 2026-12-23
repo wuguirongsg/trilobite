@@ -5,6 +5,8 @@ import base64
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+from PIL import Image
+
 import pytest
 
 from tlb_agent.core import host_client
@@ -114,7 +116,7 @@ def test_capture_screen_app_target_does_not_hide_window(tmp_path, monkeypatch):
 def test_inspect_screen_combines_capture_and_vision(tmp_path, monkeypatch):
     vault = _vault(tmp_path, monkeypatch)
     dummy_img = vault / "dummy.png"
-    dummy_img.write_bytes(TINY_PNG)
+    Image.new("RGB", (160, 100), (40, 90, 160)).save(dummy_img)
 
     # 模拟 capture 返回 dummy_img
     async def fake_do_capture(target="desktop"):
@@ -142,7 +144,7 @@ def test_inspect_screen_combines_capture_and_vision(tmp_path, monkeypatch):
 def test_capture_and_inspect_screen_sync_invocation(tmp_path, monkeypatch):
     vault = _vault(tmp_path, monkeypatch)
     dummy_img = vault / "dummy.png"
-    dummy_img.write_bytes(TINY_PNG)
+    Image.new("RGB", (160, 100), (40, 90, 160)).save(dummy_img)
 
     async def fake_do_capture(target="desktop"):
         return dummy_img
@@ -206,7 +208,7 @@ def test_macos_camera_capture_not_ready(tmp_path, monkeypatch):
 def test_capture_camera_tool(tmp_path, monkeypatch):
     vault = _vault(tmp_path, monkeypatch)
     dummy_img = vault / "cam.jpg"
-    dummy_img.write_bytes(TINY_PNG)
+    Image.new("RGB", (160, 100), (40, 90, 160)).save(dummy_img)
 
     async def fake_do_cam(device_index=0):
         return dummy_img
@@ -224,7 +226,7 @@ def test_capture_camera_tool(tmp_path, monkeypatch):
 def test_inspect_camera_tool(tmp_path, monkeypatch):
     vault = _vault(tmp_path, monkeypatch)
     dummy_img = vault / "cam.jpg"
-    dummy_img.write_bytes(TINY_PNG)
+    Image.new("RGB", (160, 100), (40, 90, 160)).save(dummy_img)
 
     async def fake_do_cam(device_index=0):
         return dummy_img

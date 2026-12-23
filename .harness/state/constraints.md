@@ -265,3 +265,5 @@
 - [2026-12-07] Windows 本机检出常态为 CRLF（`git ls-files --eol` 出现 `i/lf w/crlf`）：判断工作区脏文件前必须先 `git diff` 看内容，行尾差异会让 `git status` 显示已修改但 diff 为空。本轮 `sidecar/uv.lock`、`src-tauri/Cargo.toml`、两份 `gen/schemas` 经 diff 确认为纯行尾差异，提交时不得当作真实改动夹带。同理 `pnpm version:check` 的漂移告警需先排除换行因素再判真伪。修复计划见 docs/design/2026-12-07-windows-adaptation-remediation.md。
 
 - [2026-12-10] 用户已要求回滚本轮上下文压缩方案；当前使用0.4.147时期机制，不自动恢复本轮新增128K预算、分块摘要或持久检查点。旧审查文档仅为历史记录。
+
+- [2026-12-23] MCP动作成功、AX窗口存在及有效窗口截图是不同证据；本机微信指定窗口截图仍可能不可用，不可将黑图当作窗口不存在或为补截图重放已执行动作。详见 `docs/testing/2026-12-23-voice-wechat-loop-audit.md`。

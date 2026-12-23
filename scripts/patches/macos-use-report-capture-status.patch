@@ -1,0 +1,12 @@
+--- a/Sources/MCPServer/main.swift
++++ b/Sources/MCPServer/main.swift
+@@ -761,6 +761,9 @@
+     lines.append("hint: grep -n 'AXButton' \(filepath)  # search by role or text")
+     if let screenshotPath = screenshotPath {
+         lines.append("screenshot: \(screenshotPath)")
++        lines.append("screenshot_status: available")
++    } else {
++        lines.append("screenshot_status: unavailable — no usable target-window image; check Screen Recording permission/window visibility. The action receipt above is still authoritative: do not replay the action just to obtain an image.")
+     }
+ 
+     // Errors if any

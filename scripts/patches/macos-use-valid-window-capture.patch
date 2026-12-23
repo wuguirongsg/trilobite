@@ -1,0 +1,55 @@
+--- a/Sources/ScreenshotHelper/main.swift
++++ b/Sources/ScreenshotHelper/main.swift
+@@ -41,9 +41,49 @@
+         }
+     }
+ 
+-    // Capture the window image
+-    guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, windowID, [.boundsIgnoreFraming, .bestResolution]) else {
+-        fputs("error: CGWindowListCreateImage failed for window \(windowID)\n", stderr)
++    // The legacy CG API can return a non-nil, entirely black image on newer
++    // macOS. Prefer the system window capture; never widen to a desktop capture.
++    func usable(_ image: CGImage) -> Bool {
++        let bitmap = NSBitmapImageRep(cgImage: image)
++        let stepX = max(1, image.width / 80)
++        let stepY = max(1, image.height / 50)
++        for y in stride(from: 0, to: image.height, by: stepY) {
++            for x in stride(from: 0, to: image.width, by: stepX) {
++                if let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
++                   c.alphaComponent > 0.01,
++                   max(c.redComponent, max(c.greenComponent, c.blueComponent)) > 0.012 {
++                    return true
++                }
++            }
++        }
++        return false
++    }
++    var captured: CGImage?
++    let capture = Process()
++    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
++    capture.arguments = ["-x", "-o", "-l", String(windowID), outputPath]
++    capture.standardOutput = FileHandle.nullDevice
++    capture.standardError = FileHandle.standardError
++    do {
++        try capture.run()
++        capture.waitUntilExit()
++        if capture.terminationStatus == 0,
++           let data = try? Data(contentsOf: URL(fileURLWithPath: outputPath)),
++           let bitmap = NSBitmapImageRep(data: data),
++           let image = bitmap.cgImage, usable(image) {
++            captured = image
++        }
++    } catch {
++        fputs("warning: system window capture failed: \(error)\n", stderr)
++    }
++    if captured == nil,
++       let legacy = CGWindowListCreateImage(.null, .optionIncludingWindow, windowID, [.boundsIgnoreFraming, .bestResolution]),
++       usable(legacy) {
++        captured = legacy
++    }
++    guard let image = captured else {
++        try? FileManager.default.removeItem(atPath: outputPath)
++        fputs("error: no usable window image for \(windowID); check Screen Recording permission and window visibility\n", stderr)
+         return 1
+     }
+ 

@@ -347,6 +347,52 @@ def _get_capture_dir() -> Path:
 
 # ── 3. 智能体工具暴露 ──
 
+class ScreenObservationError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _screen_sample(path: Path) -> bytes:
+    """Reject empty captures locally, before paying for visual inference."""
+    from PIL import Image
+
+    with Image.open(path) as image:
+        rgba = image.convert("RGBA")
+        if rgba.getchannel("A").getextrema()[1] == 0:
+            raise ScreenObservationError("screen_capture_empty", "截图全透明，不能据此判断窗口状态；请核对屏幕录制权限或换用目标窗口截图。")
+        sample = rgba.convert("RGB").resize((160, 100))
+        if max(high for _, high in sample.getextrema()) <= 3:
+            raise ScreenObservationError("screen_capture_empty", "截图全黑，不能当成窗口不存在；请核对屏幕录制权限或换用目标窗口截图，不要重复识别黑图。")
+        return sample.tobytes()
+
+
+class ScreenObservationGuard:
+    """One foreground request, independent of successful shell/catalog probes."""
+    def __init__(self):
+        self.samples: dict[str, tuple[bytes, int]] = {}
+        self.empty_count = 0
+
+    def invalid(self) -> None:
+        self.empty_count += 1
+        if self.empty_count >= 3:
+            raise ScreenObservationError("screen_no_progress", "连续三次得到无效截图，已停止重复识屏；请检查截图权限/目标窗口，不能把黑图当作窗口不存在。")
+
+    def observe(self, target: str, sample: bytes) -> int:
+        self.empty_count = 0
+        previous, count = self.samples.get(target, (b"", 0))
+        # Ignore tiny rendering/clock noise, but compare against the original
+        # anchor so gradual changes do not disappear through adjacent diffs.
+        changed = sum(max(abs(a - b) for a, b in zip(sample[i:i + 3], previous[i:i + 3])) > 12
+                      for i in range(0, len(sample), 3)) if previous else len(sample) // 3
+        same = bool(previous) and changed <= 16  # at most 0.1% of sampled pixels
+        count = count + 1 if same else 1
+        self.samples[target] = (previous if same else sample, count)
+        if count >= 3:
+            raise ScreenObservationError("screen_no_progress", "连续三次观察画面没有实质变化，已停止重复识屏；请依据已有回执检查目标应用/焦点，换操作路径或说明阻塞原因。")
+        return count
+
+
 async def _do_screen_capture(target: str = "desktop") -> Path:
     is_desktop = target.lower().strip() != "app"
     capture_dir = _get_capture_dir()
@@ -412,20 +458,30 @@ async def _async_inspect_screen(
     prompt: str = "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。",
     target: str = "desktop",
     questions: list[dict] | None = None,
+    *, observation_guard: ScreenObservationGuard | None = None,
 ) -> str:
     try:
         out_path = await _do_screen_capture(target=target)
     except Exception as e:
         return f"屏幕截图失败: {e}"
 
-    if questions:
-        return await judge_image_file(str(out_path), questions)
+    try:
+        sample = await asyncio.to_thread(_screen_sample, out_path)
+    except ScreenObservationError:
+        if observation_guard is not None:
+            observation_guard.invalid()
+        raise
+    count = observation_guard.observe(target, sample) if observation_guard is not None else 1
 
-    clean_prompt = prompt.strip() if prompt and prompt.strip() else "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。"
-    return await read_image.ainvoke({
-        "path": str(out_path),
-        "prompt": clean_prompt,
-    })
+    if questions:
+        result = await judge_image_file(str(out_path), questions)
+    else:
+        clean_prompt = prompt.strip() if prompt and prompt.strip() else "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。"
+        result = await read_image.ainvoke({"path": str(out_path), "prompt": clean_prompt})
+
+    if count == 2:
+        result += "\n[运行时观察] 本次与上次画面没有实质变化。不要再次识屏确认同一状态；按已有回执核对应用身份、焦点或选择另一条操作路径。"
+    return result
 
 
 def _sync_inspect_screen(

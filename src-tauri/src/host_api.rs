@@ -493,7 +493,9 @@ async fn set_window_visibility(
 ) -> Result<Json<WindowVisibilityResponse>, (StatusCode, String)> {
     if let Some(w) = host.app.get_webview_window("main") {
         let res = if req.visible {
-            w.show().and_then(|_| w.set_focus())
+            // Screenshot avoidance restores visibility, not keyboard focus.
+            // Focusing here would steal it back from the external target.
+            w.show()
         } else {
             w.hide()
         };

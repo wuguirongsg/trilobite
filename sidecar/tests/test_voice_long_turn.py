@@ -243,3 +243,43 @@ def test_context_keeps_full_receipt_until_scope_invalidation():
         context.append([{"name": "inspect_screen", "id": str(i), "args": {}}], [{"result": "evidence" * 1000}])
     assert len(context.records) == 110
     assert context.read(context.records[0].record_id, "result", 0)["ok"]
+
+
+def test_screen_stall_survives_shell_success_and_skips_preplanned_send(tmp_path, monkeypatch):
+    from PIL import Image
+    from unittest.mock import AsyncMock, MagicMock
+    from tlb_agent.tools import device_capture as cap
+    from tlb_agent.voice.read_tools import VoiceReadTools
+
+    async def run():
+        image = tmp_path / "screen.png"
+        Image.new("RGB", (160, 100), (40, 90, 160)).save(image)
+        monkeypatch.setattr(cap, "_do_screen_capture", AsyncMock(return_value=image))
+        vision = MagicMock(ainvoke=AsyncMock(return_value="工作台遮挡微信"))
+        monkeypatch.setattr(cap, "read_image", vision)
+        rounds = [[{"name": "load_tool_pack", "args": {"pack": "execution"}, "id": "pack"}]]
+        for index in range(3):
+            rounds.append([{"name": "inspect_screen", "args": {"prompt": f"再看看{index}"}, "id": f"screen-{index}"},
+                           {"name": "shell_exec_global", "args": {"command": "read-window-state", "cwd": str(tmp_path)}, "id": f"shell-{index}"}])
+        rounds.append("已经发送。")
+        service, req, model, history, tools = setup(tmp_path, monkeypatch, rounds)
+        capture_tools = VoiceReadTools(req, service)
+        scope = service.tool_tasks.sessions["session"].scope
+        tools.file_scope = AsyncMock(return_value=scope)
+        monkeypatch.setattr(react, "_authorize", AsyncMock(return_value=None))
+        async def invoke(name, args, identity, **kwargs):
+            tools.invoked.append(name)
+            if name == "inspect_screen":
+                return await capture_tools.capture(name, args)
+            return {"ok": True, "result": "query succeeded"}
+        tools.invoke = invoke
+        spoken = "".join(await collect(react.react_text(req, service, model, history)))
+        assert "停止重复执行" in spoken and "已经发送" not in spoken
+        assert tools.invoked.count("inspect_screen") == 3
+        assert tools.invoked.count("shell_exec_global") == 2
+        assert vision.ainvoke.await_count == 2
+        trace = service.trace_dialogue(req.request_id)
+        assert trace[-2]["error"] == "screen_no_progress"
+        assert trace[-1]["error"] == "no_progress"
+        await service.shutdown()
+    asyncio.run(run())

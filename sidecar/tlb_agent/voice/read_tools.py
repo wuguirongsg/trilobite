@@ -807,16 +807,21 @@ class VoiceReadTools:
             _async_capture_screen,
             _async_inspect_camera,
             _async_inspect_screen,
+            ScreenObservationError,
+            ScreenObservationGuard,
         )
 
         try:
             if name == "capture_screen":
                 text = await _async_capture_screen(target=args.get("target", "desktop"))
             elif name == "inspect_screen":
+                if not hasattr(self, "screen_observations"):
+                    self.screen_observations = ScreenObservationGuard()
                 text = await _async_inspect_screen(
                     prompt=args.get("prompt", ""),
                     target=args.get("target", "desktop"),
                     questions=args.get("questions"),
+                    observation_guard=self.screen_observations,
                 )
             elif name == "capture_camera":
                 text = await _async_capture_camera(device_index=args.get("device_index", 0))
@@ -826,6 +831,8 @@ class VoiceReadTools:
                     device_index=args.get("device_index", 0),
                     questions=args.get("questions"),
                 )
+        except ScreenObservationError as error:
+            return {"ok": False, "error": error.code, "message": str(error)}
         except Exception as error:  # noqa: BLE001 - 失败原因必须回给模型
             return {"ok": False, "error": "capture_failed", "message": str(error)[:200]}
         if text.startswith(("屏幕截图失败", "摄像头拍摄失败", "错误")):

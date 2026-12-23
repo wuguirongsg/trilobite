@@ -1,0 +1,20 @@
+--- a/Sources/MCPServer/main.swift
++++ b/Sources/MCPServer/main.swift
+@@ -1910,14 +1910,9 @@
+                 fputs("log: handler(CallTool): restored cursor to \(pos)\n", stderr)
+             }
+ 
+-            // --- Restore frontmost app focus ---
+-            if isDisruptive, let prevApp = savedFrontmostApp, prevApp.isTerminated == false {
+-                let currentFrontmost = NSWorkspace.shared.frontmostApplication
+-                if currentFrontmost?.processIdentifier != prevApp.processIdentifier {
+-                    prevApp.activate(options: [])
+-                    fputs("log: handler(CallTool): restored focus to '\(prevApp.localizedName ?? "")' (PID \(prevApp.processIdentifier))\n", stderr)
+-                }
+-            }
++            // Keep the action's resulting foreground app. Restoring the caller here
++            // undoes open/activate and makes the next desktop observation see the
++            // caller instead of the target. Esc cancellation restores focus below.
+ 
+             // --- Build simplified response and serialize to JSON ---
+             var toolResponse = buildToolResponse(actionResult, hasDiff: hasDiff)
