@@ -49,6 +49,16 @@ def browser_state() -> dict[str, Any]:
     return _get("/browser/state")
 
 
+def terminal_state() -> dict[str, Any]:
+    """列出用户可见终端的元数据，不读取终端内容。"""
+    return _get("/terminal/state")
+
+
+def terminal_op(op: dict[str, Any]) -> dict[str, Any]:
+    """操作显式指定且用户已交还的终端；永不自动重试。"""
+    return _post("/terminal/op", op, timeout=15, label="终端操作")
+
+
 def browser_open(*, timeout: float = 90) -> dict[str, Any]:
     """请求宿主打开人机协作浏览器窗口，返回其打开结果。
 

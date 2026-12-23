@@ -23,6 +23,7 @@ fn screen(seq: u64) -> Screen {
         cursor_y: 0,
         alternate: false,
         lines: vec![],
+        truncated: false,
     }
 }
 

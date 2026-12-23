@@ -4,6 +4,7 @@ import type { AppMenuAction } from "./appMenu";
 import { migrateFromLocalStorage, refreshConvIndex } from "./components/agent/convStorage";
 import { routeAppLink } from "./lib/fileLinkRouting";
 import { api } from "./lib/tauri";
+import { openTerminalWorkspace } from "./lib/terminalWorkspace";
 import { useFileStore } from "./stores/fileStore";
 import { parseZimReferenceHref } from "./lib/zim";
 import "./App.css";
@@ -240,6 +241,7 @@ function MainApp() {
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-projects") ui.setView("projects");
       else if (action === "open-agent") ui.setView("agent");
+      else if (action === "open-terminal") { void openTerminalWorkspace().catch(console.error); }
       else if (action === "open-companion") {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("show_companion_control_window").catch(console.error);

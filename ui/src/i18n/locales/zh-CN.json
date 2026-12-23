@@ -24,6 +24,7 @@
     "disabled": "已禁用"
   },
   "nav": {
+    "terminal": "协作终端",
     "workspace": "工作区",
     "gallery": "Gallery",
     "projects": "项目空间",

@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "native": true,
+  "real_pty": true,
+  "renderer": "WebGL",
+  "tabs": 2,
+  "same_session": true,
+  "inactive_target": true,
+  "takeover_fenced": true,
+  "screen_cols": 117,
+  "screen_rows": 32,
+  "error": ""
+}

@@ -7,6 +7,7 @@ pub mod app_control;
 pub mod app_event_log;
 pub mod browser_workspace;
 pub mod cef_helper;
+pub mod terminal_workspace;
 mod browser_chat;
 pub mod commands;
 pub mod data_dir;
@@ -1057,6 +1058,7 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let projects = MenuItem::with_id(app, "open-projects", "项目空间", true, None::<&str>)?;
     let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
     let companion = MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
+    let terminal = MenuItem::with_id(app, "open-terminal", "协作终端", true, None::<&str>)?;
     let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
     let view_sep = PredefinedMenuItem::separator(app)?;
     let ai_panel = MenuItem::with_id(app, "toggle-agent-panel", "Agent 面板", true, None::<&str>)?;
@@ -1070,6 +1072,7 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
             &projects,
             &agent,
             &companion,
+            &terminal,
             &git,
             &view_sep,
             &ai_panel,
@@ -1139,6 +1142,7 @@ pub fn run() {
                 })?;
             app.manage(browser_workspace::BrowserWorkspaceState { data_root: data_dir.clone() });
             app.manage(cef_helper::CefHelperState::default());
+            app.manage(terminal_workspace::TerminalWorkspace::default());
             // Published so the sidecar agent can drive the same page the browser
             // window shows, instead of only the in-window pane.
             app.manage(browser_chat::BrowserSession::default());
@@ -1523,6 +1527,9 @@ pub fn run() {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quit" => app.exit(0),
+            "open-terminal" => {
+                if let Err(error) = terminal_workspace::open(app) { tracing::warn!("open terminal: {error}"); }
+            }
             "open-companion" => show_companion_control(app),
             "minimize-window" => {
                 if let Some(w) = app.get_webview_window("main") {
@@ -1557,6 +1564,14 @@ pub fn run() {
             voice_results::voice_result_selection,
             voice_results::open_voice_result_window,
             browser_workspace::open_browser_workspace,
+            terminal_workspace::open_terminal_workspace,
+            terminal_workspace::terminal_create,
+            terminal_workspace::terminal_list,
+            terminal_workspace::terminal_input,
+            terminal_workspace::terminal_control,
+            terminal_workspace::terminal_ack,
+            terminal_workspace::terminal_resize,
+            terminal_workspace::terminal_close,
             cef_helper::open_cef_browser_workspace,
             cef_helper::browser_backend_status,
             browser_workspace::browser_attach,
@@ -1791,6 +1806,7 @@ pub fn run() {
                     state.runtime.shutdown_sidecar_now();
                     state.runtime.shutdown_local_ai_now();
                     app_handle.state::<cef_helper::CefHelperState>().shutdown();
+                    app_handle.state::<terminal_workspace::TerminalWorkspace>().shutdown();
                 }
                 // macOS：Dock 图标点击时若无可见窗口则恢复主窗口
                 #[cfg(target_os = "macos")]

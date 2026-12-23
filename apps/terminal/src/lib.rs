@@ -59,6 +59,8 @@ pub struct Screen {
     pub cursor_y: u16,
     pub alternate: bool,
     pub lines: Vec<String>,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 struct Flow {
@@ -254,10 +256,18 @@ impl Session {
     }
 
     pub fn observe(&self) -> Result<(SessionInfo, Screen)> {
-        let info = self.info()?;
-        if info.control != Control::Agent {
+        let input = self.input.lock().map_err(err)?;
+        if input.control != Control::Agent {
             return Err("用户正在操作，已暂停Agent观察和输入".into());
         }
+        let info = SessionInfo {
+            session_id: self.id.clone(),
+            title: self.title.clone(),
+            cwd: self.cwd.clone(),
+            control: input.control,
+            epoch: input.epoch,
+            closed: self.closed.load(Ordering::Acquire) || self.exited.load(Ordering::Acquire),
+        };
         let flow = self.flow.lock().map_err(err)?;
         let (screen, at) = flow
             .screen
@@ -265,6 +275,9 @@ impl Session {
             .ok_or("终端尚无已解析的屏幕，等待窗口就绪")?;
         if screen.applied_seq != flow.seq || at.elapsed() > Duration::from_secs(4) {
             return Err("终端观察滞后或窗口失联，请等待新观察，不要盲目输入".into());
+        }
+        if screen.truncated {
+            return Err("终端屏幕超出观察容量，请减小窗口列数后重新观察".into());
         }
         Ok((info, screen.clone()))
     }

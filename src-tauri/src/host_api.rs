@@ -549,6 +549,36 @@ async fn browser_state(State(host): State<HostState>) -> Json<BrowserStateRespon
     })
 }
 
+async fn terminal_state(State(host): State<HostState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let sessions = host.app.state::<crate::terminal_workspace::TerminalWorkspace>().list().map_err(bad_request)?;
+    Ok(Json(serde_json::json!({"sessions": sessions})))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum TerminalOp {
+    Observe { session_id: String },
+    Send { session_id: String, epoch: u64, action_id: String, data: String },
+}
+
+async fn terminal_op(State(host): State<HostState>, Json(op): Json<TerminalOp>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let workspace = host.app.state::<crate::terminal_workspace::TerminalWorkspace>();
+    let result = match op {
+        TerminalOp::Observe { session_id } => {
+            let session = workspace.session(&session_id).map_err(bad_request)?;
+            let (info, screen) = session.observe().map_err(bad_request)?;
+            serde_json::json!({"session": info, "screen": screen})
+        }
+        TerminalOp::Send { session_id, epoch, action_id, data } => {
+            let session = workspace.session(&session_id).map_err(bad_request)?;
+            let written = tauri::async_runtime::spawn_blocking(move || session.write(trilobite_terminal::Control::Agent, epoch, &action_id, data.as_bytes()))
+                .await.map_err(|e| bad_request(e.to_string()))?.map_err(bad_request)?;
+            serde_json::json!({"status":"input_written", "written_bytes": written, "command_completed":false})
+        }
+    };
+    Ok(Json(result))
+}
+
 #[derive(Serialize)]
 struct BrowserOpenResponse {
     ok: bool,
@@ -648,6 +678,8 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/local-ai/models/install", post(local_models_install))
         .route("/local-ai/models/remove", post(local_models_remove))
         .route("/browser/state", get(browser_state))
+        .route("/terminal/state", get(terminal_state))
+        .route("/terminal/op", post(terminal_op))
         .route("/browser/open", post(browser_open))
         .route(
             "/app/actions/:action_id",

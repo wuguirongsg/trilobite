@@ -145,6 +145,7 @@ HIGH_PRIVILEGE: frozenset[str] = frozenset({
     # 直驱用户浏览器窗口：能做到不可逆的提交，故登记为高权限（审计用）。
     # 不进 AUTH_REQUIRED_TOOLS——那会让长任务每步弹一次授权。
     "browser_act",
+    "terminal_send",
 })
 
 # 可选工具（legacy，已基本被 always-on 工具取代）

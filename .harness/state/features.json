@@ -3362,10 +3362,11 @@
       "description": "T00 协作应用目录与浏览器迁移",
       "acceptance": "浏览器源码/资源迁移到apps/browser，构建脚本、宿主新旧产物查找、活动许可证入口同步；新目录非原生回归、macOS原生构建及宿主路径回归通过；旧产品实机验收状态不变。",
       "depends_on": [],
-      "passes": false,
-      "implementation_status": "experimental",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
-      "note": "2026-12-23已迁移源码到apps/browser，脚本/许可证/宿主查找同步并保留旧产物兼容。77项浏览器Rust回归、7项宿主路径回归通过。Node既有17项中2项在HEAD基线和迁移后同样失败，未修改产品逻辑；原生构建触发CEF下载，仍在验证，passes保持false。0.4.161→0.4.162。"
+      "note": "2026-12-23迁移工程验收：apps/browser下77项Rust回归、7项宿主路径回归、新目录原生bins编译/重新打包/codesign校验通过；17项Node测试中2项在迁移前HEAD同样失败，保留基线缺口。只认证目录迁移，原浏览器产品功能验收不变。0.4.161→0.4.162。",
+      "evidence": "docs/testing/2026-12-23-collaborative-terminal.md"
     },
     {
       "id": "feat-terminal-core",
@@ -3375,10 +3376,11 @@
       "depends_on": [
         "feat-apps-layout"
       ],
-      "passes": false,
+      "passes": true,
       "implementation_status": "experimental",
       "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
-      "note": "2026-12-23本地PTY内核已实现；macOS真实PTY读写/resize/退出、会话隔离、接管/稳定动作回执与有界输出关闭5项通过。修复macOS背压生产者关闭时必须继续排空PTY才能回收的缺陷；UI/Windows/SSH仍独立待验。0.4.162→0.4.163。"
+      "note": "2026-12-23本地PTY内核已实现；macOS真实PTY读写/resize/退出、会话隔离、接管/稳定动作回执与有界输出关闭5项通过。修复macOS背压生产者关闭时必须继续排空PTY才能回收的缺陷；UI/Windows/SSH仍独立待验。0.4.162→0.4.163。",
+      "evidence": "docs/testing/2026-12-23-collaborative-terminal.md"
     },
     {
       "id": "feat-terminal-window",
@@ -3389,8 +3391,10 @@
         "feat-terminal-core"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
+      "note": "0.4.163→0.4.164：独立窗口/本地多Tab/xterm6 WebGL/二进制Channel/背压/搜索缩放/用户接管、主窗口入口已接入。macOS隔离原生自动冒烟有真实PTY/WebGL/2Tab/固定目标及接管拒绝回执；类型检查和UI构建通过。视觉截图工具超时，手动IME/Windows/重启组合未验，passes保持false。",
+      "evidence": "docs/testing/2026-12-23-collaborative-terminal.md"
     },
     {
       "id": "feat-terminal-ssh",
@@ -3414,8 +3418,10 @@
         "feat-terminal-window"
       ],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
+      "note": "按需terminal工具包和受Host token保护的会话list/observe/send已接入；主智能体统一对话，宿主拒绝人工操作期观察/输入、屏幕滞后/失联及旧epoch。18项终端/工具包测试通过；原生同PTY与接管探针通过，真实模型/SSH组合与完整任务绑定仍待验，passes保持false。",
+      "evidence": "docs/testing/2026-12-23-collaborative-terminal.md"
     },
     {
       "id": "feat-terminal-performance",

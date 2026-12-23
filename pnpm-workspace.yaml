@@ -1,4 +1,5 @@
 packages:
   - ui
+  - apps/*/ui
 allowBuilds:
   esbuild: true

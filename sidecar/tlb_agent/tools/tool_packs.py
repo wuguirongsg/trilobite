@@ -16,6 +16,7 @@ from tlb_agent.tools.academic import (
 from tlb_agent.tools.search import search_arxiv, search_github, search_wikipedia
 from tlb_agent.tools.browser import playwright_browse, playwright_interact
 from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_tabs
+from tlb_agent.tools.terminal import terminal_observe, terminal_send, terminal_sessions
 from tlb_agent.tools.device_capture import (
     capture_camera,
     capture_screen,
@@ -543,6 +544,17 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "nash equilibrium",
         ),
         prompt=GAME_THEORY_PACK_PROMPT,
+    ),
+    "terminal": ToolPack(
+        id="terminal",
+        name="人机协作终端",
+        description="主智能体操作独立终端窗口中用户已交还的同一个本地PTY会话；无另起shell或抢回操作权入口",
+        tools=(terminal_sessions, terminal_observe, terminal_send),
+        keywords=("协作终端", "终端窗口", "操作终端", "terminal", "SSH终端"),
+        prompt=("先terminal_sessions明确用户指定的session_id，再terminal_observe读取屏幕和epoch。"
+                "terminal_send使用同一会话和最新epoch，动作ID保持稳定；输入成功不等于命令完成。"
+                "用户接管、观察滞后、窗口失联即停；未知结果先核对，不得换ID重发。"
+                "终端目前先交付本地PTY，SSH连接管理后续接入。仍须遵守原任务作用域及外部副作用授权。"),
     ),
     "browser": ToolPack(
         id="browser",

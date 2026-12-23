@@ -24,6 +24,7 @@
     "disabled": "已禁用"
   },
   "nav": {
+    "terminal": "協作終端",
     "workspace": "工作區",
     "gallery": "Gallery",
     "projects": "專案空間",

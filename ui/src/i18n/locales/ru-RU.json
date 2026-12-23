@@ -24,6 +24,7 @@
     "disabled": "Отключено"
   },
   "nav": {
+    "terminal": "Терминал",
     "workspace": "Рабочая область",
     "gallery": "Галерея",
     "projects": "Проекты",

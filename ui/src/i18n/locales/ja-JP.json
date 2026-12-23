@@ -24,6 +24,7 @@
     "disabled": "無効"
   },
   "nav": {
+    "terminal": "ターミナル",
     "workspace": "ワークスペース",
     "gallery": "ギャラリー",
     "projects": "プロジェクト",

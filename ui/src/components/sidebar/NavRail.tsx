@@ -6,7 +6,10 @@ import {
   LayoutGrid,
   Rows3,
   Settings,
+  SquareTerminal,
 } from "lucide-react";
+import { useState } from "react";
+import { openTerminalWorkspace } from "../../lib/terminalWorkspace";
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
@@ -57,6 +60,7 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
   const t = useT();
   const { view, setView, gitStatus } = useUiStore();
   const branchLabel = gitStatus?.branch ?? "—";
+  const [terminalError, setTerminalError] = useState("");
 
   return (
     <div
@@ -89,6 +93,9 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
             </button>
           );
         })}
+        <button type="button" className="nav-rail-item flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary" title={t("nav.terminal")} aria-label={t("nav.terminal")}
+          onClick={() => { setTerminalError(""); void openTerminalWorkspace().catch(reason => setTerminalError(String(reason))); }}><SquareTerminal size={18} /></button>
+        {terminalError && <div role="alert" className="absolute left-full top-4 z-50 w-72 rounded-lg bg-surface-container-high p-3 text-xs text-error">{terminalError}<button type="button" className="ml-2 underline" onClick={() => setTerminalError("")}>×</button></div>}
       </nav>
 
       <div className="flex flex-col items-center gap-2.5 pb-3 pt-1">

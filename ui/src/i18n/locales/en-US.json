@@ -24,6 +24,7 @@
     "disabled": "Disabled"
   },
   "nav": {
+    "terminal": "Terminal",
     "workspace": "Workspace",
     "gallery": "Gallery",
     "projects": "Projects",

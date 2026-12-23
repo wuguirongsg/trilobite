@@ -1,3 +1,5 @@
+**当前增量（2026-12-23 BUILD / VERIFY，0.4.161→0.4.164）**：apps目录迁移、本地终端内核与独立窗口/主Agent工具适配已交付；真实macOS隔离冒烟通过。完整状态以features.json为准。下一步T03 SSH连接管理，然后组合/性能和SFTP；原项目未完成验收继续保留。证据：`docs/testing/2026-12-23-collaborative-terminal.md`。
+
 **当前用户授权（2026-12-23 PLAN → BUILD）**：按已确认协作终端设计拆分T00–T06并开始实现；产品应用采用apps/browser与apps/terminal，先完成浏览器迁移，再顺序建设终端。默认 Session 阶段：BUILD。功能状态仅见features.json，旧验收继续保留。计划：`docs/design/2026-12-23-collaborative-terminal-plan.md`。
 
 **当前增量（2026-12-16 BUILD / VERIFY · experimental，0.4.157→0.4.158）**：语音前台/B分流已接常驻委托与进度、同模型语义决策、普通领域步骤复核/同步互动豁免、有源交接及防双边执行。旧插话/播放ack路径保留；657后端/57前端及最终53定向通过、TS/版本检查通过，真实模型分工准确率与麦克风体验待验，feat-voice-task-routing保持false。见 `docs/testing/2026-12-16-voice-b-routing.md`。
