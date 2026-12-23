@@ -318,6 +318,7 @@
     "nav_close": "Esc to close"
   },
   "topbar": {
+    "terminal": "Collaborative terminal",
     "locked": "Locked into persistent mutation",
     "font_size": "Font size",
     "pin_auto": "Switch to auto-collapse (hover the top edge to reveal)",

@@ -8,16 +8,19 @@ import {
   Cpu,
   Globe,
   Inbox,
+  LoaderCircle,
   Minus,
   PanelLeft,
   PanelLeftClose,
   Search,
   Square,
+  SquareTerminal,
   Timer,
   X,
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
 import { browserClient } from "./browser/browserClient";
+import { openTerminalWorkspace } from "../lib/terminalWorkspace";
 import { inboxOverview } from "./inbox/inboxClient";
 import { useLocale, useT } from "../i18n";
 import { useFileStore } from "../stores/fileStore";
@@ -58,10 +61,12 @@ export default function AppTitleBar() {
   const [platform] = useState<PlatformKind>(() => detectPlatformKind());
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  // 「应用」下拉面板（REQ-98）：全局应用入口，目前收纳宿主浏览器窗口。
+  // 「应用」下拉面板：打开独立的协作浏览器和终端窗口。
   const [appsOpen, setAppsOpen] = useState(false);
   const [appError, setAppError] = useState("");
+  const [openingApp, setOpeningApp] = useState<"browser" | "terminal" | null>(null);
   const appsRef = useRef<HTMLDivElement | null>(null);
+  const appsButtonRef = useRef<HTMLButtonElement | null>(null);
   // 「伙伴智能体」入口（REQ-VOICE-FD-2）：改为右键/菜单触发，避免误触直接开窗。
   const [companionOpen, setCompanionOpen] = useState(false);
   const companionRef = useRef<HTMLDivElement | null>(null);
@@ -126,13 +131,18 @@ export default function AppTitleBar() {
       if (!appsRef.current?.contains(event.target as Node)) setAppsOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAppsOpen(false);
+      if (event.key === "Escape") {
+        setAppsOpen(false);
+        appsButtonRef.current?.focus();
+      }
     };
+    const focusFrame = requestAnimationFrame(() => appsRef.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus());
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      cancelAnimationFrame(focusFrame);
     };
   }, [appsOpen]);
 
@@ -153,7 +163,9 @@ export default function AppTitleBar() {
   }, [companionOpen]);
 
   const openHostBrowser = () => {
+    if (openingApp) return;
     setAppError("");
+    setOpeningApp("browser");
     browserClient
       .open(locale)
       .then((outcome) => {
@@ -165,7 +177,21 @@ export default function AppTitleBar() {
         }
         setAppsOpen(false);
       })
-      .catch((reason) => setAppError(String(reason)));
+      .catch((reason) => setAppError(String(reason)))
+      .finally(() => setOpeningApp(null));
+  };
+
+  const openHostTerminal = () => {
+    if (openingApp) return;
+    setAppError("");
+    setOpeningApp("terminal");
+    void openTerminalWorkspace()
+      .then(() => setAppsOpen(false))
+      .catch((reason) => {
+        setAppError(String(reason));
+        setAppsOpen(true);
+      })
+      .finally(() => setOpeningApp(null));
   };
 
   const runAction = (action: AppMenuAction) => {
@@ -353,6 +379,7 @@ export default function AppTitleBar() {
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">
           <div ref={appsRef} className="relative">
             <button
+              ref={appsButtonRef}
               className="app-titlebar-icon-btn"
               title={t("topbar.apps")}
               aria-label={t("topbar.apps")}
@@ -368,18 +395,48 @@ export default function AppTitleBar() {
             {appsOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-outline-variant/30 bg-surface-container-lowest p-1.5 text-left shadow-lg"
+                aria-label={t("topbar.apps")}
+                className="app-launcher absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-24px)] rounded-2xl border border-outline-variant/25 bg-surface-container-lowest p-3 text-left shadow-xl"
+                onKeyDown={(event) => {
+                  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+                  if (step === undefined && event.key !== "Home" && event.key !== "End") return;
+                  event.preventDefault();
+                  const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not(:disabled)"));
+                  if (!items.length) return;
+                  const current = items.indexOf(document.activeElement as HTMLButtonElement);
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (Math.max(0, current) + (step ?? 0) + items.length) % items.length;
+                  items[next]?.focus();
+                }}
               >
-                <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">{t("topbar.apps")}</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={openHostBrowser}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-on-surface hover:bg-surface-container"
-                >
-                  <Globe size={13} className="text-on-surface-variant" />
-                  <span>{t("topbar.browser")}</span>
-                </button>
+                <div className="px-1 pb-3 pt-0.5 text-xs font-semibold text-on-surface">{t("topbar.apps")}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={openHostBrowser}
+                    disabled={openingApp !== null}
+                    aria-busy={openingApp === "browser"}
+                    className="app-launcher-tile group flex min-h-28 flex-col items-center justify-center gap-2.5 rounded-xl bg-surface-container-low px-2 py-3 text-center text-xs font-medium leading-5 text-on-surface transition-colors hover:bg-secondary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary disabled:cursor-wait"
+                  >
+                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary/10 text-secondary transition-colors group-hover:bg-secondary/20">
+                      {openingApp === "browser" ? <LoaderCircle size={25} className="animate-spin motion-reduce:animate-none" /> : <Globe size={25} strokeWidth={1.6} />}
+                    </span>
+                    <span>{t("topbar.browser")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={openHostTerminal}
+                    disabled={openingApp !== null}
+                    aria-busy={openingApp === "terminal"}
+                    className="app-launcher-tile group flex min-h-28 flex-col items-center justify-center gap-2.5 rounded-xl bg-surface-container-low px-2 py-3 text-center text-xs font-medium leading-5 text-on-surface transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait"
+                  >
+                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary/20">
+                      {openingApp === "terminal" ? <LoaderCircle size={25} className="animate-spin motion-reduce:animate-none" /> : <SquareTerminal size={25} strokeWidth={1.6} />}
+                    </span>
+                    <span>{t("topbar.terminal")}</span>
+                  </button>
+                </div>
                 {appError && (
                   <p role="alert" className="px-2.5 pt-1 text-2xs text-error">{appError}</p>
                 )}

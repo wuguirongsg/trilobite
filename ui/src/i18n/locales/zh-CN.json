@@ -318,6 +318,7 @@
     "nav_close": "Esc 关闭"
   },
   "topbar": {
+    "terminal": "人机协作终端",
     "locked": "已锁入持久突变",
     "font_size": "字号",
     "pin_auto": "切换为自动收缩（鼠标靠上方展开）",

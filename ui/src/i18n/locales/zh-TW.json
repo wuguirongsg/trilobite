@@ -318,6 +318,7 @@
     "nav_close": "Esc 關閉"
   },
   "topbar": {
+    "terminal": "人機協作終端",
     "locked": "已鎖入持久突變",
     "font_size": "字號",
     "pin_auto": "切換為自動收縮（滑鼠靠上方展開）",

@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-23] [用户·FIX/implemented] 顶部“应用”菜单补人机协作终端，并按最新要求改为浏览器/终端双列图标平铺，移除侧栏/查看菜单重复入口；0.4.164→0.4.165。明暗预览与键盘/点击路由检查通过，独立窗口沿用既有开窗命令；不改变功能验收状态。
+
 - [2026-12-23] [用户授权·PLAN→BUILD] 浏览器之后的第二个协作应用：独立窗口的本地/SSH 图形终端、保存连接、多 Tab、用户与 Agent 共用会话，追求 GPU 加速；SFTP 目录树与上传下载后排。用户确认方案并明确终端不放 Agent 聊天，对话统一走主智能体界面；两窗口界面独立，通过明确 session_id 的工具桥协作。采用 Tauri/React + xterm.js WebGL + Rust/portable-pty/russh，已交付apps目录迁移及本地终端/窗口/工具适配首版（experimental），下一步T03 SSH与保存连接，SFTP后排。计划见 `docs/design/2026-12-23-collaborative-terminal-plan.md`。
 
 - [2026-12-23] [VERIFY] 0.4.161加载后的微信仍缺图：原图无聊天区，获录屏授权的独立CUA主窗口白图而设置页正常，倾向微信主窗口共享/捕获限制，具体开关未确认；停滞保护生效。另有path_outside_scope后复制/换路径尝试浪费步骤，未扩大授权。见 `docs/testing/2026-12-23-voice-wechat-loop-audit.md`。

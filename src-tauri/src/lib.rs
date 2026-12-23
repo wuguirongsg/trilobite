@@ -1058,7 +1058,6 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let projects = MenuItem::with_id(app, "open-projects", "项目空间", true, None::<&str>)?;
     let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
     let companion = MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
-    let terminal = MenuItem::with_id(app, "open-terminal", "协作终端", true, None::<&str>)?;
     let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
     let view_sep = PredefinedMenuItem::separator(app)?;
     let ai_panel = MenuItem::with_id(app, "toggle-agent-panel", "Agent 面板", true, None::<&str>)?;
@@ -1072,7 +1071,6 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
             &projects,
             &agent,
             &companion,
-            &terminal,
             &git,
             &view_sep,
             &ai_panel,
@@ -1527,9 +1525,6 @@ pub fn run() {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quit" => app.exit(0),
-            "open-terminal" => {
-                if let Err(error) = terminal_workspace::open(app) { tracing::warn!("open terminal: {error}"); }
-            }
             "open-companion" => show_companion_control(app),
             "minimize-window" => {
                 if let Some(w) = app.get_webview_window("main") {

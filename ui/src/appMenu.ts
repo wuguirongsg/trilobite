@@ -15,7 +15,6 @@ export type AppMenuAction =
   | "open-projects"
   | "open-agent"
   | "open-companion"
-  | "open-terminal"
   | "open-git"
   | "open-settings"
   | "open-settings-about"
@@ -65,7 +64,6 @@ export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection
         { label: t("menu.projects"), action: "open-projects" },
         { label: t("menu.agent"), action: "open-agent" },
         { label: t("menu.companion"), action: "open-companion" },
-        { label: t("nav.terminal"), action: "open-terminal" },
         { label: t("menu.git"), action: "open-git" },
         { label: t("menu.ai_panel"), action: "toggle-agent-panel" },
       ],

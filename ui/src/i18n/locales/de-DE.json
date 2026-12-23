@@ -286,6 +286,7 @@
     "nav_close": "Esc schließen"
   },
   "topbar": {
+    "terminal": "Kollaboratives Terminal",
     "locked": "In persistentem Speicher gesperrt",
     "font_size": "Schriftgröße",
     "pin_auto": "Auf automatisches Einklappen umschalten (klappt aus, wenn die Maus nach oben kommt)",

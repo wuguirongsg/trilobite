@@ -285,6 +285,7 @@
     "nav_close": "Esc fechar"
   },
   "topbar": {
+    "terminal": "Terminal colaborativo",
     "locked": "Bloqueado na memória persistente",
     "font_size": "Tamanho da fonte",
     "pin_auto": "Alternar para recolher automaticamente (expande quando o mouse se aproxima do topo)",
