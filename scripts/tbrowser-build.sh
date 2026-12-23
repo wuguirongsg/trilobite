@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build, package and anchor the Tbrowser helper bundle (REQ-115).
 #
-# The bundle under experiments/cef-browser/target/ is git-ignored and is erased
+# The bundle under apps/browser/target/ is git-ignored and is erased
 # by `cargo clean` or disk cleanup. When the main app cannot find it, it falls
 # back to the old WebKit workspace — which looks like the code was rolled back.
 # So every build also refreshes a stable copy under the data root, which
@@ -9,7 +9,7 @@
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-crate_dir="$repo_root/experiments/cef-browser"
+crate_dir="$repo_root/apps/browser"
 data_root="${TLB_DATA_ROOT:-$HOME/.trilobite-dev}"
 anchor_root="$data_root/browser-cef"
 bundle="$crate_dir/target/c0-bundle/trilobite-cef-c0.app"

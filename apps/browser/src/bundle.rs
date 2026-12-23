@@ -21,7 +21,7 @@ fn profile_dir() -> std::path::PathBuf {
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The bundle must stay under the crate so the main app's helper discovery
-    // (`experiments/cef-browser/target/c0-bundle/...`) keeps working.
+    // (`apps/browser/target/c0-bundle/...`) keeps working.
     let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/c0-bundle");
     let info = cef::build_util::mac::BundleInfo::new(
         "Tbrowser",

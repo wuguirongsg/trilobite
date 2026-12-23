@@ -1,6 +1,6 @@
 //! C2: managed launch of the CEF browser helper.
 //!
-//! The helper (`experiments/cef-browser`, packaged as `trilobite-cef-c0.app`)
+//! The helper (`apps/browser`, packaged as `trilobite-cef-c0.app`)
 //! owns its own native window and CEF message loop. The main application only
 //! starts it, reuses a running instance and tracks its lifecycle; it never
 //! embeds the CEF views into a Tauri webview. The existing WebKit workspace is
@@ -116,12 +116,9 @@ fn helper_candidates(
     if let Some(dir) = cwd {
         let mut current = Some(dir);
         while let Some(level) = current {
-            candidates.push((
-                level
-                    .join("experiments/cef-browser/target/c0-bundle")
-                    .join(HELPER_DIR_NAME),
-                HelperOrigin::DevBuild,
-            ));
+            for path in ["apps/browser/target/c0-bundle", "experiments/cef-browser/target/c0-bundle"] {
+                candidates.push((level.join(path).join(HELPER_DIR_NAME), HelperOrigin::DevBuild));
+            }
             current = level.parent();
         }
     }
@@ -245,7 +242,7 @@ const FALLBACK_REASON: &str =
     "未找到 Tbrowser 打包产物 trilobite-cef-c0.app，已回退到 WebKit 浏览器工作区；运行 scripts/tbrowser-build.sh 可重建。";
 #[cfg(not(target_os = "macos"))]
 const FALLBACK_REASON: &str =
-    "未找到 Tbrowser 宿主目录 trilobite-cef-c0（Windows 没有 WebKit 回退路径）。请在 experiments/cef-browser 构建后，把可执行文件与 CEF 运行库一起放到数据根下的 browser-cef/trilobite-cef-c0。";
+    "未找到 Tbrowser 宿主目录 trilobite-cef-c0（Windows 没有 WebKit 回退路径）。请在 apps/browser 构建后，把可执行文件与 CEF 运行库一起放到数据根下的 browser-cef/trilobite-cef-c0。";
 
 fn fallback_outcome(searched: Vec<String>) -> BrowserOpenOutcome {
     BrowserOpenOutcome {
@@ -406,6 +403,13 @@ mod tests {
             candidates[0].0,
             PathBuf::from("/app/bin/cef").join(HELPER_DIR_NAME)
         );
+    }
+
+    #[test]
+    fn migrated_app_build_precedes_legacy_experiment_at_each_root() {
+        let candidates = helper_candidates(None, Some(Path::new("/repo")), None);
+        assert_eq!(candidates[0].0, Path::new("/repo/apps/browser/target/c0-bundle").join(HELPER_DIR_NAME));
+        assert_eq!(candidates[1].0, Path::new("/repo/experiments/cef-browser/target/c0-bundle").join(HELPER_DIR_NAME));
     }
 
     #[test]

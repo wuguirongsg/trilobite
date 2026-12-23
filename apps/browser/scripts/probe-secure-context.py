@@ -23,7 +23,7 @@ import sys
 import time
 
 EXPERIMENT_ROOT = pathlib.Path(
-    "/Users/wuguirong/sourceCode/trilobite/experiments/cef-browser"
+    str(pathlib.Path(__file__).resolve().parents[1])
 )
 PROBE_BUNDLE = (
     EXPERIMENT_ROOT

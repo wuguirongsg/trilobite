@@ -41,7 +41,7 @@ inheriting Low integrity labels from restricted agent sessions.
 | `sidecar/` | Python agent: loop, tools, memory, skills, voice |
 | `ui/` | React frontend |
 | `skills/` | Bundled skills (agentskills.io format) |
-| `experiments/cef-browser/` | CEF browser host used by the human-in-the-loop browser |
+| `apps/browser/` | CEF browser host used by the human-in-the-loop browser |
 | `docs/` | Architecture and design documents |
 
 ## The evidence standard

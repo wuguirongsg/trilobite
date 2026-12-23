@@ -1,8 +1,8 @@
 ---
 version: 1
 slug: "experiments-cef-browser-assets-workspace-html"
-primary_target: "experiments/cef-browser/assets/workspace.html"
-related_targets: ["experiments/cef-browser/src/host.rs", "experiments/cef-browser/assets/toolbar.html"]
+primary_target: "apps/browser/assets/workspace.html"
+related_targets: ["apps/browser/src/host.rs", "apps/browser/assets/toolbar.html"]
 ---
 
 # Manual browser visual adaptation

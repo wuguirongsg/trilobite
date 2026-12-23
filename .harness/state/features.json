@@ -3363,8 +3363,9 @@
       "acceptance": "浏览器源码/资源迁移到apps/browser，构建脚本、宿主新旧产物查找、活动许可证入口同步；新目录非原生回归、macOS原生构建及宿主路径回归通过；旧产品实机验收状态不变。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "planned",
-      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md",
+      "note": "2026-12-23已迁移源码到apps/browser，脚本/许可证/宿主查找同步并保留旧产物兼容。77项浏览器Rust回归、7项宿主路径回归通过。Node既有17项中2项在HEAD基线和迁移后同样失败，未修改产品逻辑；原生构建触发CEF下载，仍在验证，passes保持false。0.4.161→0.4.162。"
     },
     {
       "id": "feat-terminal-core",

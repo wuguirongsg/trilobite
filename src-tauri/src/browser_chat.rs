@@ -860,11 +860,11 @@ mod tests {
         let root = std::env::temp_dir()
             .join(format!("trilobite-browser-session-{}", uuid::Uuid::new_v4()));
         let executable = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-            "../experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0",
+            "../apps/browser/target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0",
         );
         assert!(
             executable.is_file(),
-            "build the probe first: (cd experiments/cef-browser && cargo run --locked --offline --bin cef-c0-bundle)"
+            "build the probe first: (cd apps/browser && cargo run --locked --offline --bin cef-c0-bundle)"
         );
         let debug_port = std::net::TcpListener::bind("127.0.0.1:0")
             .and_then(|listener| listener.local_addr())
@@ -980,7 +980,7 @@ mod tests {
             .unwrap();
         let root =
             std::env::temp_dir().join(format!("trilobite-browser-chat-{}", uuid::Uuid::new_v4()));
-        let executable=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0");
+        let executable=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/browser/target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0");
         let mut child = std::process::Command::new(executable)
             .env("TLB_CEF_DATA_ROOT", &root)
             .env("TLB_CEF_CHAT_PIPE", "1")

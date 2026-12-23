@@ -28,10 +28,10 @@ import sys
 import time
 
 BUNDLE = (
-    "/Users/wuguirong/sourceCode/trilobite/experiments/cef-browser/target/"
-    "c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0"
+    str(pathlib.Path(__file__).resolve().parents[1] / "target") + "/"
+    + "c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0"
 )
-BUNDLE_APP = "/Users/wuguirong/sourceCode/trilobite/experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app"
+BUNDLE_APP = str(pathlib.Path(__file__).resolve().parents[1] / "target/c0-bundle/trilobite-cef-c0.app")
 DATA_ROOT = "/tmp/trilobite-cef-arms"
 LOG_PATH = "/tmp/trilobite-cef-arms.log"
 

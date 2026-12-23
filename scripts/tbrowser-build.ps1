@@ -6,7 +6,7 @@
 # the active ANSI code page, so non-ASCII text here breaks parsing outright with
 # misleading "unexpected token" errors. ASCII survives every code page.
 #
-# Why this script exists: the bundle under experiments/cef-browser/target/ is
+# Why this script exists: the bundle under apps/browser/target/ is
 # git-ignored and is erased by `cargo clean` or disk cleanup. When the main app
 # cannot find it, it falls back to a stable copy under the data root -- and that
 # copy silently lags behind. A stale copy is exactly what makes a shipped fix
@@ -24,7 +24,7 @@
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$crateDir = Join-Path $repoRoot 'experiments\cef-browser'
+$crateDir = Join-Path $repoRoot 'apps\browser'
 $dataRoot = if ($env:TLB_DATA_ROOT) { $env:TLB_DATA_ROOT } else { Join-Path $env:USERPROFILE '.trilobite-dev' }
 $anchorRoot = Join-Path $dataRoot 'browser-cef'
 $bundle = Join-Path $crateDir 'target\c0-bundle'
