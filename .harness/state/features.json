@@ -1,15 +1,17 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴主流程收敛：目标运行契约、原子提交、职责输入与多A并行；原有待验项保留",
-  "_updated": "2026-11-20",
+  "_sprint": "协作应用目录与终端 T00–T06（保留既有未完成验收）",
+  "_updated": "2026-12-23",
   "features": [
     {
       "id": "feat-voice-observation-control",
       "priority": "P1",
       "description": "语音请求启动、查询、列举和停止独立视觉观察",
       "acceptance": "实机从挂件语音请求观察打开来源确认；核对采集、上传确认、最新变化、换源和停采回执，主窗口可被单独选择。",
-      "depends_on": ["feat-observe-capture"],
+      "depends_on": [
+        "feat-observe-capture"
+      ],
       "passes": false
     },
     {
@@ -33,7 +35,9 @@
       "priority": "P1",
       "description": "1B 本地变化检测和有界事件时间线",
       "acceptance": "标注素材包含静止、光标闪烁、滚动和小字变化，能回看近期变化前后，静止无自动模型调用。",
-      "depends_on": ["feat-observe-capture"],
+      "depends_on": [
+        "feat-observe-capture"
+      ],
       "passes": false
     },
     {
@@ -41,7 +45,9 @@
       "priority": "P1",
       "description": "1C 经授权用普通视觉模型分析有序关键帧",
       "acceptance": "真实模型能区分成功、失败与未知并关联证据；无授权或预算、撤权或换源不继续提交。",
-      "depends_on": ["feat-observe-changes"],
+      "depends_on": [
+        "feat-observe-changes"
+      ],
       "passes": false
     },
     {
@@ -49,7 +55,9 @@
       "priority": "P1",
       "description": "1D 根据自然语言关注条件去重提醒",
       "acceptance": "不开麦，真实构建失败只提醒一次，恢复再失败可再次提醒；无自动执行工具。",
-      "depends_on": ["feat-observe-analysis"],
+      "depends_on": [
+        "feat-observe-analysis"
+      ],
       "passes": false
     },
     {
@@ -57,7 +65,9 @@
       "priority": "P1",
       "description": "1E 持续观察稳定性与故障恢复",
       "acceptance": "按 docs/design/2026-12-14-observation-and-voice-plan.md 核验标注回放、20次启停、两小时真实单路运行、资源、延迟、预算及断流。",
-      "depends_on": ["feat-observe-alert"],
+      "depends_on": [
+        "feat-observe-alert"
+      ],
       "passes": false
     },
     {
@@ -3345,6 +3355,90 @@
       "plan": "docs/design/2026-11-23-agent-schedule.md",
       "evidence": "docs/testing/2026-11-25-voice-schedule.md",
       "note": "11 项新增用例与 462 项语音回归、92 项定向回归通过；schema 与主 Agent 同源、preview 不落库、create/pause/resume/delete 落同一 store、错误如实回传均由测试锁定。真实麦克风与真实模型的原生语音（模型是否自动加载 schedule 包、相对时间换算质量）未验，故 passes 保持 false。"
+    },
+    {
+      "id": "feat-apps-layout",
+      "priority": "P0",
+      "description": "T00 协作应用目录与浏览器迁移",
+      "acceptance": "浏览器源码/资源迁移到apps/browser，构建脚本、宿主新旧产物查找、活动许可证入口同步；新目录非原生回归、macOS原生构建及宿主路径回归通过；旧产品实机验收状态不变。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-core",
+      "priority": "P0",
+      "description": "T01 本地终端会话内核",
+      "acceptance": "真实PTY读写、resize、退出清理和会话隔离通过；输出队列有界；人工接管的宿主控制版本拒绝旧Agent输入。",
+      "depends_on": [
+        "feat-apps-layout"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-window",
+      "priority": "P0",
+      "description": "T02 独立窗口多Tab GPU终端",
+      "acceptance": "独立窗口无Agent聊天，多Tab持续运行与WebGL/降级、复制搜索可用；来源校验、类型/构建和macOS/Windows原生IME/resize/关闭/重挂验收通过。",
+      "depends_on": [
+        "feat-terminal-core"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-ssh",
+      "priority": "P1",
+      "description": "T03 SSH与保存连接",
+      "acceptance": "交互SSH PTY和保存连接可用；主机指纹首次确认/变化拒绝，认证凭据不入模型或明文持久化；保活/断开重连及测试服务互通通过。",
+      "depends_on": [
+        "feat-terminal-window"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-agent",
+      "priority": "P0",
+      "description": "T04 主智能体共用终端",
+      "acceptance": "主智能体按需工具以固定session_id操作用户同一PTY，屏幕解析序号和控制版本一致；人工接管/交还、动作去重和未知回执不重发测试、真实模型本地/SSH任务通过。",
+      "depends_on": [
+        "feat-terminal-core",
+        "feat-terminal-window"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-performance",
+      "priority": "P1",
+      "description": "T05 多会话性能与组合验收",
+      "acceptance": "冻结目标设备/负载，真实多会话持续输出、输入延迟/队列/内存、Unicode/IME、休眠和GPU资源回收有证据；macOS/Windows及真实模型组合验收完成，不以WebGL配置替代实测。",
+      "depends_on": [
+        "feat-terminal-ssh",
+        "feat-terminal-agent"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
+    },
+    {
+      "id": "feat-terminal-sftp",
+      "priority": "P2",
+      "description": "T06 SFTP目录树与传输",
+      "acceptance": "后排：远程目录懒加载、上传下载/进度/取消/覆盖/失败可核对，传输期间终端可操作；真实测试服务与两平台验收通过。",
+      "depends_on": [
+        "feat-terminal-ssh"
+      ],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-12-23-collaborative-terminal-plan.md"
     }
   ]
 }

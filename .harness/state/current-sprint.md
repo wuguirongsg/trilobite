@@ -1,3 +1,5 @@
+**当前用户授权（2026-12-23 PLAN → BUILD）**：按已确认协作终端设计拆分T00–T06并开始实现；产品应用采用apps/browser与apps/terminal，先完成浏览器迁移，再顺序建设终端。默认 Session 阶段：BUILD。功能状态仅见features.json，旧验收继续保留。计划：`docs/design/2026-12-23-collaborative-terminal-plan.md`。
+
 **当前增量（2026-12-16 BUILD / VERIFY · experimental，0.4.157→0.4.158）**：语音前台/B分流已接常驻委托与进度、同模型语义决策、普通领域步骤复核/同步互动豁免、有源交接及防双边执行。旧插话/播放ack路径保留；657后端/57前端及最终53定向通过、TS/版本检查通过，真实模型分工准确率与麦克风体验待验，feat-voice-task-routing保持false。见 `docs/testing/2026-12-16-voice-b-routing.md`。
 
 **此前增量（2026-12-16 BUILD / VERIFY · experimental）**：0.4.157 将视觉命中融入当前语音对话，语音请求自动打开旁边的独立小预览并开始条件判断。默认观察时长仍为30分钟，三秒限速和按时长计算的次数上限保留。关闭预览停止采集，收起工作台不影响观察。真实系统窗口与播报体验待验。见 [本次记录](../registry/sessions/2026-12-16-1024.md)。
