@@ -40,3 +40,14 @@
 - 实机临时独立MCP会话两次仅激活微信：PID14581/bundle com.tencent.xinWeChat，调用结束后仍是前台应用，验证焦点修复。测试未输入、发送或点击微信消息，结束后按测试开始时的前台应用恢复。最终回执 `/tmp/macos-use/1797993626515_open_application_and_traverse.txt`，服务日志 `/tmp/trilobite-wechat-focus-smoke.log`。
 - **实际微信窗口图仍不可用**：系统截图返回 `could not create image from window`，CG路径也无有效图；具体系统权限/窗口捕获条件未确认。现在返回明确unavailable，不提供黑图，不把它算作有效观察。不能声称截图已恢复或发送已成功。
 - 需要完整重启开发Host/sidecar并重连MCP以加载全部修复；未擅自终止当前应用或任务。真实麦克风/云模型“定位文件传输助手→输入→发送→读回”尚未验收，features保持原值。
+
+
+## 10:46重试后的继续诊断（VERIFY，仅观察）
+
+- 用户反馈仍看不到微信，核对 request_id=a3b56bd0-5261-4f9c-9957-37040343b498。真实原图 `~/.trilobite-dev/cache/captures/screen_20261223_104743_252.png` 菜单栏是微信，但主体是VS Code及机器人浮窗，没有微信聊天区。故不能将此轮主因描述成“图中有微信但模型漏认”。
+- 已加载新MCP：服务日志不再记录恢复调用方焦点；窗口44855仍由系统截图返回 `could not create image from window`，新回执明确unavailable。新语音保护也已加载，最终一次inspect_screen返回screen_no_progress并终止循环。
+- 本轮路径读图又连续三次path_outside_scope：模型试读`/tmp/macos-use/cur.png`，复制到Downloads再读，以及改读另一个/tmp文件。均未获得图片读取授权，不是视觉模型识别失败；本次不扩大目录授权，也未改代码。这类换位置重试仍浪费步骤。
+- 系统设置的录屏列表显示Codex Computer Use已开启。用该独立原生CUA通道读微信主窗口：AX仍只有窗口按钮/菜单，截图为880×640白图；同一通道打开微信设置页则能正常显示设置内容。未发送、输入消息，未切换任何权限/隐私设置，已关闭测试打开的微信设置窗口。
+- 这组对照高度符合微信主窗口特有的共享/截图隐藏行为，但尚未确认这台机器具体开关、触发原因。公开相同现象报告见 https://jiwenkang.com/posts/2026/wechat-screenshot-blank/ 与 https://v2ex.com/t/1258255 （第三方资料，不作本机配置证据）。
+- 独立Swift探针返回preflight=false，且对所有对照应用都返回sharingState=0，不能据此断言微信独有NSWindowSharingNone。系统TCC数据库只读访问被操作系统拒绝，没有尝试提权绕过或重置权限。不同进程的授权不能互相代替。
+- 区分结论：原始画面缺失已确认；主要倾向主窗口捕获/共享限制；尚未确认具体设置及各实际截图进程的完整权限归属。上次焦点/停滞修复并未证明窗口采集恢复。此轮仅诊断，版本/features不变。
