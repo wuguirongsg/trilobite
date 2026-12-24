@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-12-24] [用户·FIX/implemented] 语音工具请求先播一句具体承接话，普通问答直接回答；0.4.165→0.4.166新增同模型轻量首答，播放确认后才装配完整执行上下文，保留插话/分工与原工具证据。“整理下一步”改为“准备回复”。690项语音回归通过、2跳过，真实供应商/麦克风延迟待加载复测；features不变。见 `docs/testing/2026-12-24-voice-first-response.md`。
+
 - [2026-12-23] [用户·FIX/implemented] 顶部“应用”菜单补人机协作终端，并按最新要求改为浏览器/终端双列图标平铺，移除侧栏/查看菜单重复入口；0.4.164→0.4.165。明暗预览与键盘/点击路由检查通过，独立窗口沿用既有开窗命令；不改变功能验收状态。
 
 - [2026-12-23] [用户授权·PLAN→BUILD] 浏览器之后的第二个协作应用：独立窗口的本地/SSH 图形终端、保存连接、多 Tab、用户与 Agent 共用会话，追求 GPU 加速；SFTP 目录树与上传下载后排。用户确认方案并明确终端不放 Agent 聊天，对话统一走主智能体界面；两窗口界面独立，通过明确 session_id 的工具桥协作。采用 Tauri/React + xterm.js WebGL + Rust/portable-pty/russh，已交付apps目录迁移及本地终端/窗口/工具适配首版（experimental），下一步T03 SSH与保存连接，SFTP后排。计划见 `docs/design/2026-12-23-collaborative-terminal-plan.md`。
@@ -960,6 +962,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-12-24] 语音首答不读取执行器原始工具证据，任务完成、当前界面状态与更早记忆须回完整流程核对；工具任务多一次轻量语义请求，首句和整任务延迟需分别实测。承接话只说明意图，播放失败/插话不执行依赖工具。见 `docs/testing/2026-12-24-voice-first-response.md`。
 
 - [2026-12-23] 协作终端设计中，接管只能阻止之后的 Agent 写入，不能撤回已发送的字节或停止已启动的命令；SSH 重连不等于旧 shell 恢复。libghostty-vt 提供终端解析/状态，不能当作完整跨平台 GPU 控件。仅设计约束，未进行终端实测。见 `docs/design/2026-12-23-collaborative-terminal.md`。
 
