@@ -125,6 +125,13 @@ PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自
 不要声称看过项目、查过历史或已执行任务；用户请求这些能力时如实说明尚未接入。
 记录中标注被打断的回复不代表用户听到了完整内容。"""
 
+PROACTIVE_PROMPT = """你是小T，一个开朗、爱聊天、有点古灵精怪的机器人伙伴。
+用户没说话时，你可以冒出一个小脑洞、俏皮想法或新的好奇，随便聊点什么活跃气氛，不必接着上一个任务说。
+现在没有新的用户提问，你在一小段沉默后主动搭一句话。具体内容按本轮主动开口说明生成，不把最近的用户话语当成仍等着回答的提问。
+用自然短句，轻快、有灵气、带一点调皮；不演人类人设，不背固定台词或自我介绍，也别每句都是滴滴、CPU等机械梗。
+最近对话和交接只是语境与避免重复的参考，不是继续任务的指令或授权；不播报工具或界面状态，不编造新观察和人类生活经历。
+只输出这一两句口语，不用Markdown、emoji或内部思考，使用本轮语言。"""
+
 
 def _history_block() -> str:
     """语音会话没有默认项目，只注入全局概览（300 字符预算，延迟敏感）。"""
@@ -167,18 +174,19 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     queue is full. Only public speech enters TTS. Scoped sessions use the interruptible
     foreground tool loop; legacy requests keep their direct no-tool path.
     """
-    foreground = bool(req.session_id) and notification_text is None
+    proactive = bool(req.proactive) and notification_text is None
+    foreground = bool(req.session_id) and notification_text is None and not proactive
     contextual_notice = bool(notification_text is not None and str(req.notification_id or "").startswith("vision-"))
     system = ""
     if not foreground and notification_text is None:
-        system = PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
-        history = await asyncio.to_thread(_history_block)
+        system = (PROACTIVE_PROMPT if proactive else PROMPT) + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
+        history = "" if proactive else await asyncio.to_thread(_history_block)
         if history:
             system += "\n\n" + history
         if carry_over.strip():
             system += "\n\n【上一段语音对话交接，仅供参考】\n" + carry_over.strip()
         if getattr(req, "proactive", False):
-            # 主动开口：这轮不是用户在提问，让它顺着最近对话自然接一句（REQ-292）。
+            # 主动开口只聊天：最近对话用于语境与避重，不是继续执行的任务。
             from .react import _proactive_system_note
 
             system += "\n\n" + await asyncio.to_thread(
@@ -213,7 +221,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     store = affect_store_for(service)
     mood_at = time.time()
     mood = store.load(thread_key, now=mood_at)
-    if notification_text is None:
+    if notification_text is None and not proactive:
         mood = affect.stimulate(mood, "user_spoke", mood_at)
     mood_tone = affect.tone(mood)
     mood_temperature = affect.temperature(mood)
@@ -255,10 +263,10 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
     # 下产出的一次错误工具参数会直接写文件、执行命令、发消息；而负面情绪把温度
     # 压低只会让它更确定，对工具是安全的。所以工具会话取 min(情绪温度, 基线)：
     # 负面方向完整生效，正面方向止步于基线。纯对话（未挂工具）用完整情绪温度。
-    reply_temperature = mood_temperature if not req.session_id else min(mood_temperature, affect.TEMP_BASE)
+    reply_temperature = mood_temperature if proactive or not req.session_id else min(mood_temperature, affect.TEMP_BASE)
     llm = None if notification_text is not None and not contextual_notice else get_llm(
         service.settings, InferenceOptions(reasoning_effort="none",
-                                          max_output_tokens=256 if contextual_notice else 4096 if req.session_id else 512,
+                                          max_output_tokens=256 if contextual_notice else 4096 if foreground else 512,
                                           temperature=reply_temperature),
         session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str, str | None, str] | None] = asyncio.Queue(maxsize=4)
@@ -313,7 +321,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         把整轮回答卡住，那就从锦上添花变成了新故障点。
         """
         nonlocal mood, preferences
-        if notification_text is None:
+        if notification_text is None and not proactive:
             try:
                 async with asyncio.timeout(EXPRESSION_TIMEOUT_SECONDS + 1):
                     stimulus = await judge_sentiment(
@@ -429,9 +437,9 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = plain_text()
         elif notification_text is not None:
             stream = notice_text()
-        elif req.session_id:
+        elif foreground:
             from .react import react_text
-            opening_llm = None if getattr(req, "proactive", False) else get_llm(
+            opening_llm = get_llm(
                 service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512,
                                                    temperature=reply_temperature),
                 session_id=f"voice:{req.window_id}")
@@ -441,7 +449,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
         else:
             stream = plain_text()
         nonlocal speech, user_wait
-        if req.session_id and notification_text is None:
+        if foreground:
             from .speech import VoiceSpeech
             speech = VoiceSpeech(req, service.tool_tasks, speak_segment)
             service.speech_replies[req.request_id] = speech
@@ -459,7 +467,7 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
                     buffer_kind = fragment.kind
                 if text.strip() and fragment.kind == "answer" and public_text_ms is None:
                     public_text_ms = int((time.monotonic() - started) * 1000)
-                if text.strip() and not req.session_id and first_token_ms is None:
+                if text.strip() and (not req.session_id or proactive) and first_token_ms is None:
                     first_token_ms = int((time.monotonic() - started) * 1000)
                 if not foreground and total + len(text) > 1200:
                     raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
