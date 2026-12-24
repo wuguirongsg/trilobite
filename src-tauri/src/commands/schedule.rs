@@ -70,6 +70,19 @@ pub async fn schedule_command(payload: Value, state: State<'_, AppState>) -> Res
         "pause" | "resume" | "run" if !id.is_empty() => {
             send(&state, &format!("/{id}/{action}"), reqwest::Method::POST, Some(json!({}))).await
         }
+        // 日程自己的对话线程：面板对话框读它，用户发消息写在同一条线程上。
+        "messages" if !id.is_empty() => {
+            send(&state, &format!("/{id}/messages"), reqwest::Method::GET, None).await
+        }
+        "send" if !id.is_empty() => {
+            send(
+                &state,
+                &format!("/{id}/messages"),
+                reqwest::Method::POST,
+                Some(body.unwrap_or_else(|| json!({}))),
+            )
+            .await
+        }
         "enabled" => {
             send(&state, "/enabled", reqwest::Method::POST, Some(body.unwrap_or_else(|| json!({})))).await
         }

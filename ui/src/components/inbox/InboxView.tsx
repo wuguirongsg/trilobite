@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useT } from "../../i18n";
 import { startNewConversation } from "../agent/conversationActions";
+import { scheduleSendMessage } from "../settings/scheduleClient";
 import { inboxCommand, inboxOverview, type InboxCounts, type InboxItem } from "./inboxClient";
 
 function formatTime(ts: number, locale: string): string {
@@ -102,6 +103,22 @@ export default function InboxView() {
       names.length ? `已经执行过：${names.join("、")}` : "",
       "先确认上一步的副作用有没有真的发生，再继续，不要重复执行。",
     ].filter(Boolean);
+    const scheduleId = String(detail.schedule_id ?? item.ref_id ?? "");
+    // 日程条目：确认落回这条日程自己的对话线程继续跑，不再新开一段主智能体对话。
+    // 线程里已经有前几轮的过程，用户接着问也在同一条线程里答。
+    if (item.source === "schedule" && scheduleId) {
+      setBusyId(item.id);
+      try {
+        await scheduleSendMessage(scheduleId, lines.join("\n"));
+        await inboxCommand("resolve", item.id, "已确认，在日程对话里继续执行");
+        await load(true);
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusyId("");
+      }
+      return;
+    }
     await startNewConversation(t, lines.join("\n"));
   };
 

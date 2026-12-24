@@ -23,7 +23,7 @@ from tlb_agent.core.agent_schedule.recurrence import (
     RecurrenceError, next_after, remaining_occurrences,
 )
 from tlb_agent.core.agent_schedule.store import (
-    AgentScheduleStore, get_schedule_store,
+    AgentScheduleStore, ScheduleValidationError, get_schedule_store,
 )
 
 logger = logging.getLogger("tlb_agent.agent_schedule")
@@ -38,6 +38,9 @@ LATE_THRESHOLD_SECONDS = 120.0
 RUN_TIMEOUT_SECONDS = 30 * 60
 # 单次运行最多留多少条工具调用明细；超出只计数，避免运行记录膨胀。
 MAX_TOOL_CALLS = 50
+# 日程对话线程回灌上下文：只取最近若干条 + 总字符上限，线程不会无界塞进 prompt。
+THREAD_CONTEXT_MESSAGES = 12
+THREAD_CONTEXT_CHARS = 6000
 _BRIEF_CHARS = 300
 # 失败后隔多久再排补跑。截图那次是上游卡满 120 秒流超时，立刻重来大概率
 # 再卡一次；留出退避让对方缓过来。
@@ -440,11 +443,8 @@ class AgentScheduleRuntime:
                 self._expire_one(schedule, now)
                 continue
             if self.store.has_running(schedule_id):
-                # 上一轮还没结束：不并发，记一次占用并推进，避免同一 occurrence 卡住。
-                self.store.skip_occurrence(
-                    schedule, planned, status="skipped_busy", reason="上一轮执行尚未结束",
-                )
-                self._advance(schedule, planned)
+                # 上一轮还没结束（比如用户正在这条日程的对话里聊）：这次触发排队，
+                # 不并发也不丢掉——下一拍再试，超过宽限窗口才判错过。
                 continue
             run = self.store.claim(schedule, planned)
             if run is None:
@@ -539,7 +539,8 @@ class AgentScheduleRuntime:
     # ---------- 执行 ----------
 
     async def _dispatch(self, schedule: dict[str, Any], run: dict[str, Any],
-                        planned: float, *, advance: bool = True) -> None:
+                        planned: float, *, advance: bool = True,
+                        trigger_text: str = "") -> None:
         run_id = run["run_id"]
         late = (time.time() - planned) > LATE_THRESHOLD_SECONDS
         self.store.start_run(run_id)
@@ -559,7 +560,8 @@ class AgentScheduleRuntime:
                 )
             else:
                 await asyncio.wait_for(
-                    self._execute_task(schedule, run_id, late), timeout=RUN_TIMEOUT_SECONDS,
+                    self._execute_task(schedule, run_id, late, trigger_text=trigger_text),
+                    timeout=RUN_TIMEOUT_SECONDS,
                 )
         except asyncio.TimeoutError:
             self.store.finish_run(
@@ -615,19 +617,92 @@ class AgentScheduleRuntime:
                 detail=detail,
             )
 
-    async def _execute_task(self, schedule: dict[str, Any], run_id: str, late: bool) -> None:
+    def _thread_messages(self, schedule_id: str) -> list[Any]:
+        """日程自己的对话线程 → 本次执行的上下文。
+
+        取最近若干条并卡字符预算：线程跨很多次触发会越来越长，
+        全量塞进 prompt 会把这次要做的任务淹掉。
+        """
+        from tlb_agent.core.models import ChatMessage
+
+        rows = self.store.list_messages(schedule_id, limit=THREAD_CONTEXT_MESSAGES * 2)
+        budget = THREAD_CONTEXT_CHARS
+        picked: list[Any] = []
+        for row in reversed(rows):
+            text = str(row.get("content") or "").strip()
+            if not text:
+                continue
+            text = text[:1200]
+            if len(text) > budget:
+                break
+            budget -= len(text)
+            role = "assistant" if str(row.get("role") or "") == "assistant" else "user"
+            picked.append(ChatMessage(role=role, content=text))
+        picked.reverse()
+        return picked
+
+    def _remember(self, schedule_id: str, role: str, content: str, *,
+                  run_id: str = "", kind: str = "") -> None:
+        """线程落盘失败只降级为「没有对话记忆」，不能影响本次执行本身。"""
+        try:
+            self.store.append_message(schedule_id, role, content, run_id=run_id, kind=kind)
+        except Exception:  # noqa: BLE001
+            logger.warning("schedule thread append failed", exc_info=True)
+
+    async def continue_with_message(self, schedule_id: str, text: str) -> str:
+        """在这条日程自己的对话线程里继续执行。
+
+        待办里的「确认继续执行」和面板里用户发的消息都走这里：不新开主智能体
+        对话，只往线程里追加一条用户消息，然后在这条线程上启动下一轮。
+        """
+        schedule = self.store.get(schedule_id)
+        if schedule is None:
+            raise ScheduleValidationError("schedule_not_found")
+        text = (text or "").strip()
+        if not text:
+            raise ScheduleValidationError("schedule_message_empty")
+        if self.store.has_running(schedule_id):
+            raise ScheduleValidationError("schedule_already_running")
+        # 有卡在「等用户确认」的那一轮时，接着跑的就是它：同一个 run 继续，
+        # 执行记录里不新开第二条，run_count / last_run_at 也不动。
+        blocked = self.store.latest_blocked_run(schedule_id)
+        run = self.store.reopen_run(blocked["run_id"]) if blocked else None
+        # planned 只用来算 late / 推进下一次（推进已关掉）：确认或追问发生在现在，
+        # 不是「迟到的定时执行」，所以都按当前时刻；run 行的 planned_at 不动。
+        planned = time.time()
+        if run is None:
+            # occurrence_key 加 manual: 前缀：不能复用计划时刻那个唯一键，否则同一
+            # 分钟的补跑会被唯一索引静默丢掉。
+            run = self.store.claim(
+                schedule, planned, occurrence_key=f"manual:{uuid.uuid4().hex}",
+            )
+            if run is None:
+                raise ScheduleValidationError("schedule_claim_conflict")
+        task = asyncio.create_task(
+            self._dispatch(schedule, run, planned, advance=False, trigger_text=text)
+        )
+        self._inflight[schedule_id] = task
+        task.add_done_callback(lambda _t, sid=schedule_id: self._inflight.pop(sid, None))
+        return str(run["run_id"])
+
+    async def _execute_task(self, schedule: dict[str, Any], run_id: str, late: bool,
+                            *, trigger_text: str = "") -> None:
         from tlb_agent.core.chat_observer import observe_chat
         from tlb_agent.core.models import ChatMessage, ChatRequest
 
         conversation_id = schedule.get("conversation_id") or f"companion:schedule:{schedule['id']}"
         self.store.record_conversation(schedule["id"], conversation_id)
+        thread = self._thread_messages(schedule["id"])
 
         history = [r for r in self.store.list_runs(schedule["id"], limit=4)
                    if r["run_id"] != run_id]
         attempt = int((self.store.get_run(run_id) or {}).get("attempt") or 1)
         prompt = build_prompt(schedule, history, attempt=attempt)
+        if trigger_text:
+            # 这次不是定时触发：是用户在这条日程的对话里说话（确认 / 追问）。
+            prompt = f"{prompt}\n\n【用户在这条日程的对话里说】\n{trigger_text}"
         req = ChatRequest(
-            messages=[ChatMessage(role="user", content=prompt)],
+            messages=[*thread, ChatMessage(role="user", content=prompt)],
             session_id=conversation_id,
             run_id=str(uuid.uuid4()),
             turn_id=f"schedule:{schedule['id']}:{run_id}",
@@ -654,6 +729,18 @@ class AgentScheduleRuntime:
 
         tracer = ScheduleTrace(schedule, run_id, prompt=prompt)
         trace_chat_run_id = tracer.open() or None
+        # 用户这一侧的话在轮次一开始就进线程：面板里立刻能看到，顺序也才是
+        # 「定时触发 / 确认 / 追问 → 卡点或结论」，不用等整轮结束才补上。
+        self._remember(
+            schedule["id"], "user",
+            trigger_text or (
+                "定时触发 "
+                + time.strftime("%Y-%m-%d %H:%M",
+                                time.localtime(schedule.get("next_fire_at") or time.time()))
+            ),
+            run_id=run_id,
+            kind="confirm" if trigger_text else "tick",
+        )
 
         try:
             async for event in observe_chat(req):
@@ -716,6 +803,10 @@ class AgentScheduleRuntime:
             raise
 
         summary = "".join(report).strip()[-2000:]
+        # 这一轮钉进日程自己的对话线程：下次确认或用户在面板里接着问，
+        # 上下文就是这条线程，而不是另开一段主智能体对话。
+        if summary:
+            self._remember(schedule["id"], "assistant", summary[:2000], run_id=run_id)
         trace = {
             "mode": "prompt",
             "tool_calls": tool_calls,
@@ -725,6 +816,17 @@ class AgentScheduleRuntime:
         if project_notes:
             trace["project_notes"] = project_notes[:5]
         if blocked_reason:
+            if not summary:
+                # 卡在等确认时模型往往没吐正文；把卡点写进线程，面板和下一轮
+                # 才看得出「为什么停在这里」。
+                self._remember(
+                    schedule["id"], "assistant",
+                    (
+                        f"停在这一步需要你确认：{blocked_reason}\n"
+                        f"{blocked_extra.get('planned_action') or ''}"
+                    )[:2000],
+                    run_id=run_id, kind="blocked",
+                )
             self.store.finish_run(
                 run_id, status="blocked", outcome="blocked",
                 summary=f"已停在需要确认的一步：{blocked_reason}"[:500],

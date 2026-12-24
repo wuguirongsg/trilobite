@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 
 import { useT } from "../../i18n";
@@ -9,7 +9,12 @@ import {
   blocksFromRunEvents,
 } from "../companion/CompanionRunTrace";
 import type { CompanionRunEvent } from "../companion/companionMessagesClient";
-import { scheduleRunTrace } from "../settings/scheduleClient";
+import {
+  scheduleMessages,
+  scheduleRunTrace,
+  scheduleSendMessage,
+  type ScheduleThreadMessage,
+} from "../settings/scheduleClient";
 
 /**
  * 日程单次执行的 ReAct 轨迹（REQ-326）。
@@ -31,9 +36,12 @@ function isActive(status: string): boolean {
 
 export const ScheduleRunTrace = memo(function ScheduleRunTrace({
   runId,
+  scheduleId,
   onClose,
 }: {
   runId: string;
+  /** 所属日程。给了就把它自己的对话线程渲染成对话框，用户能接着在里面说。 */
+  scheduleId?: string;
   onClose: () => void;
 }) {
   const t = useT();
@@ -41,6 +49,42 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
   const [status, setStatus] = useState("running");
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
+  const [thread, setThread] = useState<ScheduleThreadMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const loadThread = useCallback(async () => {
+    if (!scheduleId) return;
+    try {
+      const payload = await scheduleMessages(scheduleId);
+      setThread(payload.messages ?? []);
+    } catch {
+      // 线程读不到只影响这一段不可见，不该挡住正在看的执行轨迹。
+    }
+  }, [scheduleId]);
+
+  useEffect(() => {
+    void loadThread();
+    if (!scheduleId) return;
+    // 定时触发与用户确认都会往这条线程里落消息：面板开着时跟着刷新。
+    const timer = window.setInterval(() => void loadThread(), POLL_MS * 2);
+    return () => window.clearInterval(timer);
+  }, [loadThread, scheduleId]);
+
+  const send = useCallback(async () => {
+    const text = draft.trim();
+    if (!scheduleId || !text || sending) return;
+    setSending(true);
+    try {
+      await scheduleSendMessage(scheduleId, text);
+      setDraft("");
+      await loadThread();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSending(false);
+    }
+  }, [draft, loadThread, scheduleId, sending]);
 
   // 右侧面板滑入：挂载后下一帧再切到 translate-x-0，否则首帧就已经到位、没有过渡。
   useEffect(() => {
@@ -155,6 +199,23 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
             </div>
           ) : null}
 
+          {thread.length > 0 ? (
+            <div className="space-y-2">
+              {thread.map((message) => (
+                <div
+                  key={message.id}
+                  className={
+                    message.role === "assistant"
+                      ? "rounded-lg px-1 py-1 text-xs leading-relaxed text-on-surface"
+                      : "ml-auto max-w-[85%] rounded-lg bg-primary/10 px-3 py-2 text-xs leading-relaxed text-on-surface"
+                  }
+                >
+                  <div className="whitespace-pre-wrap break-words">{message.content}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <ProcessFold
             summary={summary}
             defaultOpen
@@ -194,6 +255,36 @@ export const ScheduleRunTrace = memo(function ScheduleRunTrace({
           </ProcessFold>
         </div>
       </div>
+      {scheduleId ? (
+        <form
+          className="flex items-end gap-2 border-t border-outline-variant/25 px-6 py-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+            rows={1}
+            placeholder={t("agent.placeholder_agent")}
+            className="max-h-40 min-h-[38px] flex-1 resize-none rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2 text-xs text-on-surface outline-none focus:border-primary/50"
+          />
+          <button
+            type="submit"
+            disabled={sending || !draft.trim()}
+            className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-on-primary transition-opacity disabled:opacity-40"
+          >
+            {t("agent.send")}
+          </button>
+        </form>
+      ) : null}
       </aside>
     </div>
   );

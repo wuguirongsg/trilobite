@@ -100,6 +100,15 @@ export function SchedulePage() {
     return pool.find((item) => item.id === detailId) ?? null;
   }, [data, detailId]);
 
+  // 轨迹面板要看「这条日程自己的对话线程」：由 chat_run_id 反查它属于哪条日程。
+  const traceScheduleId = useMemo(() => {
+    if (!traceRunId) return undefined;
+    const pool: ScheduleItem[] = [...(data?.schedules ?? []), ...(data?.history ?? [])];
+    return pool.find((item) =>
+      (item.recent_runs ?? []).some((run) => run.chat_run_id === traceRunId),
+    )?.id;
+  }, [data, traceRunId]);
+
   const act = useCallback(
     async (action: "pause" | "resume" | "run" | "delete" | "enabled", id: string | null, body?: Record<string, unknown>) => {
       setBusy(id ?? action);
@@ -293,7 +302,11 @@ export function SchedulePage() {
       </div>
 
       {traceRunId ? (
-        <ScheduleRunTrace runId={traceRunId} onClose={() => setTraceRunId(null)} />
+        <ScheduleRunTrace
+          runId={traceRunId}
+          scheduleId={traceScheduleId}
+          onClose={() => setTraceRunId(null)}
+        />
       ) : null}
 
       {detailItem ? (

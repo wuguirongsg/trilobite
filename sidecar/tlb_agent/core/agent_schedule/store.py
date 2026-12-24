@@ -102,6 +102,17 @@ CREATE TABLE IF NOT EXISTS agent_schedule_events (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_schedule_events_schedule
     ON agent_schedule_events(schedule_id, event_id);
+CREATE TABLE IF NOT EXISTS agent_schedule_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_id TEXT NOT NULL,
+    run_id TEXT,
+    role TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_schedule_messages_schedule
+    ON agent_schedule_messages(schedule_id, id);
 CREATE TABLE IF NOT EXISTS agent_schedule_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -579,6 +590,33 @@ class AgentScheduleStore:
             ).fetchone()
         return self.get(row["schedule_id"]) if row else None
 
+    def latest_blocked_run(self, schedule_id: str) -> dict[str, Any] | None:
+        """最近一条停在「等用户确认」的运行。确认后要接着跑的是它，不是新的一次执行。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_schedule_runs WHERE schedule_id=? AND status='blocked' "
+                "ORDER BY planned_at DESC LIMIT 1",
+                (schedule_id,),
+            ).fetchone()
+        return self._row_to_run(row) if row else None
+
+    def reopen_run(self, run_id: str) -> dict[str, Any] | None:
+        """把被确认的那一轮重新置为进行中。
+
+        条件更新只放行一次（重复点确认/并发请求第二个拿不到）；刻意不动
+        run_count / last_run_at —— 确认是同一轮的继续，不是新的一次触发，
+        执行记录里不该多出第二条。
+        """
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE agent_schedule_runs SET status='running', started_at=?, "
+                "finished_at=NULL, attempt=attempt+1 WHERE run_id=? AND status='blocked'",
+                (_now(), run_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_run(run_id)
+
     @staticmethod
     def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
@@ -875,6 +913,34 @@ class AgentScheduleStore:
             run["schedule_title"] = title or ""
             out.append(run)
         return out
+
+    # ---------- 日程对话线程 ----------
+
+    def append_message(self, schedule_id: str, role: str, content: str, *,
+                       run_id: str = "", kind: str = "") -> int:
+        """把一条消息追加进这条日程自己的对话线程。
+
+        线程跨运行保留：待办确认后、用户在面板里继续问，上下文都取自这里，
+        而不是另开一段主智能体对话。
+        """
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO agent_schedule_messages"
+                " (schedule_id, run_id, role, kind, content, created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (schedule_id, run_id or None, role, kind or "", content, _now()),
+            )
+            return int(cur.lastrowid or 0)
+
+    def list_messages(self, schedule_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+        """按时间正序取线程（内部倒序取最近 limit 条，避免大线程全量扫）。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_schedule_messages WHERE schedule_id=?"
+                " ORDER BY id DESC LIMIT ?",
+                (schedule_id, max(1, min(limit, 500))),
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
 
     # ---------- 全局开关 ----------
 

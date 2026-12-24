@@ -135,7 +135,9 @@ export interface ScheduleCommandResult {
 }
 
 export function scheduleCommand(
-  action: "create" | "update" | "delete" | "pause" | "resume" | "run" | "enabled" | "runs" | "trace",
+  action:
+    | "create" | "update" | "delete" | "pause" | "resume" | "run"
+    | "enabled" | "runs" | "trace" | "messages" | "send",
   scheduleId: string | null,
   body?: Record<string, unknown> | null,
 ): Promise<ScheduleCommandResult> {
@@ -156,5 +158,35 @@ export interface ScheduleTracePayload {
 export function scheduleRunTrace(runId: string, afterSeq = 0): Promise<ScheduleTracePayload> {
   return invoke<ScheduleTracePayload>("schedule_command", {
     payload: { action: "trace", schedule_id: runId, after_seq: afterSeq },
+  });
+}
+
+export interface ScheduleThreadMessage {
+  id: number;
+  run_id?: string | null;
+  /** user / assistant。用户触发与用户确认都是 user，只是 kind 不同。 */
+  role: string;
+  /** tick（定时触发）/ confirm（用户确认或追问）/ 空。 */
+  kind?: string;
+  content: string;
+  created_at: number;
+}
+
+/** 日程自己的对话线程：跨运行保留，确认后的继续执行就落在这条线程里。 */
+export function scheduleMessages(
+  scheduleId: string,
+): Promise<{ ok: boolean; messages: ScheduleThreadMessage[] }> {
+  return invoke("schedule_command", {
+    payload: { action: "messages", schedule_id: scheduleId, body: null },
+  });
+}
+
+/** 在这条日程的线程里说一句话：追加到对话并在同一线程上启动下一轮。 */
+export function scheduleSendMessage(
+  scheduleId: string,
+  text: string,
+): Promise<ScheduleCommandResult> {
+  return invoke<ScheduleCommandResult>("schedule_command", {
+    payload: { action: "send", schedule_id: scheduleId, body: { text } },
   });
 }

@@ -421,6 +421,45 @@ def schedule_update(schedule_id: str, body: SchedulePatchBody,
     return {"ok": True, "schedule": serialize_schedule(schedule, [])}
 
 
+class ScheduleMessageBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@router.get("/{schedule_id}/messages")
+def schedule_messages(schedule_id: str, limit: int = 200,
+                      x_tlb_host_token: str | None = Header(None)) -> dict:
+    """日程自己的对话线程（跨运行保留），面板按它渲染对话框。"""
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    if store.get(schedule_id) is None:
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+    return {"ok": True, "messages": store.list_messages(schedule_id, limit=limit)}
+
+
+@router.post("/{schedule_id}/messages")
+async def schedule_message(schedule_id: str, body: ScheduleMessageBody,
+                           x_tlb_host_token: str | None = Header(None)) -> dict:
+    """在这条日程自己的对话线程里继续说一句（待办确认 / 面板输入框）。
+
+    不新开主智能体对话：线程里已有前几轮的过程，这里只追加一条用户消息并在
+    同一线程上启动下一轮。
+    """
+    _require_host(x_tlb_host_token)
+    store = get_schedule_store()
+    if store.get(schedule_id) is None:
+        raise HTTPException(status_code=404, detail="schedule_not_found")
+    if store.has_running(schedule_id):
+        raise HTTPException(status_code=409, detail="schedule_already_running")
+    runtime = get_schedule_runtime()
+    try:
+        run_id = await runtime.continue_with_message(schedule_id, body.text)
+    except (ScheduleValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "run_id": run_id}
+
+
 @router.post("/{schedule_id}/{action}")
 async def schedule_control(schedule_id: str, action: str,
                            x_tlb_host_token: str | None = Header(None)) -> dict:
