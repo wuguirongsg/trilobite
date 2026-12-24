@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import type { BodyPose } from "./companionBodyMotion";
 
 const SILVER = "#a2a8ad";
 const DARK_METAL = "#3b5157";
@@ -69,20 +70,23 @@ interface ArmProps {
   hoveredRef: MutableRefObject<boolean>;
   sleepingRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
+  bodyPoseRef: MutableRefObject<BodyPose>;
 }
 
-function MechanicalArm({ side, upper, lower, hoveredRef, sleepingRef, reducedMotion }: ArmProps) {
+function MechanicalArm({ side, upper, lower, hoveredRef, sleepingRef, reducedMotion, bodyPoseRef }: ArmProps) {
   const shoulder = useRef<THREE.Group>(null);
   const elbow = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
     // 接近时轻抬内收，离开/睡眠时放松；减少动态模式停在自然下垂。
     const raised = !reducedMotion && !sleepingRef.current && hoveredRef.current;
+    const swing = reducedMotion || sleepingRef.current ? 0 : bodyPoseRef.current.arm;
     const step = Math.min(delta, 0.05);
     if (shoulder.current) {
       shoulder.current.rotation.z = THREE.MathUtils.damp(shoulder.current.rotation.z, raised ? -0.10 : 0, 8, step);
+      shoulder.current.rotation.x = THREE.MathUtils.damp(shoulder.current.rotation.x, swing * side, 5, step);
     }
     if (elbow.current) {
-      elbow.current.rotation.z = THREE.MathUtils.damp(elbow.current.rotation.z, raised ? -0.52 : 0, 8, step);
+      elbow.current.rotation.z = THREE.MathUtils.damp(elbow.current.rotation.z, (raised ? -0.52 : 0) - Math.abs(swing) * 0.8, 8, step);
     }
   });
   return <group scale={[side, 1, 1]}>
@@ -168,7 +172,7 @@ function ExhaustPlume() {
   </group>;
 }
 
-export default function CompanionRobotLimbs(props: Pick<ArmProps, "hoveredRef" | "sleepingRef" | "reducedMotion">) {
+export default function CompanionRobotLimbs(props: Pick<ArmProps, "hoveredRef" | "sleepingRef" | "reducedMotion" | "bodyPoseRef">) {
   const parts = useMemo(() => ({ upper: createArmPlate(false), lower: createArmPlate(true) }), []);
   useEffect(() => () => { parts.upper.dispose(); parts.lower.dispose(); }, [parts]);
   return <group>

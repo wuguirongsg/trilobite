@@ -16,6 +16,7 @@ import {
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import { isVoiceInteractionActive, selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import { createIdleExpressionPlayer } from "./companionIdleExpression";
+import { createBodyMotionPlayer, restingBodyPose } from "./companionBodyMotion";
 import {
   applyEmotionEvent, decayEmotion, emotionIntensity, fromServerEmotion, neutralEmotion,
   type EmotionEvent, type EmotionState,
@@ -1143,6 +1144,8 @@ function RobotShell({
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
   const sleepingRef = useRef(false);
+  const bodyMotion = useMemo(() => createBodyMotionPlayer(), []);
+  const bodyPoseRef = useRef(restingBodyPose());
   const haloUniforms = useMemo(() => ({
     uColor: { value: new THREE.Color(LED_ACCENT) },
     uHalfSize: { value: new THREE.Vector2(LED.outerHalfW - LED.stripWidth / 2, LED.outerHalfH - LED.stripWidth / 2) },
@@ -1174,9 +1177,17 @@ function RobotShell({
     [geometries],
   );
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const elapsed = reducedMotion ? 0 : performance.now() / 1000;
     const palette = ledPalette(mood.emotion);
+    const screen = screenRef.current;
+    const pose = bodyMotion(performance.now() / 1000, {
+      voice: voiceScreenMode(screen.voice), userSpeaking: screen.userSpeaking,
+      idleSeconds: Math.max(0, performance.now() - activityRef.current) / 1000,
+      sleeping: sleepingRef.current,
+      restrained: head || reducedMotion || screen.menuOpen || pressedRef.current || !!screen.media,
+    });
+    bodyPoseRef.current = pose;
 
     const group = groupRef.current;
     if (group) {
@@ -1188,10 +1199,14 @@ function RobotShell({
         ? 0
         : pointer.tracked ? THREE.MathUtils.clamp(pointer.x, -1, 1) * 0.62 : BASE_TILT.y;
       const targetX = head ? 0 : BASE_TILT.x + pointer.y * 0.22;
-      group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
-      group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
-      group.position.y = Math.sin(elapsed * 1.4) * 0.025;
-      group.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.018;
+      // Frame-rate independent damping keeps a turn continuous when speech,
+      // rest or pointer tracking interrupts an idle gesture.
+      const step = Math.min(delta, 0.05);
+      group.rotation.y = THREE.MathUtils.damp(group.rotation.y, THREE.MathUtils.clamp(targetY + pose.yaw, -0.68, 0.68), 5, step);
+      group.rotation.x = THREE.MathUtils.damp(group.rotation.x, targetX + pose.pitch, 5, step);
+      group.rotation.z = THREE.MathUtils.damp(group.rotation.z, pose.roll, 5, step);
+      group.position.x = THREE.MathUtils.damp(group.position.x, pose.x, 4, step);
+      group.position.y = THREE.MathUtils.damp(group.position.y, pose.y, 4, step);
     }
 
     // 四秒一轮，从完全透明亮起再淡出；灯带和屏内光晕同相，暗部不残留颜色。
@@ -1215,12 +1230,13 @@ function RobotShell({
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
       <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
-      <group ref={groupRef} rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
+      <group ref={groupRef} name="companion-body" rotation={head ? [0, 0, 0] : [BASE_TILT.x, BASE_TILT.y, 0]}>
         <mesh geometry={geometries.core} scale={0.84}>
           <meshStandardMaterial color="#b7b7b7" metalness={0.75} roughness={0.3} />
         </mesh>
         {/* 头部变体不画手脚：画框只装得下屏幕，手脚落在画外也白算一遍骨骼动画。 */}
-        {head ? null : <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef} reducedMotion={reducedMotion} />}
+        {head ? null : <CompanionRobotLimbs hoveredRef={hoveredRef} sleepingRef={sleepingRef}
+          reducedMotion={reducedMotion} bodyPoseRef={bodyPoseRef} />}
         <mesh geometry={geometries.chassis}>
           <meshStandardMaterial color="#a2a8ad" metalness={0.75} roughness={0.3} />
         </mesh>
