@@ -92,7 +92,7 @@ class VoiceProgress:
             self.step += 1
             self.since = time.monotonic()
         labels = (PRESENTATION_STAGES.get(action, ("准备交互页面", "Preparing page")) if tool == "presentation"
-                  else STAGES.get(tool, ("整理下一步", "Planning next step") if not tool else ("执行工具步骤", "Running tool")))
+                  else STAGES.get(tool, ("准备回复", "Preparing reply") if not tool else ("执行工具步骤", "Running tool")))
         if status == "generating" and tool and not (tool == "presentation" and action in {"", "draft"}):
             labels = ("准备" + labels[0], "Preparing: " + labels[1].lower())
         self.state = {"step_id": key, "step": self.step, "tool": tool, "action": action,

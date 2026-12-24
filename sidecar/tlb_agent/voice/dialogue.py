@@ -431,8 +431,13 @@ async def reply_events(req: DialogueRequest, service, *, notification_text: str 
             stream = notice_text()
         elif req.session_id:
             from .react import react_text
+            opening_llm = None if getattr(req, "proactive", False) else get_llm(
+                service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512,
+                                                   temperature=reply_temperature),
+                session_id=f"voice:{req.window_id}")
             stream = react_text(req, service, llm, messages, emit_event=emit_event, progress=progress,
-                                on_first_token=record_first_token, carry_over=carry_over)
+                                on_first_token=record_first_token, carry_over=carry_over,
+                                first_response_llm=opening_llm)
         else:
             stream = plain_text()
         nonlocal speech, user_wait

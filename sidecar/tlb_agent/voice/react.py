@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -414,7 +415,7 @@ async def _navigation_completed(tools, result: dict, waited: set[str], trace: li
 
 
 async def react_text(req, service, llm, messages: list, *, emit_event=None, progress=None,
-                     on_first_token=None, carry_over=""):
+                     on_first_token=None, carry_over="", first_response_llm=None):
     """语音前台工具循环。
 
     ``emit_event`` 是往 NDJSON 流里插事件用的回调（REQ-204）：需要人工批准的工具
@@ -423,8 +424,31 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
     messages = list(messages)
     tools = VoiceReadTools(req, service)
     progress = progress or VoiceProgress(req, emit_event)
+    acknowledged = False
+    if first_response_llm is not None and not getattr(req, "proactive", False):
+        from .first_response import FirstResponse, first_response
+
+        opening = FirstResponse()
+        async with contextlib.aclosing(first_response(req, first_response_llm, messages, opening,
+                current=tools.current, progress=progress, on_first_token=on_first_token,
+                carry_over=carry_over)) as opening_stream:
+            async for fragment in opening_stream:
+                yield fragment
+        if opening.answered:
+            return
+        if opening.acknowledgement:
+            speech = service.speech_replies.get(req.request_id)
+            if speech is not None:
+                receipt = await speech.speak(opening.acknowledgement, "runtime-acknowledgement", kind="status")
+                tools.current()
+                if receipt.get("playback_completed") is not True:
+                    return
+                progress.spoken()
+                acknowledged = True
     routing = VoiceTaskRouting()
     system = TOOL_PROMPT + ROUTING_PROMPT + speech_language_directive(service.config.doubao.speaker, service.config.doubao.fallback_speaker)
+    if acknowledged:
+        system += "\n\n本轮已向用户播完承接话：" + opening.acknowledgement + "\n现在直接执行，勿重复开场或复述准备过程。"
     # reply_events has already assembled trusted attachment/persona context.
     upstream = str(messages[0].content or "")
     if upstream.strip():
@@ -560,8 +584,8 @@ async def react_text(req, service, llm, messages: list, *, emit_event=None, prog
         return
 
     waited: set[str] = set()
-    status_notified = False
-    opening_pending = True
+    status_notified = acknowledged
+    opening_pending = not acknowledged
     last_navigation = None
     speech_requested = False
     repeated_steps: dict[str, int] = {}

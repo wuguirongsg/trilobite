@@ -162,7 +162,16 @@ async def start_demo(voice, monkeypatch, *, empty_audio=False, navigation_status
         return actions[action["id"]]
     monkeypatch.setattr(host_client, "submit_app_action", submit)
     monkeypatch.setattr(host_client, "get_app_action", lambda identity, **kw: actions[identity])
-    monkeypatch.setattr(dialogue, "get_llm", lambda *a, **kw: model or DemoModel())
+    class OpeningModel:
+        # These tests script executor rounds and playback barriers. Exercise the
+        # empty-decision fallback here; task-specific first replies have their
+        # own integration tests in test_voice_first_response.py.
+        def bind_tools(self, *_args, **_kwargs):
+            return self
+        async def astream(self, _messages):
+            yield AIMessageChunk(content="")
+    monkeypatch.setattr(dialogue, "get_llm", lambda settings, options, **kw:
+                        OpeningModel() if options.max_output_tokens == 512 else model or DemoModel())
     async def tts(key, config, text, **kwargs):
         if not empty_audio or not text.startswith("这是"):
             yield b"\x00\x00" * 24
